@@ -1,0 +1,17 @@
+# Build outputs
+build/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+*.user
+
+# Robot-specific data that stays local (for example, a team's real camera mounts)
+simulator/data/local/
+
+# Logs
+*.wpilog

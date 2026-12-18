@@ -1,0 +1,6 @@
+add_executable(frcgtsamlocalizer_simulator_tests
+        ScenarioTest.cpp
+        SimulatorTest.cpp
+)
+target_link_libraries(frcgtsamlocalizer_simulator_tests PRIVATE frcgtsamlocalizer_simulator GTest::gtest_main)
+gtest_discover_tests(frcgtsamlocalizer_simulator_tests DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 1800)

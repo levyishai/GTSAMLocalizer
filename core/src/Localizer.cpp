@@ -1,0 +1,401 @@
+#include "frcgtsamlocalizer/Localizer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <limits>
+#include <set>
+
+namespace frcgtsamlocalizer {
+    namespace {
+        /** A cap on the rewind buffer, so it stays bounded even if neither the odometry time nor the cycle time advances. */
+        constexpr size_t MAXIMUM_REWIND_BUFFER_BATCHES = 1000;
+        constexpr double ROTATION_MATRIX_TOLERANCE = 1e-6;
+        /** A cycle time is used only up to this long after the LOST time past the newest odometry. */
+        constexpr double CYCLE_TIME_MARGIN_SECONDS = 1.0;
+
+        bool isFinite(double value) {
+            return std::isfinite(value);
+        }
+
+        /**
+         * @return whether the time can be a robot clock time, which starts at zero when the robot boots
+         */
+        bool isValidTime(double timeSeconds) {
+            return std::isfinite(timeSeconds) && timeSeconds >= 0;
+        }
+
+        double getBatchLatestOdometryTimeSeconds(const CycleBatch &batch, double fallbackSeconds) {
+            double latestSeconds = fallbackSeconds;
+            for (const OdometryStep &step : batch.odometry)
+                latestSeconds = std::max(latestSeconds, step.endTimeSeconds);
+            return latestSeconds;
+        }
+
+        /**
+         * @return the newest time in the batch: its cycle time or its newest odometry
+         */
+        double getBatchTimeSeconds(const CycleBatch &batch) {
+            return getBatchLatestOdometryTimeSeconds(batch, batch.cycleTimeSeconds);
+        }
+
+        double limit(double value, double minimum, double maximum) {
+            return std::min(std::max(value, minimum), maximum);
+        }
+    }
+
+    Localizer::Localizer(const LocalizerConfig &config) : config(config) {
+        try {
+            const std::string configError = findConfigError(config);
+            if (!configError.empty()) {
+                enterFault("Invalid config: " + configError);
+                return;
+            }
+            core = std::make_unique<LocalizerCore>(config);
+            reinitManager = std::make_unique<ReinitManager>(config);
+        } catch (const std::exception &exception) {
+            enterFault(exception.what());
+        } catch (...) {
+            enterFault("Unknown exception while creating the localizer");
+        }
+    }
+
+    CycleResult Localizer::process(const CycleBatch &batch) {
+        CycleResult result;
+        result.cycleID = batch.cycleID;
+
+        if (!isLocalizerFaulted) {
+            try {
+                bool hasOdometryTimeJumped = false;
+                const CycleBatch validBatch = removeInvalidInputs(batch, hasOdometryTimeJumped);
+                if (hasOdometryTimeJumped)
+                    startOver();
+                addToRewindBuffer(validBatch);
+                core->process(validBatch, result.frameReports);
+
+                reinitManager->addCandidates(validBatch.poseCandidates);
+                const std::optional<ReinitManager::Decision> decision = reinitManager->evaluate(*core, validBatch.shouldReinit);
+                if (decision.has_value()) {
+                    rewindAndReplay(decision.value());
+                    result.reinitEvents.push_back(decision->event);
+                }
+
+                core->fillResult(result);
+            } catch (const std::exception &exception) {
+                enterFault(exception.what());
+            } catch (...) {
+                enterFault("Unknown exception while processing a batch");
+            }
+        }
+
+        result.inputProblemCounts = inputProblemCounts;
+        if (isLocalizerFaulted) {
+            result.isFaulted = true;
+            result.faultMessage = faultMessage;
+            result.hasPose = false;
+            result.hasCovariance = false;
+            result.health = Health::LOST;
+        }
+        return result;
+    }
+
+    std::optional<gtsam::Pose3> Localizer::getPoseAt(double timeSeconds) const {
+        if (isLocalizerFaulted)
+            return std::nullopt;
+        try {
+            return core->getPoseAt(timeSeconds);
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+
+    bool Localizer::isFaulted() const {
+        return isLocalizerFaulted;
+    }
+
+    const std::string &Localizer::getFaultMessage() const {
+        return faultMessage;
+    }
+
+    std::string Localizer::findConfigError(const LocalizerConfig &config) {
+        if (!(config.poseKeyRateHertz > 0) || !(config.smootherLagSeconds > 0))
+            return "the pose key rate and the smoother lag must be positive";
+        if (!(config.degradedAfterSeconds < config.lostAfterSeconds))
+            return "health must become DEGRADED before it becomes LOST";
+        if (!(config.minimumStandardDeviation > 0) || !(config.minimumStandardDeviation < config.maximumStandardDeviation))
+            return "the standard deviation limits must be positive and in order";
+        if (!(config.maximumOdometryGapSeconds > 0))
+            return "the maximum odometry gap must be positive";
+        if (config.tagMode != EstimationMode::FIXED || config.odometryScaleMode != EstimationMode::FIXED)
+            return "estimating tags and the odometry scale arrives in stage 2, so their modes must be FIXED";
+        if (!config.tags.empty() && config.tags.count(config.anchorTagID) == 0)
+            return "the anchor tag " + std::to_string(config.anchorTagID) + " is not in the tag layout";
+        for (const auto &[tagID, tag] : config.tags)
+            if (!(tag.sizeMeters > 0))
+                return "tag " + std::to_string(tagID) + " has no size";
+        for (const auto &[cameraID, camera] : config.cameras) {
+            if (!(camera.intrinsics[0] > 0) || !(camera.intrinsics[1] > 0) || !(camera.pixelStandardDeviation > 0))
+                return "camera " + std::to_string(cameraID) + " needs positive focal lengths and pixel standard deviation";
+            if (camera.mountMode != EstimationMode::FIXED || camera.intrinsicsMode != EstimationMode::FIXED || camera.timeOffsetMode != EstimationMode::FIXED)
+                return "estimating camera " + std::to_string(cameraID) + "'s mount, intrinsics or time offset arrives in stage 2, so their modes must be FIXED";
+        }
+        return "";
+    }
+
+    /**
+     * Odometry steps are differences of absolute encoder readings, so a long step still measures the motion, and consecutive steps meet.
+     * A gap between steps means samples were lost, or a step was dropped as invalid. A gap is bridged with a step that admits the robot may
+     * have moved anywhere it could reach, so the pose becomes uncertain instead of confidently wrong. A step much further away in time is held
+     * until the next step: if the odometry continues from it, the clock changed and the history cannot be joined to it; if not, it was a bad
+     * sample and is dropped.
+     */
+    CycleBatch Localizer::removeInvalidInputs(const CycleBatch &batch, bool &hasOdometryTimeJumped) {
+        CycleBatch validBatch;
+        validBatch.cycleID = batch.cycleID;
+        validBatch.shouldReinit = batch.shouldReinit;
+        hasOdometryTimeJumped = false;
+
+        const auto addOdometryStep = [&](const OdometryStep &step) {
+            OdometryStep limitedStep = step;
+            // The motion of dropped overlapping steps, such as after the clock stepped back, is lost, so this step admits it too.
+            if (droppedOverlapSeconds > 0) {
+                const PoseStandardDeviations lostMotion = createOdometryGapStep(0, droppedOverlapSeconds).standardDeviations;
+                limitedStep.standardDeviations.x = std::hypot(step.standardDeviations.x, lostMotion.x);
+                limitedStep.standardDeviations.y = std::hypot(step.standardDeviations.y, lostMotion.y);
+                limitedStep.standardDeviations.yaw = std::hypot(step.standardDeviations.yaw, lostMotion.yaw);
+                droppedOverlapSeconds = 0;
+            }
+            limitedStep.standardDeviations = limitStandardDeviations(limitedStep.standardDeviations);
+            validBatch.odometry.push_back(limitedStep);
+            lastOdometryEndTimeSeconds = step.endTimeSeconds;
+            hasOdometry = true;
+        };
+        for (const OdometryStep &step : batch.odometry) {
+            if (!isValid(step)) {
+                inputProblemCounts.odometry++;
+                continue;
+            }
+            if (timeJumpStep.has_value()) {
+                if (std::abs(step.startTimeSeconds - timeJumpStep->endTimeSeconds) <= config.maximumOdometryGapSeconds) {
+                    validBatch.odometry.clear();
+                    hasOdometryTimeJumped = true;
+                    inputProblemCounts.odometryTimeJumps++;
+                    addOdometryStep(timeJumpStep.value());
+                } else {
+                    inputProblemCounts.odometry++;
+                }
+                timeJumpStep.reset();
+            }
+            if (hasOdometry) {
+                const double gapSeconds = step.startTimeSeconds - lastOdometryEndTimeSeconds;
+                if (std::abs(gapSeconds) > config.maximumOdometryGapSeconds) {
+                    timeJumpStep = step;
+                    continue;
+                }
+                if (gapSeconds < -OdometryChain::CONTINUITY_TOLERANCE_SECONDS) {
+                    // It overlaps odometry already received: a repeated step, or the clock stepped back a little.
+                    inputProblemCounts.odometry++;
+                    droppedOverlapSeconds += step.endTimeSeconds - step.startTimeSeconds;
+                    continue;
+                }
+                if (gapSeconds > OdometryChain::CONTINUITY_TOLERANCE_SECONDS) {
+                    validBatch.odometry.push_back(createOdometryGapStep(lastOdometryEndTimeSeconds, step.startTimeSeconds));
+                    inputProblemCounts.odometryGaps++;
+                }
+            }
+            addOdometryStep(step);
+        }
+
+        // A cycle time far past the odometry is a bad clock value: kept, it would hold the health at LOST and prune every candidate for good.
+        const bool isCycleTimeUsable = hasOdometry && isValidTime(batch.cycleTimeSeconds) &&
+                                       batch.cycleTimeSeconds <= lastOdometryEndTimeSeconds + config.lostAfterSeconds + CYCLE_TIME_MARGIN_SECONDS;
+        validBatch.cycleTimeSeconds = isCycleTimeUsable ? batch.cycleTimeSeconds : 0;
+
+        // A reset older than the odometry history cannot be placed at its own time, so it is dropped instead of being applied at a wrong one.
+        // Only a reset given before the odometry starts, while the robot is still disabled after boot, may be up to a gap older.
+        double oldestResetTimeSeconds = -std::numeric_limits<double>::infinity();
+        if (!hasOdometryTimeJumped && !core->getOdometryChain().isEmpty())
+            oldestResetTimeSeconds = core->getOdometryChain().getStartTimeSeconds() - OdometryChain::CONTINUITY_TOLERANCE_SECONDS;
+        else if (!validBatch.odometry.empty())
+            oldestResetTimeSeconds = validBatch.odometry.front().startTimeSeconds - config.maximumOdometryGapSeconds;
+        // Before any odometry, or while a step far away in time waits to show whether the clock changed, a reset cannot be judged yet, so
+        // it waits (the newest by time) until it can.
+        const bool canPlaceResets = hasOdometry && !timeJumpStep.has_value();
+        std::vector<PoseReset> resets = batch.resets;
+        if (resetWaitingForOdometry.has_value() && canPlaceResets) {
+            resets.insert(resets.begin(), resetWaitingForOdometry.value());
+            resetWaitingForOdometry.reset();
+        }
+        for (const PoseReset &reset : resets) {
+            if (!isValid(reset)) {
+                inputProblemCounts.resets++;
+                continue;
+            }
+            PoseReset limitedReset = reset;
+            limitedReset.standardDeviations = limitStandardDeviations(reset.standardDeviations);
+            if (!canPlaceResets) {
+                if (!resetWaitingForOdometry.has_value() || limitedReset.timeSeconds >= resetWaitingForOdometry->timeSeconds)
+                    resetWaitingForOdometry = limitedReset;
+                continue;
+            }
+            if (limitedReset.timeSeconds < oldestResetTimeSeconds) {
+                inputProblemCounts.resets++;
+                continue;
+            }
+            validBatch.resets.push_back(limitedReset);
+        }
+
+        for (const TagFrame &frame : batch.tagFrames) {
+            if (!isValid(frame)) {
+                inputProblemCounts.tagFrames++;
+                continue;
+            }
+            for (const TagObservation &tag : frame.tags)
+                if (config.tags.count(tag.tagID) == 0)
+                    inputProblemCounts.unknownTags++;
+            validBatch.tagFrames.push_back(frame);
+        }
+        for (const PoseCandidate &candidate : batch.poseCandidates) {
+            if (isValid(candidate))
+                validBatch.poseCandidates.push_back(candidate);
+            else
+                inputProblemCounts.poseCandidates++;
+        }
+
+        return validBatch;
+    }
+
+    OdometryStep Localizer::createOdometryGapStep(double startTimeSeconds, double endTimeSeconds) const {
+        const double gapSeconds = endTimeSeconds - startTimeSeconds;
+        OdometryStep step;
+        step.startTimeSeconds = startTimeSeconds;
+        step.endTimeSeconds = endTimeSeconds;
+        step.standardDeviations.x = config.maximumSpeedMetersPerSecond * gapSeconds;
+        step.standardDeviations.y = config.maximumSpeedMetersPerSecond * gapSeconds;
+        step.standardDeviations.yaw = config.maximumAngularSpeedRadiansPerSecond * gapSeconds;
+        step.standardDeviations.z = config.planarHeightStandardDeviationMeters;
+        step.standardDeviations.roll = config.planarTiltStandardDeviationRadians;
+        step.standardDeviations.pitch = config.planarTiltStandardDeviationRadians;
+        step.standardDeviations = limitStandardDeviations(step.standardDeviations);
+        return step;
+    }
+
+    PoseStandardDeviations Localizer::limitStandardDeviations(const PoseStandardDeviations &standardDeviations) const {
+        const double minimum = config.minimumStandardDeviation, maximum = config.maximumStandardDeviation;
+        return {limit(standardDeviations.x, minimum, maximum), limit(standardDeviations.y, minimum, maximum),
+                limit(standardDeviations.z, minimum, maximum), limit(standardDeviations.roll, minimum, maximum),
+                limit(standardDeviations.pitch, minimum, maximum), limit(standardDeviations.yaw, minimum, maximum)};
+    }
+
+    void Localizer::startOver() {
+        core = std::make_unique<LocalizerCore>(config);
+        reinitManager = std::make_unique<ReinitManager>(config);
+        rewindBuffer.clear();
+    }
+
+    bool Localizer::isValid(const OdometryStep &step) const {
+        if (!isValidTime(step.startTimeSeconds) || !isValidTime(step.endTimeSeconds) || !isValid(step.motion) || !isValid(step.standardDeviations))
+            return false;
+        if (!(step.endTimeSeconds > step.startTimeSeconds) || step.endTimeSeconds - step.startTimeSeconds > config.maximumOdometryStepSeconds)
+            return false;
+        return step.motion.translation().norm() <= config.maximumOdometryStepMeters &&
+               gtsam::Rot3::Logmap(step.motion.rotation()).norm() <= config.maximumOdometryStepRadians;
+    }
+
+    bool Localizer::isValid(const PoseReset &reset) const {
+        return isValidTime(reset.timeSeconds) && isValid(reset.fieldToRobot) && isValid(reset.standardDeviations);
+    }
+
+    bool Localizer::isValid(const TagFrame &frame) const {
+        if (!isValidTime(frame.captureTimeSeconds) || frame.tags.empty())
+            return false;
+        if (frame.robotToCamera.has_value() && !isValid(frame.robotToCamera.value()))
+            return false;
+
+        std::set<int> tagIDs;
+        for (const TagObservation &tag : frame.tags) {
+            if (!tagIDs.insert(tag.tagID).second)
+                return false;
+            for (const double pixel : tag.cornersPixels)
+                if (!isFinite(pixel) || std::abs(pixel) > config.maximumAbsolutePixel)
+                    return false;
+        }
+        return true;
+    }
+
+    bool Localizer::isValid(const PoseCandidate &candidate) const {
+        return isValidTime(candidate.timeSeconds) && isValid(candidate.fieldToRobot) && isFinite(candidate.ambiguity) &&
+               candidate.ambiguity >= 0 && candidate.tagCount >= 1;
+    }
+
+    /**
+     * A pose is valid when it is finite, inside the limit, and its rotation is a real rotation: orthonormal, and not a reflection.
+     */
+    bool Localizer::isValid(const gtsam::Pose3 &pose) const {
+        const gtsam::Matrix3 rotation = pose.rotation().matrix();
+        if (!pose.translation().allFinite() || !rotation.allFinite())
+            return false;
+        const double orthonormalityError = (rotation.transpose() * rotation - gtsam::Matrix3::Identity()).cwiseAbs().maxCoeff();
+        if (!(orthonormalityError <= ROTATION_MATRIX_TOLERANCE) || !(rotation.determinant() > 0))
+            return false;
+        return pose.translation().cwiseAbs().maxCoeff() <= config.maximumAbsoluteFieldCoordinateMeters;
+    }
+
+    bool Localizer::isValid(const PoseStandardDeviations &standardDeviations) const {
+        const double values[] = {standardDeviations.x, standardDeviations.y, standardDeviations.z,
+                                 standardDeviations.roll, standardDeviations.pitch, standardDeviations.yaw};
+        for (const double value : values)
+            if (!isFinite(value) || !(value > 0))
+                return false;
+        return true;
+    }
+
+    void Localizer::addToRewindBuffer(const CycleBatch &batch) {
+        rewindBuffer.push_back(batch);
+
+        const double latestSeconds = std::max(lastOdometryEndTimeSeconds, getBatchTimeSeconds(batch));
+        while (rewindBuffer.size() > MAXIMUM_REWIND_BUFFER_BATCHES ||
+               (rewindBuffer.size() > 1 && getBatchTimeSeconds(rewindBuffer.front()) < latestSeconds - config.reinit.rewindBufferSeconds))
+            rewindBuffer.pop_front();
+    }
+
+    void Localizer::rewindAndReplay(const ReinitManager::Decision &decision) {
+        PoseReset reset;
+        reset.timeSeconds = decision.timeSeconds;
+        reset.fieldToRobot = decision.fieldToRobot;
+        reset.standardDeviations.x = config.reinit.positionStandardDeviationMeters;
+        reset.standardDeviations.y = config.reinit.positionStandardDeviationMeters;
+        reset.standardDeviations.z = config.planarHeightStandardDeviationMeters;
+        reset.standardDeviations.roll = config.planarTiltStandardDeviationRadians;
+        reset.standardDeviations.pitch = config.planarTiltStandardDeviationRadians;
+        reset.standardDeviations.yaw = config.reinit.headingStandardDeviationRadians;
+
+        std::unique_ptr<LocalizerCore> rebuiltCore = std::make_unique<LocalizerCore>(config);
+        bool hasAddedReset = false;
+        std::vector<FrameReport> replayFrameReports;
+        for (size_t i = 0; i < rewindBuffer.size(); i++) {
+            CycleBatch batch = rewindBuffer[i];
+            const bool isLastBatch = i == rewindBuffer.size() - 1;
+            if (!hasAddedReset && (getBatchLatestOdometryTimeSeconds(batch, -1) >= decision.timeSeconds || isLastBatch)) {
+                batch.resets.push_back(reset);
+                hasAddedReset = true;
+            } else if (!hasAddedReset) {
+                // Before the reinit's time only the odometry matters. Its resets and frames would only build a graph that is thrown away.
+                batch.resets.clear();
+                batch.tagFrames.clear();
+            }
+            // A reset older than the reinit's time is older evidence, so it must not undo the reinit. A newer one still applies.
+            batch.resets.erase(std::remove_if(batch.resets.begin(), batch.resets.end(), [&](const PoseReset &bufferedReset) {
+                return bufferedReset.timeSeconds < decision.timeSeconds;
+            }), batch.resets.end());
+            rebuiltCore->process(batch, replayFrameReports);
+        }
+
+        core = std::move(rebuiltCore);
+    }
+
+    void Localizer::enterFault(const std::string &message) {
+        isLocalizerFaulted = true;
+        faultMessage = message;
+    }
+}

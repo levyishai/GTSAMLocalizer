@@ -1,0 +1,471 @@
+#include "frcgtsamlocalizer/simulator/Simulation.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+
+using namespace frcgtsamlocalizer;
+using namespace frcgtsamlocalizer::simulator;
+
+namespace {
+    constexpr double PI = 3.14159265358979323846;
+
+    SimulationResult runScenario(const ScenarioConfig &scenario) {
+        return Simulation::run(scenario, Simulation::createLocalizerConfig(scenario));
+    }
+
+    int countDecisions(const SimulationResult &result, FrameDecision decision) {
+        const auto entry = result.frameDecisionCounts.find(decision);
+        return entry == result.frameDecisionCounts.end() ? 0 : entry->second;
+    }
+
+    void printSummary(const std::string &name, const SimulationResult &result, double fromTimeSeconds) {
+        int totalFrames = 0;
+        for (const auto &[decision, count] : result.frameDecisionCounts)
+            totalFrames += count;
+        std::printf("[%s] RMS %.4f m, max %.4f m, max heading %.3f deg (from %.1f s); odometry-only max %.3f m; frames %d, accepted %d, "
+                    "chi-square rejected %d; reinits %zu\n",
+                    name.c_str(), result.calculateRmsPositionErrorMeters(fromTimeSeconds), result.calculateMaximumPositionErrorMeters(fromTimeSeconds),
+                    result.calculateMaximumHeadingErrorRadians(fromTimeSeconds) * 180 / PI, fromTimeSeconds,
+                    result.calculateMaximumOdometryOnlyErrorMeters(fromTimeSeconds),
+                    totalFrames, countDecisions(result, FrameDecision::ACCEPTED), countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE),
+                    result.reinitEvents.size());
+    }
+
+    /**
+     * The main accuracy check: 30 seconds of fast driving and spinning across the field, from near one end like a match start, with a 2%
+     * wheel radius error. Odometry alone must miss the maximum error limit by half again, so this test fails if vision does not do the work.
+     */
+    void expectAccurateTrackingWhileOdometryAloneDrifts(const std::string &name, ScenarioConfig scenario) {
+        const double maximumErrorLimitMeters = 0.10;
+        scenario.durationSeconds = 30;
+        scenario.odometryScaleError = 0.02;
+        scenario.trajectory.phaseXRadians = -PI / 2;
+
+        const SimulationResult result = runScenario(scenario);
+        printSummary(name, result, 1.0);
+
+        EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.03);
+        EXPECT_LT(result.calculateMaximumPositionErrorMeters(1.0), maximumErrorLimitMeters);
+        EXPECT_LT(result.calculateMaximumHeadingErrorRadians(1.0), 1.5 * PI / 180);
+        EXPECT_GT(result.calculateMaximumOdometryOnlyErrorMeters(1.0), 1.5 * maximumErrorLimitMeters);
+        EXPECT_GT(countDecisions(result, FrameDecision::ACCEPTED), 0.9 * (countDecisions(result, FrameDecision::ACCEPTED) +
+                                                                        countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE)));
+    }
+}
+
+TEST(ScenarioTest, tracksTheRobotWhileOdometryAloneDrifts) {
+    expectAccurateTrackingWhileOdometryAloneDrifts("accuracy", Simulation::createDefaultScenario());
+}
+
+/**
+ * The same check with a team's own cameras, from the simulator's local data folder, which is not committed. It skips without that file.
+ */
+TEST(ScenarioTest, localCameraRigTracksTheRobotWhileOdometryAloneDrifts) {
+    const std::string rigPath = Simulation::getDataPath(Simulation::LOCAL_CAMERA_RIG_FILE_NAME);
+    if (!std::filesystem::exists(rigPath))
+        GTEST_SKIP() << "No local camera rig at " << rigPath;
+
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.cameras = SimulatedCamera::loadRig(rigPath);
+    expectAccurateTrackingWhileOdometryAloneDrifts("accuracy, local rig", scenario);
+}
+
+/**
+ * A wheel slip that odometry cannot see, of a size that happens often in a match, must be pulled back by vision within about a second, without
+ * the frame gate locking vision out and without a reinit.
+ */
+TEST(ScenarioTest, smallSlipIsCorrectedWithoutAReinit) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 15;
+    scenario.shifts = {{10.0, 0.05, 0, 0}};
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("5 cm slip", result, 11.5);
+
+    EXPECT_TRUE(result.reinitEvents.empty());
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(11.5), 0.015);
+}
+
+TEST(ScenarioTest, convergesFromAWrongButUncertainReset) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 10;
+    scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3::Yaw(15 * PI / 180), gtsam::Point3(0.5, -0.4, 0));
+    scenario.resets[0].standardDeviations = {0.7, 0.7, 0.001, 0.001, 0.001, 0.3};
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("wrong uncertain reset", result, 3.0);
+
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(3.0), 0.08);
+    EXPECT_LT(result.calculateMaximumHeadingErrorRadians(3.0), 2 * PI / 180);
+}
+
+/**
+ * Frames are attached to the pose at their capture time, so a long camera latency must cost almost no accuracy.
+ * If frames were attached at their arrival time instead, 150 milliseconds of latency at about 3 meters per second would cost about 45 cm.
+ */
+TEST(ScenarioTest, lateFramesCorrectThePastWithoutLosingAccuracy) {
+    ScenarioConfig shortLatencyScenario = Simulation::createDefaultScenario();
+    ScenarioConfig longLatencyScenario = shortLatencyScenario;
+    for (SimulatedCamera::Config &camera : longLatencyScenario.cameras)
+        camera.meanLatencySeconds = 0.15;
+
+    const SimulationResult shortLatencyResult = runScenario(shortLatencyScenario);
+    const SimulationResult longLatencyResult = runScenario(longLatencyScenario);
+    printSummary("latency 35 ms", shortLatencyResult, 1.0);
+    printSummary("latency 150 ms", longLatencyResult, 1.0);
+
+    EXPECT_LT(longLatencyResult.calculateRmsPositionErrorMeters(1.0), 0.04);
+    EXPECT_LT(longLatencyResult.calculateRmsPositionErrorMeters(1.0), shortLatencyResult.calculateRmsPositionErrorMeters(1.0) + 0.015);
+}
+
+TEST(ScenarioTest, flippedDetectionsAreRejected) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.flippedFrameProbability = 0.2;
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("flipped frames", result, 1.0);
+
+    ASSERT_GT(result.framesWithFlippedCorners, 50);
+    EXPECT_GE(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 0.9 * result.framesWithFlippedCorners);
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.04);
+}
+
+TEST(ScenarioTest, outlierCornersDoNotDragThePose) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.outlierCornerProbability = 0.3;
+    scenario.outlierCornerPixels = 8;
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("outlier corners", result, 1.0);
+
+    ASSERT_GT(result.framesWithOutlierCorner, 100);
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.04);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(1.0), 0.12);
+}
+
+/**
+ * Wheels cannot measure height, roll or pitch, so here odometry reports them only as noise, and the flat-floor factor must hold the pose on
+ * the floor.
+ */
+TEST(ScenarioTest, poseStaysOnTheFloor) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.odometryOffPlaneNoise = 0.002;
+
+    const SimulationResult result = runScenario(scenario);
+
+    for (const CycleRecord &record : result.records) {
+        if (!record.hasPose)
+            continue;
+        ASSERT_LT(std::abs(record.estimatedPose.z()), 0.005) << "at " << record.timeSeconds;
+        ASSERT_LT(std::abs(record.estimatedPose.rotation().roll()), 0.005) << "at " << record.timeSeconds;
+        ASSERT_LT(std::abs(record.estimatedPose.rotation().pitch()), 0.005) << "at " << record.timeSeconds;
+    }
+}
+
+/**
+ * The same inputs must give exactly the same outputs, bit for bit, which is what makes AdvantageKit replay of the solver possible.
+ */
+TEST(ScenarioTest, sameInputsGiveIdenticalResults) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 10;
+    scenario.flippedFrameProbability = 0.1;
+    scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0, 1.0, 0));
+    scenario.reinitRequestTimesSeconds = {1.0};
+
+    const SimulationResult first = runScenario(scenario);
+    const SimulationResult second = runScenario(scenario);
+
+    ASSERT_EQ(1u, first.reinitEvents.size()) << "the run must include a reinit, the most complex path";
+    ASSERT_EQ(first.reinitEvents.size(), second.reinitEvents.size());
+    EXPECT_TRUE(first.reinitEvents[0].newPose.matrix() == second.reinitEvents[0].newPose.matrix());
+
+    ASSERT_EQ(first.cycleResults.size(), second.cycleResults.size());
+    for (size_t i = 0; i < first.cycleResults.size(); i++) {
+        const CycleResult &a = first.cycleResults[i], &b = second.cycleResults[i];
+        ASSERT_EQ(a.hasPose, b.hasPose);
+        ASSERT_TRUE(a.fieldToRobot.matrix() == b.fieldToRobot.matrix()) << "cycle " << a.cycleID;
+        ASSERT_TRUE(a.covariance == b.covariance) << "cycle " << a.cycleID;
+        ASSERT_EQ(a.frameReports.size(), b.frameReports.size());
+        for (size_t j = 0; j < a.frameReports.size(); j++) {
+            ASSERT_EQ(a.frameReports[j].decision, b.frameReports[j].decision);
+            ASSERT_EQ(a.frameReports[j].chiSquare, b.frameReports[j].chiSquare);
+        }
+    }
+}
+
+/**
+ * Corner outliers of a few pixels pass the frame gate, so only the robust loss limits their pull. Three runs see the same random draws:
+ * without outliers (outliers of 0 pixels), and with 4 pixel outliers with and without the robust loss. The robust loss must remove at least
+ * half of the extra error the outliers cause. (Measured: it removes about 80%.)
+ */
+TEST(ScenarioTest, robustLossLimitsOutliersThatPassTheGate) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.outlierCornerProbability = 0.5;
+    scenario.outlierCornerPixels = 4;
+    ScenarioConfig cleanScenario = scenario;
+    cleanScenario.outlierCornerPixels = 0;
+    const LocalizerConfig robustConfig = Simulation::createLocalizerConfig(scenario);
+    LocalizerConfig nonRobustConfig = robustConfig;
+    nonRobustConfig.huberThreshold = 1e9;
+
+    const SimulationResult cleanResult = Simulation::run(cleanScenario, robustConfig);
+    const SimulationResult robustResult = Simulation::run(scenario, robustConfig);
+    const SimulationResult nonRobustResult = Simulation::run(scenario, nonRobustConfig);
+    printSummary("no outliers", cleanResult, 1.0);
+    printSummary("4 px outliers, robust", robustResult, 1.0);
+    printSummary("4 px outliers, not robust", nonRobustResult, 1.0);
+
+    ASSERT_LT(countDecisions(robustResult, FrameDecision::REJECTED_CHI_SQUARE), 0.3 * robustResult.framesWithOutlierCorner)
+            << "most outlier frames must pass the gate, or the gate and not the robust loss is what is tested";
+    const double cleanErrorMeters = cleanResult.calculateRmsPositionErrorMeters(1.0);
+    const double robustExtraErrorMeters = robustResult.calculateRmsPositionErrorMeters(1.0) - cleanErrorMeters;
+    const double nonRobustExtraErrorMeters = nonRobustResult.calculateRmsPositionErrorMeters(1.0) - cleanErrorMeters;
+    ASSERT_GT(nonRobustExtraErrorMeters, 0.0002) << "without the robust loss the outliers must cost something, or this tests nothing";
+    EXPECT_LT(robustExtraErrorMeters, 0.5 * nonRobustExtraErrorMeters);
+}
+
+/**
+ * The reported uncertainty must match the real error. With every noise reported exactly, about 68% of the position errors along each field
+ * axis should be inside one standard deviation, and about 95% inside two. A standard deviation off by a factor of 2 either way fails this.
+ */
+TEST(ScenarioTest, reportedUncertaintyMatchesTheRealError) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 120;
+    scenario.reportedOdometryNoiseMultiplier = 1.0;
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    for (const SimulatedCamera::Config &camera : scenario.cameras)
+        config.cameras.at(camera.cameraID).pixelStandardDeviation = camera.pixelNoiseStandardDeviation;
+
+    const SimulationResult result = Simulation::run(scenario, config);
+
+    int count = 0, insideOne = 0, insideTwo = 0;
+    for (const CycleRecord &record : result.records) {
+        if (!record.hasPose || record.timeSeconds < 1.0)
+            continue;
+        const double errors[] = {(record.estimatedPose.x() - record.truePose.x()) / record.fieldXStandardDeviationMeters,
+                                 (record.estimatedPose.y() - record.truePose.y()) / record.fieldYStandardDeviationMeters};
+        for (const double normalizedError : errors) {
+            count++;
+            insideOne += std::abs(normalizedError) <= 1 ? 1 : 0;
+            insideTwo += std::abs(normalizedError) <= 2 ? 1 : 0;
+        }
+    }
+    const double insideOneFraction = static_cast<double>(insideOne) / count, insideTwoFraction = static_cast<double>(insideTwo) / count;
+    std::printf("[uncertainty] inside 1 sigma %.3f, inside 2 sigma %.3f, of %d axis errors\n", insideOneFraction, insideTwoFraction, count);
+
+    EXPECT_GT(insideOneFraction, 0.55);
+    EXPECT_LT(insideOneFraction, 0.85);
+    EXPECT_GT(insideTwoFraction, 0.85);
+}
+
+TEST(ReinitScenarioTest, kidnappedStartInitializesFromCandidates) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 10;
+    scenario.resets.clear();
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("kidnapped start", result, 3.0);
+
+    ASSERT_GE(result.reinitEvents.size(), 1u);
+    EXPECT_FALSE(result.reinitEvents[0].hadPreviousPose);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(3.0), 0.08);
+}
+
+TEST(ReinitScenarioTest, wrongConfidentResetIsFixedByARequestedReinit) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 10;
+    scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0, 1.0, 0));
+    scenario.reinitRequestTimesSeconds = {1.0};
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("wrong reset, requested reinit", result, 3.0);
+
+    ASSERT_GE(result.reinitEvents.size(), 1u);
+    EXPECT_TRUE(result.reinitEvents[0].wasRequested);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(3.0), 0.08);
+}
+
+TEST(ReinitScenarioTest, wrongConfidentResetIsFixedOnceLost) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 12;
+    scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0, 1.0, 0));
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("wrong reset, lost", result, 8.0);
+
+    ASSERT_GE(result.reinitEvents.size(), 1u);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(8.0), 0.08);
+}
+
+TEST(ReinitScenarioTest, recoversAfterABlackoutWithDrift) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 25;
+    scenario.odometryScaleError = 0.05;
+    scenario.blackouts = {{4.0, 12.0}};
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("blackout with drift", result, 17.0);
+
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(17.0), 0.08);
+}
+
+TEST(ReinitScenarioTest, recoversAfterACollisionMovesTheRobot) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 25;
+    scenario.shifts = {{8.0, 0.5, 0.3, 0}};
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("collision", result, 16.0);
+
+    ASSERT_GE(result.reinitEvents.size(), 1u);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(16.0), 0.08);
+}
+
+TEST(ReinitScenarioTest, oneWrongCandidateDoesNotTriggerAReinit) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 14;
+    scenario.blackouts = {{2.0, 9.0}};
+    scenario.shouldGenerateCandidates = false;
+    scenario.wrongCandidates = {{8.5, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 3, 0))}};
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("one wrong candidate", result, 10.0);
+
+    EXPECT_TRUE(result.reinitEvents.empty());
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(10.0), 0.08);
+}
+
+TEST(ReinitScenarioTest, flippedSingleTagCandidatesDoNotMisleadAKidnappedStart) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 10;
+    scenario.resets.clear();
+    scenario.flippedSingleTagCandidateProbability = 0.5;
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("flipped single-tag candidates", result, 3.0);
+
+    ASSERT_GE(result.reinitEvents.size(), 1u);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(3.0), 0.08);
+}
+
+/**
+ * A confident reset with a wrong heading, such as the wrong alliance or a gyro that was not zeroed: frames disagree with the graph and are
+ * rejected, so the localizer goes LOST, and the reinit must take the candidates' heading, since they disagree with the gyro persistently.
+ * With lens distortion, such a reset used to fault the localizer.
+ */
+TEST(ReinitScenarioTest, wrongHeadingResetIsCorrectedByAReinit) {
+    for (const double headingErrorDegrees : {30.0, 90.0, 180.0}) {
+        ScenarioConfig scenario = Simulation::createDefaultScenario();
+        scenario.durationSeconds = 15;
+        scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3::Yaw(headingErrorDegrees * PI / 180), gtsam::Point3());
+
+        const SimulationResult result = runScenario(scenario);
+        printSummary("heading off by " + std::to_string(static_cast<int>(headingErrorDegrees)) + " deg", result, 9.0);
+
+        ASSERT_FALSE(result.records.back().isFaulted) << headingErrorDegrees;
+        ASSERT_GE(result.reinitEvents.size(), 1u) << headingErrorDegrees;
+        EXPECT_TRUE(result.reinitEvents[0].isHeadingCorrected) << headingErrorDegrees;
+        EXPECT_LT(result.calculateMaximumPositionErrorMeters(9.0), 0.08) << headingErrorDegrees;
+        EXPECT_LT(result.calculateMaximumHeadingErrorRadians(9.0), 2 * PI / 180) << headingErrorDegrees;
+    }
+}
+
+/**
+ * With only single-tag candidates, and 95% of them the tag's other, flipped solution (which repeats frame after frame, so flipped candidates
+ * agree with each other and outnumber the true ones), only the gyro heading tells them apart. The reinit after a wrong reset must use the
+ * true ones.
+ */
+TEST(ReinitScenarioTest, flippedSingleTagCandidatesAreRejectedByTheGyroHeading) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 14;
+    scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0, 1.0, 0));
+    scenario.areCandidatesSingleTag = true;
+    scenario.flippedSingleTagCandidateProbability = 0.95;
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("single-tag flips with a gyro heading", result, 9.0);
+
+    ASSERT_GE(result.reinitEvents.size(), 1u);
+    EXPECT_FALSE(result.reinitEvents[0].isHeadingCorrected);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(9.0), 0.08);
+}
+
+/**
+ * Without a gyro heading nothing tells a single tag's two solutions apart, and flipped solutions repeat and agree with each other, so single-tag
+ * candidates alone must not start the graph: it stays LOST rather than lock onto a flipped pose.
+ */
+TEST(ReinitScenarioTest, singleTagCandidatesAloneCannotStartAKidnappedRobot) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    scenario.resets.clear();
+    scenario.areCandidatesSingleTag = true;
+    scenario.flippedSingleTagCandidateProbability = 0.7;
+
+    const SimulationResult result = runScenario(scenario);
+
+    EXPECT_TRUE(result.reinitEvents.empty());
+    EXPECT_FALSE(result.records.back().hasPose);
+}
+
+TEST(ReinitScenarioTest, kidnappedStartStaysLostWithRewindAndReplayOff) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    scenario.resets.clear();
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.reinit.isRewindAndReplayEnabled = false;
+
+    const SimulationResult result = Simulation::run(scenario, config);
+
+    EXPECT_TRUE(result.reinitEvents.empty());
+    EXPECT_FALSE(result.records.back().hasPose);
+    EXPECT_EQ(Health::LOST, result.records.back().health);
+}
+
+/**
+ * A two-minute run that checks the graph does not grow and the accuracy holds. The ten-minute version below runs on request:
+ * --gtest_also_run_disabled_tests --gtest_filter=*LongSoak*
+ */
+TEST(SoakTest, graphSizeStaysBounded) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 120;
+    scenario.odometryScaleError = 0.02;
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("soak 2 min", result, 1.0);
+
+    size_t maximumFactorsEarly = 0, maximumFactorsLate = 0, maximumVariablesEarly = 0, maximumVariablesLate = 0;
+    for (const CycleResult &cycleResult : result.cycleResults) {
+        const bool isEarly = cycleResult.poseTimeSeconds > 10 && cycleResult.poseTimeSeconds < 40;
+        const bool isLate = cycleResult.poseTimeSeconds > 90;
+        if (isEarly) {
+            maximumFactorsEarly = std::max(maximumFactorsEarly, cycleResult.factorCount);
+            maximumVariablesEarly = std::max(maximumVariablesEarly, cycleResult.variableCount);
+        }
+        if (isLate) {
+            maximumFactorsLate = std::max(maximumFactorsLate, cycleResult.factorCount);
+            maximumVariablesLate = std::max(maximumVariablesLate, cycleResult.variableCount);
+        }
+    }
+    std::printf("[soak 2 min] factors early %zu late %zu, variables early %zu late %zu\n",
+                maximumFactorsEarly, maximumFactorsLate, maximumVariablesEarly, maximumVariablesLate);
+
+    EXPECT_LE(maximumVariablesLate, maximumVariablesEarly * 1.1);
+    EXPECT_LE(maximumFactorsLate, maximumFactorsEarly * 1.3);
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.03);
+}
+
+TEST(SoakTest, DISABLED_LongSoakTenMinutes) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 600;
+    scenario.odometryScaleError = 0.02;
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("soak 10 min", result, 1.0);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.03);
+    EXPECT_LT(result.cycleResults.back().variableCount, 200u);
+}

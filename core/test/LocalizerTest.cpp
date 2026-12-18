@@ -1,0 +1,617 @@
+#include "frcgtsamlocalizer/Localizer.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <vector>
+
+using namespace frcgtsamlocalizer;
+
+namespace {
+    constexpr double LOOP_PERIOD_SECONDS = 0.02;
+    constexpr int ODOMETRY_STEPS_PER_LOOP = 5;
+
+    LocalizerConfig createConfig() {
+        LocalizerConfig config;
+        config.tags[8].fieldToTag = gtsam::Pose3(gtsam::Rot3::Yaw(-3.14159265358979323846 / 2), gtsam::Point3(12.27, 3.43, 1.12));
+        CameraConfig camera;
+        camera.intrinsics << 910, 910, 640, 400, 0, 0, 0, 0, 0, 0, 0, 0;
+        config.cameras[0] = camera;
+        return config;
+    }
+
+    PoseStandardDeviations createStandardDeviations(double value) {
+        return {value, value, value, value, value, value};
+    }
+
+    /**
+     * @return a batch with one loop's odometry of the robot driving forward at the given speed
+     */
+    CycleBatch createDrivingBatch(int64_t cycleID, double metersPerSecond) {
+        CycleBatch batch;
+        batch.cycleID = cycleID;
+        const double stepSeconds = LOOP_PERIOD_SECONDS / ODOMETRY_STEPS_PER_LOOP;
+        for (int i = 0; i < ODOMETRY_STEPS_PER_LOOP; i++) {
+            OdometryStep step;
+            step.startTimeSeconds = (cycleID - 1) * LOOP_PERIOD_SECONDS + i * stepSeconds;
+            step.endTimeSeconds = step.startTimeSeconds + stepSeconds;
+            step.motion = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(metersPerSecond * stepSeconds, 0, 0));
+            step.standardDeviations = createStandardDeviations(1e-4);
+            batch.odometry.push_back(step);
+        }
+        return batch;
+    }
+
+    PoseReset createReset(double timeSeconds, const gtsam::Pose3 &pose) {
+        PoseReset reset;
+        reset.timeSeconds = timeSeconds;
+        reset.fieldToRobot = pose;
+        reset.standardDeviations = createStandardDeviations(0.01);
+        return reset;
+    }
+}
+
+TEST(LocalizerTest, invalidConfigFaultsInsteadOfThrowing) {
+    LocalizerConfig config = createConfig();
+    config.cameras[0].intrinsics[0] = 0;
+
+    Localizer localizer(config);
+    const CycleResult result = localizer.process(createDrivingBatch(1, 1));
+
+    EXPECT_TRUE(localizer.isFaulted());
+    EXPECT_TRUE(result.isFaulted);
+    EXPECT_FALSE(result.hasPose);
+    EXPECT_NE(std::string::npos, result.faultMessage.find("camera 0"));
+}
+
+TEST(LocalizerTest, estimationSwitchesFaultUntilStageTwo) {
+    LocalizerConfig config = createConfig();
+    config.cameras[0].mountMode = EstimationMode::ESTIMATE;
+
+    EXPECT_TRUE(Localizer(config).isFaulted());
+}
+
+TEST(LocalizerTest, poseFollowsOdometryAfterAReset) {
+    Localizer localizer(createConfig());
+    const gtsam::Pose3 startPose(gtsam::Rot3::Yaw(0.5), gtsam::Point3(2, 3, 0));
+    CycleBatch firstBatch = createDrivingBatch(1, 2);
+    firstBatch.resets.push_back(createReset(0, startPose));
+    localizer.process(firstBatch);
+
+    CycleResult result;
+    for (int64_t cycle = 2; cycle <= 50; cycle++)
+        result = localizer.process(createDrivingBatch(cycle, 2));
+
+    ASSERT_TRUE(result.hasPose);
+    EXPECT_NEAR(1.0, result.poseTimeSeconds, 1e-9);
+    const gtsam::Pose3 expectedPose = startPose * gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0, 0, 0));
+    EXPECT_NEAR(0, (result.fieldToRobot.translation() - expectedPose.translation()).norm(), 1e-3);
+    EXPECT_NEAR(0.5, result.fieldToRobot.rotation().yaw(), 1e-3);
+    EXPECT_NEAR(0, result.fieldToRobot.z(), 1e-3);
+}
+
+TEST(LocalizerTest, healthGoesFromOkToDegradedToLostWithoutFrames) {
+    Localizer localizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 0.5);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    EXPECT_EQ(Health::OK, localizer.process(firstBatch).health);
+
+    Health healthAtTwoSeconds = Health::OK, healthAtSixSeconds = Health::OK;
+    for (int64_t cycle = 2; cycle <= 300; cycle++) {
+        const Health health = localizer.process(createDrivingBatch(cycle, 0.5)).health;
+        if (cycle == 100)
+            healthAtTwoSeconds = health;
+        if (cycle == 300)
+            healthAtSixSeconds = health;
+    }
+
+    EXPECT_EQ(Health::DEGRADED, healthAtTwoSeconds);
+    EXPECT_EQ(Health::LOST, healthAtSixSeconds);
+}
+
+TEST(LocalizerTest, healthIsLostAndFramesAreRejectedBeforeAnyReset) {
+    Localizer localizer(createConfig());
+    CycleBatch batch = createDrivingBatch(1, 0);
+    TagFrame frame;
+    frame.cameraID = 0;
+    frame.captureTimeSeconds = 0.01;
+    frame.tags.push_back({8, {600, 380, 680, 380, 680, 300, 600, 300}});
+    batch.tagFrames.push_back(frame);
+
+    const CycleResult result = localizer.process(batch);
+
+    EXPECT_FALSE(result.hasPose);
+    EXPECT_EQ(Health::LOST, result.health);
+    ASSERT_EQ(1u, result.frameReports.size());
+    EXPECT_EQ(FrameDecision::REJECTED_NOT_INITIALIZED, result.frameReports[0].decision);
+}
+
+TEST(LocalizerTest, invalidInputsAreDroppedAndCounted) {
+    const double notANumber = std::numeric_limits<double>::quiet_NaN();
+    Localizer localizer(createConfig());
+    CycleBatch batch = createDrivingBatch(1, 1);
+    batch.resets.push_back(createReset(0, gtsam::Pose3()));
+
+    OdometryStep nanStep = batch.odometry.back();
+    nanStep.startTimeSeconds = nanStep.endTimeSeconds;
+    nanStep.endTimeSeconds += 0.004;
+    nanStep.motion = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(notANumber, 0, 0));
+    batch.odometry.push_back(nanStep);
+    OdometryStep hugeStep = nanStep;
+    hugeStep.motion = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(50, 0, 0));
+    batch.odometry.push_back(hugeStep);
+    OdometryStep backwardsStep = batch.odometry.front();
+    batch.odometry.push_back(backwardsStep);
+
+    PoseReset zeroDeviationReset = createReset(0, gtsam::Pose3());
+    zeroDeviationReset.standardDeviations.x = 0;
+    batch.resets.push_back(zeroDeviationReset);
+
+    TagFrame emptyFrame;
+    emptyFrame.captureTimeSeconds = 0.01;
+    batch.tagFrames.push_back(emptyFrame);
+    TagFrame nanFrame = emptyFrame;
+    nanFrame.tags.push_back({8, {notANumber, 0, 0, 0, 0, 0, 0, 0}});
+    batch.tagFrames.push_back(nanFrame);
+
+    PoseCandidate infiniteCandidate;
+    infiniteCandidate.timeSeconds = std::numeric_limits<double>::infinity();
+    infiniteCandidate.tagCount = 2;
+    batch.poseCandidates.push_back(infiniteCandidate);
+
+    const CycleResult result = localizer.process(batch);
+
+    EXPECT_FALSE(result.isFaulted);
+    EXPECT_TRUE(result.hasPose);
+    EXPECT_TRUE(result.fieldToRobot.translation().allFinite());
+    EXPECT_EQ(3, result.inputProblemCounts.odometry);
+    EXPECT_EQ(1, result.inputProblemCounts.resets);
+    EXPECT_EQ(2, result.inputProblemCounts.tagFrames);
+    EXPECT_EQ(1, result.inputProblemCounts.poseCandidates);
+}
+
+TEST(LocalizerTest, unknownCamerasAndTagsAreRejected) {
+    Localizer localizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 0);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    localizer.process(firstBatch);
+
+    CycleBatch batch = createDrivingBatch(2, 0);
+    TagFrame unknownCameraFrame;
+    unknownCameraFrame.cameraID = 7;
+    unknownCameraFrame.captureTimeSeconds = 0.025;
+    unknownCameraFrame.tags.push_back({8, {600, 380, 680, 380, 680, 300, 600, 300}});
+    TagFrame unknownTagFrame = unknownCameraFrame;
+    unknownTagFrame.cameraID = 0;
+    unknownTagFrame.tags[0].tagID = 99;
+    batch.tagFrames = {unknownCameraFrame, unknownTagFrame};
+
+    const CycleResult result = localizer.process(batch);
+
+    ASSERT_EQ(2u, result.frameReports.size());
+    EXPECT_EQ(FrameDecision::REJECTED_UNKNOWN_CAMERA, result.frameReports[0].decision);
+    EXPECT_EQ(FrameDecision::REJECTED_NO_KNOWN_TAGS, result.frameReports[1].decision);
+    EXPECT_EQ(1, result.inputProblemCounts.unknownTags);
+}
+
+/**
+ * A reset that says "I barely know where I am", next to very precise odometry, is a well posed problem. GTSAM's Cholesky used to call it an
+ * indeterminate system and fault the localizer, so the smoother uses QR.
+ */
+TEST(LocalizerTest, veryUncertainResetWithPreciseOdometryDoesNotFault) {
+    for (const double resetStandardDeviation : {1.0, 10.0, 1e3}) {
+        Localizer localizer(createConfig());
+        CycleBatch firstBatch = createDrivingBatch(1, 1);
+        PoseReset reset = createReset(0, gtsam::Pose3(gtsam::Rot3::Yaw(0.7), gtsam::Point3(3, 2, 0)));
+        reset.standardDeviations = createStandardDeviations(resetStandardDeviation);
+        firstBatch.resets.push_back(reset);
+        CycleResult result = localizer.process(firstBatch);
+        for (int64_t cycle = 2; cycle <= 50; cycle++)
+            result = localizer.process(createDrivingBatch(cycle, 1));
+
+        EXPECT_FALSE(result.isFaulted) << "reset standard deviation " << resetStandardDeviation << ": " << result.faultMessage;
+        EXPECT_TRUE(result.hasPose);
+    }
+}
+
+/**
+ * A jump of the odometry time that the following steps confirm cannot be joined to the history. It used to fault the localizer, or block it
+ * for seconds while it filled the jump with pose keys. Now the graph starts over without a pose, and a reset brings it back.
+ */
+TEST(LocalizerTest, odometryTimeJumpStartsOverWithoutAPose) {
+    for (const double jumpSeconds : {60.0, 20000.0, -3.0}) {
+        Localizer localizer(createConfig());
+        CycleBatch firstBatch = createDrivingBatch(1, 1);
+        firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+        localizer.process(firstBatch);
+        for (int64_t cycle = 2; cycle <= 250; cycle++)
+            localizer.process(createDrivingBatch(cycle, 1));
+
+        CycleBatch jumpedBatch = createDrivingBatch(251, 1);
+        for (OdometryStep &step : jumpedBatch.odometry) {
+            step.startTimeSeconds += jumpSeconds;
+            step.endTimeSeconds += jumpSeconds;
+        }
+        const CycleResult jumpResult = localizer.process(jumpedBatch);
+
+        EXPECT_FALSE(jumpResult.isFaulted) << "jump " << jumpSeconds << ": " << jumpResult.faultMessage;
+        EXPECT_FALSE(jumpResult.hasPose) << "jump " << jumpSeconds;
+        EXPECT_EQ(Health::LOST, jumpResult.health);
+        EXPECT_EQ(1, jumpResult.inputProblemCounts.odometryTimeJumps);
+
+        CycleBatch resetBatch = createDrivingBatch(252, 1);
+        for (OdometryStep &step : resetBatch.odometry) {
+            step.startTimeSeconds += jumpSeconds;
+            step.endTimeSeconds += jumpSeconds;
+        }
+        resetBatch.resets.push_back(createReset(resetBatch.odometry.front().startTimeSeconds, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(4, 4, 0))));
+        EXPECT_TRUE(localizer.process(resetBatch).hasPose) << "jump " << jumpSeconds;
+    }
+}
+
+/**
+ * A short gap between odometry steps means samples were lost, so the pose must become uncertain instead of staying confidently wrong.
+ */
+TEST(LocalizerTest, odometryGapMakesThePoseUncertain) {
+    Localizer localizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 1);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    localizer.process(firstBatch);
+    CycleResult beforeGap;
+    for (int64_t cycle = 2; cycle <= 50; cycle++)
+        beforeGap = localizer.process(createDrivingBatch(cycle, 1));
+
+    const CycleResult afterGap = localizer.process(createDrivingBatch(71, 1));
+
+    EXPECT_FALSE(afterGap.isFaulted);
+    EXPECT_EQ(1, afterGap.inputProblemCounts.odometryGaps);
+    EXPECT_LT(beforeGap.fieldXStandardDeviationMeters, 0.05);
+    EXPECT_GT(afterGap.fieldXStandardDeviationMeters, 1.0);
+}
+
+/**
+ * Health must keep counting when odometry stops, from the cycle time, instead of freezing at the last odometry time.
+ */
+TEST(LocalizerTest, healthBecomesLostWhenOdometryStops) {
+    Localizer localizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 0.5);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    firstBatch.cycleTimeSeconds = LOOP_PERIOD_SECONDS;
+    localizer.process(firstBatch);
+
+    CycleResult result;
+    for (int64_t cycle = 2; cycle <= 300; cycle++) {
+        CycleBatch emptyBatch;
+        emptyBatch.cycleID = cycle;
+        emptyBatch.cycleTimeSeconds = cycle * LOOP_PERIOD_SECONDS;
+        result = localizer.process(emptyBatch);
+    }
+
+    EXPECT_EQ(Health::LOST, result.health);
+    EXPECT_NEAR(6.0, result.secondsSinceLastAcceptedFrame, 1e-9);
+}
+
+/**
+ * Times before the robot clock started, resets older than the odometry history (also one given before any odometry), rotations that are
+ * not rotations, odometry steps that turn too far, and frames that list a tag twice are all dropped and counted.
+ */
+TEST(LocalizerTest, impossibleInputsAreDroppedAndCounted) {
+    Localizer localizer(createConfig());
+    CycleBatch startBatch;
+    startBatch.cycleID = 1;
+    startBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    localizer.process(startBatch);
+
+    CycleBatch batch = createDrivingBatch(1, 0);
+    for (OdometryStep &step : batch.odometry) {
+        step.startTimeSeconds += 100;
+        step.endTimeSeconds += 100;
+    }
+    OdometryStep negativeStep = batch.odometry.front();
+    negativeStep.startTimeSeconds = -0.004;
+    negativeStep.endTimeSeconds = 0;
+    batch.odometry.insert(batch.odometry.begin(), negativeStep);
+    OdometryStep spinningStep = batch.odometry.back();
+    spinningStep.startTimeSeconds = spinningStep.endTimeSeconds;
+    spinningStep.endTimeSeconds += 0.004;
+    spinningStep.motion = gtsam::Pose3(gtsam::Rot3::Yaw(2.0), gtsam::Point3());
+    batch.odometry.push_back(spinningStep);
+
+    PoseReset reflectedReset = createReset(100, gtsam::Pose3());
+    reflectedReset.fieldToRobot = gtsam::Pose3(gtsam::Rot3(5 * gtsam::Matrix3::Identity()), gtsam::Point3());
+    batch.resets.push_back(reflectedReset);
+    batch.resets.push_back(createReset(-1, gtsam::Pose3()));
+
+    TagFrame repeatedTagFrame;
+    repeatedTagFrame.captureTimeSeconds = 100.01;
+    repeatedTagFrame.tags = {{8, {600, 380, 680, 380, 680, 300, 600, 300}}, {8, {600, 380, 680, 380, 680, 300, 600, 300}}};
+    batch.tagFrames.push_back(repeatedTagFrame);
+
+    const CycleResult result = localizer.process(batch);
+
+    EXPECT_FALSE(result.isFaulted);
+    EXPECT_FALSE(result.hasPose) << "the reset from before any odometry is 100 s older than it, so it must not be applied";
+    EXPECT_EQ(2, result.inputProblemCounts.odometry);
+    EXPECT_EQ(3, result.inputProblemCounts.resets);
+    EXPECT_EQ(1, result.inputProblemCounts.tagFrames);
+}
+
+TEST(LocalizerTest, poseAtAnEarlierTimeFollowsOdometry) {
+    Localizer localizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 1);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    localizer.process(firstBatch);
+    for (int64_t cycle = 2; cycle <= 100; cycle++)
+        localizer.process(createDrivingBatch(cycle, 1));
+
+    const std::optional<gtsam::Pose3> poseAtOneAndAHalfSeconds = localizer.getPoseAt(1.5);
+
+    ASSERT_TRUE(poseAtOneAndAHalfSeconds.has_value());
+    EXPECT_NEAR(1.5, poseAtOneAndAHalfSeconds->x(), 1e-3);
+    EXPECT_FALSE(localizer.getPoseAt(10.0).has_value());
+}
+
+namespace {
+    PoseCandidate createCandidate(int cameraID, double timeSeconds, const gtsam::Pose3 &pose) {
+        PoseCandidate candidate;
+        candidate.cameraID = cameraID;
+        candidate.timeSeconds = timeSeconds;
+        candidate.fieldToRobot = pose;
+        candidate.tagCount = 2;
+        return candidate;
+    }
+
+    /**
+     * @return a localizer that was reset to the pose and then driven for the given number of cycles at the given speed, without frames
+     */
+    Localizer createDrivenLocalizer(const gtsam::Pose3 &startPose, double metersPerSecond, int64_t cycleCount) {
+        Localizer localizer(createConfig());
+        CycleBatch firstBatch = createDrivingBatch(1, metersPerSecond);
+        firstBatch.resets.push_back(createReset(0, startPose));
+        localizer.process(firstBatch);
+        for (int64_t cycle = 2; cycle <= cycleCount; cycle++)
+            localizer.process(createDrivingBatch(cycle, metersPerSecond));
+        return localizer;
+    }
+}
+
+/**
+ * One odometry sample stamped far from the rest is a bad sample, not a clock change, since the next step continues the old timeline. It must
+ * be dropped, and must not throw the pose away.
+ */
+TEST(LocalizerTest, loneOdometrySampleFarInTimeIsDropped) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(), 1, 50);
+
+    CycleBatch batch = createDrivingBatch(51, 1);
+    batch.odometry[2].startTimeSeconds += 60;
+    batch.odometry[2].endTimeSeconds += 60;
+    const CycleResult result = localizer.process(batch);
+
+    EXPECT_TRUE(result.hasPose);
+    EXPECT_EQ(0, result.inputProblemCounts.odometryTimeJumps);
+    EXPECT_EQ(1, result.inputProblemCounts.odometry);
+    EXPECT_NEAR(1.02, result.fieldToRobot.x(), 0.01);
+}
+
+/**
+ * A step longer than the limit is dropped, and the gap it leaves is bridged with large uncertainty, so the pose is kept.
+ */
+TEST(LocalizerTest, overlongOdometryStepBecomesABridgedGap) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(), 1, 50);
+
+    CycleBatch batch;
+    batch.cycleID = 51;
+    OdometryStep longStep = createDrivingBatch(51, 1).odometry.front();
+    longStep.endTimeSeconds = longStep.startTimeSeconds + 0.6;
+    longStep.motion = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(0.6, 0, 0));
+    batch.odometry.push_back(longStep);
+    for (OdometryStep step : createDrivingBatch(51, 1).odometry) {
+        step.startTimeSeconds += 0.6;
+        step.endTimeSeconds += 0.6;
+        batch.odometry.push_back(step);
+    }
+    const CycleResult result = localizer.process(batch);
+
+    EXPECT_TRUE(result.hasPose);
+    EXPECT_EQ(0, result.inputProblemCounts.odometryTimeJumps);
+    EXPECT_EQ(1, result.inputProblemCounts.odometryGaps);
+    EXPECT_GT(result.fieldXStandardDeviationMeters, 1.0);
+}
+
+/**
+ * One absurd cycle time must not hold the health at LOST for good.
+ */
+TEST(LocalizerTest, oneBadCycleTimeIsIgnored) {
+    Localizer localizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 0);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    firstBatch.cycleTimeSeconds = LOOP_PERIOD_SECONDS;
+    localizer.process(firstBatch);
+
+    CycleResult result;
+    for (int64_t cycle = 2; cycle <= 20; cycle++) {
+        CycleBatch batch = createDrivingBatch(cycle, 0);
+        batch.cycleTimeSeconds = cycle == 10 ? 1e9 : cycle * LOOP_PERIOD_SECONDS;
+        result = localizer.process(batch);
+    }
+
+    EXPECT_EQ(Health::OK, result.health);
+    EXPECT_NEAR(0.4, result.secondsSinceLastAcceptedFrame, 1e-9);
+}
+
+/**
+ * A reset is placed at its own time, so it must be dropped when it is older than the odometry history (here 3.3 s old, with 3 s kept),
+ * instead of being applied at the history's start, and applied exactly when the history covers it.
+ */
+TEST(LocalizerTest, resetIsAppliedAtItsOwnTimeOrDropped) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(), 1, 250);
+
+    CycleBatch tooOldBatch = createDrivingBatch(251, 1);
+    tooOldBatch.resets.push_back(createReset(5.02 - 3.3, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(10, 2, 0))));
+    const CycleResult tooOldResult = localizer.process(tooOldBatch);
+
+    CycleBatch coveredBatch = createDrivingBatch(252, 1);
+    coveredBatch.resets.push_back(createReset(5.04 - 2.5, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(10, 2, 0))));
+    const CycleResult coveredResult = localizer.process(coveredBatch);
+
+    EXPECT_EQ(1, tooOldResult.inputProblemCounts.resets);
+    EXPECT_NEAR(5.02, tooOldResult.fieldToRobot.x(), 0.01);
+    EXPECT_NEAR(12.5, coveredResult.fieldToRobot.x(), 0.01);
+}
+
+/**
+ * Vision's heading has a few degrees of error, so candidates that agree with the graph's position, with a 3 degree heading bias, must not
+ * override the gyro heading, even when the localizer is LOST.
+ */
+TEST(LocalizerTest, smallHeadingDisagreementKeepsTheGyroHeading) {
+    const gtsam::Pose3 pose(gtsam::Rot3::Yaw(0.7), gtsam::Point3(3, 2, 0));
+    const gtsam::Pose3 biasedPose(gtsam::Rot3::Yaw(0.7 + 3 * 3.14159265358979323846 / 180), gtsam::Point3(3.02, 2, 0));
+    Localizer localizer = createDrivenLocalizer(pose, 0, 300);
+
+    CycleResult result;
+    std::vector<ReinitEvent> reinitEvents;
+    for (int64_t cycle = 301; cycle <= 340; cycle++) {
+        CycleBatch batch = createDrivingBatch(cycle, 0);
+        const double timeSeconds = cycle * LOOP_PERIOD_SECONDS;
+        batch.poseCandidates = {createCandidate(0, timeSeconds, biasedPose), createCandidate(1, timeSeconds, biasedPose)};
+        result = localizer.process(batch);
+        reinitEvents.insert(reinitEvents.end(), result.reinitEvents.begin(), result.reinitEvents.end());
+    }
+
+    for (const ReinitEvent &event : reinitEvents)
+        EXPECT_FALSE(event.isHeadingCorrected);
+    EXPECT_NEAR(0.7, result.fieldToRobot.rotation().yaw(), 1e-3);
+}
+
+/**
+ * A reinit replaces the graph, so the new one must have a pose on the same cycle, also when the next pose key after the newest candidate
+ * (6.52 s) is later than the newest odometry (6.512 s).
+ */
+TEST(LocalizerTest, reinitHasAPoseOnItsOwnCycle) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+
+    CycleBatch batch = createDrivingBatch(326, 0);
+    batch.odometry.resize(3);
+    const gtsam::Pose3 candidatePose(gtsam::Rot3(), gtsam::Point3(4, 2, 0));
+    batch.poseCandidates = {createCandidate(0, 6.495, candidatePose), createCandidate(1, 6.500, candidatePose),
+                            createCandidate(0, 6.505, candidatePose)};
+    batch.shouldReinit = true;
+    const CycleResult result = localizer.process(batch);
+
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    EXPECT_TRUE(result.hasPose);
+    EXPECT_NEAR(4, result.fieldToRobot.x(), 0.01);
+}
+
+/**
+ * When the odometry clock steps back a little, the overlapping steps are dropped, and their motion is lost. The pose must then admit that,
+ * instead of staying confidently short of where the robot is.
+ */
+TEST(LocalizerTest, odometryLostToAClockStepBackMakesThePoseUncertain) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(), 1, 50);
+
+    CycleResult result;
+    for (int64_t cycle = 51; cycle <= 80; cycle++) {
+        CycleBatch batch = createDrivingBatch(cycle, 1);
+        for (OdometryStep &step : batch.odometry) {
+            step.startTimeSeconds -= 0.3;
+            step.endTimeSeconds -= 0.3;
+        }
+        result = localizer.process(batch);
+    }
+
+    EXPECT_EQ(75, result.inputProblemCounts.odometry);
+    EXPECT_GT(result.fieldXStandardDeviationMeters, 1.0);
+}
+
+/**
+ * A reset stamped "now" is usually a few milliseconds ahead of the newest odometry sample. It must wait for the odometry to reach it, on the
+ * first batch and with a running graph, instead of faulting the localizer.
+ */
+TEST(LocalizerTest, resetAheadOfTheOdometryWaitsForIt) {
+    Localizer firstBatchLocalizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 0);
+    firstBatch.resets.push_back(createReset(0.023, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(6, 3, 0))));
+    const CycleResult firstResult = firstBatchLocalizer.process(firstBatch);
+    const CycleResult secondResult = firstBatchLocalizer.process(createDrivingBatch(2, 0));
+
+    EXPECT_FALSE(firstResult.isFaulted) << firstResult.faultMessage;
+    EXPECT_FALSE(firstResult.hasPose);
+    EXPECT_TRUE(secondResult.hasPose);
+    EXPECT_NEAR(6, secondResult.fieldToRobot.x(), 1e-3);
+
+    Localizer runningLocalizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 50);
+    CycleBatch batch = createDrivingBatch(51, 0);
+    batch.resets.push_back(createReset(1.023, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(6, 3, 0))));
+    const CycleResult runningResult = runningLocalizer.process(batch);
+    const CycleResult nextResult = runningLocalizer.process(createDrivingBatch(52, 0));
+
+    EXPECT_FALSE(runningResult.isFaulted) << runningResult.faultMessage;
+    EXPECT_NEAR(6, nextResult.fieldToRobot.x(), 1e-3);
+}
+
+/**
+ * A reset that arrives with the first step on a new clock, before the next step confirms that the clock changed, belongs to the new clock.
+ * It must wait for the confirmation and then be placed, instead of being judged against the old clock and lost.
+ */
+TEST(LocalizerTest, resetDuringAClockChangeIsPlacedOnTheNewClock) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(), 0, 50);
+    const OdometryStep step = createDrivingBatch(51, 0).odometry.front();
+
+    CycleBatch jumpBatch;
+    jumpBatch.cycleID = 51;
+    OdometryStep jumpStep = step;
+    jumpStep.startTimeSeconds += 50;
+    jumpStep.endTimeSeconds += 50;
+    jumpBatch.odometry.push_back(jumpStep);
+    jumpBatch.resets.push_back(createReset(jumpStep.startTimeSeconds, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(9, 5, 0))));
+    localizer.process(jumpBatch);
+
+    CycleBatch confirmingBatch;
+    confirmingBatch.cycleID = 52;
+    OdometryStep confirmingStep = jumpStep;
+    confirmingStep.startTimeSeconds = jumpStep.endTimeSeconds;
+    confirmingStep.endTimeSeconds = jumpStep.endTimeSeconds + 0.004;
+    confirmingBatch.odometry.push_back(confirmingStep);
+    const CycleResult result = localizer.process(confirmingBatch);
+
+    EXPECT_EQ(1, result.inputProblemCounts.odometryTimeJumps);
+    EXPECT_EQ(0, result.inputProblemCounts.resets);
+    ASSERT_TRUE(result.hasPose);
+    EXPECT_NEAR(9, result.fieldToRobot.x(), 1e-3);
+}
+
+/**
+ * A user reset older than a reinit's candidates is older evidence. It must not undo the reinit when the buffered batches are replayed.
+ */
+TEST(LocalizerTest, reinitIsNotUndoneByAnOlderResetInTheBuffer) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+
+    CycleBatch batch = createDrivingBatch(326, 0);
+    const gtsam::Pose3 candidatePose(gtsam::Rot3(), gtsam::Point3(4, 2, 0));
+    batch.poseCandidates = {createCandidate(0, 6.46, candidatePose), createCandidate(1, 6.47, candidatePose),
+                            createCandidate(0, 6.47, candidatePose)};
+    batch.shouldReinit = true;
+    batch.resets.push_back(createReset(6.02, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(9, 5, 0))));
+    const CycleResult result = localizer.process(batch);
+
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    EXPECT_NEAR(4, result.fieldToRobot.x(), 0.01);
+    EXPECT_NEAR(2, result.fieldToRobot.y(), 0.01);
+}
+
+TEST(LocalizerTest, newestResetWinsBeforeAnyOdometry) {
+    Localizer localizer(createConfig());
+    CycleBatch resetBatch;
+    resetBatch.cycleID = 1;
+    resetBatch.resets.push_back(createReset(0.01, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(9, 5, 0))));
+    resetBatch.resets.push_back(createReset(0.005, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 2, 0))));
+    localizer.process(resetBatch);
+
+    const CycleResult result = localizer.process(createDrivingBatch(1, 0));
+
+    ASSERT_TRUE(result.hasPose);
+    EXPECT_NEAR(9, result.fieldToRobot.x(), 1e-3);
+}

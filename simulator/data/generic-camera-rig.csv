@@ -1,0 +1,7 @@
+# Four generic cameras, one near each corner of the robot, facing outwards and tilted 20 degrees up, with mild lens distortion.
+# The back two are mounted upside down (roll 180 degrees), as some robots do. These are not any team's real mounts.
+# cameraID,x,y,z,rollDegrees,pitchDegrees,yawDegrees,widthPixels,heightPixels,fx,fy,cx,cy,k1,k2,p1,p2,k3,k4,k5,k6,framesPerSecond,firstCaptureTimeSeconds,meanLatencySeconds,latencyJitterSeconds,pixelNoiseStandardDeviation
+0,0.30,0.25,0.35,0,-20,30,1280,800,910,910,640,400,0.05,-0.08,0.0005,-0.0003,0.01,0,0,0,30,0,0.035,0.01,0.5
+1,0.30,-0.25,0.35,0,-20,-30,1280,800,910,910,640,400,0.05,-0.08,0.0005,-0.0003,0.01,0,0,0,30,0.008,0.035,0.01,0.5
+2,-0.30,0.25,0.35,180,-20,150,1280,800,910,910,640,400,0.05,-0.08,0.0005,-0.0003,0.01,0,0,0,30,0.017,0.035,0.01,0.5
+3,-0.30,-0.25,0.35,180,-20,-150,1280,800,910,910,640,400,0.05,-0.08,0.0005,-0.0003,0.01,0,0,0,30,0.025,0.035,0.01,0.5

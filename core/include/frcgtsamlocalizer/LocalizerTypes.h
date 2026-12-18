@@ -1,0 +1,180 @@
+#pragma once
+
+#include <gtsam/geometry/Pose3.h>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace frcgtsamlocalizer {
+    /**
+     * Standard deviations of a pose, in the robot's own frame: meters for x, y and z, and radians for roll, pitch and yaw.
+     */
+    struct PoseStandardDeviations {
+        double x = 0;
+        double y = 0;
+        double z = 0;
+        double roll = 0;
+        double pitch = 0;
+        double yaw = 0;
+    };
+
+    /**
+     * One odometry step: how the robot moved, in its own frame, between two times. All times are seconds on the robot clock.
+     */
+    struct OdometryStep {
+        double startTimeSeconds = 0;
+        double endTimeSeconds = 0;
+        gtsam::Pose3 motion;
+        PoseStandardDeviations standardDeviations;
+    };
+
+    /**
+     * One detected tag: its ID and its 4 corners {x0, y0, x1, y1, x2, y2, x3, y3}, in distorted pixels, exactly as PhotonVision reports them.
+     * The corners go counter-clockwise around the tag, starting at its bottom left corner.
+     */
+    struct TagObservation {
+        int tagID = 0;
+        std::array<double, 8> cornersPixels{};
+    };
+
+    struct TagFrame {
+        int cameraID = 0;
+        double captureTimeSeconds = 0;
+        std::vector<TagObservation> tags;
+        /** A different robot-to-camera pose for this frame only, for a camera that moves. */
+        std::optional<gtsam::Pose3> robotToCamera;
+    };
+
+    /**
+     * Sets the robot's pose at a time, for example at the start of autonomous.
+     */
+    struct PoseReset {
+        double timeSeconds = 0;
+        gtsam::Pose3 fieldToRobot;
+        PoseStandardDeviations standardDeviations;
+    };
+
+    /**
+     * A robot pose from a solve that does not use the localizer, such as PhotonVision's multi-tag result. Used only for reinitialization.
+     */
+    struct PoseCandidate {
+        int cameraID = 0;
+        double timeSeconds = 0;
+        gtsam::Pose3 fieldToRobot;
+        double ambiguity = 0;
+        int tagCount = 0;
+    };
+
+    /**
+     * Everything that arrived during one robot loop cycle. The localizer processes one batch per cycle, in order.
+     */
+    struct CycleBatch {
+        int64_t cycleID = 0;
+        /**
+         * The robot clock when the batch was closed, in seconds. Health and the buffers use it, so they keep advancing when odometry stops.
+         * Zero means unknown, and then only the odometry time is used. A cycle time more than the LOST time plus a second past the newest
+         * odometry is ignored, so one bad value cannot hold the health at LOST.
+         */
+        double cycleTimeSeconds = 0;
+        std::vector<OdometryStep> odometry;
+        std::vector<PoseReset> resets;
+        std::vector<TagFrame> tagFrames;
+        std::vector<PoseCandidate> poseCandidates;
+        bool shouldReinit = false;
+    };
+
+    enum class Health {
+        OK,
+        DEGRADED,
+        LOST
+    };
+
+    enum class FrameDecision {
+        ACCEPTED,
+        REJECTED_CHI_SQUARE,
+        REJECTED_TOO_OLD,
+        REJECTED_TOO_NEW,
+        REJECTED_NOT_INITIALIZED,
+        REJECTED_UNKNOWN_CAMERA,
+        REJECTED_NO_KNOWN_TAGS,
+        /** A corner is behind the camera, or outside the part of the view the lens model describes. */
+        REJECTED_OUT_OF_VIEW,
+        REJECTED_INVALID
+    };
+
+    struct FrameReport {
+        int cameraID = 0;
+        double captureTimeSeconds = 0;
+        FrameDecision decision = FrameDecision::REJECTED_INVALID;
+        double chiSquare = 0;
+        double chiSquareThreshold = 0;
+        double rmsPixelError = 0;
+        std::vector<int> tagIDs;
+    };
+
+    struct ReinitEvent {
+        double timeSeconds = 0;
+        bool wasRequested = false;
+        bool hadPreviousPose = false;
+        gtsam::Pose3 previousPose;
+        gtsam::Pose3 newPose;
+        double distanceMeters = 0;
+        int agreeingCandidates = 0;
+        int agreeingCameras = 0;
+        /** Whether the reinit changed the heading too, because the candidates disagreed with the graph's (gyro) heading persistently. */
+        bool isHeadingCorrected = false;
+    };
+
+    /**
+     * Counts of input problems since the localizer was created.
+     */
+    struct InputProblemCounts {
+        /** Inputs dropped as invalid. */
+        int odometry = 0;
+        int resets = 0;
+        int tagFrames = 0;
+        int poseCandidates = 0;
+        int unknownTags = 0;
+        /** Gaps between odometry steps, bridged by a step that says the robot may have moved anywhere it could reach in the gap. */
+        int odometryGaps = 0;
+        /** Jumps of the odometry time too large to bridge. Each one starts the graph over, without a pose, until a reset or a reinit. */
+        int odometryTimeJumps = 0;
+    };
+
+    struct CycleResult {
+        int64_t cycleID = 0;
+
+        bool hasPose = false;
+        double poseTimeSeconds = 0;
+        gtsam::Pose3 fieldToRobot;
+        /**
+         * The covariance of the pose, in GTSAM's order {roll, pitch, yaw rotation, x, y, z translation}, in the robot's own frame.
+         */
+        bool hasCovariance = false;
+        gtsam::Matrix6 covariance = gtsam::Matrix6::Zero();
+        double covarianceAgeSeconds = 0;
+        /** The position's standard deviations along the field's x and y axes, and the heading's standard deviation. */
+        double fieldXStandardDeviationMeters = 0;
+        double fieldYStandardDeviationMeters = 0;
+        double headingStandardDeviationRadians = 0;
+
+        Health health = Health::LOST;
+        /**
+         * Seconds since the last accepted tag frame, or since the last reset or reinit if no frame was accepted after it. A reset is a pose
+         * the robot code trusts, such as the start of autonomous, so it counts as a fresh fix for the health.
+         */
+        double secondsSinceLastAcceptedFrame = 0;
+
+        bool isFaulted = false;
+        std::string faultMessage;
+
+        std::vector<FrameReport> frameReports;
+        std::vector<ReinitEvent> reinitEvents;
+        InputProblemCounts inputProblemCounts;
+        size_t variableCount = 0;
+        size_t factorCount = 0;
+    };
+}
