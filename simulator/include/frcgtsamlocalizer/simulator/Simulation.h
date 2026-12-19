@@ -69,6 +69,11 @@ namespace frcgtsamlocalizer::simulator {
         double flippedSingleTagCandidateProbability = 0;
         /** Extra candidates that are wrong, at these times, to check that one bad candidate does not trigger a reinit. */
         std::vector<std::pair<double, gtsam::Pose3>> wrongCandidates;
+        /**
+         * An error in every generated candidate, in the robot's frame, as from a solve that uses a wrong layout: the candidates then agree with
+         * each other but not with their own frames' corners.
+         */
+        gtsam::Pose3 candidateError;
     };
 
     struct CycleRecord {

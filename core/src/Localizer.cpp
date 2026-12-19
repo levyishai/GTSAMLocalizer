@@ -72,12 +72,24 @@ namespace frcgtsamlocalizer {
                     startOver();
                 addToRewindBuffer(validBatch);
                 core->process(validBatch, result.frameReports);
+                for (const FrameReport &report : result.frameReports) {
+                    if (report.decision == FrameDecision::ACCEPTED)
+                        acceptedFramesSinceReinit++;
+                    else
+                        rejectedFramesSinceReinit++;
+                }
 
-                reinitManager->addCandidates(validBatch.poseCandidates);
+                reinitManager->addCandidates(validBatch.poseCandidates, validBatch.tagFrames);
                 const std::optional<ReinitManager::Decision> decision = reinitManager->evaluate(*core, validBatch.shouldReinit);
                 if (decision.has_value()) {
                     rewindAndReplay(decision.value());
-                    result.reinitEvents.push_back(decision->event);
+                    ReinitEvent event = decision->event;
+                    event.acceptedFramesSincePreviousReinit = acceptedFramesSinceReinit;
+                    event.rejectedFramesSincePreviousReinit = rejectedFramesSinceReinit;
+                    acceptedFramesSinceReinit = 0;
+                    rejectedFramesSinceReinit = 0;
+                    reinitCount++;
+                    result.reinitEvents.push_back(event);
                 }
 
                 core->fillResult(result);
@@ -89,6 +101,7 @@ namespace frcgtsamlocalizer {
         }
 
         result.inputProblemCounts = inputProblemCounts;
+        result.reinitCount = reinitCount;
         if (isLocalizerFaulted) {
             result.isFaulted = true;
             result.faultMessage = faultMessage;

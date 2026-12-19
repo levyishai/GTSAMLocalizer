@@ -63,6 +63,25 @@ namespace frcgtsamlocalizer {
 
         const OdometryChain &getOdometryChain() const;
 
+        /**
+         * @return the covariance of the newest pose, as in {@link fillResult}, or nothing before the graph starts
+         */
+        std::optional<gtsam::Matrix6> getLatestPoseCovariance() const;
+
+        /**
+         * Projects a frame's known tags from a robot pose, with the current tag poses and camera, and compares them with the detected corners.
+         *
+         * @param frame        the frame
+         * @param fieldToRobot the robot's pose at the frame's capture time
+         * @return the RMS pixel error, or nothing if the camera is unknown, no tag is known, or a corner cannot be projected
+         */
+        std::optional<double> calculateReprojectionErrorPixels(const TagFrame &frame, const gtsam::Pose3 &fieldToRobot) const;
+
+        /**
+         * @return the mean distance from the camera, at the robot pose, to the frame's known tags, or nothing if the camera or every tag is unknown
+         */
+        std::optional<double> calculateMeanTagDistanceMeters(const TagFrame &frame, const gtsam::Pose3 &fieldToRobot) const;
+
     private:
         void tryInitializeFromPendingReset();
 

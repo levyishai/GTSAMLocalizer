@@ -287,6 +287,14 @@ TEST(ReinitScenarioTest, wrongConfidentResetIsFixedByARequestedReinit) {
     ASSERT_GE(result.reinitEvents.size(), 1u);
     EXPECT_TRUE(result.reinitEvents[0].wasRequested);
     EXPECT_LT(result.calculateMaximumPositionErrorMeters(3.0), 0.08);
+
+    // The event carries its evidence: a 2.2 m jump from a confident pose is many standard deviations, and the frames before it were
+    // rejected, since they disagreed with the wrong pose.
+    const ReinitEvent &event = result.reinitEvents[0];
+    EXPECT_EQ(event.agreeingCandidates, static_cast<int>(event.candidates.size()));
+    EXPECT_GT(event.distanceStandardDeviations, 10);
+    EXPECT_GT(event.rejectedFramesSincePreviousReinit, 0);
+    EXPECT_EQ(static_cast<int>(result.reinitEvents.size()), result.cycleResults.back().reinitCount);
 }
 
 TEST(ReinitScenarioTest, wrongConfidentResetIsFixedOnceLost) {
@@ -409,6 +417,41 @@ TEST(ReinitScenarioTest, singleTagCandidatesAloneCannotStartAKidnappedRobot) {
 
     EXPECT_TRUE(result.reinitEvents.empty());
     EXPECT_FALSE(result.records.back().hasPose);
+}
+
+/**
+ * Candidates from a solve with a consistent error agree with each other, so they would start a kidnapped robot with a wrong heading. Checked
+ * against their own frames' corners, they are not trusted, and the robot stays LOST instead. (A heading error is used because the corners
+ * always show it. A heading error combined with a sideways shift can cancel in the image for tags at one distance, and then no corner check
+ * can see it.)
+ */
+TEST(ReinitScenarioTest, candidatesThatDisagreeWithTheirOwnCornersAreNotTrusted) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    scenario.resets.clear();
+    scenario.candidateError = gtsam::Pose3(gtsam::Rot3::Yaw(8 * PI / 180), gtsam::Point3());
+    LocalizerConfig uncheckedConfig = Simulation::createLocalizerConfig(scenario);
+    uncheckedConfig.reinit.maximumCandidateReprojectionErrorPixels = INFINITY;
+
+    const SimulationResult checkedResult = runScenario(scenario);
+    const SimulationResult uncheckedResult = Simulation::run(scenario, uncheckedConfig);
+
+    // The premise: without the check, the wrong candidates start the graph.
+    ASSERT_GE(uncheckedResult.reinitEvents.size(), 1u);
+    EXPECT_TRUE(checkedResult.reinitEvents.empty());
+    EXPECT_FALSE(checkedResult.records.back().hasPose);
+}
+
+TEST(ReinitScenarioTest, candidatesFarFromTheirTagsAreNotTrusted) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    scenario.resets.clear();
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.reinit.maximumCandidateTagDistanceMeters = 0.5;
+
+    const SimulationResult result = Simulation::run(scenario, config);
+
+    EXPECT_TRUE(result.reinitEvents.empty());
 }
 
 TEST(ReinitScenarioTest, kidnappedStartStaysLostWithRewindAndReplayOff) {

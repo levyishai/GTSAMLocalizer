@@ -119,6 +119,17 @@ namespace frcgtsamlocalizer {
              */
             double singleTagHeadingToleranceRadians = 10 * 3.14159265358979323846 / 180;
             /**
+             * When a candidate's own frame is in the same batch (the same camera and capture time), the candidate is only trusted if its
+             * camera was at most this far from the frame's tags, on average: far tags give poor poses.
+             */
+            double maximumCandidateTagDistanceMeters = 5.0;
+            /**
+             * ...and if the frame's corners, projected from the candidate's pose on the floor, land at most this far from where the camera
+             * saw them (RMS, in pixels). It only catches gross errors: a candidate a few centimeters off, seen from a meter away, is already
+             * 20 to 30 pixels off, while a flipped or badly solved one is off by a hundred or more.
+             */
+            double maximumCandidateReprojectionErrorPixels = 50;
+            /**
              * A reinit keeps the graph's (gyro) heading, unless the agreeing candidates disagree with it by more than this angle, far beyond
              * vision's heading error, and were captured over at least this long, so the disagreement is persistent. Then the reinit takes the
              * candidates' heading. The angle is above the single-tag tolerance, so only multi-tag candidates can correct the heading.

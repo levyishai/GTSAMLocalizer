@@ -93,14 +93,12 @@ namespace frcgtsamlocalizer {
         const double keyTimeSeconds = getKeyTimeSeconds(lastKeyIndex);
         const double latestTimeSeconds = odometryChain.getLatestTimeSeconds();
         const gtsam::Pose3 motionSinceKey = odometryChain.getMotion(keyTimeSeconds, latestTimeSeconds);
-        const gtsam::Matrix6 adjoint = motionSinceKey.inverse().AdjointMap();
-        const gtsam::Matrix6 &keyPoseCovariance = hasKeyCovariance ? keyCovariance : initialCovariance;
 
         result.hasPose = true;
         result.poseTimeSeconds = latestTimeSeconds;
         result.fieldToRobot = lastKeyEstimate * motionSinceKey;
         result.hasCovariance = true;
-        result.covariance = adjoint * keyPoseCovariance * adjoint.transpose() + odometryChain.getMotionCovariance(keyTimeSeconds, latestTimeSeconds);
+        result.covariance = getLatestPoseCovariance().value();
         result.covarianceAgeSeconds = hasKeyCovariance ? latestTimeSeconds - keyCovarianceTimeSeconds : latestTimeSeconds - getKeyTimeSeconds(firstKeyIndex);
 
         const gtsam::Matrix3 rotation = result.fieldToRobot.rotation().matrix();
@@ -150,6 +148,67 @@ namespace frcgtsamlocalizer {
 
     const OdometryChain &LocalizerCore::getOdometryChain() const {
         return odometryChain;
+    }
+
+    std::optional<gtsam::Matrix6> LocalizerCore::getLatestPoseCovariance() const {
+        if (!isCoreInitialized)
+            return std::nullopt;
+
+        const double keyTimeSeconds = getKeyTimeSeconds(lastKeyIndex);
+        const double latestTimeSeconds = odometryChain.getLatestTimeSeconds();
+        const gtsam::Matrix6 adjoint = odometryChain.getMotion(keyTimeSeconds, latestTimeSeconds).inverse().AdjointMap();
+        const gtsam::Matrix6 &keyPoseCovariance = hasKeyCovariance ? keyCovariance : initialCovariance;
+        return gtsam::Matrix6(adjoint * keyPoseCovariance * adjoint.transpose() + odometryChain.getMotionCovariance(keyTimeSeconds, latestTimeSeconds));
+    }
+
+    std::optional<double> LocalizerCore::calculateReprojectionErrorPixels(const TagFrame &frame, const gtsam::Pose3 &fieldToRobot) const {
+        const auto cameraEntry = config.cameras.find(frame.cameraID);
+        if (cameraEntry == config.cameras.end())
+            return std::nullopt;
+        const CameraConfig &camera = cameraEntry->second;
+        const gtsam::Pose3 robotToCamera = frame.robotToCamera.value_or(camera.robotToCamera);
+
+        ReprojectionFactor::Measurement measurement;
+        measurement.maximumNormalizedRadius = cameraMaximumNormalizedRadii.at(frame.cameraID);
+        double squaredErrorSum = 0;
+        int pixelValueCount = 0;
+        for (const TagObservation &tag : frame.tags) {
+            const auto cornersEntry = tagCornersInTagFrame.find(tag.tagID);
+            if (cornersEntry == tagCornersInTagFrame.end())
+                continue;
+            for (int corner = 0; corner < 4; corner++) {
+                measurement.cornerInTagFrame = cornersEntry->second[corner];
+                const std::optional<Eigen::Vector2d> predictedPixel = ReprojectionFactor::predictPixel(
+                        fieldToRobot, measurement, config.tags.at(tag.tagID).fieldToTag, robotToCamera, camera.intrinsics, 0);
+                if (!predictedPixel.has_value())
+                    return std::nullopt;
+                squaredErrorSum += (predictedPixel.value() - Eigen::Vector2d(tag.cornersPixels[corner * 2], tag.cornersPixels[corner * 2 + 1])).squaredNorm();
+                pixelValueCount += 2;
+            }
+        }
+        if (pixelValueCount == 0)
+            return std::nullopt;
+        return std::sqrt(squaredErrorSum / pixelValueCount);
+    }
+
+    std::optional<double> LocalizerCore::calculateMeanTagDistanceMeters(const TagFrame &frame, const gtsam::Pose3 &fieldToRobot) const {
+        const auto cameraEntry = config.cameras.find(frame.cameraID);
+        if (cameraEntry == config.cameras.end())
+            return std::nullopt;
+        const gtsam::Point3 cameraPosition = (fieldToRobot * frame.robotToCamera.value_or(cameraEntry->second.robotToCamera)).translation();
+
+        double distanceSumMeters = 0;
+        int tagCount = 0;
+        for (const TagObservation &tag : frame.tags) {
+            const auto tagEntry = config.tags.find(tag.tagID);
+            if (tagEntry == config.tags.end())
+                continue;
+            distanceSumMeters += (tagEntry->second.fieldToTag.translation() - cameraPosition).norm();
+            tagCount++;
+        }
+        if (tagCount == 0)
+            return std::nullopt;
+        return distanceSumMeters / tagCount;
     }
 
     void LocalizerCore::tryInitializeFromPendingReset() {

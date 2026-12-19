@@ -103,6 +103,10 @@ namespace frcgtsamlocalizer {
         std::optional<OdometryStep> timeJumpStep;
         /** How long the steps dropped for overlapping earlier odometry lasted, since the last accepted step. Their motion is unknown. */
         double droppedOverlapSeconds = 0;
+        /** Evidence for the next reinit event. */
+        int acceptedFramesSinceReinit = 0;
+        int rejectedFramesSinceReinit = 0;
+        int reinitCount = 0;
         bool isLocalizerFaulted = false;
         std::string faultMessage;
     };

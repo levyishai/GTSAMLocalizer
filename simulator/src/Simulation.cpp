@@ -119,7 +119,8 @@ namespace frcgtsamlocalizer::simulator {
                 candidate.timeSeconds = captureTimeSeconds;
                 candidate.tagCount = scenario.areCandidatesSingleTag ? 1 : static_cast<int>(frame.tags.size());
                 candidate.ambiguity = candidate.tagCount >= 2 ? 0 : random.uniform(0, 0.3);
-                candidate.fieldToRobot = addPlanarNoise(truePose, scenario.candidatePositionNoiseMeters, scenario.candidateHeadingNoiseRadians, random);
+                candidate.fieldToRobot = addPlanarNoise(truePose, scenario.candidatePositionNoiseMeters, scenario.candidateHeadingNoiseRadians, random) *
+                                         scenario.candidateError;
                 if (candidate.tagCount == 1 && random.chance(scenario.flippedSingleTagCandidateProbability)) {
                     // The other solution of a single tag: a wrong heading, and a position thrown off with it, the same for every flipped
                     // candidate of this camera.

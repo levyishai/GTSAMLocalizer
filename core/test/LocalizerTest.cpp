@@ -1,4 +1,5 @@
 #include "frcgtsamlocalizer/Localizer.h"
+#include "frcgtsamlocalizer/ReprojectionFactor.h"
 
 #include <gtest/gtest.h>
 
@@ -600,6 +601,43 @@ TEST(LocalizerTest, reinitIsNotUndoneByAnOlderResetInTheBuffer) {
     ASSERT_EQ(1u, result.reinitEvents.size());
     EXPECT_NEAR(4, result.fieldToRobot.x(), 0.01);
     EXPECT_NEAR(2, result.fieldToRobot.y(), 0.01);
+}
+
+TEST(ReinitManagerTest, candidateMustMovePlausiblyFromItsCamerasPreviousOne) {
+    const PoseCandidate previous = createCandidate(0, 1.0, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 2, 0)));
+
+    EXPECT_TRUE(ReinitManager::isPlausibleMotion(previous, createCandidate(0, 1.1, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.6, 2, 0))), 6, 0.1));
+    EXPECT_FALSE(ReinitManager::isPlausibleMotion(previous, createCandidate(0, 1.02, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0))), 6, 0.1));
+}
+
+/**
+ * A frame's corners reproject exactly from the pose they were taken at, and far off from a pose turned by 3 degrees.
+ */
+TEST(LocalizerCoreTest, frameReprojectsOnlyFromItsOwnPose) {
+    const LocalizerConfig config = createConfig();
+    const LocalizerCore core(config);
+    const gtsam::Pose3 truePose(gtsam::Rot3::Yaw(3.14159265358979323846 / 2), gtsam::Point3(12.27, 0.43, 0));
+    const double halfSizeMeters = config.tags.at(8).sizeMeters / 2;
+    const Eigen::Vector3d cornersInTagFrame[] = {{0, -halfSizeMeters, -halfSizeMeters}, {0, halfSizeMeters, -halfSizeMeters},
+                                                 {0, halfSizeMeters, halfSizeMeters}, {0, -halfSizeMeters, halfSizeMeters}};
+
+    TagFrame frame;
+    frame.cameraID = 0;
+    TagObservation tag;
+    tag.tagID = 8;
+    for (int corner = 0; corner < 4; corner++) {
+        ReprojectionFactor::Measurement measurement;
+        measurement.cornerInTagFrame = cornersInTagFrame[corner];
+        const Eigen::Vector2d pixel = ReprojectionFactor::predictPixel(truePose, measurement, config.tags.at(8).fieldToTag,
+                                                                       config.cameras.at(0).robotToCamera, config.cameras.at(0).intrinsics, 0).value();
+        tag.cornersPixels[corner * 2] = pixel.x();
+        tag.cornersPixels[corner * 2 + 1] = pixel.y();
+    }
+    frame.tags.push_back(tag);
+
+    EXPECT_NEAR(0, core.calculateReprojectionErrorPixels(frame, truePose).value(), 1e-6);
+    EXPECT_GT(core.calculateReprojectionErrorPixels(frame, truePose * gtsam::Pose3(gtsam::Rot3::Yaw(0.05), gtsam::Point3())).value(), 20);
+    EXPECT_NEAR(std::hypot(3.0, 1.12), core.calculateMeanTagDistanceMeters(frame, truePose).value(), 1e-6);
 }
 
 TEST(LocalizerTest, newestResetWinsBeforeAnyOdometry) {

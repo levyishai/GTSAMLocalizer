@@ -115,6 +115,9 @@ namespace frcgtsamlocalizer {
         std::vector<int> tagIDs;
     };
 
+    /**
+     * A reinitialization, with the evidence behind it.
+     */
     struct ReinitEvent {
         double timeSeconds = 0;
         bool wasRequested = false;
@@ -122,10 +125,20 @@ namespace frcgtsamlocalizer {
         gtsam::Pose3 previousPose;
         gtsam::Pose3 newPose;
         double distanceMeters = 0;
+        /**
+         * How far the new pose is from the graph's pose, in the graph's own standard deviations (x, y and heading together), or zero
+         * without a graph pose.
+         */
+        double distanceStandardDeviations = 0;
         int agreeingCandidates = 0;
         int agreeingCameras = 0;
+        /** The agreeing candidates, as they arrived. */
+        std::vector<PoseCandidate> candidates;
         /** Whether the reinit changed the heading too, because the candidates disagreed with the graph's (gyro) heading persistently. */
         bool isHeadingCorrected = false;
+        /** The tag frames accepted and rejected since the previous reinit, or since the start. */
+        int acceptedFramesSincePreviousReinit = 0;
+        int rejectedFramesSincePreviousReinit = 0;
     };
 
     /**
@@ -173,6 +186,8 @@ namespace frcgtsamlocalizer {
 
         std::vector<FrameReport> frameReports;
         std::vector<ReinitEvent> reinitEvents;
+        /** The reinitializations since the localizer was created. */
+        int reinitCount = 0;
         InputProblemCounts inputProblemCounts;
         size_t variableCount = 0;
         size_t factorCount = 0;
