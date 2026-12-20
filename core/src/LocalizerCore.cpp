@@ -258,7 +258,7 @@ namespace gtsamlocalizer {
 
     /**
      * Starts a new graph: a fresh smoother with a prior at the first grid pose after the reset's time.
-     * A reset throws away all earlier robot history, as the spec asks for a known pose such as the start of autonomous. What was learned
+     * A reset is a known pose, such as the start of autonomous, so it throws away all earlier robot history. What was learned
      * about the tags, cameras and odometry scale is kept: it carries over into the new smoother as one joint prior.
      */
     void LocalizerCore::initialize(const PoseReset &reset) {

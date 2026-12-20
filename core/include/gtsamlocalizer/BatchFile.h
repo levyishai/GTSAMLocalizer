@@ -7,8 +7,8 @@
 
 namespace gtsamlocalizer {
     /**
-     * A batch file: everything a localizer received, so the offline tools can run it again without robot code. The Java side writes it
-     * during replay, and the core never touches files, so this only converts bytes.
+     * A batch file: everything a localizer received, so the run can be processed again offline, without robot code. The Java library writes
+     * it when asked to, typically while replaying a log. The core never touches files, so this only converts bytes.
      * <p>
      * The file is a header (a magic word, the file format version and the library version), then entries until its end. Each entry is one
      * WireFormat message with its length: a CONFIG and a MAP for each localizer created, then its BATCH messages in order. A file can hold

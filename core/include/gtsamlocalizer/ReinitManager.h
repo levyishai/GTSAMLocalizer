@@ -10,10 +10,12 @@
 
 namespace gtsamlocalizer {
     /**
-     * Decides when to rebuild the graph from pose candidates: step 4 of the spec's escalation ladder ("rewind and replay").
-     * Step 1 (the robust loss and the frame gate) lives in the core. Steps 2, 3 and 5 are not built yet, per the spec, until logs show a need.
+     * Decides when to rebuild the graph from pose candidates ("rewind and replay"), for when the pose itself is wrong. A single bad frame
+     * never gets here: the core's robust loss and frame gate reject it. Softer recoveries, such as widening the gate or pulling the pose
+     * gently toward the candidates, are not implemented.
      * <p>
-     * A rebuild needs the health to be LOST or a reinit request, plus a set of trusted candidates that agree with each other.
+     * A rebuild needs the health to be LOST or a reinit request, plus a set of trusted candidates that agree with each other. This is also
+     * how the localizer starts when it was never given a pose.
      * The manager only reads its inputs and the core's state, both of which come from logged inputs, so replay stays deterministic.
      */
     class ReinitManager {

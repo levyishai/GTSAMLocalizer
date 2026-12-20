@@ -1,6 +1,6 @@
-// The Java side of the library: its API, the runners and the fallback policy, tested against the JNI library that CMake builds.
-// WPILib comes from the robot project, so it is compile-only here. It is read from WPILib's local Maven repository when WPILib is installed,
-// so building needs no downloads.
+// The Java side of the library: its API, the runners and the fallback policy, tested against the JNI library that CMake builds, and the
+// vendordep packaging. WPILib comes from the robot project that uses the library, so it is compile-only here. It is read from WPILib's
+// local Maven repository when WPILib is installed, so building needs no downloads.
 plugins {
     id 'java-library'
     id 'maven-publish'
@@ -13,9 +13,10 @@ def wpilibVersion = '2026.2.1'
 // WPILib installs to C:\Users\Public\wpilib on Windows and to ~/wpilib elsewhere.
 def wpilibHome = System.getProperty('os.name').startsWith('Windows') ? 'C:/Users/Public/wpilib' : "${System.getProperty('user.home')}/wpilib"
 def wpilibLocalMaven = file("$wpilibHome/2026/maven")
-// The folder with the JNI library the tests load: the Windows build's by default.
+// The folder with the JNI library the tests load: the msvc preset's build by default, or -PnativeDirectory=<folder>.
 def nativeDirectory = file(project.findProperty('nativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')
-// The folder where the native simulator tests write a run as a batch file, which the Java tests replay through JNI.
+// The folder where the native simulator tests write a run as a batch file, which the Java tests replay through JNI
+// (-PtestOutputDirectory=<folder> for another).
 def testOutputDirectory = file(project.findProperty('testOutputDirectory') ?: '../build/msvc/test-output')
 
 repositories {
@@ -65,9 +66,11 @@ def generateVersion = tasks.register('generateVersion') {
         file.text = """package com.levyishai.gtsamlocalizer;
 
 /**
- * The library's version, from version.txt. The native library must have the same one.
+ * The library's version. The native library must report the same version, or no localizer starts. Log it at boot, so any log can be tied
+ * to the exact library it ran with.
  */
 public final class GTSAMLocalizerVersion {
+    /** The library's version, such as "1.2.3". */
     public static final String VERSION = "${project.version}";
 
     private GTSAMLocalizerVersion() {
@@ -79,7 +82,8 @@ public final class GTSAMLocalizerVersion {
 sourceSets.main.java.srcDir(generateVersion)
 
 // Packaging as a WPILib vendordep: the jar, one zip of the JNI library per platform in the layout GradleRIO unpacks, and the vendordep
-// file. The native folders hold what CMake built; a platform whose library is not there is left out of the zips and the vendordep.
+// file. The native folders hold what CMake built (-PwindowsNativeDirectory and -ProborioNativeDirectory override them); a platform whose
+// library is not there is left out of the zips and the vendordep.
 def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
 def nativePlatforms = [
         [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',
@@ -145,7 +149,8 @@ def generateVendordep = tasks.register('generateVendordep') {
 }
 
 publishing {
-    // A Maven repository in the build folder, which CI packs as an artifact; publishToMavenLocal fills the laptop's.
+    // A Maven repository in the build folder (publishAllPublicationsToBuildRepository), which CI packs as an artifact;
+    // publishToMavenLocal publishes to ~/.m2 instead.
     repositories {
         maven {
             name = 'build'
@@ -169,7 +174,8 @@ publishing {
 }
 tasks.withType(AbstractPublishToMaven).configureEach { dependsOn generateVendordep }
 
-// A soak of the JNI path, run by hand: gradlew jniSoak, with -PsoakRounds=<count> for another length. It needs the native tests' output.
+// A soak of the JNI path, run by hand: gradlew jniSoak, with -PsoakRounds=<count> for another length (100 by default). It replays the run
+// the native simulator tests write, so run those first.
 tasks.register('jniSoak', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.levyishai.gtsamlocalizer.JniSoak'

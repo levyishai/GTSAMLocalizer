@@ -180,7 +180,7 @@ TEST(LocalizerTest, invalidInputsAreDroppedAndCounted) {
     EXPECT_TRUE(result.fieldToRobot.translation().allFinite());
     EXPECT_EQ(3, result.inputProblemCounts.odometry);
     EXPECT_EQ(1, result.inputProblemCounts.resets);
-    EXPECT_EQ(2, result.inputProblemCounts.tagFrames);
+    EXPECT_EQ(1, result.inputProblemCounts.tagFrames) << "a frame without tags is ignored, not counted as invalid";
     EXPECT_EQ(1, result.inputProblemCounts.poseCandidates);
 }
 

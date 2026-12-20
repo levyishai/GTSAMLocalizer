@@ -17,7 +17,7 @@ namespace gtsamlocalizer {
      * odometry scale, with the joint covariance of the ones that were estimated and the settings that produced them.
      * <p>
      * A saved map carries one practice session into the next session or into matches: loaded, each quantity becomes a constant (FIXED) or
-     * a variable whose prior is what was learned (ESTIMATE), per the localizer's switches.
+     * a variable whose prior is what was learned (ESTIMATE), according to the config's estimation modes.
      */
     struct MapState {
         struct Camera {

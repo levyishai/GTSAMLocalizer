@@ -5,10 +5,12 @@ import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
 import java.util.Optional;
 
 /**
- * Loads the JNI library once, on first use, and checks that it has the Java library's version, so stale native files in a Maven cache are
- * found at once. A missing library becomes a reason, not an exception, and nothing loads it unless a localizer is created.
+ * Loads the native library once, on first use, and checks that its version equals the Java library's, so a stale native file, such as one
+ * left in a Maven cache, is caught at once. A library that cannot be used becomes a reason, not an exception. Nothing loads it until a
+ * localizer is created, so robot code that never creates one runs without it.
  */
 public final class NativeLibrary {
+    /** The native library's name, as {@link System#loadLibrary(String)} takes it. */
     public static final String LIBRARY_NAME = "gtsamlocalizerjni";
     private static boolean HAS_TRIED_LOADING = false;
     private static String LOAD_FAILURE = null;
@@ -17,6 +19,8 @@ public final class NativeLibrary {
     }
 
     /**
+     * Loads the library on the first call, and gives the same answer on every later call. Safe to call from any thread.
+     *
      * @return nothing if the library is loaded and has the right version, or why it cannot be used
      */
     public static synchronized Optional<String> load() {

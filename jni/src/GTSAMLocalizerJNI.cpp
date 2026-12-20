@@ -15,9 +15,9 @@
 
 /*
  * The JNI glue: it only converts between Java byte arrays and the core, with no logic of its own. Every function catches every C++
- * exception, so none reaches the JVM: a failure gives 0, an empty array, or a FAULT result. Only the Java side's solver thread calls these
- * functions with a handle, so a handle is never used from two threads or after it was destroyed. Strings cross as UTF-8 byte arrays,
- * because JNI's own strings need modified UTF-8.
+ * exception, so none reaches the JVM: a failure gives 0, an empty array, or a FAULT result. The Java library calls a handle's functions
+ * from one thread at a time and never after destroying it, so nothing here locks. Strings cross as UTF-8 byte arrays, because JNI's own
+ * strings need modified UTF-8.
  */
 namespace {
     using namespace gtsamlocalizer;

@@ -6,17 +6,22 @@ import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Runs the localizer on the caller's thread: each submitted batch is solved before submit returns, so its result is in the status at once.
- * For a robot whose solves fit in its loop, and for re-solve replay, where it gives the same results on every run.
+ * Runs the localizer on the caller's thread: submit solves the batch before it returns, so its result is in the status at once, and the
+ * status never reports a stall or an overload. Use it when solves fit comfortably in the loop, and to solve logged batches again in a
+ * replay, where the results then do not depend on timing.
  */
 public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     private final LocalizerWorker worker = new LocalizerWorker();
+    private boolean isClosed = false;
 
     @Override
     public void start(GTSAMLocalizerConfig config, String mapText) {
+        if (isClosed)
+            return;
         try {
             worker.start(WireFormat.encodeConfig(config), WireFormat.encodeMap(mapText));
         } catch (Throwable throwable) {
@@ -26,6 +31,8 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
 
     @Override
     public SubmitReport submit(CycleBatch batch) {
+        if (isClosed)
+            return new SubmitReport(false, true);
         try {
             worker.process(WireFormat.encodeBatch(batch));
         } catch (Throwable throwable) {
@@ -64,6 +71,11 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     }
 
     @Override
+    public CompletableFuture<List<String>> getWarnings() {
+        return CompletableFuture.completedFuture(worker.getWarnings());
+    }
+
+    @Override
     public void startWritingBatches(Path path) {
         worker.startWritingBatches(path);
     }
@@ -75,6 +87,7 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
 
     @Override
     public void close() {
+        isClosed = true;
         worker.close();
     }
 }

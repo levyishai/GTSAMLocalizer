@@ -79,14 +79,15 @@ class GTSAMSmartPoseProviderTest {
     }
 
     /**
-     * A step with a NaN time or motion, or one that ends before it starts, is ignored, so it can neither stop old steps from being forgotten
-     * nor turn poses into NaN.
+     * A step with a NaN time or motion, or one that does not end after it starts, is ignored, so it can neither stop old steps from being
+     * forgotten nor turn poses into NaN, and a zero-length step cannot move the pose.
      */
     @Test
     void invalidStepsAreIgnored() {
         final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
         poseProvider.addOdometry(new OdometryStep(Double.NaN, 1.004, new Transform3d(), STANDARD_DEVIATIONS));
         poseProvider.addOdometry(new OdometryStep(1.0, 0.99, new Transform3d(), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(1.0, 1.0, new Transform3d(0.3, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
         poseProvider.addOdometry(new OdometryStep(1.0, 1.004, new Transform3d(Double.NaN, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
 
         assertEquals(1.0, poseProvider.getNewestOdometryTimeSeconds().orElseThrow(), 1e-12);

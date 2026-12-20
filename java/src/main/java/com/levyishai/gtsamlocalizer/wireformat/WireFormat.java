@@ -15,9 +15,9 @@ import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.FrameDecision;
 import com.levyishai.gtsamlocalizer.result.FrameReport;
+import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
-import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.result.ReinitEvent;
@@ -35,15 +35,24 @@ import java.util.TreeMap;
 import java.util.function.ToIntFunction;
 
 /**
- * The Java side of the binary format that carries the config, the map, the batches and the results to and from the native core (see the
- * native WireFormat for the rules). Java writes configs, maps and batches, and reads results. The order of the fields is the native order,
- * which golden files shared with the native tests fix.
+ * The library's binary format, which carries configs, maps, batches and results between Java and the native solver, and fills batch files.
+ * Java encodes configs, maps and batches, and decodes results. A message is a type byte, a 2-byte format version, then one record; numbers
+ * are little-endian, and NaN passes through unchanged. Fields are only ever appended to a record, and a reader takes fields missing at a
+ * record's end as their defaults, so messages logged by an earlier release of the same format version still decode.
+ * <p>
+ * With AdvantageKit, log {@link com.levyishai.gtsamlocalizer.runner.RunnerStatus#latestResultMessage()} and rebuild the result from it in
+ * replay with {@link #decodeResult(byte[])}.
  */
 public final class WireFormat {
+    /** The format version every message carries. A message of another version does not decode. */
     public static final int FORMAT_VERSION = 1;
+    /** The type byte of a config message. */
     public static final int CONFIG_MESSAGE = 1;
+    /** The type byte of a map message. */
     public static final int MAP_MESSAGE = 2;
+    /** The type byte of a batch message. */
     public static final int BATCH_MESSAGE = 3;
+    /** The type byte of a result message. */
     public static final int RESULT_MESSAGE = 4;
     private static final int ENVELOPE_SIZE = 3;
     private static final int RECORD_LENGTH_SIZE = 4;
@@ -64,6 +73,12 @@ public final class WireFormat {
     private WireFormat() {
     }
 
+    /**
+     * @param config the settings to encode
+     * @return the config message
+     * @throws IllegalArgumentException if a camera's intrinsics or their prior standard deviations do not have
+     *                                  {@link CameraConfig#INTRINSICS_COUNT} values
+     */
     public static byte[] encodeConfig(GTSAMLocalizerConfig config) {
         final WireFormatWriter writer = new WireFormatWriter(CONFIG_MESSAGE);
         writer.writeRecord(() -> {
@@ -97,7 +112,8 @@ public final class WireFormat {
     }
 
     /**
-     * @param mapText a saved map's text, or an empty text for no map
+     * @param mapText a map's text, as a localizer exports it, or an empty text for no map
+     * @return the map message
      */
     public static byte[] encodeMap(String mapText) {
         final WireFormatWriter writer = new WireFormatWriter(MAP_MESSAGE);
@@ -105,6 +121,10 @@ public final class WireFormat {
         return writer.toByteArray();
     }
 
+    /**
+     * @param batch the batch to encode
+     * @return the batch message
+     */
     public static byte[] encodeBatch(CycleBatch batch) {
         final WireFormatWriter writer = new WireFormatWriter(BATCH_MESSAGE);
         writer.writeRecord(() -> {
@@ -140,9 +160,9 @@ public final class WireFormat {
     }
 
     /**
-     * @param message a result message, as the native core writes it
+     * @param message a result message, such as {@link com.levyishai.gtsamlocalizer.runner.RunnerStatus#latestResultMessage()}
      * @return the result
-     * @throws WireFormatException if the bytes are not a result message of this format version
+     * @throws WireFormatException if the bytes are not a valid result message of this format version
      */
     public static GTSAMLocalizerResult decodeResult(byte[] message) {
         final WireFormatReader reader = readEnvelope(message, RESULT_MESSAGE);

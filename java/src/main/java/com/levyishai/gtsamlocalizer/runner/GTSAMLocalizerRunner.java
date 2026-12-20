@@ -5,51 +5,95 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Runs a localizer for the robot's main loop: inline on the loop's own thread, or on a solver thread of its own, so the loop never waits.
- * Each loop, robot code submits that cycle's batch and reads the status, which holds the newest finished result. Which result is finished in
- * a given loop depends on timing, so robot code logs the status as an input, and a replay reads the same values.
+ * Runs a localizer for the robot's main loop. {@link GTSAMInlineRunner} solves on the loop's own thread; {@link GTSAMAsyncRunner} solves on
+ * a thread of its own, so the loop never waits for a solve. Each cycle, robot code submits that cycle's batch and reads the status, which
+ * holds the newest finished result.
  * <p>
- * Every method is called from the main loop. Failures never throw: they show in the status.
+ * Call every method from one thread, normally the robot's main loop. No method throws: failures, a missing native library included, show in
+ * the status, and {@link GTSAMFallbackPolicy} decides from the status when to use another pose source instead.
+ * <p>
+ * With a solver thread, which result is finished in a given cycle depends on timing. With AdvantageKit, log the status as an input every
+ * cycle, so a replay reads the logged status instead of solving again: {@link RunnerStatus#latestResultMessage()} holds the result's bytes,
+ * which {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat#decodeResult(byte[])} turns back into the result.
  */
 public interface GTSAMLocalizerRunner extends AutoCloseable {
     /**
-     * Starts a localizer, replacing the running one (a restart). The new one has no result until it processes a batch.
+     * Starts a new localizer, replacing and freeing the running one. The new localizer has no result until it processes a batch. A config
+     * the localizer cannot use, or a missing native library, shows as a fault in the status. A map text that cannot be read is ignored, the
+     * localizer starts from the config's tags, and {@link #getWarnings()} says so.
      *
-     * @param config  the config
-     * @param mapText a saved map's text to start from, or an empty text
+     * @param config  the localizer's settings, read during this call, so later changes to the object have no effect
+     * @param mapText a map's text, as {@link #exportMap()} gives it, or an empty text to start from the config's tags alone
      */
     void start(GTSAMLocalizerConfig config, String mapText);
 
+    /**
+     * Hands over one cycle's batch, which is solved after every batch submitted before it. Submit one batch per cycle, once it is complete.
+     *
+     * @param batch the cycle's batch, read during this call, so the caller may reuse it afterwards
+     * @return what happened to the batch, which with a solver thread depends on timing, so it belongs in the log next to the status
+     */
     SubmitReport submit(CycleBatch batch);
 
+    /**
+     * @return the runner's state now, with the newest finished result, for robot code to use and log every cycle
+     */
     RunnerStatus getStatus();
 
-    /** @return the map's text, to save, or an empty text when faulted */
+    /**
+     * Exports what the running localizer holds as a map file's text, to save and pass to {@link #start} on a later run. No export changes
+     * the localizer, and each export's future completes after every batch submitted before the call is solved. The future may fail once the
+     * runner is closed.
+     *
+     * @return the map's text, or an empty text when no localizer is running, it is faulted, or the export failed
+     */
     CompletableFuture<String> exportMap();
 
-    /** @return the map's tags in WPILib's AprilTagFieldLayout JSON format, or an empty text when faulted */
+    /**
+     * @return the map's tags as WPILib AprilTagFieldLayout JSON, which AprilTagFieldLayout and PhotonVision can load, or an empty text when
+     * no localizer is running, it is faulted, or the export failed
+     */
     CompletableFuture<String> exportLayoutJson();
 
-    /** @return every quantity's start value, estimate and standard deviations, for review, or an empty text when faulted */
+    /**
+     * @return every quantity's start value, estimate and standard deviations as JSON, to review before copying values into robot code
+     * (nothing is applied automatically), or an empty text when no localizer is running, it is faulted, or the export failed
+     */
     CompletableFuture<String> exportCalibrationJson();
 
-    /** @return the estimation report now, whatever the report interval */
+    /**
+     * @return the estimation report now, regardless of the config's report interval, or null when no localizer is running or the report
+     * failed
+     */
     CompletableFuture<EstimationReport> createEstimationReport();
 
     /**
-     * Writes every batch the localizer processes, after the current config and map, to a batch file for the offline tools. Only a replay
-     * calls this, so robot code on the robot is unchanged.
+     * @return the running localizer's warnings about its config and map, such as a map text that could not be read, which are fixed when it
+     * starts, so reading them once after {@link #start} is enough; an empty list when no localizer is running
+     */
+    CompletableFuture<List<String>> getWarnings();
+
+    /**
+     * Starts writing a batch file for the offline tools: the current config and map, then every batch the localizer processes, each written
+     * before it is solved and flushed at once. Call it right after {@link #start}, so the file replays from the same start. A file that
+     * cannot be written does not stop the localizer: the reason shows in {@link RunnerStatus#batchFileError()}.
+     *
+     * @param path the file to create or replace
      */
     void startWritingBatches(Path path);
 
     /**
-     * For tests: makes the next batch fail inside the native code, which must give a FAULT result.
+     * For tests: makes the next batch fail inside the native code, which must give a faulted result.
      */
     void injectNativeFault();
 
+    /**
+     * Stops the runner and frees its localizer and batch file. Batches submitted afterwards are not solved.
+     */
     @Override
     void close();
 }

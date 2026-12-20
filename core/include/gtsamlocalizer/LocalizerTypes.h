@@ -23,7 +23,10 @@ namespace gtsamlocalizer {
     };
 
     /**
-     * One odometry step: how the robot moved, in its own frame, between two times. All times are seconds on the robot clock.
+     * One odometry step: how the robot moved, in its own frame, between two times.
+     * <p>
+     * Every time the localizer takes or returns is in seconds on one clock, the one the odometry and the camera timestamps use (on a WPILib
+     * robot, the FPGA timestamp).
      */
     struct OdometryStep {
         double startTimeSeconds = 0;
@@ -41,6 +44,10 @@ namespace gtsamlocalizer {
         std::array<double, 8> cornersPixels{};
     };
 
+    /**
+     * One camera frame: the camera's ID in the config, when the frame was captured, and the tags detected in it. A frame without tags is
+     * ignored, so a caller can pass every frame a camera produced.
+     */
     struct TagFrame {
         int cameraID = 0;
         double captureTimeSeconds = 0;
@@ -59,13 +66,17 @@ namespace gtsamlocalizer {
     };
 
     /**
-     * A robot pose from a solve that does not use the localizer, such as PhotonVision's multi-tag result. Used only for reinitialization.
+     * A robot pose from a solve that does not use the localizer, such as PhotonVision's multi-tag or single-tag result. Candidates are used
+     * only to reinitialize the localizer when it is lost or asked to.
      */
     struct PoseCandidate {
         int cameraID = 0;
+        /** The capture time of the frame it was solved from. */
         double timeSeconds = 0;
         gtsam::Pose3 fieldToRobot;
+        /** The solve's pose ambiguity, which only a single-tag candidate needs (PhotonVision's getPoseAmbiguity). */
         double ambiguity = 0;
+        /** How many tags the solve used. */
         int tagCount = 0;
     };
 
@@ -84,6 +95,7 @@ namespace gtsamlocalizer {
         std::vector<PoseReset> resets;
         std::vector<TagFrame> tagFrames;
         std::vector<PoseCandidate> poseCandidates;
+        /** Asks for a reinitialization from the pose candidates even when the localizer is not lost, for example from a driver's button. */
         bool shouldReinit = false;
         /**
          * Freezes the map: from this batch on, every estimated quantity becomes a constant at its current estimate. The robot pose is kept.
@@ -92,6 +104,10 @@ namespace gtsamlocalizer {
         bool shouldFreezeMap = false;
     };
 
+    /**
+     * How recently the localizer had an accepted tag frame, or a reset: OK, then DEGRADED and LOST after the config's degradedAfterSeconds
+     * and lostAfterSeconds.
+     */
     enum class Health {
         OK = 0,
         DEGRADED = 1,
@@ -215,10 +231,12 @@ namespace gtsamlocalizer {
         int odometryTimeJumps = 0;
     };
 
+    /** The result of one batch. */
     struct CycleResult {
         int64_t cycleID = 0;
 
         bool hasPose = false;
+        /** The pose's time: the newest odometry time the localizer has. */
         double poseTimeSeconds = 0;
         gtsam::Pose3 fieldToRobot;
         /**
@@ -235,7 +253,7 @@ namespace gtsamlocalizer {
         Health health = Health::LOST;
         /**
          * Seconds since the last accepted tag frame, or since the last reset or reinit if no frame was accepted after it. A reset is a pose
-         * the robot code trusts, such as the start of autonomous, so it counts as a fresh fix for the health.
+         * the caller trusts, such as the start of autonomous, so it counts as a fresh fix for the health.
          */
         double secondsSinceLastAcceptedFrame = 0;
 

@@ -127,7 +127,7 @@ namespace gtsamlocalizer::simulator {
     public:
         static constexpr const char *DEFAULT_LAYOUT_FILE_NAME = "2026-rebuilt-welded.csv";
         static constexpr const char *GENERIC_CAMERA_RIG_FILE_NAME = "generic-camera-rig.csv";
-        /** A team's own cameras. The local folder is not committed. */
+        /** An optional rig of your own cameras, in the data folder's local folder, which git ignores. Tests that use it skip without it. */
         static constexpr const char *LOCAL_CAMERA_RIG_FILE_NAME = "local/camera-rig.csv";
 
         /**

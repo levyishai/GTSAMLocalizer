@@ -218,6 +218,37 @@ class RunnerTest {
         runner.close();
     }
 
+    @Test
+    void closedInlineRunnerDropsBatches() {
+        final GTSAMInlineRunner runner = new GTSAMInlineRunner();
+        runner.start(new GTSAMLocalizerConfig(), "");
+        runner.close();
+
+        assertTrue(runner.submit(TestBatches.createDrivingBatch(1, 1)).wasBatchDropped());
+        runner.start(new GTSAMLocalizerConfig(), "");
+        assertTrue(runner.submit(TestBatches.createDrivingBatch(2, 1)).wasBatchDropped());
+        assertNull(runner.getStatus().latestResult());
+        runner.close();
+    }
+
+    /**
+     * A map that cannot be read is replaced by the config's tags, which robot code learns from the runner's warnings.
+     */
+    @Test
+    void unreadableMapShowsInTheWarnings() throws Exception {
+        try (GTSAMAsyncRunner asyncRunner = new GTSAMAsyncRunner(); GTSAMInlineRunner inlineRunner = new GTSAMInlineRunner()) {
+            for (GTSAMLocalizerRunner runner : List.of(asyncRunner, inlineRunner)) {
+                runner.start(new GTSAMLocalizerConfig(), "");
+                assertTrue(runner.getWarnings().get(WAIT_TIMEOUT_MILLISECONDS, TimeUnit.MILLISECONDS).isEmpty());
+
+                runner.start(new GTSAMLocalizerConfig(), "not a map");
+                final List<String> warnings = runner.getWarnings().get(WAIT_TIMEOUT_MILLISECONDS, TimeUnit.MILLISECONDS);
+                assertEquals(1, warnings.size());
+                assertTrue(warnings.get(0).contains("could not be read"), warnings.get(0));
+            }
+        }
+    }
+
     /**
      * Each batch goes into the batch file before it is processed, so a batch that makes the native code fail is in the file.
      */

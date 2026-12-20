@@ -7,8 +7,8 @@
 
 namespace gtsamlocalizer {
     /**
-     * Converts maps to and from text. The core never touches files: robot code reads and writes them, and logs the text it loaded as an
-     * input, so a replay loads the same map.
+     * Converts maps to and from text. The core never touches files: the caller reads and writes them. Logging the text that was loaded lets
+     * a log replay load the same map.
      * <p>
      * The map format is plain lines of words and numbers, with a version, so it needs no parser library. Numbers are written in their
      * shortest exact form, independent of the locale, so they read back exactly; a rotation goes through its quaternion, so it reads back to

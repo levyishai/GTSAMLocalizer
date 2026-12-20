@@ -22,6 +22,7 @@ target_compile_definitions(gtsamlocalizer_core PUBLIC EIGEN_DONT_PARALLELIZE)
 # The core goes into the JNI shared library, so it must be position independent on Linux.
 set_target_properties(gtsamlocalizer_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(GTSAMLOCALIZER_ENABLE_ASSERTIONS)
-    # NDEBUG is undefined after the build type defines it, so Eigen's checks, such as for unaligned fixed-size types, run in our code.
+    # NDEBUG is undefined after the build type defines it, so Eigen's checks, such as for unaligned fixed-size types, run in the library's
+    # own code.
     target_compile_options(gtsamlocalizer_core PUBLIC -UNDEBUG)
 endif()

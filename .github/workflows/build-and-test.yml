@@ -1,11 +1,11 @@
 # Builds the library and runs its tests for every platform it ships for:
-# - Windows: simulation, replay and the tools.
+# - Windows: robot simulation and log replay on a computer.
 # - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
-# - Linux ARM64: the coprocessor, and a rehearsal for SystemCore. Cross-compiled the same way, then tested on a real ARM64 runner.
+# - Linux ARM64: for an ARM64 coprocessor, and the same kind of build SystemCore needs. Cross-compiled the same way, then tested on a real
+#   ARM64 runner.
 # Then it packs both JNI libraries, the jar and the vendordep into one Maven repository.
-# The repository is private, so build minutes are limited: this runs on pull requests, on pushes to main and on request, the build folders
-# are cached so GTSAM is not rebuilt each time, and a newer push cancels an older run of the same branch. Linux minutes cost about 60% of
-# Windows minutes.
+# To save build minutes, it runs on pull requests, on pushes to main and on request, the build folders are cached so GTSAM is not rebuilt
+# each time, and a newer push cancels an older run of the same branch.
 name: Build and test
 
 on:

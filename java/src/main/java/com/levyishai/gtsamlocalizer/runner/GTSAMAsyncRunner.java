@@ -7,6 +7,7 @@ import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -17,20 +18,22 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * Runs the localizer on a solver thread of its own, so the robot's loop never waits for a solve. One thread makes every native call,
- * exports included, in the order they were asked for, and batches are solved strictly in order. The newest finished result is handed to the
- * loop with its cycle ID.
+ * Runs the localizer on a solver thread of its own, so the robot's loop never waits for a solve. That thread makes every native call,
+ * exports included, in the order they were asked for, and solves batches strictly in order. The status holds the newest finished result,
+ * usually a cycle or two old; {@link com.levyishai.gtsamlocalizer.GTSAMSmartPoseProvider} moves its pose to the present with odometry.
  * <p>
- * When the solver falls behind (the backlog limit), submit drops the new batch's tag frames and pose candidates, but never its odometry,
- * resets or commands, and reports it, so robot code can log it. When the queue is full, whole batches are dropped and the runner reports
- * itself overloaded. Batches waiting longer than the stall limit make it report a stall. Nothing throws: a batch or config that cannot be
- * encoded shows as a fault, and after close, batches are dropped and exports fail.
+ * When the solver falls behind, so that the backlog limit's number of batches are waiting, submit drops the new batch's tag frames and pose
+ * candidates but keeps its odometry, resets and commands, and says so in its report. When the queue capacity's number of batches are
+ * waiting, whole batches are dropped and the status reports an overload. A batch waiting longer than the stall limit makes the status
+ * report a stall. Nothing throws: a config or batch that cannot be encoded shows as a fault in the status. After {@link #close()}, batches
+ * are dropped and exports fail.
  */
 public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
+    /** The default stall limit, in seconds. */
     public static final double DEFAULT_STALL_LIMIT_SECONDS = 0.2;
-    /** 100 ms of a 50 Hz loop. */
+    /** The default backlog limit: 100 ms of a 50 Hz loop. */
     public static final int DEFAULT_BACKLOG_LIMIT = 5;
-    /** 1 second of a 50 Hz loop. */
+    /** The default queue capacity: one second of a 50 Hz loop. */
     public static final int DEFAULT_QUEUE_CAPACITY = 50;
     private static final long CLOSE_TIMEOUT_MILLISECONDS = 1000;
 
@@ -53,11 +56,14 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     private boolean isOverloaded = false;
 
     /**
-     * @param stallLimitSeconds how long batches may wait before the runner reports a stall. Live learning's solves take longer, so a robot
-     *                          that learns live may need a longer limit
-     * @param backlogLimit      from this many waiting batches on, new batches' tag frames are dropped
-     * @param queueCapacity     from this many waiting batches on, new batches are dropped whole
-     * @param nanosecondClock   the clock for the stall limit, which tests replace
+     * Creates the runner and starts its solver thread, a daemon thread named "GTSAMLocalizer solver". No localizer runs until
+     * {@link #start}.
+     *
+     * @param stallLimitSeconds how long, in seconds, the oldest waiting batch may wait before the status reports a stall. Solves take
+     *                          longer while quantities are estimated live, so a robot that learns live may need a longer limit
+     * @param backlogLimit      from this many waiting batches on, submitted batches lose their tag frames and pose candidates
+     * @param queueCapacity     from this many waiting batches on, submitted batches are dropped whole
+     * @param nanosecondClock   the clock that times the stall limit, in nanoseconds, such as {@code System::nanoTime}
      */
     public GTSAMAsyncRunner(double stallLimitSeconds, int backlogLimit, int queueCapacity, LongSupplier nanosecondClock) {
         this.stallLimitNanos = (long) (stallLimitSeconds * 1e9);
@@ -69,6 +75,9 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         solverThread.start();
     }
 
+    /**
+     * Creates the runner with the default limits, timed by {@code System.nanoTime()}.
+     */
     public GTSAMAsyncRunner() {
         this(DEFAULT_STALL_LIMIT_SECONDS, DEFAULT_BACKLOG_LIMIT, DEFAULT_QUEUE_CAPACITY, System::nanoTime);
     }
@@ -156,6 +165,11 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     }
 
     @Override
+    public CompletableFuture<List<String>> getWarnings() {
+        return callOnSolverThread(worker::getWarnings);
+    }
+
+    @Override
     public void startWritingBatches(Path path) {
         addJob(() -> worker.startWritingBatches(path));
     }
@@ -167,15 +181,17 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
 
     /**
      * For tests: delays the solver thread's next job, as a slow solve would.
+     *
+     * @param seconds how long to delay it
      */
     public void injectSolverDelay(double seconds) {
         nextJobDelayNanos.set((long) (seconds * 1e9));
     }
 
     /**
-     * Stops the solver thread after the jobs already asked for, and frees the localizer. Later batches are dropped and later exports fail.
-     * If the thread does not stop in time, for example inside a very long solve, it is left to end with the program, and the localizer is
-     * not freed.
+     * Stops the solver thread once the jobs already asked for are done, and frees the localizer and the batch file, waiting up to one
+     * second. Later batches are dropped, and later exports return failed futures. If the thread does not stop in time, for example during a
+     * very long solve, it is left to end with the program, and the localizer is not freed.
      */
     @Override
     public void close() {

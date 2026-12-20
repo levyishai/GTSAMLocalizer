@@ -1,19 +1,22 @@
 package com.levyishai.gtsamlocalizer.runner;
 
-import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import com.levyishai.gtsamlocalizer.result.Health;
 
 /**
- * Decides each cycle whether the robot uses the localizer's pose or the existing estimator's, which runs all the time, so falling back is
- * instant. The localizer is usable while it is enabled, has no fault, no stall and no overload, has a pose, and is not LOST. Switching back
- * to it needs it usable for a number of cycles in a row, so it does not flap. After a fault it asks for a restart, a limited number of times
- * per program run; after that it stays off. There is no blending, so the pose can jump at a switch.
+ * Decides each cycle whether to use the localizer's pose or another pose source's, such as WPILib's SwerveDrivePoseEstimator. Keep the
+ * other source running all the time, so falling back is instant. The localizer is usable while it is enabled, has no fault, stall or
+ * overload, has a pose, and is not LOST. Switching back to it needs it usable for a number of cycles in a row, so the choice does not flap.
+ * After a fault, the policy asks for a restart, up to a limited number of times over the policy's life; after that, the localizer stays
+ * unused. The poses are not blended, so the pose used can jump at a switch.
  * <p>
- * It decides only from the values it is given, which robot code logs, so a replay makes the same decisions on the same cycles.
+ * It decides only from the values it is given, so with AdvantageKit, a replay that feeds it the logged status makes the same decisions on
+ * the same cycles. It is not thread-safe; call it from the robot's main loop.
  */
 public class GTSAMFallbackPolicy {
-    /** Half a second of a 50 Hz loop. */
+    /** The default number of usable cycles in a row before switching back: half a second of a 50 Hz loop. */
     public static final int DEFAULT_CYCLES_TO_SWITCH_BACK = 25;
+    /** The default number of restarts the policy asks for. */
     public static final int DEFAULT_MAXIMUM_RESTARTS = 2;
 
     private final int cyclesToSwitchBack, maximumRestarts;
@@ -53,18 +56,30 @@ public class GTSAMFallbackPolicy {
         return faultCode != FaultCode.NATIVE_LIBRARY_UNAVAILABLE && faultCode != FaultCode.CREATE_FAILED;
     }
 
+    /**
+     * @param cyclesToSwitchBack how many usable cycles in a row it takes to switch to the localizer's pose
+     * @param maximumRestarts    how many restarts the policy asks for at most, over its life
+     */
     public GTSAMFallbackPolicy(int cyclesToSwitchBack, int maximumRestarts) {
         this.cyclesToSwitchBack = cyclesToSwitchBack;
         this.maximumRestarts = maximumRestarts;
     }
 
+    /**
+     * Creates a policy with the default switch-back delay and restart limit.
+     */
     public GTSAMFallbackPolicy() {
         this(DEFAULT_CYCLES_TO_SWITCH_BACK, DEFAULT_MAXIMUM_RESTARTS);
     }
 
     /**
-     * @param isEnabled whether the localizer may drive the robot (the dashboard switch)
-     * @param status    this cycle's runner status, as logged
+     * Decides for one cycle. Call it once per cycle, after submitting the cycle's batch. When the decision asks for a restart, restart the
+     * localizer with {@link GTSAMLocalizerRunner#start} and then submit a reset to the other pose source's pose. A fault that a restart
+     * cannot fix (a missing native library, or a config that cannot create a localizer) never asks for one.
+     *
+     * @param isEnabled whether the localizer's pose may be used at all; when false, the decision is always to use the other pose source,
+     *                  though a fault still asks for a restart
+     * @param status    the runner's status this cycle, or the logged one in replay
      * @return this cycle's decision
      */
     public FallbackDecision update(boolean isEnabled, RunnerStatus status) {
@@ -91,6 +106,9 @@ public class GTSAMFallbackPolicy {
         return new FallbackDecision(isUsingLocalizer, shouldRestart, reason, hasChanged);
     }
 
+    /**
+     * @return how many restarts the policy has asked for so far
+     */
     public int getRestartCount() {
         return restartCount;
     }

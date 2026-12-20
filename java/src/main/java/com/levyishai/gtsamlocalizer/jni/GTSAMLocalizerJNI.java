@@ -1,44 +1,83 @@
 package com.levyishai.gtsamlocalizer.jni;
 
 /**
- * The native functions, as the JNI library exports them. Call {@link NativeLibrary#load()} first: until it succeeds, calling any of these
- * fails. Every function with a handle must be called from one thread at a time, and never after {@link #destroy(long)}.
+ * The native library's functions. Most code uses {@link com.levyishai.gtsamlocalizer.GTSAMLocalizer} instead, which wraps these. Call
+ * {@link NativeLibrary#load()} first: until it succeeds, any call throws an {@link UnsatisfiedLinkError}. Messages are byte arrays in the
+ * library's binary format (see {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat}), and texts are UTF-8 byte arrays. No function
+ * throws a native failure into Java; each returns 0, null, an empty array, or a faulted result instead. Call the functions that take a
+ * handle from one thread at a time, and never after {@link #destroy(long)}.
  */
 public final class GTSAMLocalizerJNI {
     private GTSAMLocalizerJNI() {
     }
 
+    /**
+     * @return the native library's version, which must equal the Java library's
+     */
     public static native String getVersion();
 
     /**
+     * Creates a localizer. A config the localizer cannot use gives a localizer whose results are faulted and say why. A map that cannot be
+     * read gives a warning, and the localizer starts from the config's tags.
+     *
      * @param configMessage a config message
-     * @param mapMessage    a map message, which may hold an empty text for no map
-     * @return the handle of a new localizer, or 0 if the config message cannot be read
+     * @param mapMessage    a map message, whose text may be empty for no map
+     * @return the new localizer's handle, or 0 if the config message cannot be read
      */
     public static native long create(byte[] configMessage, byte[] mapMessage);
 
     /**
-     * @return the result message: a FAULT result when the batch message cannot be read or the native code failed
+     * Solves one batch.
+     *
+     * @param handle       a localizer's handle
+     * @param batchMessage a batch message
+     * @return the result message, which is a faulted result when the batch message cannot be read or the native code failed, or null if
+     * even that could not be made
      */
     public static native byte[] process(long handle, byte[] batchMessage);
 
-    /** @return the map's text in UTF-8, or nothing when faulted */
+    /**
+     * @param handle a localizer's handle
+     * @return the map's text, an empty array when the localizer is faulted, or null if the export failed
+     */
     public static native byte[] exportMap(long handle);
 
-    /** @return the layout JSON in UTF-8, or nothing when faulted */
+    /**
+     * @param handle a localizer's handle
+     * @return the map's tags as WPILib AprilTagFieldLayout JSON, an empty array when the localizer is faulted, or null if the export failed
+     */
     public static native byte[] exportLayoutJson(long handle);
 
-    /** @return the calibration JSON in UTF-8, or nothing when faulted */
+    /**
+     * @param handle a localizer's handle
+     * @return every quantity's start value, estimate and standard deviations as JSON, an empty array when the localizer is faulted, or null
+     * if the export failed
+     */
     public static native byte[] exportCalibrationJson(long handle);
 
-    /** @return a result message that holds only the estimation report now */
+    /**
+     * @param handle a localizer's handle
+     * @return a result message that holds only the estimation report now, regardless of the config's report interval, or null if it failed
+     */
     public static native byte[] createEstimationReport(long handle);
 
-    /** @return the warnings about the config and the map in UTF-8, one per line */
+    /**
+     * @param handle a localizer's handle
+     * @return the warnings about the config and the map, one per line, or null if they could not be read
+     */
     public static native byte[] getWarnings(long handle);
 
-    /** For tests: makes the next process call fail inside the native code. */
+    /**
+     * For tests: makes the next process call fail inside the native code, which must give a faulted result.
+     *
+     * @param handle a localizer's handle
+     */
     public static native void injectNativeFault(long handle);
 
+    /**
+     * Frees a localizer. Its handle must not be used afterwards.
+     *
+     * @param handle a localizer's handle
+     */
     public static native void destroy(long handle);
 }

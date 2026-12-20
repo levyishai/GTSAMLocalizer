@@ -6,7 +6,7 @@
 namespace gtsamlocalizer {
     /**
      * Holds a pose's x, y and yaw in the field frame, and nothing else: its error is the difference of those three from the held values.
-     * It holds the reference tag in LEARN-FULL, whose height, roll and pitch are learned.
+     * It holds the reference tag with ReferenceTagHold::PLANAR_POSE, whose height, roll and pitch are learned.
      */
     class FieldPlanarPriorFactor : public gtsam::NoiseModelFactorN<gtsam::Pose3> {
     public:

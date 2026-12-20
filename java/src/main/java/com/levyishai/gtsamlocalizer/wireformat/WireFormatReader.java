@@ -77,8 +77,8 @@ class WireFormatReader {
     }
 
     /**
-     * @param isRequired whether the record must be there, as an element of a list or a value whose presence was written, rather than a field
-     *                   an older writer may not have written
+     * @param isRequired whether the record must be there, as an element of a list or a value whose presence was written, rather than a
+     *                   field an older writer may not have written
      * @return a reader of the next record, which this reader moves past
      */
     WireFormatReader readRecord(boolean isRequired) {

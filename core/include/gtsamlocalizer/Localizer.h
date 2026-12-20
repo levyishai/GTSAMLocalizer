@@ -14,10 +14,13 @@
 
 namespace gtsamlocalizer {
     /**
-     * The localizer's entry point. It is synchronous and has no threads: one call takes one loop cycle's batch, solves it, and returns the result.
+     * The localizer's entry point. It is synchronous and starts no threads: each call to process takes one robot loop cycle's batch, solves
+     * it, and returns the result. It is not thread-safe, so call it from one thread at a time.
      * <p>
-     * It drops invalid inputs and counts them, keeps a few seconds of batches for rewind and replay, and runs the reinit manager.
-     * No exception leaves it. Any exception puts it in FAULT, after which it only returns FAULT results, until a new one is created.
+     * It drops invalid inputs and counts them, keeps a few seconds of batches so it can rebuild its graph from a trusted pose (rewind and
+     * replay), and decides when to do that. It reads no clock, file or random number, so the same batches always give the same results.
+     * <p>
+     * No exception leaves it. An exception inside puts it in FAULT: from then on it only returns FAULT results, until a new one is created.
      */
     class Localizer {
     public:
@@ -26,10 +29,17 @@ namespace gtsamlocalizer {
          *
          * @param config the config
          * @param map    a saved map to start from: its values replace the config's, and each quantity the map estimated that is estimated
-         *               again starts from what the map learned. A FIXED quantity is a constant at the map's value (MATCH).
+         *               again starts from what the map learned. A FIXED quantity is a constant at the map's value.
          */
         explicit Localizer(const LocalizerConfig &config, const std::optional<MapState> &map = std::nullopt);
 
+        /**
+         * Processes one cycle's batch. Batches must come in cycle order. It never throws: invalid inputs are dropped and counted in the
+         * result, and an internal failure gives a FAULT result.
+         *
+         * @param batch the cycle's inputs, with every time in seconds on the clock the odometry uses
+         * @return the result of this batch
+         */
         CycleResult process(const CycleBatch &batch);
 
         /**

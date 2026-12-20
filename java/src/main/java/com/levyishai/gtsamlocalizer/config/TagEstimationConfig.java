@@ -1,22 +1,28 @@
 package com.levyishai.gtsamlocalizer.config;
 
 /**
- * Tag estimation. The modes are presets of it: LEARN and LEARN-FULL estimate tags, with narrow and wide priors. MATCH is FIXED with a learned
- * map loaded.
+ * Whether and how tag poses are estimated, to learn a field whose tags are not exactly where the layout says. The presets
+ * {@link #createLearn()} and {@link #createLearnFull()} cover the usual cases. To use a learned map without changing it, keep
+ * {@link EstimationMode#FIXED} and pass the map to the localizer.
  */
 public class TagEstimationConfig {
+    /** Whether tag poses are estimated. */
     public EstimationMode mode = EstimationMode.FIXED;
+    /** What holds the estimated map's overall position and heading in place. */
     public TagGauge gauge = TagGauge.AVERAGE;
+    /** The tag held in place with {@link TagGauge#REFERENCE_TAG}. */
     public int referenceTagID = 8;
+    /** Which parts of the reference tag's pose are held. */
     public ReferenceTagHold referenceTagHold = ReferenceTagHold.FULL_POSE;
-    /** The prior every estimated tag gets at its layout pose, on each translation and each rotation axis. */
+    /** The prior every estimated tag gets at its layout pose: the standard deviation on each translation axis, in meters... */
     public double priorPositionStandardDeviationMeters = 0.02;
+    /** ...and on each rotation axis, in radians. */
     public double priorAngleStandardDeviationRadians = 1.5 * Math.PI / 180;
-    /** How tightly the reference tag's held parts are held, in meters and radians. */
+    /** How tightly the reference tag's held parts are held, as a standard deviation in meters and radians. */
     public double referenceTagHoldStandardDeviation = 1e-4;
 
     /**
-     * @return LEARN, for a field whose layout is close to right: priors of 2 cm and 1.5 degrees
+     * @return a config that estimates tags, for a field whose layout is close to right: priors of 2 cm and 1.5 degrees
      */
     public static TagEstimationConfig createLearn() {
         final TagEstimationConfig config = new TagEstimationConfig();
@@ -25,8 +31,9 @@ public class TagEstimationConfig {
     }
 
     /**
-     * @return LEARN-FULL, for a new field: priors of 10 cm and 5 degrees, so a badly placed tag can move, and a reference tag (if used) that
-     * holds only its x, y and yaw. It needs calibrated, FIXED camera mounts and intrinsics.
+     * @return a config that estimates tags, for a field whose layout may be far off: priors of 10 cm and 5 degrees, so a badly placed tag
+     * can move, and a reference tag (if one is used) that holds only its x, y and yaw. Camera mounts and intrinsics should be calibrated
+     * and FIXED with it
      */
     public static TagEstimationConfig createLearnFull() {
         final TagEstimationConfig config = createLearn();

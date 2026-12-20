@@ -11,6 +11,7 @@ import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Function;
 
 /**
@@ -103,6 +104,10 @@ class LocalizerWorker implements AutoCloseable {
 
     EstimationReport createEstimationReport() {
         return callLocalizer(GTSAMLocalizer::createEstimationReport, null);
+    }
+
+    List<String> getWarnings() {
+        return callLocalizer(GTSAMLocalizer::getWarnings, List.of());
     }
 
     /**

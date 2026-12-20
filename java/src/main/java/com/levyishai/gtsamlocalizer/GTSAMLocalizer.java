@@ -15,19 +15,26 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * The localizer itself: synchronous, with no threads. One call takes one loop cycle's batch, solves it, and returns the result. It is not
- * thread-safe: use it from one thread, or through a runner, which owns one.
+ * The localizer: it fuses odometry with the corners of detected AprilTags in a GTSAM fixed-lag smoother, and can also estimate tag poses,
+ * camera mounts, camera intrinsics, camera time offsets and the odometry scale. Each {@link #process} call solves one cycle's batch and
+ * returns that cycle's result.
  * <p>
- * The native core never throws. An invalid config, or any failure inside, puts it in FAULT, after which its results say so, until a new
- * one is created. Failures on the Java side, such as a missing native library, throw a {@link GTSAMLocalizerException}.
+ * It is synchronous and not thread-safe: call it from one thread only. To keep solving off the robot loop, use a
+ * {@link com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner}, which owns a localizer. Close it to free its native memory.
+ * <p>
+ * Problems inside the native solver never throw. An invalid config, or a failure while solving, puts the localizer in a fault state: every
+ * later result is faulted ({@link GTSAMLocalizerResult#isFaulted()}) until a new localizer is created. Problems on the Java side, such as a
+ * native library that cannot be loaded or a call after {@link #close()}, throw a {@link GTSAMLocalizerException}.
  */
 public class GTSAMLocalizer implements AutoCloseable {
     private final long handle;
     private boolean isClosed = false;
 
     /**
-     * @param mapText a map's text, as {@link #exportMap()} gives it
-     * @return the text's SHA-256 hash in hexadecimal, for the boot log, so any log can be tied to the exact map it ran with
+     * Hashes a map's text, to log which map a localizer started from.
+     *
+     * @param mapText a map's text, as {@link #exportMap()} returns it
+     * @return the text's SHA-256 hash, in lowercase hexadecimal
      */
     public static String calculateMapHash(String mapText) {
         try {
@@ -48,18 +55,25 @@ public class GTSAMLocalizer implements AutoCloseable {
     }
 
     /**
-     * @param config  the config
-     * @param mapText a saved map's text to start from, or an empty text. A map that cannot be read gives a warning and the config's layout
-     * @throws GTSAMLocalizerException if the native library cannot be used
+     * Creates a localizer. An invalid config does not throw: the localizer starts in its fault state, with the reason in its results' fault
+     * message.
+     *
+     * @param config  the settings, copied, so later changes to them have no effect
+     * @param mapText a saved map's text to start from, as {@link #exportMap()} returns it, or an empty text for none. Its values replace
+     *                the config's, and each quantity estimated again starts from what the map learned. A map that cannot be read is
+     *                ignored, with a warning in {@link #getWarnings()}
+     * @throws GTSAMLocalizerException if the native library cannot be loaded
      */
     public GTSAMLocalizer(GTSAMLocalizerConfig config, String mapText) {
         this(WireFormat.encodeConfig(config), WireFormat.encodeMap(mapText));
     }
 
     /**
-     * Creates a localizer from messages of the binary format, as a batch file holds them.
+     * Creates a localizer from encoded messages, as {@link WireFormat} writes them and batch files hold them.
      *
-     * @throws GTSAMLocalizerException if the native library cannot be used, or the config message cannot be read
+     * @param configMessage an encoded config
+     * @param mapMessage    an encoded map, whose text may be empty
+     * @throws GTSAMLocalizerException if the native library cannot be loaded, or the config message cannot be decoded
      */
     public GTSAMLocalizer(byte[] configMessage, byte[] mapMessage) {
         NativeLibrary.load().ifPresent(reason -> {
@@ -70,42 +84,60 @@ public class GTSAMLocalizer implements AutoCloseable {
             throw new GTSAMLocalizerException("The native localizer could not be created from the config message");
     }
 
+    /**
+     * Solves one cycle's batch. Batches must come in cycle order.
+     *
+     * @param batch the cycle's inputs
+     * @return the cycle's result, which is faulted while the localizer is in its fault state
+     * @throws GTSAMLocalizerException if the localizer is closed, or the native call fails
+     */
     public GTSAMLocalizerResult process(CycleBatch batch) {
         return WireFormat.decodeResult(processMessage(WireFormat.encodeBatch(batch)));
     }
 
     /**
-     * @param batchMessage a batch message
-     * @return the result message
+     * Solves one cycle's batch in its encoded form. Decoding the returned bytes with {@link WireFormat#decodeResult} gives what
+     * {@link #process} returns, so the bytes can be logged as they are.
+     *
+     * @param batchMessage an encoded batch
+     * @return the encoded result
+     * @throws GTSAMLocalizerException if the localizer is closed, or the native call fails
      */
     public byte[] processMessage(byte[] batchMessage) {
         return requireResult(GTSAMLocalizerJNI.process(getOpenHandle(), batchMessage), "process");
     }
 
     /**
-     * @return the map's text, to save and load later, or an empty text when faulted. It changes nothing, so a replay computes the same
+     * Exports the map: every tag pose, camera mount, camera intrinsics, camera time offset and the odometry scale, with the uncertainty of
+     * the estimated ones. After {@link CycleBatch#freezeMap()}, it is the map as it was frozen. Exporting changes nothing in the localizer.
+     *
+     * @return the map's text, to save and pass to a later localizer, or an empty text when faulted
+     * @throws GTSAMLocalizerException if the localizer is closed
      */
     public String exportMap() {
         return toText(GTSAMLocalizerJNI.exportMap(getOpenHandle()), "exportMap");
     }
 
     /**
-     * @return the map's tags in WPILib's AprilTagFieldLayout JSON format, or an empty text when faulted
+     * @return the map's tag poses as WPILib AprilTagFieldLayout JSON, or an empty text when faulted
+     * @throws GTSAMLocalizerException if the localizer is closed
      */
     public String exportLayoutJson() {
         return toText(GTSAMLocalizerJNI.exportLayoutJson(getOpenHandle()), "exportLayoutJson");
     }
 
     /**
-     * @return every quantity's start value, estimate and standard deviations, to review and paste into robot code, or an empty text when
-     * faulted
+     * @return JSON with every quantity's starting value, current estimate and standard deviations, to review a calibration and copy values
+     * into robot code, or an empty text when faulted
+     * @throws GTSAMLocalizerException if the localizer is closed
      */
     public String exportCalibrationJson() {
         return toText(GTSAMLocalizerJNI.exportCalibrationJson(getOpenHandle()), "exportCalibrationJson");
     }
 
     /**
-     * @return the estimation report now, whatever the report interval
+     * @return the estimation report now, regardless of the config's report interval
+     * @throws GTSAMLocalizerException if the localizer is closed, or the native call fails
      */
     public EstimationReport createEstimationReport() {
         final byte[] message = requireResult(GTSAMLocalizerJNI.createEstimationReport(getOpenHandle()), "createEstimationReport");
@@ -114,7 +146,9 @@ public class GTSAMLocalizer implements AutoCloseable {
     }
 
     /**
-     * @return warnings about the config and the map, such as estimated quantities that trade off against each other
+     * @return warnings about the config and the map, such as estimated quantities that trade off against each other, or a map that could
+     * not be read; empty when there are none
+     * @throws GTSAMLocalizerException if the localizer is closed
      */
     public List<String> getWarnings() {
         final String text = toText(GTSAMLocalizerJNI.getWarnings(getOpenHandle()), "getWarnings");
@@ -122,12 +156,18 @@ public class GTSAMLocalizer implements AutoCloseable {
     }
 
     /**
-     * For tests: makes the next process call fail inside the native code, which must give a FAULT result.
+     * For testing fault handling: makes the next {@link #process} call fail inside the native solver, which puts the localizer in its fault
+     * state, as a real failure would.
+     *
+     * @throws GTSAMLocalizerException if the localizer is closed
      */
     public void injectNativeFault() {
         GTSAMLocalizerJNI.injectNativeFault(getOpenHandle());
     }
 
+    /**
+     * Frees the native localizer. Later calls throw a {@link GTSAMLocalizerException}; closing again does nothing.
+     */
     @Override
     public void close() {
         if (isClosed)

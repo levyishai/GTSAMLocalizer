@@ -363,6 +363,8 @@ namespace gtsamlocalizer {
         }
 
         for (const TagFrame &frame : batch.tagFrames) {
+            if (frame.tags.empty())
+                continue;
             if (!isValid(frame)) {
                 inputProblemCounts.tagFrames++;
                 continue;
@@ -424,7 +426,7 @@ namespace gtsamlocalizer {
     }
 
     bool Localizer::isValid(const TagFrame &frame) const {
-        if (!isValidTime(frame.captureTimeSeconds) || frame.tags.empty())
+        if (!isValidTime(frame.captureTimeSeconds))
             return false;
         if (frame.robotToCamera.has_value() && !isValid(frame.robotToCamera.value()))
             return false;

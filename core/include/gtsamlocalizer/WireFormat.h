@@ -10,8 +10,8 @@
 
 namespace gtsamlocalizer {
     /**
-     * The binary format that carries the config, the map, the batches and the results between Java and the core, in batch files, and between
-     * the robot and a coprocessor. The Java side has a mirror of it.
+     * The binary format that carries the config, the map, the batches and the results between Java and the core, and in batch files. The
+     * Java library has a mirror of it.
      * <p>
      * A message is its type, the format version, and one record. A record is its length followed by its fields, and a struct inside it is a
      * record of its own. So a newer writer can append fields at the end of any record: an older reader skips them, and a newer reader gives a

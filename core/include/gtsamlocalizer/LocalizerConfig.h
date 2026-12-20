@@ -17,6 +17,7 @@ namespace gtsamlocalizer {
         ESTIMATE = 1
     };
 
+    /** A tag of the layout: its pose on the field, and its size, the edge of its black square (6.5 inches for FRC tags). */
     struct TagConfig {
         gtsam::Pose3 fieldToTag;
         double sizeMeters = 6.5 * 0.0254;
@@ -40,15 +41,16 @@ namespace gtsamlocalizer {
 
     /** Which parts of the reference tag are held. */
     enum class ReferenceTagHold {
-        /** Its whole pose: it is a constant (LEARN). */
+        /** Its whole pose: it is a constant. The default, and what createLearn uses. */
         FULL_POSE = 0,
-        /** Only its x, y and yaw. Its height, roll and pitch are learned like every other tag's (LEARN-FULL). */
+        /** Only its x, y and yaw. Its height, roll and pitch are learned like every other tag's. What createLearnFull uses. */
         PLANAR_POSE = 1
     };
 
     /**
-     * Tag estimation. The spec's modes are presets of it: LEARN and LEARN-FULL estimate tags, with narrow and wide priors. MATCH is FIXED with
-     * a learned map loaded into the layout.
+     * How the tag poses are handled. FIXED, the default, uses the layout as it is. ESTIMATE learns the tags live, each with a prior at its
+     * layout pose: createLearn and createLearnFull are presets for a field whose layout is nearly right and for a field whose layout is not
+     * known well. To drive on a learned map, load the map and keep the tags FIXED.
      */
     struct TagEstimationConfig {
         EstimationMode mode = EstimationMode::FIXED;
@@ -62,7 +64,7 @@ namespace gtsamlocalizer {
         double referenceTagHoldStandardDeviation = 1e-4;
 
         /**
-         * @return LEARN, for a field whose layout is close to right: priors of 2 cm and 1.5 degrees
+         * @return the preset for learning a field whose layout is close to right: priors of 2 cm and 1.5 degrees
          */
         static TagEstimationConfig createLearn() {
             TagEstimationConfig config;
@@ -71,8 +73,8 @@ namespace gtsamlocalizer {
         }
 
         /**
-         * @return LEARN-FULL, for a new field: priors of 10 cm and 5 degrees, so a badly placed tag can move, and a reference tag (if used)
-         * that holds only its x, y and yaw. It needs calibrated, FIXED camera mounts and intrinsics.
+         * @return the preset for learning a new field: priors of 10 cm and 5 degrees, so a badly placed tag can move, and a reference tag
+         * (if used) that holds only its x, y and yaw. It needs calibrated, FIXED camera mounts and intrinsics.
          */
         static TagEstimationConfig createLearnFull() {
             TagEstimationConfig config = createLearn();
@@ -93,12 +95,15 @@ namespace gtsamlocalizer {
         return standardDeviations;
     }
 
+    /** One camera: where it is mounted, its calibration, and which of these the localizer may estimate. */
     struct CameraConfig {
         /**
          * The camera's pose relative to the robot, in WPILib's camera frame (x forward, y left, z up), like the transforms in robot code.
          */
         gtsam::Pose3 robotToCamera;
+        /** The calibration, as CameraModel::Intrinsics describes it; CameraModel::createIntrinsics converts PhotonVision's form. */
         CameraModel::Intrinsics intrinsics = CameraModel::Intrinsics::Zero();
+        /** The noise of the detected corners, in pixels. */
         double pixelStandardDeviation = 1.0;
         /** How much later than its reported capture time the camera really captures a frame. */
         double timeOffsetSeconds = 0;
@@ -114,7 +119,8 @@ namespace gtsamlocalizer {
     };
 
     /**
-     * Every setting of the localizer. All of them are plain numbers with starting values from the spec, to be tuned from logs.
+     * Every setting of the localizer. The defaults are starting points for a typical FRC robot; tune them from logs of yours. Times are in
+     * seconds on the clock the inputs use.
      */
     struct LocalizerConfig {
         std::map<int, TagConfig> tags;
@@ -195,7 +201,10 @@ namespace gtsamlocalizer {
 
         /** Reinitialization settings. */
         struct Reinit {
-            /** The switch for step 4 of the escalation ladder: rebuilding the graph from agreeing candidates, also used for a kidnapped start. */
+            /**
+             * Whether the localizer may rebuild its graph from agreeing pose candidates (rewind and replay), which is also how it starts
+             * when it was never given a pose.
+             */
             bool isRewindAndReplayEnabled = true;
             /** Batches kept for rewind and replay. */
             double rewindBufferSeconds = 5.0;

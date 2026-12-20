@@ -59,8 +59,8 @@ TEST(ReprojectionFactorTest, predictionMatchesPhotonSimDetectionOfTag8) {
 }
 
 /**
- * Compares every analytic Jacobian of the prediction with a numerical derivative, including the slots that are constants in stage 1,
- * so turning on estimation for any of them later uses math that is already checked.
+ * Compares every analytic Jacobian of the prediction with a numerical derivative, including the slots that are constants unless their
+ * quantity is estimated, so every estimation switch uses math that is checked.
  */
 TEST(ReprojectionFactorTest, jacobiansMatchNumericalDerivatives) {
     const FactorInputs inputs;
