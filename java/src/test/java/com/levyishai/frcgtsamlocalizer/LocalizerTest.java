@@ -1,0 +1,159 @@
+package com.levyishai.frcgtsamlocalizer;
+
+import com.levyishai.frcgtsamlocalizer.config.LocalizerConfig;
+import com.levyishai.frcgtsamlocalizer.result.EstimationReport;
+import com.levyishai.frcgtsamlocalizer.result.FrameReport;
+import com.levyishai.frcgtsamlocalizer.result.LocalizerResult;
+import com.levyishai.frcgtsamlocalizer.wireformat.WireFormat;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The localizer through JNI.
+ */
+class LocalizerTest {
+    /** The noise allowed between two binaries' results: far below anything that matters, far above the last bits. */
+    private static final double ROUNDING_TOLERANCE = 1e-9;
+
+    private static void assertSameToRounding(LocalizerResult expected, LocalizerResult actual, String batchName) {
+        assertEquals(expected.cycleID(), actual.cycleID(), batchName);
+        assertEquals(expected.hasPose(), actual.hasPose(), batchName);
+        assertEquals(expected.health(), actual.health(), batchName);
+        assertEquals(expected.isFaulted(), actual.isFaulted(), batchName);
+        assertEquals(expected.reinitCount(), actual.reinitCount(), batchName);
+        assertEquals(expected.inputProblemCounts(), actual.inputProblemCounts(), batchName);
+        assertEquals(expected.variableCount(), actual.variableCount(), batchName);
+        assertEquals(expected.factorCount(), actual.factorCount(), batchName);
+        assertEquals(expected.frameReports().stream().map(FrameReport::decision).toList(),
+                actual.frameReports().stream().map(FrameReport::decision).toList(), batchName);
+        assertEquals(expected.poseTimeSeconds(), actual.poseTimeSeconds(), batchName);
+        assertEquals(0, expected.fieldToRobot().getTranslation().getDistance(actual.fieldToRobot().getTranslation()), ROUNDING_TOLERANCE, batchName);
+        assertEquals(0, expected.fieldToRobot().getRotation().minus(actual.fieldToRobot().getRotation()).getAngle(), ROUNDING_TOLERANCE, batchName);
+        for (int i = 0; i < expected.covariance().size(); i++)
+            assertEquals(expected.covariance().get(i), actual.covariance().get(i), ROUNDING_TOLERANCE * Math.abs(expected.covariance().get(i)) + 1e-15,
+                    batchName);
+        assertEquals(expected.estimationReport().isPresent(), actual.estimationReport().isPresent(), batchName);
+    }
+
+    /**
+     * The native simulator tests write a run with live tag learning as a batch file, with the core's result for each batch. Through JNI,
+     * the same batches must give the same results, so nothing in between changes what the core computes: the same decisions and counts,
+     * and the same numbers to rounding. Not bit for bit: each binary keeps its own compiled copy of an inline function, and with MSVC the
+     * copies can differ in the last bits. Each binary on its own is deterministic, which the next test checks.
+     */
+    @Test
+    void resultsThroughJNIMatchTheCore() {
+        final List<byte[]> messages = TestFiles.readBatchFileMessages(TestFiles.getTestOutputPath("simulator-run.batches"));
+        final List<byte[]> expectedResults = TestFiles.readBatchFileMessages(TestFiles.getTestOutputPath("simulator-run.results"));
+        assertEquals(messages.size() - 2, expectedResults.size());
+
+        try (Localizer localizer = new Localizer(messages.get(0), messages.get(1))) {
+            for (int i = 2; i < messages.size(); i++)
+                assertSameToRounding(WireFormat.decodeResult(expectedResults.get(i - 2)),
+                        WireFormat.decodeResult(localizer.processMessage(messages.get(i))), "batch " + (i - 2));
+            assertTrue(localizer.exportMap().startsWith("FRCGtsamLocalizer map"));
+            assertTrue(localizer.exportLayoutJson().contains("\"tags\""));
+            assertFalse(localizer.exportCalibrationJson().isEmpty());
+            final EstimationReport report = localizer.createEstimationReport();
+            assertFalse(report.quantities().isEmpty());
+        }
+    }
+
+    /**
+     * Replaying the same batches through JNI again gives the same bytes, so a replay in the JVM is deterministic.
+     */
+    @Test
+    void replayThroughJNIIsBitForBitRepeatable() {
+        final List<byte[]> messages = TestFiles.readBatchFileMessages(TestFiles.getTestOutputPath("simulator-run.batches"));
+        final List<byte[]> firstResults = new ArrayList<>(), secondResults = new ArrayList<>();
+        for (List<byte[]> results : List.of(firstResults, secondResults)) {
+            try (Localizer localizer = new Localizer(messages.get(0), messages.get(1))) {
+                for (int i = 2; i < messages.size(); i++)
+                    results.add(localizer.processMessage(messages.get(i)));
+            }
+        }
+
+        for (int i = 0; i < firstResults.size(); i++)
+            assertArrayEquals(firstResults.get(i), secondResults.get(i), "batch " + i);
+    }
+
+    @Test
+    void drivingRobotIsTracked() {
+        try (Localizer localizer = new Localizer(new LocalizerConfig(), "")) {
+            LocalizerResult result = null;
+            for (long cycle = 1; cycle <= 50; cycle++)
+                result = localizer.process(TestBatches.createDrivingBatch(cycle, 1));
+
+            assertTrue(result.hasPose());
+            assertFalse(result.isFaulted());
+            assertEquals(50, result.cycleID());
+            assertEquals(TestBatches.START_X_METERS + 1.0, result.fieldToRobot().getX(), 1e-3);
+            assertEquals(TestBatches.START_Y_METERS, result.fieldToRobot().getY(), 1e-3);
+        }
+    }
+
+    @Test
+    void nativeFailureGivesAFaultResult() {
+        try (Localizer localizer = new Localizer(new LocalizerConfig(), "")) {
+            localizer.process(TestBatches.createDrivingBatch(1, 1));
+            localizer.injectNativeFault();
+
+            final LocalizerResult result = localizer.process(TestBatches.createDrivingBatch(2, 1));
+
+            assertTrue(result.isFaulted());
+            assertTrue(result.faultMessage().contains("injected"), result.faultMessage());
+        }
+    }
+
+    @Test
+    void invalidConfigGivesFaultResults() {
+        final LocalizerConfig config = new LocalizerConfig();
+        config.poseKeyRateHertz = -1;
+        try (Localizer localizer = new Localizer(config, "")) {
+            assertTrue(localizer.process(TestBatches.createDrivingBatch(1, 1)).isFaulted());
+        }
+    }
+
+    /**
+     * A map that cannot be read falls back to the config's layout with a warning, not a fault.
+     */
+    @Test
+    void unreadableMapGivesAWarningAndTheLayout() {
+        try (Localizer localizer = new Localizer(new LocalizerConfig(), "not a map")) {
+            assertEquals(1, localizer.getWarnings().size());
+            assertTrue(localizer.getWarnings().get(0).contains("could not be read"), localizer.getWarnings().get(0));
+            assertFalse(localizer.process(TestBatches.createDrivingBatch(1, 1)).isFaulted());
+        }
+    }
+
+    @Test
+    void unreadableBatchGivesAFaultResult() {
+        try (Localizer localizer = new Localizer(new LocalizerConfig(), "")) {
+            final LocalizerResult result = WireFormat.decodeResult(localizer.processMessage(new byte[]{1, 2, 3}));
+
+            assertTrue(result.isFaulted());
+        }
+    }
+
+    @Test
+    void closedLocalizerRefusesCalls() {
+        final Localizer localizer = new Localizer(new LocalizerConfig(), "");
+        localizer.close();
+        localizer.close();
+
+        assertThrows(LocalizerException.class, () -> localizer.process(TestBatches.createDrivingBatch(1, 1)));
+    }
+
+    @Test
+    void unreadableConfigIsRefused() {
+        assertThrows(LocalizerException.class, () -> new Localizer(new byte[]{9, 9, 9}, WireFormat.encodeMap("")));
+    }
+}

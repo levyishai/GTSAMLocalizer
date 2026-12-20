@@ -19,15 +19,26 @@ concurrency:
 
 env:
   CMAKE_VERSION: 3.31.6
-  # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower.
-  ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered"
+  # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower, and the check
+  # that results depend on nothing but the inputs.
+  ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered:BatchFileScenarioTest.resultsDependOnNothingButTheBatches"
 
+# Windows and the RoboRIO test the very builds that ship. ARM64 does not ship yet, so its build is the checked one: assertions on, and every
+# Eigen value that was never set starts as NaN, which turns a read of one into a test failure on every platform.
 jobs:
   windows:
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+
+      # The JDK gives the JNI headers and runs the Java tests.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
 
       # One cache entry per version of the build files, not per commit, so the platforms do not push each other out of the 10 GB limit.
       - name: Restore the build folder
@@ -48,6 +59,18 @@ jobs:
       - name: Test
         run: ctest --preset msvc-release --output-on-failure
 
+      # After the native tests, which write the simulator run the Java tests replay through JNI.
+      - name: Test the Java side
+        working-directory: java
+        run: ./gradlew.bat test --console=plain
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: windowsx86-64-jni
+          retention-days: 7
+          path: build/msvc/jni/RelWithDebInfo/frcgtsamlocalizerjni.dll
+
   roborio:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -60,28 +83,31 @@ jobs:
       - name: Install the build and test tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ninja-build qemu-user curl ca-certificates
+          apt-get install -y --no-install-recommends ninja-build qemu-user curl ca-certificates binutils
           curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
           echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
 
-      - name: Find the toolchain
+      # The image's JDK gives the JNI headers (jni.h is the same for every platform).
+      - name: Find the toolchain and the JDK
         run: |
           toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
           echo "Toolchain file: $toolchain_file"
           echo "FRCGTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
           echo "SYSROOT=$(dirname "$toolchain_file")/arm-nilrt-linux-gnueabi/sysroot" >> "$GITHUB_ENV"
+          java_home="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
+          echo "JDK: $java_home"
+          echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
 
       - name: Restore the build folder
         uses: actions/cache@v4
         with:
           path: build/roborio
-          key: roborio-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: roborio-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            roborio-v1-
+            roborio-v2-
 
-      # Assertions stay on in the library's own code, so Eigen's checks run on the 32-bit ARM build.
       - name: Configure
-        run: cmake --preset roborio -DFRCGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON
+        run: cmake --preset roborio
 
       - name: Build
         run: cmake --build build/roborio --parallel 2
@@ -92,6 +118,17 @@ jobs:
         run: |
           qemu-arm -L "$SYSROOT" build/roborio/core/test/frcgtsamlocalizer_core_tests
           qemu-arm -L "$SYSROOT" build/roborio/simulator/test/frcgtsamlocalizer_simulator_tests --gtest_filter="$ROBORIO_SIMULATOR_TEST_FILTER"
+
+      # The RoboRIO 2026 image has glibc 2.24 and libstdc++ 6.0.30 (GLIBCXX 3.4.30).
+      - name: Check the JNI library
+        run: bash scripts/check-jni-library.sh build/roborio/jni/libfrcgtsamlocalizerjni.so 2.24 3.4.30
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: linuxathena-jni
+          retention-days: 7
+          path: build/roborio/jni/libfrcgtsamlocalizerjni.so
 
   arm64-build:
     runs-on: ubuntu-24.04
@@ -124,7 +161,7 @@ jobs:
             arm64-v1-
 
       - name: Configure
-        run: cmake --preset arm64 -DFRCGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON
+        run: cmake --preset arm64 -DFRCGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DFRCGTSAMLOCALIZER_BUILD_JNI=OFF
 
       - name: Build
         run: cmake --build build/arm64 --parallel 2
@@ -154,6 +191,8 @@ jobs:
       - name: Test
         env:
           FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY: ${{ github.workspace }}/simulator/data
+          FRCGTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY: ${{ github.workspace }}/core/test/data
+          FRCGTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY: ${{ runner.temp }}/test-output
         run: |
           chmod +x arm64-tests/core/test/frcgtsamlocalizer_core_tests arm64-tests/simulator/test/frcgtsamlocalizer_simulator_tests
           arm64-tests/core/test/frcgtsamlocalizer_core_tests
