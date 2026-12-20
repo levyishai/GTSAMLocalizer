@@ -638,6 +638,23 @@ TEST(EstimationScenarioTest, sameInputsGiveIdenticalEstimates) {
 }
 
 /**
+ * Ten minutes of LEARN-FULL, on request (--gtest_also_run_disabled_tests --gtest_filter=*LongLearningSoak*), for the memory check.
+ */
+TEST(EstimationScenarioTest, DISABLED_LongLearningSoakTenMinutes) {
+    ScenarioConfig scenario = createLearningScenario(600);
+    scenario.odometryScaleError = 0.02;
+    scenario.trueLayout = perturbLayout(scenario.trueLayout, 0.05, 2 * DEGREES, 23);
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.tags = Simulation::createDefaultScenario().trueLayout.tags;
+    config.tagEstimation = TagEstimationConfig::createLearnFull();
+
+    const SimulationResult result = runChecked(scenario, config);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(30), 0.03);
+    EXPECT_LT(result.cycleResults.back().variableCount, 250u);
+}
+
+/**
  * Two minutes of LEARN-FULL: the tags stay in the graph for good, but the graph must not grow, and learning must not cost accuracy.
  */
 TEST(EstimationScenarioTest, learningGraphStaysBounded) {
