@@ -14,7 +14,7 @@
       "inherits": "msvc",
       "binaryDir": "${sourceDir}/build/msvc-asan",
       "cacheVariables": {
-        "FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER": "ON"
+        "GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER": "ON"
       }
     },
     {
@@ -23,7 +23,7 @@
       "inherits": "msvc",
       "binaryDir": "${sourceDir}/build/msvc-checked",
       "cacheVariables": {
-        "FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS": "ON",
+        "GTSAMLOCALIZER_ENABLE_ASSERTIONS": "ON",
         "FETCHCONTENT_SOURCE_DIR_GTSAM": "${sourceDir}/build/msvc/_deps/gtsam-src",
         "FETCHCONTENT_SOURCE_DIR_GOOGLETEST": "${sourceDir}/build/msvc/_deps/googletest-src"
       }
@@ -38,17 +38,17 @@
     },
     {
       "name": "roborio",
-      "displayName": "RoboRIO, cross-compiled with WPILib's toolchain (its toolchain file in FRCGTSAMLOCALIZER_TOOLCHAIN_FILE)",
+      "displayName": "RoboRIO, cross-compiled with WPILib's toolchain (its toolchain file in GTSAMLOCALIZER_TOOLCHAIN_FILE)",
       "inherits": "cross",
       "binaryDir": "${sourceDir}/build/roborio",
-      "toolchainFile": "$env{FRCGTSAMLOCALIZER_TOOLCHAIN_FILE}"
+      "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
     },
     {
       "name": "arm64",
-      "displayName": "Linux ARM64, cross-compiled with WPILib's bookworm toolchain (its toolchain file in FRCGTSAMLOCALIZER_TOOLCHAIN_FILE)",
+      "displayName": "Linux ARM64, cross-compiled with WPILib's bookworm toolchain (its toolchain file in GTSAMLOCALIZER_TOOLCHAIN_FILE)",
       "inherits": "cross",
       "binaryDir": "${sourceDir}/build/arm64",
-      "toolchainFile": "$env{FRCGTSAMLOCALIZER_TOOLCHAIN_FILE}"
+      "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
     },
     {
       "name": "roborio-windows",

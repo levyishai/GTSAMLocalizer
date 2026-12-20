@@ -1,6 +1,6 @@
-#include "frcgtsamlocalizer/MapFile.h"
-#include "frcgtsamlocalizer/simulator/Random.h"
-#include "frcgtsamlocalizer/simulator/Simulation.h"
+#include "gtsamlocalizer/MapFile.h"
+#include "gtsamlocalizer/simulator/Random.h"
+#include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <gtest/gtest.h>
 
@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-using namespace frcgtsamlocalizer;
-using namespace frcgtsamlocalizer::simulator;
+using namespace gtsamlocalizer;
+using namespace gtsamlocalizer::simulator;
 
 namespace {
     constexpr double PI = 3.14159265358979323846;

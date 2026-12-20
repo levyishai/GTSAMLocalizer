@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/ReprojectionFactor.h"
+#include "gtsamlocalizer/ReprojectionFactor.h"
 
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/inference/Symbol.h>
@@ -6,9 +6,9 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtest/gtest.h>
 
-using frcgtsamlocalizer::CameraModel;
-using frcgtsamlocalizer::FactorSlot;
-using frcgtsamlocalizer::ReprojectionFactor;
+using gtsamlocalizer::CameraModel;
+using gtsamlocalizer::FactorSlot;
+using gtsamlocalizer::ReprojectionFactor;
 
 namespace {
     constexpr double PI = 3.14159265358979323846;

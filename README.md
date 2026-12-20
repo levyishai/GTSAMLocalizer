@@ -1,4 +1,4 @@
-# FRCGtsamLocalizer
+# GTSAMLocalizer
 
 A robot localizer for FRC, built on [GTSAM](https://github.com/borglab/gtsam). It takes the raw AprilTag corners your cameras detect, swerve
 odometry and pose resets, and estimates where the robot is, with an honest uncertainty. It can also learn where the tags really are on a
@@ -30,7 +30,7 @@ This library works from the corners themselves:
 
 ## Using it from robot code (Java)
 
-Add `FRCGtsamLocalizer.json` to the robot project's `vendordeps` folder. For now the library is published to the laptop's Maven
+Add `GTSAMLocalizer.json` to the robot project's `vendordeps` folder. For now the library is published to the laptop's Maven
 repository (`scripts/PublishLocal.ps1`), so the robot project needs `mavenLocal()` in its repositories.
 
 ```java
@@ -88,9 +88,9 @@ ran with.
 One call per robot loop: everything that arrived during the loop goes in as a batch, and the newest pose comes out.
 
 ```cpp
-#include <frcgtsamlocalizer/Localizer.h>
+#include <gtsamlocalizer/Localizer.h>
 
-using namespace frcgtsamlocalizer;
+using namespace gtsamlocalizer;
 
 LocalizerConfig config;
 config.tags[8] = {fieldToTag8, 0.1651};                       // the layout: pose and size of each tag
@@ -187,7 +187,7 @@ laptop. Live learning is meant for practice, `AsyncRunner` keeps it off the robo
 | `core/` | The C++17 solver. Depends on GTSAM and Eigen only, with no WPILib, so the tests, the offline tools and an optional coprocessor program run it without robot code. It also has the binary format (`WireFormat`) that carries configs, batches and results to and from Java, in batch files and to a coprocessor. |
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
 | `jni/` | The JNI glue, with no logic: byte arrays in and out. |
-| `java/` | The Java API (`com.levyishai.frcgtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
+| `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
 | `scripts/` | `PublishLocal.ps1`, and the check of the Linux JNI library. |
 | `tools/` | Arrives in a later stage: offline calibration tools that run as standalone programs. |
 

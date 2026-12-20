@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/Localizer.h"
+#include "gtsamlocalizer/Localizer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 #include <limits>
 #include <set>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         /** A cap on the rewind buffer, so it stays bounded even if neither the odometry time nor the cycle time advances. */
         constexpr size_t MAXIMUM_REWIND_BUFFER_BATCHES = 1000;

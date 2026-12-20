@@ -1,5 +1,5 @@
-#ifndef FRCGTSAMLOCALIZER_JNI_MD_H
-#define FRCGTSAMLOCALIZER_JNI_MD_H
+#ifndef GTSAMLOCALIZER_JNI_MD_H
+#define GTSAMLOCALIZER_JNI_MD_H
 
 /*
  * The platform part of the JNI headers for Linux, for building the JNI library with a JDK of another platform (jni.h is the same on every

@@ -1,18 +1,18 @@
 cmake_minimum_required(VERSION 3.24)
 # The version lives in version.txt, which the Java side's build reads too.
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" FRCGTSAMLOCALIZER_VERSION LIMIT_COUNT 1)
-project(FRCGtsamLocalizer VERSION ${FRCGTSAMLOCALIZER_VERSION} LANGUAGES CXX)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" GTSAMLOCALIZER_VERSION LIMIT_COUNT 1)
+project(GTSAMLocalizer VERSION ${GTSAMLOCALIZER_VERSION} LANGUAGES CXX)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(FRCGTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
-option(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
-option(FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
+option(GTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
+option(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
+option(GTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
 
-if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
+if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
     if(MSVC)
         add_compile_options(/fsanitize=address /Zi)
         add_link_options(/INCREMENTAL:NO)
@@ -22,10 +22,10 @@ if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
     endif()
 endif()
 
-option(FRCGTSAMLOCALIZER_BUILD_JNI "Build the JNI library, when a JDK's jni.h is found" ON)
-option(FRCGTSAMLOCALIZER_REQUIRE_JNI "Fail the configure when the JNI library cannot be built, as CI does, so no stale library is tested" OFF)
+option(GTSAMLOCALIZER_BUILD_JNI "Build the JNI library, when a JDK's jni.h is found" ON)
+option(GTSAMLOCALIZER_REQUIRE_JNI "Fail the configure when the JNI library cannot be built, as CI does, so no stale library is tested" OFF)
 
-if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER OR FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS)
+if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER OR GTSAMLOCALIZER_ENABLE_ASSERTIONS)
     # In the checked builds, every Eigen matrix and vector that is not given a value starts as NaN, in GTSAM too, so code that reads one
     # before setting it gets NaN, which the tests see, instead of whatever was in memory, which can look right on one platform and not on
     # another. gtsam::Point3() is such a vector, not a zero.
@@ -73,11 +73,11 @@ FetchContent_MakeAvailable(gtsam)
 
 add_subdirectory(core)
 add_subdirectory(simulator)
-if(FRCGTSAMLOCALIZER_BUILD_JNI)
+if(GTSAMLOCALIZER_BUILD_JNI)
     add_subdirectory(jni)
 endif()
 
-if(FRCGTSAMLOCALIZER_BUILD_TESTS)
+if(GTSAMLOCALIZER_BUILD_TESTS)
     enable_testing()
 
     # GTSAM turns shared libraries on, and a GoogleTest DLL would not be found next to the test programs, so GoogleTest is built static.

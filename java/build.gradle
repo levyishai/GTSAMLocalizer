@@ -60,17 +60,17 @@ def generateVersion = tasks.register('generateVersion') {
     inputs.property('version', project.version)
     outputs.dir(generatedSourceDirectory)
     doLast {
-        def file = generatedSourceDirectory.get().file('com/levyishai/frcgtsamlocalizer/LibraryVersion.java').asFile
+        def file = generatedSourceDirectory.get().file('com/levyishai/gtsamlocalizer/GTSAMLocalizerVersion.java').asFile
         file.parentFile.mkdirs()
-        file.text = """package com.levyishai.frcgtsamlocalizer;
+        file.text = """package com.levyishai.gtsamlocalizer;
 
 /**
  * The library's version, from version.txt. The native library must have the same one.
  */
-public final class LibraryVersion {
+public final class GTSAMLocalizerVersion {
     public static final String VERSION = "${project.version}";
 
-    private LibraryVersion() {
+    private GTSAMLocalizerVersion() {
     }
 }
 """
@@ -82,15 +82,15 @@ sourceSets.main.java.srcDir(generateVersion)
 // file. The native folders hold what CMake built; a platform whose library is not there is left out of the zips and the vendordep.
 def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
 def nativePlatforms = [
-        [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'frcgtsamlocalizerjni.dll',
+        [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',
          directory : file(project.findProperty('windowsNativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')],
-        [classifier: 'linuxathena', folder: 'linux/athena/shared', file: 'libfrcgtsamlocalizerjni.so',
+        [classifier: 'linuxathena', folder: 'linux/athena/shared', file: 'libgtsamlocalizerjni.so',
          directory : file(project.findProperty('roborioNativeDirectory') ?: '../build/roborio/jni')]
 ]
 def packagedPlatforms = nativePlatforms.findAll { new File(it.directory, it.file).exists() }
 def nativeZips = packagedPlatforms.collect { platform ->
     tasks.register("zip${platform.classifier.replace('-', '').capitalize()}Jni", Zip) {
-        archiveBaseName = 'frcgtsamlocalizer-jni'
+        archiveBaseName = 'gtsamlocalizer-jni'
         archiveClassifier = platform.classifier
         destinationDirectory = layout.buildDirectory.dir('jni-zips')
         from(platform.directory) {
@@ -100,7 +100,7 @@ def nativeZips = packagedPlatforms.collect { platform ->
     }
 }
 
-def vendordepFile = layout.buildDirectory.file('vendordep/FRCGtsamLocalizer.json')
+def vendordepFile = layout.buildDirectory.file('vendordep/GTSAMLocalizer.json')
 // Publishing without a platform's library would ship a vendordep that loads nowhere on it, so it fails unless -PallowMissingPlatforms.
 def missingPlatforms = (nativePlatforms - packagedPlatforms).collect { "${it.classifier} (${new File(it.directory, it.file)})" }
 def generateVendordep = tasks.register('generateVendordep') {
@@ -114,8 +114,8 @@ def generateVendordep = tasks.register('generateVendordep') {
     doLast {
         def platformList = packagedPlatforms.collect { "\"${it.classifier}\"" }.join(', ')
         vendordepFile.get().asFile.text = """{
-    "fileName": "FRCGtsamLocalizer.json",
-    "name": "FRCGtsamLocalizer",
+    "fileName": "GTSAMLocalizer.json",
+    "name": "GTSAMLocalizer",
     "version": "${project.version}",
     "uuid": "${vendordepUuid}",
     "frcYear": "2026",
@@ -124,14 +124,14 @@ def generateVendordep = tasks.register('generateVendordep') {
     "javaDependencies": [
         {
             "groupId": "${project.group}",
-            "artifactId": "frcgtsamlocalizer-java",
+            "artifactId": "gtsamlocalizer-java",
             "version": "${project.version}"
         }
     ],
     "jniDependencies": [
         {
             "groupId": "${project.group}",
-            "artifactId": "frcgtsamlocalizer-jni",
+            "artifactId": "gtsamlocalizer-jni",
             "version": "${project.version}",
             "isJar": false,
             "skipInvalidPlatforms": true,
@@ -154,11 +154,11 @@ publishing {
     }
     publications {
         java(MavenPublication) {
-            artifactId = 'frcgtsamlocalizer-java'
+            artifactId = 'gtsamlocalizer-java'
             from components.java
         }
         jni(MavenPublication) {
-            artifactId = 'frcgtsamlocalizer-jni'
+            artifactId = 'gtsamlocalizer-jni'
             // The debug classifiers carry the same files, so a robot project with WPILib's debugJni switch on still resolves.
             nativeZips.eachWithIndex { zip, index ->
                 artifact(zip) { classifier = packagedPlatforms[index].classifier }
@@ -172,18 +172,18 @@ tasks.withType(AbstractPublishToMaven).configureEach { dependsOn generateVendord
 // A soak of the JNI path, run by hand: gradlew jniSoak, with -PsoakRounds=<count> for another length. It needs the native tests' output.
 tasks.register('jniSoak', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.levyishai.frcgtsamlocalizer.JniSoak'
+    mainClass = 'com.levyishai.gtsamlocalizer.JniSoak'
     args = [project.findProperty('soakRounds') ?: '100']
     systemProperty 'java.library.path', nativeDirectory.absolutePath
-    systemProperty 'frcgtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
+    systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
     environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
 }
 
 test {
     useJUnitPlatform()
     systemProperty 'java.library.path', nativeDirectory.absolutePath
-    systemProperty 'frcgtsamlocalizer.coreTestDataDirectory', file('../core/test/data').absolutePath
-    systemProperty 'frcgtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
+    systemProperty 'gtsamlocalizer.coreTestDataDirectory', file('../core/test/data').absolutePath
+    systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
     environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
     testLogging {
         events 'failed'

@@ -1,10 +1,10 @@
-#include "frcgtsamlocalizer/FieldPlanarPriorFactor.h"
+#include "gtsamlocalizer/FieldPlanarPriorFactor.h"
 
 #include <gtsam/linear/NoiseModel.h>
 
 #include <cmath>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     FieldPlanarPriorFactor::FieldPlanarPriorFactor(gtsam::Key poseKey, const gtsam::Pose3 &heldPose, double positionStandardDeviationMeters,
                                                    double yawStandardDeviationRadians)
             : gtsam::NoiseModelFactorN<gtsam::Pose3>(

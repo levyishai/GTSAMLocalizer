@@ -1,8 +1,8 @@
-#include "frcgtsamlocalizer/simulator/Trajectory.h"
+#include "gtsamlocalizer/simulator/Trajectory.h"
 
 #include <cmath>
 
-namespace frcgtsamlocalizer::simulator {
+namespace gtsamlocalizer::simulator {
     Trajectory::Trajectory(const Config &config, const std::vector<Shift> &shifts) : config(config), shifts(shifts) {
     }
 

@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/CameraModel.h"
+#include "gtsamlocalizer/CameraModel.h"
 
 #include <Eigen/Geometry>
 #include <gtest/gtest.h>
@@ -6,7 +6,7 @@
 #include <array>
 #include <cmath>
 
-using frcgtsamlocalizer::CameraModel;
+using gtsamlocalizer::CameraModel;
 
 namespace {
     constexpr double NUMERICAL_DERIVATIVE_STEP = 1e-6;

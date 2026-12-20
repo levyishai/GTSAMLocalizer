@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/simulator/SimulatedCamera.h"
+#include "gtsamlocalizer/simulator/SimulatedCamera.h"
 
 #include "Csv.h"
 
@@ -7,7 +7,7 @@
 #include <fstream>
 #include <stdexcept>
 
-namespace frcgtsamlocalizer::simulator {
+namespace gtsamlocalizer::simulator {
     namespace {
         constexpr double PI = 3.14159265358979323846;
         constexpr double MINIMUM_DEPTH_METERS = 0.05;

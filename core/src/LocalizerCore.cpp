@@ -1,9 +1,9 @@
-#include "frcgtsamlocalizer/LocalizerCore.h"
+#include "gtsamlocalizer/LocalizerCore.h"
 
-#include "frcgtsamlocalizer/ChiSquare.h"
-#include "frcgtsamlocalizer/PlanarFactor.h"
-#include "frcgtsamlocalizer/ReprojectionFactor.h"
-#include "frcgtsamlocalizer/ScaledOdometryFactor.h"
+#include "gtsamlocalizer/ChiSquare.h"
+#include "gtsamlocalizer/PlanarFactor.h"
+#include "gtsamlocalizer/ReprojectionFactor.h"
+#include "gtsamlocalizer/ScaledOdometryFactor.h"
 
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/NoiseModel.h>
@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         constexpr double GRID_ROUNDING_TOLERANCE = 1e-6;
         /** Frames are only attached to poses this many grid periods inside the window, so the smoother cannot drop the pose in the same update. */

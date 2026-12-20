@@ -1,11 +1,11 @@
-#include "frcgtsamlocalizer/BatchFile.h"
+#include "gtsamlocalizer/BatchFile.h"
 
 #include <algorithm>
 #include <exception>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
-        constexpr char MAGIC[] = {'F', 'G', 'L', 'B', 'A', 'T', 'C', 'H'};
+        constexpr char MAGIC[] = {'G', 'T', 'L', 'B', 'A', 'T', 'C', 'H'};
         constexpr size_t MAGIC_SIZE = sizeof(MAGIC);
         constexpr size_t LENGTH_SIZE = 4;
 

@@ -54,7 +54,7 @@ jobs:
 
       # The JNI library is required, so a build folder from the cache can never leave an old one for the Java tests.
       - name: Configure
-        run: cmake --preset msvc -DFRCGTSAMLOCALIZER_REQUIRE_JNI=ON
+        run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON
 
       - name: Build
         id: build
@@ -80,7 +80,7 @@ jobs:
         with:
           name: windowsx86-64-jni
           retention-days: 7
-          path: build/msvc/jni/RelWithDebInfo/frcgtsamlocalizerjni.dll
+          path: build/msvc/jni/RelWithDebInfo/gtsamlocalizerjni.dll
 
   roborio:
     runs-on: ubuntu-24.04
@@ -103,7 +103,7 @@ jobs:
         run: |
           toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
           echo "Toolchain file: $toolchain_file"
-          echo "FRCGTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
+          echo "GTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
           echo "SYSROOT=$(dirname "$toolchain_file")/arm-nilrt-linux-gnueabi/sysroot" >> "$GITHUB_ENV"
           java_home="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
           echo "JDK: $java_home"
@@ -119,7 +119,7 @@ jobs:
             roborio-v2-
 
       - name: Configure
-        run: cmake --preset roborio -DFRCGTSAMLOCALIZER_REQUIRE_JNI=ON
+        run: cmake --preset roborio -DGTSAMLOCALIZER_REQUIRE_JNI=ON
 
       - name: Build
         id: build
@@ -136,19 +136,19 @@ jobs:
         env:
           QEMU_CPU: cortex-a9
         run: |
-          qemu-arm -L "$SYSROOT" build/roborio/core/test/frcgtsamlocalizer_core_tests
-          qemu-arm -L "$SYSROOT" build/roborio/simulator/test/frcgtsamlocalizer_simulator_tests --gtest_filter="$ROBORIO_SIMULATOR_TEST_FILTER"
+          qemu-arm -L "$SYSROOT" build/roborio/core/test/gtsamlocalizer_core_tests
+          qemu-arm -L "$SYSROOT" build/roborio/simulator/test/gtsamlocalizer_simulator_tests --gtest_filter="$ROBORIO_SIMULATOR_TEST_FILTER"
 
       # The RoboRIO 2026 image has glibc 2.24 and libstdc++ 6.0.30 (GLIBCXX 3.4.30).
       - name: Check the JNI library
-        run: bash scripts/check-jni-library.sh build/roborio/jni/libfrcgtsamlocalizerjni.so jni/src/FRCGtsamLocalizerJNI.cpp 2.24 3.4.30
+        run: bash scripts/check-jni-library.sh build/roborio/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.24 3.4.30
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
         with:
           name: linuxathena-jni
           retention-days: 7
-          path: build/roborio/jni/libfrcgtsamlocalizerjni.so
+          path: build/roborio/jni/libgtsamlocalizerjni.so
 
   arm64-build:
     runs-on: ubuntu-24.04
@@ -170,7 +170,7 @@ jobs:
         run: |
           toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
           echo "Toolchain file: $toolchain_file"
-          echo "FRCGTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
+          echo "GTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
 
       - name: Restore the build folder
         id: restore
@@ -182,7 +182,7 @@ jobs:
             arm64-v2-
 
       - name: Configure
-        run: cmake --preset arm64 -DFRCGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DFRCGTSAMLOCALIZER_BUILD_JNI=OFF
+        run: cmake --preset arm64 -DGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DGTSAMLOCALIZER_BUILD_JNI=OFF
 
       - name: Build
         id: build
@@ -201,8 +201,8 @@ jobs:
           name: arm64-tests
           retention-days: 3
           path: |
-            build/arm64/core/test/frcgtsamlocalizer_core_tests
-            build/arm64/simulator/test/frcgtsamlocalizer_simulator_tests
+            build/arm64/core/test/gtsamlocalizer_core_tests
+            build/arm64/simulator/test/gtsamlocalizer_simulator_tests
 
   # The programs built against WPILib's bookworm sysroot (glibc 2.36) run on this runner's newer Ubuntu as they would on a coprocessor.
   arm64-test:
@@ -219,13 +219,13 @@ jobs:
 
       - name: Test
         env:
-          FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY: ${{ github.workspace }}/simulator/data
-          FRCGTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY: ${{ github.workspace }}/core/test/data
-          FRCGTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY: ${{ runner.temp }}/test-output
+          GTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY: ${{ github.workspace }}/simulator/data
+          GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY: ${{ github.workspace }}/core/test/data
+          GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY: ${{ runner.temp }}/test-output
         run: |
-          chmod +x arm64-tests/core/test/frcgtsamlocalizer_core_tests arm64-tests/simulator/test/frcgtsamlocalizer_simulator_tests
-          arm64-tests/core/test/frcgtsamlocalizer_core_tests
-          arm64-tests/simulator/test/frcgtsamlocalizer_simulator_tests
+          chmod +x arm64-tests/core/test/gtsamlocalizer_core_tests arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
+          arm64-tests/core/test/gtsamlocalizer_core_tests
+          arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
 
   # The vendordep as a team would get it: the jar, both JNI libraries and the vendordep file in one Maven repository.
   package:
@@ -263,4 +263,4 @@ jobs:
           retention-days: 14
           path: |
             java/build/repository
-            java/build/vendordep/FRCGtsamLocalizer.json
+            java/build/vendordep/GTSAMLocalizer.json

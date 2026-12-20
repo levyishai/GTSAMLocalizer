@@ -1,8 +1,8 @@
-#include "frcgtsamlocalizer/BatchFile.h"
-#include "frcgtsamlocalizer/Localizer.h"
-#include "frcgtsamlocalizer/Version.h"
-#include "frcgtsamlocalizer/WireFormat.h"
-#include "frcgtsamlocalizer/simulator/Simulation.h"
+#include "gtsamlocalizer/BatchFile.h"
+#include "gtsamlocalizer/Localizer.h"
+#include "gtsamlocalizer/Version.h"
+#include "gtsamlocalizer/WireFormat.h"
+#include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <gtest/gtest.h>
 
@@ -11,14 +11,14 @@
 #include <fstream>
 #include <random>
 
-using namespace frcgtsamlocalizer;
-using namespace frcgtsamlocalizer::simulator;
+using namespace gtsamlocalizer;
+using namespace gtsamlocalizer::simulator;
 
 namespace {
     std::string getTestOutputPath(const std::string &fileName) {
-        const char *overridingDirectory = std::getenv("FRCGTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY");
+        const char *overridingDirectory = std::getenv("GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY");
         const std::string directory = overridingDirectory != nullptr && *overridingDirectory != '\0' ? overridingDirectory
-                                                                                                      : FRCGTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY;
+                                                                                                      : GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY;
         std::filesystem::create_directories(directory);
         return directory + "/" + fileName;
     }

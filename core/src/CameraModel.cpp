@@ -1,6 +1,6 @@
-#include "frcgtsamlocalizer/CameraModel.h"
+#include "gtsamlocalizer/CameraModel.h"
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         enum IntrinsicsIndex {
             FX = 0, FY, CX, CY, K1, K2, P1, P2, K3, K4, K5, K6

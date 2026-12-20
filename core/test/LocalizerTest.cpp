@@ -1,5 +1,5 @@
-#include "frcgtsamlocalizer/Localizer.h"
-#include "frcgtsamlocalizer/ReprojectionFactor.h"
+#include "gtsamlocalizer/Localizer.h"
+#include "gtsamlocalizer/ReprojectionFactor.h"
 
 #include <gtest/gtest.h>
 
@@ -8,7 +8,7 @@
 #include <optional>
 #include <vector>
 
-using namespace frcgtsamlocalizer;
+using namespace gtsamlocalizer;
 
 namespace {
     constexpr double LOOP_PERIOD_SECONDS = 0.02;

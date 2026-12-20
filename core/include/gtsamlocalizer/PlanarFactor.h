@@ -1,0 +1,19 @@
+#pragma once
+
+#include <gtsam/geometry/Pose3.h>
+#include <gtsam/nonlinear/NoiseModelFactorN.h>
+
+namespace gtsamlocalizer {
+    /**
+     * Holds a robot pose on the flat floor: its error is the pose's height, roll and pitch, which should all be zero.
+     * The robot drives on a flat floor, so this removes motion the cameras and odometry cannot see well.
+     */
+    class PlanarFactor : public gtsam::NoiseModelFactorN<gtsam::Pose3> {
+    public:
+        PlanarFactor(gtsam::Key robotPoseKey, double heightStandardDeviationMeters, double tiltStandardDeviationRadians);
+
+        gtsam::Vector evaluateError(const gtsam::Pose3 &fieldToRobot, gtsam::OptionalMatrixType jacobian) const override;
+
+        gtsam::NonlinearFactor::shared_ptr clone() const override;
+    };
+}

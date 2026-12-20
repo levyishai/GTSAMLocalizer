@@ -1,8 +1,8 @@
-#include "frcgtsamlocalizer/simulator/Random.h"
+#include "gtsamlocalizer/simulator/Random.h"
 
 #include <cmath>
 
-namespace frcgtsamlocalizer::simulator {
+namespace gtsamlocalizer::simulator {
     Random::Random(std::uint64_t seed) : state(0), increment((seed << 1u) | 1u) {
         nextInteger();
         state += 0x853c49e6748fea9bULL ^ seed;

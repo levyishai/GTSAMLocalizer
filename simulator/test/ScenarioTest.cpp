@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/simulator/Simulation.h"
+#include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <gtest/gtest.h>
 
@@ -7,8 +7,8 @@
 #include <filesystem>
 #include <string>
 
-using namespace frcgtsamlocalizer;
-using namespace frcgtsamlocalizer::simulator;
+using namespace gtsamlocalizer;
+using namespace gtsamlocalizer::simulator;
 
 namespace {
     constexpr double PI = 3.14159265358979323846;

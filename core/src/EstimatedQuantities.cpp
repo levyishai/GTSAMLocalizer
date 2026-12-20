@@ -1,6 +1,6 @@
-#include "frcgtsamlocalizer/EstimatedQuantities.h"
+#include "gtsamlocalizer/EstimatedQuantities.h"
 
-#include "frcgtsamlocalizer/FieldPlanarPriorFactor.h"
+#include "gtsamlocalizer/FieldPlanarPriorFactor.h"
 
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
@@ -14,7 +14,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         /** A quantity counts as tightened when some standard deviation fell below this fraction of its prior's. */
         constexpr double TIGHTENED_RATIO = 0.5;

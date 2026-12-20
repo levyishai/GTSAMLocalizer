@@ -1,5 +1,5 @@
-#include "frcgtsamlocalizer/BatchFile.h"
-#include "frcgtsamlocalizer/WireFormat.h"
+#include "gtsamlocalizer/BatchFile.h"
+#include "gtsamlocalizer/WireFormat.h"
 
 #include <gtest/gtest.h>
 
@@ -11,7 +11,7 @@
 #include <limits>
 #include <random>
 
-using namespace frcgtsamlocalizer;
+using namespace gtsamlocalizer;
 
 namespace {
     /**
@@ -299,7 +299,7 @@ namespace {
                 {"default-config", WireFormat::encodeConfig(LocalizerConfig()), [](const std::vector<uint8_t> &bytes) {
                     return reencodeWith(bytes, WireFormat::decodeConfig, WireFormat::encodeConfig);
                 }},
-                {"map", WireFormat::encodeMap("FRCGtsamLocalizer map\nversion 1\n"), [](const std::vector<uint8_t> &bytes) {
+                {"map", WireFormat::encodeMap("GTSAMLocalizer map\nversion 1\n"), [](const std::vector<uint8_t> &bytes) {
                     return reencodeWith(bytes, WireFormat::decodeMap, WireFormat::encodeMap);
                 }},
                 {"batch", WireFormat::encodeBatch(createDistinctBatch()), [](const std::vector<uint8_t> &bytes) {
@@ -312,9 +312,9 @@ namespace {
     }
 
     std::string getTestDataPath(const std::string &fileName) {
-        const char *overridingDirectory = std::getenv("FRCGTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY");
+        const char *overridingDirectory = std::getenv("GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY");
         const std::string directory = overridingDirectory != nullptr && *overridingDirectory != '\0' ? overridingDirectory
-                                                                                                      : FRCGTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY;
+                                                                                                      : GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY;
         return directory + "/" + fileName;
     }
 
@@ -359,10 +359,10 @@ TEST(WireFormatTest, everyFieldReadsBack) {
 
 /**
  * The format is fixed by golden files, which the Java tests check too: a change to how anything is written fails here, and needs either a
- * new format version or appended fields only. Set FRCGTSAMLOCALIZER_WRITE_GOLDEN_FILES to write the files from the current format.
+ * new format version or appended fields only. Set GTSAMLOCALIZER_WRITE_GOLDEN_FILES to write the files from the current format.
  */
 TEST(WireFormatTest, bytesMatchTheGoldenFiles) {
-    const bool shouldWriteGoldenFiles = std::getenv("FRCGTSAMLOCALIZER_WRITE_GOLDEN_FILES") != nullptr;
+    const bool shouldWriteGoldenFiles = std::getenv("GTSAMLOCALIZER_WRITE_GOLDEN_FILES") != nullptr;
     for (const EncodedMessage &message : createDistinctMessages()) {
         const std::string path = getTestDataPath(std::string("wireformat/") + message.name + ".bin");
         if (shouldWriteGoldenFiles) {

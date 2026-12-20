@@ -1,10 +1,10 @@
-#include "frcgtsamlocalizer/WireFormat.h"
+#include "gtsamlocalizer/WireFormat.h"
 
 #include <cstring>
 #include <exception>
 #include <utility>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         /** The bytes before a message's record: its type, then the format version. */
         constexpr size_t ENVELOPE_SIZE = 3;

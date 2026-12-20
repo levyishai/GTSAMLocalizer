@@ -1,10 +1,10 @@
-#include "frcgtsamlocalizer/MapState.h"
+#include "gtsamlocalizer/MapState.h"
 
 #include <Eigen/Cholesky>
 
 #include <set>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     int MapState::getDimension(QuantityKind kind) {
         switch (kind) {
             case QuantityKind::TAG_POSE:

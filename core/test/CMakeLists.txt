@@ -1,4 +1,4 @@
-add_executable(frcgtsamlocalizer_core_tests
+add_executable(gtsamlocalizer_core_tests
         CameraModelTest.cpp
         CoreMathTest.cpp
         LocalizerTest.cpp
@@ -6,8 +6,8 @@ add_executable(frcgtsamlocalizer_core_tests
         ReprojectionFactorTest.cpp
         WireFormatTest.cpp
 )
-target_link_libraries(frcgtsamlocalizer_core_tests PRIVATE frcgtsamlocalizer_core GTest::gtest_main)
+target_link_libraries(gtsamlocalizer_core_tests PRIVATE gtsamlocalizer_core GTest::gtest_main)
 # The golden files of the binary format, which the Java tests check too.
-target_compile_definitions(frcgtsamlocalizer_core_tests PRIVATE FRCGTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_compile_definitions(gtsamlocalizer_core_tests PRIVATE GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/data")
 # Tests are listed when ctest runs, not at build time, so a cross-compiled test program is never run on the machine that built it.
-gtest_discover_tests(frcgtsamlocalizer_core_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(gtsamlocalizer_core_tests DISCOVERY_MODE PRE_TEST)

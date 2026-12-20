@@ -24,12 +24,12 @@ function Invoke-Checked([string]$description, [scriptblock]$command) {
 Push-Location $repository
 try {
     Invoke-Checked 'Configure the Windows build' { & $cmake --preset msvc }
-    Invoke-Checked 'Build the Windows JNI library' { & $cmake --build --preset msvc-release --target frcgtsamlocalizerjni --parallel 8 }
+    Invoke-Checked 'Build the Windows JNI library' { & $cmake --build --preset msvc-release --target gtsamlocalizerjni --parallel 8 }
     Invoke-Checked 'Configure the RoboRIO build' { & $cmake --preset roborio-windows }
-    Invoke-Checked 'Build the RoboRIO JNI library' { & $cmake --build build/roborio --target frcgtsamlocalizerjni --parallel 8 }
+    Invoke-Checked 'Build the RoboRIO JNI library' { & $cmake --build build/roborio --target gtsamlocalizerjni --parallel 8 }
     Invoke-Checked 'Check the RoboRIO JNI library' {
         $env:READELF = $roborioReadelf
-        & $bash scripts/check-jni-library.sh build/roborio/jni/libfrcgtsamlocalizerjni.so jni/src/FRCGtsamLocalizerJNI.cpp 2.24 3.4.30
+        & $bash scripts/check-jni-library.sh build/roborio/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.24 3.4.30
     }
 
     $env:JAVA_HOME = $wpilibJdk
@@ -39,8 +39,8 @@ try {
     } finally {
         Pop-Location
     }
-    Write-Host "Published com.levyishai:frcgtsamlocalizer-java and -jni $((Get-Content version.txt).Trim()) to $env:USERPROFILE\.m2\repository"
-    Write-Host "Vendordep file: $repository\java\build\vendordep\FRCGtsamLocalizer.json"
+    Write-Host "Published com.levyishai:gtsamlocalizer-java and -jni $((Get-Content version.txt).Trim()) to $env:USERPROFILE\.m2\repository"
+    Write-Host "Vendordep file: $repository\java\build\vendordep\GTSAMLocalizer.json"
 } finally {
     Pop-Location
 }
