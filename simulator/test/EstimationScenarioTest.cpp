@@ -276,6 +276,43 @@ TEST(EstimationScenarioTest, referenceTagWithAWrongHeightStillGivesTrueHeights) 
     EXPECT_LT(error.rmsHeightErrorMeters, 0.01);
 }
 
+/**
+ * Why AVERAGE is the default: a reference tag whose true position is 10 cm from the layout is held at the layout position, so the whole
+ * learned map moves with it, about 10 cm away from the true field. (With AVERAGE, the same tag is simply learned, as the test above shows.)
+ */
+TEST(EstimationScenarioTest, misplacedReferenceTagMovesTheWholeMap) {
+    ScenarioConfig scenario = createLearningScenario(40);
+    const int referenceTagID = findMostSeenTags(Simulation::run(scenario, Simulation::createLocalizerConfig(scenario))).front();
+    const FieldLayout officialLayout = scenario.trueLayout;
+    gtsam::Pose3 &trueReference = scenario.trueLayout.tags.at(referenceTagID).fieldToTag;
+    trueReference = gtsam::Pose3(trueReference.rotation(), trueReference.translation() + gtsam::Point3(0.1, 0, 0));
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.tags = officialLayout.tags;
+    config.tagEstimation = TagEstimationConfig::createLearnFull();
+    config.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
+    config.tagEstimation.referenceTagID = referenceTagID;
+
+    const SimulationResult result = runChecked(scenario, config);
+    const QuantityEstimate *reference = findEstimate(result.finalEstimationReport, QuantityKind::TAG_POSE, referenceTagID);
+    ASSERT_NE(nullptr, reference);
+    const double referenceHeldErrorMeters = (toPose(reference->value).translation() - officialLayout.tags.at(referenceTagID).fieldToTag.translation()).head<2>().norm();
+    double shiftSumMeters = 0;
+    int otherTagCount = 0;
+    for (const QuantityEstimate &estimate : result.finalEstimationReport.quantities) {
+        if (estimate.kind != QuantityKind::TAG_POSE || estimate.id == referenceTagID || !estimate.isTightened)
+            continue;
+        shiftSumMeters += toPose(estimate.value).x() - scenario.trueLayout.tags.at(estimate.id).fieldToTag.x();
+        otherTagCount++;
+    }
+    const double meanOtherShiftMeters = otherTagCount == 0 ? 0 : shiftSumMeters / otherTagCount;
+    std::printf("[misplaced reference] reference held within %.4f m of the layout; the other %d tags moved %.4f m in x on average\n",
+                referenceHeldErrorMeters, otherTagCount, meanOtherShiftMeters);
+
+    EXPECT_LT(referenceHeldErrorMeters, 0.003);
+    EXPECT_GE(otherTagCount, 4);
+    EXPECT_NEAR(-0.1, meanOtherShiftMeters, 0.02);
+}
+
 TEST(EstimationScenarioTest, mountErrorIsRecovered) {
     const ScenarioConfig scenario = createLearningScenario(30);
     const int cameraID = scenario.cameras.front().cameraID;
