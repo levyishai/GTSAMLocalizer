@@ -77,6 +77,9 @@ namespace frcgtsamlocalizer::simulator {
          * each other but not with their own frames' corners.
          */
         gtsam::Pose3 candidateError;
+
+        /** Whether the result keeps every batch the localizer received, for writing a batch file. */
+        bool shouldRecordBatches = false;
     };
 
     struct CycleRecord {
@@ -102,6 +105,8 @@ namespace frcgtsamlocalizer::simulator {
         EstimationReport finalEstimationReport;
         /** The localizer's map when the run ended. */
         MapState finalMap;
+        /** Every batch the localizer received, in order, when the scenario records them. */
+        std::vector<CycleBatch> batches;
 
         /**
          * @return the root-mean-square position error, in meters, of the records with a pose from the given time on

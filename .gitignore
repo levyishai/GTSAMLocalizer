@@ -1,6 +1,7 @@
 # Build outputs
 build/
 out/
+.gradle/
 cmake-build-*/
 CMakeUserPresets.json
 

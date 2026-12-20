@@ -284,6 +284,8 @@ namespace frcgtsamlocalizer::simulator {
                 if (freezeTimeSeconds > previousSeconds && freezeTimeSeconds <= nowSeconds)
                     batch.shouldFreezeMap = true;
 
+            if (scenario.shouldRecordBatches)
+                result.batches.push_back(batch);
             const CycleResult cycleResult = localizer.process(batch);
 
             CycleRecord record;

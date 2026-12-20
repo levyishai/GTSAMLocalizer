@@ -328,11 +328,11 @@ TEST(LocalizerTest, impossibleInputsAreDroppedAndCounted) {
     OdometryStep spinningStep = batch.odometry.back();
     spinningStep.startTimeSeconds = spinningStep.endTimeSeconds;
     spinningStep.endTimeSeconds += 0.004;
-    spinningStep.motion = gtsam::Pose3(gtsam::Rot3::Yaw(2.0), gtsam::Point3());
+    spinningStep.motion = gtsam::Pose3(gtsam::Rot3::Yaw(2.0), gtsam::Point3::Zero());
     batch.odometry.push_back(spinningStep);
 
     PoseReset reflectedReset = createReset(100, gtsam::Pose3());
-    reflectedReset.fieldToRobot = gtsam::Pose3(gtsam::Rot3(5 * gtsam::Matrix3::Identity()), gtsam::Point3());
+    reflectedReset.fieldToRobot = gtsam::Pose3(gtsam::Rot3(5 * gtsam::Matrix3::Identity()), gtsam::Point3::Zero());
     batch.resets.push_back(reflectedReset);
     batch.resets.push_back(createReset(-1, gtsam::Pose3()));
 
@@ -693,7 +693,7 @@ TEST(LocalizerCoreTest, frameReprojectsOnlyFromItsOwnPose) {
     frame.tags.push_back(tag);
 
     EXPECT_NEAR(0, core.calculateReprojectionErrorPixels(frame, truePose).value(), 1e-6);
-    EXPECT_GT(core.calculateReprojectionErrorPixels(frame, truePose * gtsam::Pose3(gtsam::Rot3::Yaw(0.05), gtsam::Point3())).value(), 20);
+    EXPECT_GT(core.calculateReprojectionErrorPixels(frame, truePose * gtsam::Pose3(gtsam::Rot3::Yaw(0.05), gtsam::Point3::Zero())).value(), 20);
     EXPECT_NEAR(std::hypot(3.0, 1.12), core.calculateMeanTagDistanceMeters(frame, truePose).value(), 1e-6);
 }
 

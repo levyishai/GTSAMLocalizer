@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
-project(FRCGtsamLocalizer VERSION 0.1.0 LANGUAGES CXX)
+# The version lives in version.txt, which the Java side's build reads too.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" FRCGTSAMLOCALIZER_VERSION LIMIT_COUNT 1)
+project(FRCGtsamLocalizer VERSION ${FRCGTSAMLOCALIZER_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,6 +19,25 @@ if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
         add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
         add_link_options(-fsanitize=address)
     endif()
+endif()
+
+option(FRCGTSAMLOCALIZER_BUILD_JNI "Build the JNI library, when a JDK's jni.h is found" ON)
+
+if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER OR FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS)
+    # In the checked builds, every Eigen matrix and vector that is not given a value starts as NaN, in GTSAM too, so code that reads one
+    # before setting it gets NaN, which the tests see, instead of whatever was in memory, which can look right on one platform and not on
+    # another. gtsam::Point3() is such a vector, not a zero.
+    add_compile_definitions(EIGEN_INITIALIZE_MATRICES_BY_NAN)
+endif()
+
+if(MSVC)
+    # RelWithDebInfo is the configuration that ships, with its PDB: it gets the full inlining of Release, which Eigen needs to be fast.
+    string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+    # The shipped DLL is linked once, not incrementally, without the code it never calls, and with identical functions folded.
+    string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO /OPT:REF /OPT:ICF" CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO "${CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO}")
+else()
+    # Every function in its own section, so the JNI library's link drops the parts of GTSAM it never calls.
+    add_compile_options(-ffunction-sections -fdata-sections)
 endif()
 
 include(FetchContent)
@@ -47,6 +68,9 @@ FetchContent_MakeAvailable(gtsam)
 
 add_subdirectory(core)
 add_subdirectory(simulator)
+if(FRCGTSAMLOCALIZER_BUILD_JNI)
+    add_subdirectory(jni)
+endif()
 
 if(FRCGTSAMLOCALIZER_BUILD_TESTS)
     enable_testing()

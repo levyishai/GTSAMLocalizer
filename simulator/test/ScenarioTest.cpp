@@ -369,7 +369,7 @@ TEST(ReinitScenarioTest, wrongHeadingResetIsCorrectedByAReinit) {
     for (const double headingErrorDegrees : {30.0, 90.0, 180.0}) {
         ScenarioConfig scenario = Simulation::createDefaultScenario();
         scenario.durationSeconds = 15;
-        scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3::Yaw(headingErrorDegrees * PI / 180), gtsam::Point3());
+        scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3::Yaw(headingErrorDegrees * PI / 180), gtsam::Point3::Zero());
 
         const SimulationResult result = runScenario(scenario);
         printSummary("heading off by " + std::to_string(static_cast<int>(headingErrorDegrees)) + " deg", result, 9.0);
@@ -429,7 +429,7 @@ TEST(ReinitScenarioTest, candidatesThatDisagreeWithTheirOwnCornersAreNotTrusted)
     ScenarioConfig scenario = Simulation::createDefaultScenario();
     scenario.durationSeconds = 8;
     scenario.resets.clear();
-    scenario.candidateError = gtsam::Pose3(gtsam::Rot3::Yaw(8 * PI / 180), gtsam::Point3());
+    scenario.candidateError = gtsam::Pose3(gtsam::Rot3::Yaw(8 * PI / 180), gtsam::Point3::Zero());
     LocalizerConfig uncheckedConfig = Simulation::createLocalizerConfig(scenario);
     uncheckedConfig.reinit.maximumCandidateReprojectionErrorPixels = INFINITY;
 

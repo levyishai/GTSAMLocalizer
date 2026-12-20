@@ -1,4 +1,5 @@
 add_library(frcgtsamlocalizer_core STATIC
+        src/BatchFile.cpp
         src/CameraModel.cpp
         src/ChiSquare.cpp
         src/EstimatedQuantities.cpp
@@ -12,8 +13,10 @@ add_library(frcgtsamlocalizer_core STATIC
         src/ReinitManager.cpp
         src/ReprojectionFactor.cpp
         src/ScaledOdometryFactor.cpp
+        src/WireFormat.cpp
 )
-target_include_directories(frcgtsamlocalizer_core PUBLIC include)
+configure_file(Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/frcgtsamlocalizer/Version.h" @ONLY)
+target_include_directories(frcgtsamlocalizer_core PUBLIC include "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(frcgtsamlocalizer_core PUBLIC gtsam)
 target_compile_definitions(frcgtsamlocalizer_core PUBLIC EIGEN_DONT_PARALLELIZE)
 # The core goes into the JNI shared library, so it must be position independent on Linux.

@@ -18,6 +18,17 @@
       }
     },
     {
+      "name": "msvc-checked",
+      "displayName": "Visual Studio 2022, x64, with assertions on and unset Eigen values as NaN",
+      "inherits": "msvc",
+      "binaryDir": "${sourceDir}/build/msvc-checked",
+      "cacheVariables": {
+        "FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS": "ON",
+        "FETCHCONTENT_SOURCE_DIR_GTSAM": "${sourceDir}/build/msvc/_deps/gtsam-src",
+        "FETCHCONTENT_SOURCE_DIR_GOOGLETEST": "${sourceDir}/build/msvc/_deps/googletest-src"
+      }
+    },
+    {
       "name": "cross",
       "hidden": true,
       "generator": "Ninja",
@@ -66,6 +77,11 @@
     {
       "name": "msvc-asan",
       "configurePreset": "msvc-asan",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "msvc-checked",
+      "configurePreset": "msvc-checked",
       "configuration": "RelWithDebInfo"
     }
   ],
