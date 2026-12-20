@@ -26,7 +26,14 @@ namespace frcgtsamlocalizer {
 
         explicit ReinitManager(const LocalizerConfig &config);
 
-        void addCandidates(const std::vector<PoseCandidate> &newCandidates);
+        /**
+         * Stores a batch's candidates. Each is paired with its own frame when the batch has it (the same camera and capture time), so it can
+         * be checked against its corners.
+         *
+         * @param newCandidates the batch's candidates
+         * @param frames        the batch's tag frames
+         */
+        void addCandidates(const std::vector<PoseCandidate> &newCandidates, const std::vector<TagFrame> &frames);
 
         /**
          * @param core          the graph, for its health, its odometry and its poses
@@ -35,7 +42,20 @@ namespace frcgtsamlocalizer {
          */
         std::optional<Decision> evaluate(const LocalizerCore &core, bool isRequested);
 
+        /**
+         * @return whether a candidate is a plausible distance from an earlier candidate: at most as far as the robot can drive in the time
+         * between them, plus the margin. A candidate is plausible when its camera has no earlier stored candidate, or one it can be reached from.
+         */
+        static bool isPlausibleMotion(const PoseCandidate &previous, const PoseCandidate &candidate, double maximumSpeedMetersPerSecond,
+                                      double marginMeters);
+
     private:
+        struct StoredCandidate {
+            PoseCandidate candidate;
+            std::optional<TagFrame> frame;
+            bool isPlausible = true;
+        };
+
         struct AgreeingSet {
             int candidateCount = 0;
             int cameraCount = 0;
@@ -45,6 +65,8 @@ namespace frcgtsamlocalizer {
             /** The capture times of the set's earliest and latest candidates. */
             double earliestTimeSeconds = 0;
             double latestTimeSeconds = 0;
+            /** The indices of the set's candidates in the list it was found in. */
+            std::vector<size_t> candidateIndices;
         };
 
         /**
@@ -52,10 +74,15 @@ namespace frcgtsamlocalizer {
          */
         static AgreeingSet findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const LocalizerConfig::Reinit &config);
 
-        bool isTrusted(const PoseCandidate &candidate, const LocalizerCore &core) const;
+        bool isTrusted(const StoredCandidate &storedCandidate, const LocalizerCore &core) const;
+
+        /**
+         * @return the distance between the graph's pose and the new pose, in the graph's standard deviations of x, y and heading
+         */
+        static double calculateDistanceStandardDeviations(const gtsam::Pose3 &graphPose, const gtsam::Pose3 &newPose, const gtsam::Matrix6 &covariance);
 
         const LocalizerConfig config;
-        std::vector<PoseCandidate> candidates;
+        std::vector<StoredCandidate> candidates;
         double lastReinitTimeSeconds = -std::numeric_limits<double>::infinity();
     };
 }

@@ -1,4 +1,5 @@
 #include "frcgtsamlocalizer/Localizer.h"
+#include "frcgtsamlocalizer/ReprojectionFactor.h"
 
 #include <gtest/gtest.h>
 
@@ -66,11 +67,22 @@ TEST(LocalizerTest, invalidConfigFaultsInsteadOfThrowing) {
     EXPECT_NE(std::string::npos, result.faultMessage.find("camera 0"));
 }
 
-TEST(LocalizerTest, estimationSwitchesFaultUntilStageTwo) {
+TEST(LocalizerTest, estimationSwitchesAreValidatedAndTradeOffsAreWarnedAbout) {
     LocalizerConfig config = createConfig();
+    config.tagEstimation = TagEstimationConfig::createLearn();
     config.cameras[0].mountMode = EstimationMode::ESTIMATE;
+    config.cameras[0].intrinsicsMode = EstimationMode::ESTIMATE;
+    const Localizer localizer(config);
 
-    EXPECT_TRUE(Localizer(config).isFaulted());
+    EXPECT_FALSE(localizer.isFaulted()) << localizer.getFaultMessage();
+    EXPECT_EQ(3u, localizer.getConfigWarnings().size());
+
+    LocalizerConfig missingReferenceConfig = createConfig();
+    missingReferenceConfig.tagEstimation = TagEstimationConfig::createLearnFull();
+    missingReferenceConfig.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
+    missingReferenceConfig.tagEstimation.referenceTagID = 99;
+    EXPECT_TRUE(Localizer(missingReferenceConfig).isFaulted());
+    EXPECT_TRUE(Localizer(createConfig()).getConfigWarnings().empty());
 }
 
 TEST(LocalizerTest, poseFollowsOdometryAfterAReset) {
@@ -600,6 +612,169 @@ TEST(LocalizerTest, reinitIsNotUndoneByAnOlderResetInTheBuffer) {
     ASSERT_EQ(1u, result.reinitEvents.size());
     EXPECT_NEAR(4, result.fieldToRobot.x(), 0.01);
     EXPECT_NEAR(2, result.fieldToRobot.y(), 0.01);
+}
+
+TEST(ReinitManagerTest, candidateMustMovePlausiblyFromItsCamerasPreviousOne) {
+    const PoseCandidate previous = createCandidate(0, 1.0, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 2, 0)));
+
+    EXPECT_TRUE(ReinitManager::isPlausibleMotion(previous, createCandidate(0, 1.1, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.6, 2, 0))), 6, 0.1));
+    EXPECT_FALSE(ReinitManager::isPlausibleMotion(previous, createCandidate(0, 1.02, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0))), 6, 0.1));
+}
+
+/**
+ * A candidate that jumped further from its camera's previous one than the robot can move (here 3 m in 20 ms, as from a misread tag ID) is
+ * not trusted, even when another camera agrees with it. Without the jump, the same three candidates reinit the pose.
+ */
+TEST(ReinitManagerTest, candidateThatJumpedFromItsCamerasPreviousOneIsNotTrusted) {
+    const auto runRequestedReinit = [](double jumpMeters) {
+        Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+        CycleBatch batch = createDrivingBatch(326, 0);
+        const gtsam::Pose3 previousPose(gtsam::Rot3(), gtsam::Point3(4, 2, 0));
+        const gtsam::Pose3 jumpedPose(gtsam::Rot3(), gtsam::Point3(4 + jumpMeters, 2, 0));
+        batch.poseCandidates = {createCandidate(0, 6.46, previousPose), createCandidate(0, 6.48, jumpedPose), createCandidate(1, 6.48, jumpedPose)};
+        batch.shouldReinit = true;
+        return localizer.process(batch);
+    };
+
+    const CycleResult withoutJump = runRequestedReinit(0);
+    ASSERT_EQ(1u, withoutJump.reinitEvents.size());
+    EXPECT_NEAR(4, withoutJump.fieldToRobot.x(), 0.01);
+    EXPECT_TRUE(runRequestedReinit(3).reinitEvents.empty());
+}
+
+/**
+ * A camera that sends candidates without its corners skips the corner checks, so a single tag's flipped solution, which repeats frame after
+ * frame and agrees with itself, is told apart only by its heading: it must not reinit the pose when its heading is far from the gyro's.
+ */
+TEST(ReinitManagerTest, singleTagCandidateWithoutCornersMustFitTheGyroHeading) {
+    const auto runRequestedReinit = [](double candidateYawRadians) {
+        Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+        CycleBatch batch = createDrivingBatch(326, 0);
+        const gtsam::Pose3 candidatePose(gtsam::Rot3::Yaw(candidateYawRadians), gtsam::Point3(4, 2, 0));
+        for (const double timeSeconds : {6.46, 6.47, 6.48}) {
+            PoseCandidate candidate = createCandidate(0, timeSeconds, candidatePose);
+            candidate.tagCount = 1;
+            candidate.ambiguity = 0.05;
+            batch.poseCandidates.push_back(candidate);
+        }
+        batch.shouldReinit = true;
+        return localizer.process(batch);
+    };
+
+    const CycleResult fittingHeading = runRequestedReinit(0.02);
+    ASSERT_EQ(1u, fittingHeading.reinitEvents.size());
+    EXPECT_NEAR(4, fittingHeading.fieldToRobot.x(), 0.01);
+    EXPECT_TRUE(runRequestedReinit(1.0).reinitEvents.empty());
+}
+
+/**
+ * A frame's corners reproject exactly from the pose they were taken at, and far off from a pose turned by 3 degrees.
+ */
+TEST(LocalizerCoreTest, frameReprojectsOnlyFromItsOwnPose) {
+    const LocalizerConfig config = createConfig();
+    const LocalizerCore core(config);
+    const gtsam::Pose3 truePose(gtsam::Rot3::Yaw(3.14159265358979323846 / 2), gtsam::Point3(12.27, 0.43, 0));
+    const double halfSizeMeters = config.tags.at(8).sizeMeters / 2;
+    const Eigen::Vector3d cornersInTagFrame[] = {{0, -halfSizeMeters, -halfSizeMeters}, {0, halfSizeMeters, -halfSizeMeters},
+                                                 {0, halfSizeMeters, halfSizeMeters}, {0, -halfSizeMeters, halfSizeMeters}};
+
+    TagFrame frame;
+    frame.cameraID = 0;
+    TagObservation tag;
+    tag.tagID = 8;
+    for (int corner = 0; corner < 4; corner++) {
+        ReprojectionFactor::Measurement measurement;
+        measurement.cornerInTagFrame = cornersInTagFrame[corner];
+        const Eigen::Vector2d pixel = ReprojectionFactor::predictPixel(truePose, measurement, config.tags.at(8).fieldToTag,
+                                                                       config.cameras.at(0).robotToCamera, config.cameras.at(0).intrinsics, 0).value();
+        tag.cornersPixels[corner * 2] = pixel.x();
+        tag.cornersPixels[corner * 2 + 1] = pixel.y();
+    }
+    frame.tags.push_back(tag);
+
+    EXPECT_NEAR(0, core.calculateReprojectionErrorPixels(frame, truePose).value(), 1e-6);
+    EXPECT_GT(core.calculateReprojectionErrorPixels(frame, truePose * gtsam::Pose3(gtsam::Rot3::Yaw(0.05), gtsam::Point3())).value(), 20);
+    EXPECT_NEAR(std::hypot(3.0, 1.12), core.calculateMeanTagDistanceMeters(frame, truePose).value(), 1e-6);
+}
+
+/**
+ * A known odometry scale (set by hand, frozen after learning, or loaded from a map) must scale the motion in the graph, not only in the
+ * pose output.
+ */
+TEST(LocalizerTest, fixedOdometryScaleIsApplied) {
+    LocalizerConfig config = createConfig();
+    config.odometryScale = 2.0;
+    Localizer localizer(config);
+    CycleBatch firstBatch = createDrivingBatch(1, 1);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    localizer.process(firstBatch);
+
+    CycleResult result;
+    for (int64_t cycle = 2; cycle <= 50; cycle++)
+        result = localizer.process(createDrivingBatch(cycle, 1));
+
+    EXPECT_NEAR(2.0, result.fieldToRobot.x(), 1e-3);
+    ASSERT_TRUE(localizer.getPoseAt(0.5).has_value());
+    EXPECT_NEAR(1.0, localizer.getPoseAt(0.5)->x(), 1e-3);
+}
+
+namespace {
+    LocalizerConfig createLearningConfig() {
+        LocalizerConfig config = createConfig();
+        config.tagEstimation = TagEstimationConfig::createLearn();
+        return config;
+    }
+
+    void driveLocalizer(Localizer &localizer, const gtsam::Pose3 &startPose, double metersPerSecond, int64_t cycleCount) {
+        CycleBatch firstBatch = createDrivingBatch(1, metersPerSecond);
+        firstBatch.resets.push_back(createReset(0, startPose));
+        localizer.process(firstBatch);
+        for (int64_t cycle = 2; cycle <= cycleCount; cycle++)
+            localizer.process(createDrivingBatch(cycle, metersPerSecond));
+    }
+}
+
+/**
+ * Robot code may hold the freeze flag for several cycles, and a freeze can come in a cycle without odometry. The pose must stay, every cycle,
+ * and the frozen map must still be there to save.
+ */
+TEST(LocalizerTest, freezeKeepsThePoseWhenHeldOrWithoutOdometry) {
+    Localizer localizer(createLearningConfig());
+    driveLocalizer(localizer, gtsam::Pose3(), 1, 50);
+
+    std::vector<CycleResult> results;
+    for (int64_t cycle = 51; cycle <= 60; cycle++) {
+        CycleBatch batch = createDrivingBatch(cycle, 1);
+        if (cycle == 52)
+            batch.odometry.clear();
+        batch.shouldFreezeMap = cycle <= 53;
+        results.push_back(localizer.process(batch));
+    }
+
+    for (const CycleResult &result : results)
+        EXPECT_TRUE(result.hasPose) << result.cycleID;
+    // One loop of odometry was missing, and the gap it left is bridged without motion.
+    EXPECT_NEAR(1.18, results.back().fieldToRobot.x(), 0.01);
+    EXPECT_FALSE(localizer.exportMap().estimatedQuantities.empty());
+}
+
+/**
+ * A reinit requested in the same cycle as a freeze must still happen: the frozen graph keeps the odometry history the candidates need.
+ */
+TEST(LocalizerTest, reinitRequestedWithAFreezeIsNotLost) {
+    Localizer localizer(createLearningConfig());
+    driveLocalizer(localizer, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+
+    CycleBatch batch = createDrivingBatch(326, 0);
+    const gtsam::Pose3 candidatePose(gtsam::Rot3(), gtsam::Point3(4, 2, 0));
+    batch.poseCandidates = {createCandidate(0, 6.495, candidatePose), createCandidate(1, 6.500, candidatePose),
+                            createCandidate(0, 6.505, candidatePose)};
+    batch.shouldReinit = true;
+    batch.shouldFreezeMap = true;
+    const CycleResult result = localizer.process(batch);
+
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    EXPECT_NEAR(4, result.fieldToRobot.x(), 0.01);
 }
 
 TEST(LocalizerTest, newestResetWinsBeforeAnyOdometry) {

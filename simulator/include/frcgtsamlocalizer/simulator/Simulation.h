@@ -2,6 +2,7 @@
 
 #include "frcgtsamlocalizer/LocalizerConfig.h"
 #include "frcgtsamlocalizer/LocalizerTypes.h"
+#include "frcgtsamlocalizer/MapState.h"
 #include "frcgtsamlocalizer/simulator/FieldLayout.h"
 #include "frcgtsamlocalizer/simulator/SimulatedCamera.h"
 #include "frcgtsamlocalizer/simulator/Trajectory.h"
@@ -50,6 +51,8 @@ namespace frcgtsamlocalizer::simulator {
         };
         std::vector<Reset> resets = {Reset()};
         std::vector<double> reinitRequestTimesSeconds;
+        /** Times at which the batch asks the localizer to freeze its map. */
+        std::vector<double> freezeMapTimesSeconds;
 
         /** Time ranges, in seconds, in which no camera delivers frames. */
         std::vector<std::pair<double, double>> blackouts;
@@ -69,6 +72,11 @@ namespace frcgtsamlocalizer::simulator {
         double flippedSingleTagCandidateProbability = 0;
         /** Extra candidates that are wrong, at these times, to check that one bad candidate does not trigger a reinit. */
         std::vector<std::pair<double, gtsam::Pose3>> wrongCandidates;
+        /**
+         * An error in every generated candidate, in the robot's frame, as from a solve that uses a wrong layout: the candidates then agree with
+         * each other but not with their own frames' corners.
+         */
+        gtsam::Pose3 candidateError;
     };
 
     struct CycleRecord {
@@ -90,6 +98,10 @@ namespace frcgtsamlocalizer::simulator {
         std::vector<ReinitEvent> reinitEvents;
         int framesWithFlippedCorners = 0;
         int framesWithOutlierCorner = 0;
+        /** The localizer's estimates when the run ended. */
+        EstimationReport finalEstimationReport;
+        /** The localizer's map when the run ended. */
+        MapState finalMap;
 
         /**
          * @return the root-mean-square position error, in meters, of the records with a pose from the given time on
@@ -128,6 +140,12 @@ namespace frcgtsamlocalizer::simulator {
          */
         static LocalizerConfig createLocalizerConfig(const ScenarioConfig &scenario);
 
-        static SimulationResult run(const ScenarioConfig &scenario, const LocalizerConfig &localizerConfig);
+        /**
+         * @param scenario        the scenario
+         * @param localizerConfig the localizer's config
+         * @param map             a saved map for the localizer to start from, or nothing
+         */
+        static SimulationResult run(const ScenarioConfig &scenario, const LocalizerConfig &localizerConfig,
+                                    const std::optional<MapState> &map = std::nullopt);
     };
 }

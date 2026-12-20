@@ -3,12 +3,14 @@
 #include "frcgtsamlocalizer/LocalizerConfig.h"
 #include "frcgtsamlocalizer/LocalizerCore.h"
 #include "frcgtsamlocalizer/LocalizerTypes.h"
+#include "frcgtsamlocalizer/MapState.h"
 #include "frcgtsamlocalizer/ReinitManager.h"
 
 #include <deque>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace frcgtsamlocalizer {
     /**
@@ -21,8 +23,12 @@ namespace frcgtsamlocalizer {
     public:
         /**
          * Creates a localizer. An invalid config puts it straight into FAULT, with the reason as the fault message.
+         *
+         * @param config the config
+         * @param map    a saved map to start from: its values replace the config's, and each quantity the map estimated that is estimated
+         *               again starts from what the map learned. A FIXED quantity is a constant at the map's value (MATCH).
          */
-        explicit Localizer(const LocalizerConfig &config);
+        explicit Localizer(const LocalizerConfig &config, const std::optional<MapState> &map = std::nullopt);
 
         CycleResult process(const CycleBatch &batch);
 
@@ -35,11 +41,29 @@ namespace frcgtsamlocalizer {
 
         const std::string &getFaultMessage() const;
 
+        /**
+         * @return warnings about the config, such as estimated quantities that trade off against each other
+         */
+        std::vector<std::string> getConfigWarnings() const;
+
+        /**
+         * @return the estimation report now, whatever the report interval, or an empty report when faulted
+         */
+        EstimationReport createEstimationReport() const;
+
+        /**
+         * @return every quantity's current value with the joint covariance of the estimated ones, to save with MapFile; after a freeze, the
+         * map as it was frozen; empty when faulted. It changes nothing, so calling it does not change what a replay computes.
+         */
+        MapState exportMap() const;
+
     private:
         /**
          * @return an empty string if the config is valid, or the reason it is not
          */
         static std::string findConfigError(const LocalizerConfig &config);
+
+        static std::vector<std::string> findConfigWarnings(const LocalizerConfig &config);
 
         /**
          * Drops invalid inputs and counts them, limits the standard deviations, bridges short odometry gaps, and drops resets older than the
@@ -85,9 +109,17 @@ namespace frcgtsamlocalizer {
          */
         void rewindAndReplay(const ReinitManager::Decision &decision);
 
+        /**
+         * Fixes every estimated quantity at its current estimate, in a new graph that takes over the robot's odometry and pose.
+         */
+        void freezeMap();
+
         void enterFault(const std::string &message);
 
-        const LocalizerConfig config;
+        /** The config, which freezing the map changes. */
+        LocalizerConfig config;
+        /** The map as it was when it was frozen, which exportMap returns from then on. */
+        std::optional<MapState> frozenMap;
         std::unique_ptr<LocalizerCore> core;
         std::unique_ptr<ReinitManager> reinitManager;
         std::deque<CycleBatch> rewindBuffer;
@@ -103,6 +135,10 @@ namespace frcgtsamlocalizer {
         std::optional<OdometryStep> timeJumpStep;
         /** How long the steps dropped for overlapping earlier odometry lasted, since the last accepted step. Their motion is unknown. */
         double droppedOverlapSeconds = 0;
+        /** Evidence for the next reinit event. */
+        int acceptedFramesSinceReinit = 0;
+        int rejectedFramesSinceReinit = 0;
+        int reinitCount = 0;
         bool isLocalizerFaulted = false;
         std::string faultMessage;
     };

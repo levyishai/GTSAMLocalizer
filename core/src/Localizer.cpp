@@ -44,15 +44,22 @@ namespace frcgtsamlocalizer {
         }
     }
 
-    Localizer::Localizer(const LocalizerConfig &config) : config(config) {
+    Localizer::Localizer(const LocalizerConfig &config, const std::optional<MapState> &map)
+            : config(map.has_value() ? applyMap(config, map.value()) : config) {
         try {
-            const std::string configError = findConfigError(config);
+            const std::string mapError = map.has_value() ? map->findError() : "";
+            if (!mapError.empty()) {
+                enterFault("Invalid map: " + mapError);
+                return;
+            }
+            const std::string configError = findConfigError(this->config);
             if (!configError.empty()) {
                 enterFault("Invalid config: " + configError);
                 return;
             }
-            core = std::make_unique<LocalizerCore>(config);
-            reinitManager = std::make_unique<ReinitManager>(config);
+            core = map.has_value() ? std::make_unique<LocalizerCore>(this->config, EstimatedQuantities(this->config, map.value()).createCarryOver(nullptr))
+                                   : std::make_unique<LocalizerCore>(this->config);
+            reinitManager = std::make_unique<ReinitManager>(this->config);
         } catch (const std::exception &exception) {
             enterFault(exception.what());
         } catch (...) {
@@ -67,17 +74,31 @@ namespace frcgtsamlocalizer {
         if (!isLocalizerFaulted) {
             try {
                 bool hasOdometryTimeJumped = false;
-                const CycleBatch validBatch = removeInvalidInputs(batch, hasOdometryTimeJumped);
+                CycleBatch validBatch = removeInvalidInputs(batch, hasOdometryTimeJumped);
                 if (hasOdometryTimeJumped)
                     startOver();
+                if (validBatch.shouldFreezeMap)
+                    freezeMap();
                 addToRewindBuffer(validBatch);
                 core->process(validBatch, result.frameReports);
+                for (const FrameReport &report : result.frameReports) {
+                    if (report.decision == FrameDecision::ACCEPTED)
+                        acceptedFramesSinceReinit++;
+                    else
+                        rejectedFramesSinceReinit++;
+                }
 
-                reinitManager->addCandidates(validBatch.poseCandidates);
+                reinitManager->addCandidates(validBatch.poseCandidates, validBatch.tagFrames);
                 const std::optional<ReinitManager::Decision> decision = reinitManager->evaluate(*core, validBatch.shouldReinit);
                 if (decision.has_value()) {
                     rewindAndReplay(decision.value());
-                    result.reinitEvents.push_back(decision->event);
+                    ReinitEvent event = decision->event;
+                    event.acceptedFramesSincePreviousReinit = acceptedFramesSinceReinit;
+                    event.rejectedFramesSincePreviousReinit = rejectedFramesSinceReinit;
+                    acceptedFramesSinceReinit = 0;
+                    rejectedFramesSinceReinit = 0;
+                    reinitCount++;
+                    result.reinitEvents.push_back(event);
                 }
 
                 core->fillResult(result);
@@ -89,6 +110,7 @@ namespace frcgtsamlocalizer {
         }
 
         result.inputProblemCounts = inputProblemCounts;
+        result.reinitCount = reinitCount;
         if (isLocalizerFaulted) {
             result.isFaulted = true;
             result.faultMessage = faultMessage;
@@ -126,20 +148,114 @@ namespace frcgtsamlocalizer {
             return "the standard deviation limits must be positive and in order";
         if (!(config.maximumOdometryGapSeconds > 0))
             return "the maximum odometry gap must be positive";
-        if (config.tagMode != EstimationMode::FIXED || config.odometryScaleMode != EstimationMode::FIXED)
-            return "estimating tags and the odometry scale arrives in stage 2, so their modes must be FIXED";
-        if (!config.tags.empty() && config.tags.count(config.anchorTagID) == 0)
-            return "the anchor tag " + std::to_string(config.anchorTagID) + " is not in the tag layout";
+        for (const double intervalSeconds : {config.covarianceIntervalSeconds, config.estimationReportIntervalSeconds, config.estimationUpdateIntervalSeconds})
+            if (!(intervalSeconds >= 0) || !std::isfinite(intervalSeconds))
+                return "the covariance, report and update intervals must be finite and not negative";
         for (const auto &[tagID, tag] : config.tags)
-            if (!(tag.sizeMeters > 0))
-                return "tag " + std::to_string(tagID) + " has no size";
+            if (tagID < 0 || !(tag.sizeMeters > 0))
+                return "tag " + std::to_string(tagID) + " needs a non-negative ID and a size";
+
+        const TagEstimationConfig &tagEstimation = config.tagEstimation;
+        if (tagEstimation.mode == EstimationMode::ESTIMATE) {
+            if (!(tagEstimation.priorPositionStandardDeviationMeters > 0) || !(tagEstimation.priorAngleStandardDeviationRadians > 0) ||
+                !(tagEstimation.referenceTagHoldStandardDeviation > 0))
+                return "estimated tags need positive prior standard deviations";
+            if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && config.tags.count(tagEstimation.referenceTagID) == 0)
+                return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " is not in the tag layout";
+            // Holding only x, y and yaw needs a yaw: a tag lying flat (its face up or down) has none.
+            if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && tagEstimation.referenceTagHold == ReferenceTagHold::PLANAR_POSE &&
+                std::abs(config.tags.at(tagEstimation.referenceTagID).fieldToTag.rotation().matrix()(2, 0)) > 0.9)
+                return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " lies flat, so its yaw cannot be held";
+        }
+        if (!(config.odometryScale > 0))
+            return "the odometry scale must be positive";
+        if (config.odometryScaleMode == EstimationMode::ESTIMATE && !(config.odometryScalePriorStandardDeviation > 0))
+            return "the estimated odometry scale needs a positive prior standard deviation";
+
         for (const auto &[cameraID, camera] : config.cameras) {
-            if (!(camera.intrinsics[0] > 0) || !(camera.intrinsics[1] > 0) || !(camera.pixelStandardDeviation > 0))
-                return "camera " + std::to_string(cameraID) + " needs positive focal lengths and pixel standard deviation";
-            if (camera.mountMode != EstimationMode::FIXED || camera.intrinsicsMode != EstimationMode::FIXED || camera.timeOffsetMode != EstimationMode::FIXED)
-                return "estimating camera " + std::to_string(cameraID) + "'s mount, intrinsics or time offset arrives in stage 2, so their modes must be FIXED";
+            const std::string cameraName = "camera " + std::to_string(cameraID);
+            if (cameraID < 0 || !(camera.intrinsics[0] > 0) || !(camera.intrinsics[1] > 0) || !(camera.pixelStandardDeviation > 0))
+                return cameraName + " needs a non-negative ID, positive focal lengths and a positive pixel standard deviation";
+            const PoseStandardDeviations &mountPrior = camera.mountPriorStandardDeviations;
+            if (camera.mountMode == EstimationMode::ESTIMATE &&
+                !(mountPrior.x > 0 && mountPrior.y > 0 && mountPrior.z > 0 && mountPrior.roll > 0 && mountPrior.pitch > 0 && mountPrior.yaw > 0))
+                return cameraName + "'s estimated mount needs positive prior standard deviations";
+            if (camera.intrinsicsMode == EstimationMode::ESTIMATE && !(camera.intrinsicsPriorStandardDeviations.minCoeff() > 0))
+                return cameraName + "'s estimated intrinsics need positive prior standard deviations";
+            if (camera.timeOffsetMode == EstimationMode::ESTIMATE && !(camera.timeOffsetPriorStandardDeviationSeconds > 0))
+                return cameraName + "'s estimated time offset needs a positive prior standard deviation";
         }
         return "";
+    }
+
+    std::vector<std::string> Localizer::findConfigWarnings(const LocalizerConfig &config) {
+        std::vector<std::string> warnings;
+        const bool areTagsEstimated = config.tagEstimation.mode == EstimationMode::ESTIMATE;
+        bool isAnyMountEstimated = false, isAnyIntrinsicsEstimated = false;
+        for (const auto &[cameraID, camera] : config.cameras) {
+            isAnyMountEstimated = isAnyMountEstimated || camera.mountMode == EstimationMode::ESTIMATE;
+            isAnyIntrinsicsEstimated = isAnyIntrinsicsEstimated || camera.intrinsicsMode == EstimationMode::ESTIMATE;
+            if (camera.mountMode == EstimationMode::ESTIMATE && camera.intrinsicsMode == EstimationMode::ESTIMATE)
+                warnings.push_back("Camera " + std::to_string(cameraID) + "'s mount and intrinsics are both estimated, and they trade off: the "
+                                   "principal point against the mount's rotation. Calibrate the intrinsics first.");
+        }
+        if (areTagsEstimated && isAnyMountEstimated)
+            warnings.push_back("Tags and camera mounts are both estimated, and they trade off: a mount error and a tag error can explain the same "
+                               "pixels. Calibrate the mounts first, then learn the tags.");
+        if (areTagsEstimated && isAnyIntrinsicsEstimated)
+            warnings.push_back("Tags and intrinsics are both estimated, and they trade off. Calibrate the intrinsics first, then learn the tags.");
+        return warnings;
+    }
+
+    std::vector<std::string> Localizer::getConfigWarnings() const {
+        return findConfigWarnings(config);
+    }
+
+    MapState Localizer::exportMap() const {
+        if (isLocalizerFaulted)
+            return {};
+        // After a freeze nothing is estimated any more, so the map learned up to the freeze is the one to save.
+        if (frozenMap.has_value())
+            return frozenMap.value();
+        try {
+            return core->exportMap();
+        } catch (...) {
+            return {};
+        }
+    }
+
+    /**
+     * Fixes every estimated quantity at its current estimate, in a graph that takes over the robot's odometry history and pose, so nothing
+     * jumps and later reinits still work. With nothing estimated, as when the flag is held for several cycles, it does nothing.
+     */
+    void Localizer::freezeMap() {
+        if (!core->getEstimatedQuantities().hasVariables())
+            return;
+        core->solvePending();
+        frozenMap = core->exportMap();
+
+        LocalizerConfig frozenConfig = applyMap(config, frozenMap.value());
+        frozenConfig.tagEstimation.mode = EstimationMode::FIXED;
+        frozenConfig.odometryScaleMode = EstimationMode::FIXED;
+        for (auto &[cameraID, camera] : frozenConfig.cameras) {
+            camera.mountMode = EstimationMode::FIXED;
+            camera.intrinsicsMode = EstimationMode::FIXED;
+            camera.timeOffsetMode = EstimationMode::FIXED;
+        }
+        config = frozenConfig;
+        std::unique_ptr<LocalizerCore> frozenCore = std::make_unique<LocalizerCore>(config);
+        frozenCore->continueFrom(*core);
+        core = std::move(frozenCore);
+    }
+
+    EstimationReport Localizer::createEstimationReport() const {
+        if (isLocalizerFaulted)
+            return {};
+        try {
+            return core->createEstimationReport();
+        } catch (...) {
+            return {};
+        }
     }
 
     /**
@@ -153,6 +269,7 @@ namespace frcgtsamlocalizer {
         CycleBatch validBatch;
         validBatch.cycleID = batch.cycleID;
         validBatch.shouldReinit = batch.shouldReinit;
+        validBatch.shouldFreezeMap = batch.shouldFreezeMap;
         hasOdometryTimeJumped = false;
 
         const auto addOdometryStep = [&](const OdometryStep &step) {
@@ -288,7 +405,7 @@ namespace frcgtsamlocalizer {
     }
 
     void Localizer::startOver() {
-        core = std::make_unique<LocalizerCore>(config);
+        core = std::make_unique<LocalizerCore>(config, core->createCarryOver());
         reinitManager = std::make_unique<ReinitManager>(config);
         rewindBuffer.clear();
     }
@@ -370,7 +487,9 @@ namespace frcgtsamlocalizer {
         reset.standardDeviations.pitch = config.planarTiltStandardDeviationRadians;
         reset.standardDeviations.yaw = config.reinit.headingStandardDeviationRadians;
 
-        std::unique_ptr<LocalizerCore> rebuiltCore = std::make_unique<LocalizerCore>(config);
+        // What the old graph learned about tags and cameras carries over. It already holds the buffered frames, which the replay adds
+        // again: a slight double counting of a few seconds of frames, accepted because a reinit is rare.
+        std::unique_ptr<LocalizerCore> rebuiltCore = std::make_unique<LocalizerCore>(config, core->createCarryOver());
         bool hasAddedReset = false;
         std::vector<FrameReport> replayFrameReports;
         for (size_t i = 0; i < rewindBuffer.size(); i++) {

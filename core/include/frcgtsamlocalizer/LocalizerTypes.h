@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -84,6 +85,11 @@ namespace frcgtsamlocalizer {
         std::vector<TagFrame> tagFrames;
         std::vector<PoseCandidate> poseCandidates;
         bool shouldReinit = false;
+        /**
+         * Freezes the map: from this batch on, every estimated quantity becomes a constant at its current estimate. The robot pose is kept.
+         * It is an input, like the rest of the batch, so a replay freezes at the same moment.
+         */
+        bool shouldFreezeMap = false;
     };
 
     enum class Health {
@@ -115,6 +121,9 @@ namespace frcgtsamlocalizer {
         std::vector<int> tagIDs;
     };
 
+    /**
+     * A reinitialization, with the evidence behind it.
+     */
     struct ReinitEvent {
         double timeSeconds = 0;
         bool wasRequested = false;
@@ -122,10 +131,72 @@ namespace frcgtsamlocalizer {
         gtsam::Pose3 previousPose;
         gtsam::Pose3 newPose;
         double distanceMeters = 0;
+        /**
+         * How far the new pose is from the graph's pose, in the graph's own standard deviations (x, y and heading together), or zero
+         * without a graph pose.
+         */
+        double distanceStandardDeviations = 0;
         int agreeingCandidates = 0;
         int agreeingCameras = 0;
+        /** The agreeing candidates, as they arrived. */
+        std::vector<PoseCandidate> candidates;
         /** Whether the reinit changed the heading too, because the candidates disagreed with the graph's (gyro) heading persistently. */
         bool isHeadingCorrected = false;
+        /** The tag frames accepted and rejected since the previous reinit, or since the start. */
+        int acceptedFramesSincePreviousReinit = 0;
+        int rejectedFramesSincePreviousReinit = 0;
+    };
+
+    /** A quantity the localizer can estimate. */
+    enum class QuantityKind {
+        TAG_POSE,
+        CAMERA_MOUNT,
+        CAMERA_INTRINSICS,
+        CAMERA_TIME_OFFSET,
+        ODOMETRY_SCALE
+    };
+
+    /**
+     * One estimated quantity's current estimate, and how much the data has told about it.
+     */
+    struct QuantityEstimate {
+        QuantityKind kind = QuantityKind::TAG_POSE;
+        /** The tag ID or camera ID, or 0 for the odometry scale. */
+        int id = 0;
+        /**
+         * The value: a pose as {x, y, z, roll, pitch, yaw} (meters and radians), the 12 intrinsics, a time offset in seconds, or the scale.
+         */
+        std::vector<double> value;
+        /** The value it started from: the layout or the config, or a loaded map. */
+        std::vector<double> startValue;
+        /**
+         * The standard deviations now, and in the configured prior, in the quantity's own tangent space: for a pose, {roll, pitch, yaw, x, y, z}
+         * in its own frame.
+         */
+        std::vector<double> standardDeviations;
+        std::vector<double> priorStandardDeviations;
+        /**
+         * Whether the data tightened it: some standard deviation is below half its prior's. If not, the data has not helped so far, and the
+         * quantity is unobservable with this data.
+         */
+        bool isTightened = false;
+    };
+
+    /** How a tag was seen in the accepted frames. View angles are between the tag's face normal and the direction to the camera. */
+    struct TagObservationStatistics {
+        int frameCount = 0;
+        double minimumDistanceMeters = 0;
+        double maximumDistanceMeters = 0;
+        double minimumViewAngleRadians = 0;
+        double maximumViewAngleRadians = 0;
+        /** The RMS pixel error of the tag's corners in accepted frames, before the frame was added. */
+        double rmsPixelError = 0;
+    };
+
+    struct EstimationReport {
+        double timeSeconds = 0;
+        std::vector<QuantityEstimate> quantities;
+        std::map<int, TagObservationStatistics> tagStatistics;
     };
 
     /**
@@ -173,6 +244,10 @@ namespace frcgtsamlocalizer {
 
         std::vector<FrameReport> frameReports;
         std::vector<ReinitEvent> reinitEvents;
+        /** The reinitializations since the localizer was created. */
+        int reinitCount = 0;
+        /** When any quantity is estimated: the estimates, at most once per report interval. */
+        std::optional<EstimationReport> estimationReport;
         InputProblemCounts inputProblemCounts;
         size_t variableCount = 0;
         size_t factorCount = 0;

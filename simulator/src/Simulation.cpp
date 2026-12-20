@@ -73,7 +73,7 @@ namespace frcgtsamlocalizer::simulator {
                                                     double captureTimeSeconds, Random &random, SimulationResult &result) {
             TagFrame frame;
             frame.cameraID = camera.cameraID;
-            frame.captureTimeSeconds = captureTimeSeconds;
+            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds;
 
             for (const auto &[tagID, tag] : scenario.trueLayout.tags) {
                 const std::optional<std::array<Eigen::Vector2d, 4>> corners = SimulatedCamera::detectTag(camera, truePose, tag);
@@ -116,10 +116,11 @@ namespace frcgtsamlocalizer::simulator {
             if (scenario.shouldGenerateCandidates) {
                 PoseCandidate candidate;
                 candidate.cameraID = camera.cameraID;
-                candidate.timeSeconds = captureTimeSeconds;
+                candidate.timeSeconds = frame.captureTimeSeconds;
                 candidate.tagCount = scenario.areCandidatesSingleTag ? 1 : static_cast<int>(frame.tags.size());
                 candidate.ambiguity = candidate.tagCount >= 2 ? 0 : random.uniform(0, 0.3);
-                candidate.fieldToRobot = addPlanarNoise(truePose, scenario.candidatePositionNoiseMeters, scenario.candidateHeadingNoiseRadians, random);
+                candidate.fieldToRobot = addPlanarNoise(truePose, scenario.candidatePositionNoiseMeters, scenario.candidateHeadingNoiseRadians, random) *
+                                         scenario.candidateError;
                 if (candidate.tagCount == 1 && random.chance(scenario.flippedSingleTagCandidateProbability)) {
                     // The other solution of a single tag: a wrong heading, and a position thrown off with it, the same for every flipped
                     // candidate of this camera.
@@ -196,11 +197,11 @@ namespace frcgtsamlocalizer::simulator {
         return config;
     }
 
-    SimulationResult Simulation::run(const ScenarioConfig &scenario, const LocalizerConfig &localizerConfig) {
+    SimulationResult Simulation::run(const ScenarioConfig &scenario, const LocalizerConfig &localizerConfig, const std::optional<MapState> &map) {
         SimulationResult result;
         Random random(scenario.seed);
         const Trajectory trajectory(scenario.trajectory, scenario.shifts);
-        Localizer localizer(localizerConfig);
+        Localizer localizer(localizerConfig, map);
 
         const double odometryPeriodSeconds = 1.0 / scenario.odometryRateHertz;
         int64_t odometrySampleIndex = 0;
@@ -275,6 +276,9 @@ namespace frcgtsamlocalizer::simulator {
             for (const double requestTimeSeconds : scenario.reinitRequestTimesSeconds)
                 if (requestTimeSeconds > previousSeconds && requestTimeSeconds <= nowSeconds)
                     batch.shouldReinit = true;
+            for (const double freezeTimeSeconds : scenario.freezeMapTimesSeconds)
+                if (freezeTimeSeconds > previousSeconds && freezeTimeSeconds <= nowSeconds)
+                    batch.shouldFreezeMap = true;
 
             const CycleResult cycleResult = localizer.process(batch);
 
@@ -296,6 +300,8 @@ namespace frcgtsamlocalizer::simulator {
             result.cycleResults.push_back(cycleResult);
         }
 
+        result.finalEstimationReport = localizer.createEstimationReport();
+        result.finalMap = localizer.exportMap();
         return result;
     }
 }

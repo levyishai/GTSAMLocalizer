@@ -1,0 +1,38 @@
+# Builds the library and runs every test on Windows, the platform the simulation, replay and tools run on.
+# The repository is private, so build minutes are limited (Windows minutes count double): this runs on pull requests, on pushes to main
+# and on request, the build folder is cached so GTSAM is not rebuilt each time, and a newer push cancels an older run of the same branch.
+name: Build and test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the build folder
+        uses: actions/cache@v4
+        with:
+          path: build/msvc
+          key: msvc-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            msvc-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}-
+
+      - name: Configure
+        run: cmake --preset msvc
+
+      - name: Build
+        run: cmake --build --preset msvc-release --parallel 4
+
+      - name: Test
+        run: ctest --preset msvc-release --output-on-failure

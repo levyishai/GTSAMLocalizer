@@ -30,6 +30,11 @@ namespace frcgtsamlocalizer::simulator {
             double firstCaptureTimeSeconds = 0;
             double meanLatencySeconds = 0.035;
             double latencyJitterSeconds = 0.01;
+            /**
+             * How much later than its reported capture time the camera really captures each frame, as from a clock offset. The localizer's
+             * camera time offset estimates it.
+             */
+            double clockOffsetSeconds = 0;
             double pixelNoiseStandardDeviation = 0.5;
             double maximumTagDistanceMeters = 6.0;
             double minimumTagEdgePixels = 12;
