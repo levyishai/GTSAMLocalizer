@@ -52,6 +52,10 @@ for (OdometryStep step : odometrySteps) {
     extrapolator.addOdometry(step);
 }
 frames.forEach(batch::addTagFrame);
+if (shouldResetPose) {                                        // autonomous start, a heading reset, or after a restart
+    batch.addReset(reset);
+    extrapolator.addReset(loopCount, reset);                  // poses start from it until a newer result arrives
+}
 runner.submit(batch);
 
 RunnerStatus status = runner.getStatus();                     // log it: latestResultMessage() is the result's bytes
@@ -61,6 +65,9 @@ if (decision.shouldRestart())
 if (decision.isUsingLocalizer())
     extrapolator.getNewestPose(status.latestResult()).ifPresent(this::usePose);
 ```
+
+At boot, log `LibraryVersion.VERSION` and `Localizer.calculateMapHash(savedMapText)`, so any log can be tied to the exact library and map it
+ran with.
 
 - **Runners.** `AsyncRunner` solves on a thread of its own, so the loop never waits: every native call happens on that thread, batches
   are solved in order, a backlogged batch loses its tag frames but never its odometry, and batches waiting too long are reported as a
@@ -72,9 +79,9 @@ if (decision.isUsingLocalizer())
   row. After a fault the policy asks for a restart, at most twice. Failures never throw: a missing native library or a native fault shows
   in the status.
 - **The pose now.** A result from the solver thread is a loop or two old; `PoseExtrapolator` moves it to the newest odometry, or to any
-  earlier time, with the logged odometry.
-- **Batch files.** `runner.startWritingBatches(path)` writes everything the localizer received, for the offline tools. Only a replay
-  calls it.
+  earlier time, with the logged odometry. After a reset it starts from the reset until a result from the reset's loop or later arrives.
+- **Batch files.** `runner.startWritingBatches(path)`, called right after `start`, writes everything the localizer receives, each batch
+  before it is processed and flushed at once, for the offline tools. Only a replay calls it.
 
 ## Using it from C++
 
