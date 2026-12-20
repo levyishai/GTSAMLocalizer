@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(FRCGTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
 option(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
+option(FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
 
 if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
     if(MSVC)

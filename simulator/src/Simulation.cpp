@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <optional>
 
 namespace frcgtsamlocalizer::simulator {
@@ -172,7 +173,10 @@ namespace frcgtsamlocalizer::simulator {
     }
 
     std::string Simulation::getDataPath(const std::string &fileName) {
-        return std::string(FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY) + "/" + fileName;
+        const char *overridingDirectory = std::getenv("FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY");
+        const std::string directory = overridingDirectory != nullptr && *overridingDirectory != '\0' ? overridingDirectory
+                                                                                                      : FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY;
+        return directory + "/" + fileName;
     }
 
     ScenarioConfig Simulation::createDefaultScenario() {

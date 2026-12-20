@@ -1,6 +1,10 @@
-# Builds the library and runs every test on Windows, the platform the simulation, replay and tools run on.
-# The repository is private, so build minutes are limited (Windows minutes count double): this runs on pull requests, on pushes to main
-# and on request, the build folder is cached so GTSAM is not rebuilt each time, and a newer push cancels an older run of the same branch.
+# Builds the library and runs its tests for every platform it ships for:
+# - Windows: simulation, replay and the tools.
+# - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
+# - Linux ARM64: the coprocessor, and a rehearsal for SystemCore. Cross-compiled the same way, then tested on a real ARM64 runner.
+# The repository is private, so build minutes are limited: this runs on pull requests, on pushes to main and on request, the build folders
+# are cached so GTSAM is not rebuilt each time, and a newer push cancels an older run of the same branch. Linux minutes cost about 60% of
+# Windows minutes.
 name: Build and test
 
 on:
@@ -13,6 +17,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CMAKE_VERSION: 3.31.6
+  # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower.
+  ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered"
+
 jobs:
   windows:
     runs-on: windows-2022
@@ -20,13 +29,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # One cache entry per version of the build files, not per commit, so the platforms do not push each other out of the 10 GB limit.
       - name: Restore the build folder
         uses: actions/cache@v4
         with:
           path: build/msvc
-          key: msvc-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}-${{ github.sha }}
+          key: msvc-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            msvc-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}-
+            msvc-v2-
+            msvc-
 
       - name: Configure
         run: cmake --preset msvc
@@ -36,3 +47,114 @@ jobs:
 
       - name: Test
         run: ctest --preset msvc-release --output-on-failure
+
+  roborio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    container:
+      image: wpilib/roborio-cross-ubuntu:2025-22.04
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the build and test tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ninja-build qemu-user curl ca-certificates
+          curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Find the toolchain
+        run: |
+          toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
+          echo "Toolchain file: $toolchain_file"
+          echo "FRCGTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
+          echo "SYSROOT=$(dirname "$toolchain_file")/arm-nilrt-linux-gnueabi/sysroot" >> "$GITHUB_ENV"
+
+      - name: Restore the build folder
+        uses: actions/cache@v4
+        with:
+          path: build/roborio
+          key: roborio-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            roborio-v1-
+
+      # Assertions stay on in the library's own code, so Eigen's checks run on the 32-bit ARM build.
+      - name: Configure
+        run: cmake --preset roborio -DFRCGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON
+
+      - name: Build
+        run: cmake --build build/roborio --parallel 2
+
+      - name: Test under qemu
+        env:
+          QEMU_CPU: cortex-a9
+        run: |
+          qemu-arm -L "$SYSROOT" build/roborio/core/test/frcgtsamlocalizer_core_tests
+          qemu-arm -L "$SYSROOT" build/roborio/simulator/test/frcgtsamlocalizer_simulator_tests --gtest_filter="$ROBORIO_SIMULATOR_TEST_FILTER"
+
+  arm64-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    container:
+      image: wpilib/aarch64-cross-ubuntu:bookworm-22.04
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ninja-build curl ca-certificates
+          curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Find the toolchain
+        run: |
+          toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
+          echo "Toolchain file: $toolchain_file"
+          echo "FRCGTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
+
+      - name: Restore the build folder
+        uses: actions/cache@v4
+        with:
+          path: build/arm64
+          key: arm64-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            arm64-v1-
+
+      - name: Configure
+        run: cmake --preset arm64 -DFRCGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON
+
+      - name: Build
+        run: cmake --build build/arm64 --parallel 2
+
+      - name: Keep the test programs
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-tests
+          retention-days: 3
+          path: |
+            build/arm64/core/test/frcgtsamlocalizer_core_tests
+            build/arm64/simulator/test/frcgtsamlocalizer_simulator_tests
+
+  # The programs built against WPILib's bookworm sysroot (glibc 2.36) run on this runner's newer Ubuntu as they would on a coprocessor.
+  arm64-test:
+    needs: arm64-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-tests
+          path: arm64-tests
+
+      - name: Test
+        env:
+          FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY: ${{ github.workspace }}/simulator/data
+        run: |
+          chmod +x arm64-tests/core/test/frcgtsamlocalizer_core_tests arm64-tests/simulator/test/frcgtsamlocalizer_simulator_tests
+          arm64-tests/core/test/frcgtsamlocalizer_core_tests
+          arm64-tests/simulator/test/frcgtsamlocalizer_simulator_tests

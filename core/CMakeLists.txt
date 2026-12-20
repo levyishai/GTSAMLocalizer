@@ -16,3 +16,9 @@ add_library(frcgtsamlocalizer_core STATIC
 target_include_directories(frcgtsamlocalizer_core PUBLIC include)
 target_link_libraries(frcgtsamlocalizer_core PUBLIC gtsam)
 target_compile_definitions(frcgtsamlocalizer_core PUBLIC EIGEN_DONT_PARALLELIZE)
+# The core goes into the JNI shared library, so it must be position independent on Linux.
+set_target_properties(frcgtsamlocalizer_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS)
+    # NDEBUG is undefined after the build type defines it, so Eigen's checks, such as for unaligned fixed-size types, run in our code.
+    target_compile_options(frcgtsamlocalizer_core PUBLIC -UNDEBUG)
+endif()

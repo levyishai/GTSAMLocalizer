@@ -16,6 +16,45 @@
       "cacheVariables": {
         "FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER": "ON"
       }
+    },
+    {
+      "name": "cross",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "roborio",
+      "displayName": "RoboRIO, cross-compiled with WPILib's toolchain (its toolchain file in FRCGTSAMLOCALIZER_TOOLCHAIN_FILE)",
+      "inherits": "cross",
+      "binaryDir": "${sourceDir}/build/roborio",
+      "toolchainFile": "$env{FRCGTSAMLOCALIZER_TOOLCHAIN_FILE}"
+    },
+    {
+      "name": "arm64",
+      "displayName": "Linux ARM64, cross-compiled with WPILib's bookworm toolchain (its toolchain file in FRCGTSAMLOCALIZER_TOOLCHAIN_FILE)",
+      "inherits": "cross",
+      "binaryDir": "${sourceDir}/build/arm64",
+      "toolchainFile": "$env{FRCGTSAMLOCALIZER_TOOLCHAIN_FILE}"
+    },
+    {
+      "name": "roborio-windows",
+      "displayName": "RoboRIO, cross-compiled on Windows with the toolchain WPILib installs, reusing the sources the msvc build downloaded",
+      "inherits": "cross",
+      "binaryDir": "${sourceDir}/build/roborio",
+      "toolchainFile": "C:/Users/Public/wpilib/2026/roborio/toolchain-config.cmake",
+      "cacheVariables": {
+        "CMAKE_MAKE_PROGRAM": "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
+        "FETCHCONTENT_SOURCE_DIR_GTSAM": "${sourceDir}/build/msvc/_deps/gtsam-src",
+        "FETCHCONTENT_SOURCE_DIR_GOOGLETEST": "${sourceDir}/build/msvc/_deps/googletest-src"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
     }
   ],
   "buildPresets": [

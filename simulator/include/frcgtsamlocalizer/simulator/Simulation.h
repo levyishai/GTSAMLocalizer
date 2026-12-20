@@ -126,6 +126,9 @@ namespace frcgtsamlocalizer::simulator {
         static constexpr const char *LOCAL_CAMERA_RIG_FILE_NAME = "local/camera-rig.csv";
 
         /**
+         * The data folder is the source folder the build was made from, unless the FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY environment
+         * variable names another one, for test programs that run on another machine than the one that built them.
+         *
          * @return the path of a file in the simulator's data folder
          */
         static std::string getDataPath(const std::string &fileName);
