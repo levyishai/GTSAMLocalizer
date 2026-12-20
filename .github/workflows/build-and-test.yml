@@ -5,7 +5,8 @@
 #   ARM64 runner.
 # Then it packs both JNI libraries, the jar and the vendordep into one Maven repository.
 # To save build minutes, it runs on pull requests, on pushes to main and on request, the build folders are cached so GTSAM is not rebuilt
-# each time, and a newer push cancels an older run of the same branch.
+# each time, and a newer push cancels an older run of the same branch. A cached build folder holds absolute paths, so the cache keys'
+# version is bumped whenever the checkout's path changes (the repository was renamed, for example).
 name: Build and test
 
 on:
@@ -48,9 +49,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/msvc
-          key: msvc-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: msvc-v4-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            msvc-v3-
+            msvc-v4-
 
       # The JNI library is required, so a build folder from the cache can never leave an old one for the Java tests.
       - name: Configure
@@ -114,9 +115,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/roborio
-          key: roborio-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: roborio-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            roborio-v2-
+            roborio-v3-
 
       - name: Configure
         run: cmake --preset roborio -DGTSAMLOCALIZER_REQUIRE_JNI=ON
@@ -177,9 +178,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/arm64
-          key: arm64-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: arm64-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            arm64-v2-
+            arm64-v3-
 
       - name: Configure
         run: cmake --preset arm64 -DGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DGTSAMLOCALIZER_BUILD_JNI=OFF
