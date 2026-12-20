@@ -1,3 +1,4 @@
+#include "frcgtsamlocalizer/MapFile.h"
 #include "frcgtsamlocalizer/simulator/Random.h"
 #include "frcgtsamlocalizer/simulator/Simulation.h"
 
@@ -425,6 +426,112 @@ TEST(EstimationScenarioTest, learnedMapSurvivesAResetAndAReinit) {
         EXPECT_LT(maximumChangeMeters, 0.01) << eventTimeSeconds;
         EXPECT_LT(maximumStandardDeviationRatio, 1.2) << eventTimeSeconds;
     }
+}
+
+/**
+ * The practice-to-match flow: learn a field whose tags are all moved, save the map to text and read it back, then play with it FIXED
+ * (MATCH). The robot must be as accurate as with the true layout, and far more than with the official layout.
+ */
+TEST(EstimationScenarioTest, learnedMapLoadedAsFixedGivesAccurateMatches) {
+    ScenarioConfig scenario = createLearningScenario(40);
+    const FieldLayout officialLayout = scenario.trueLayout;
+    scenario.trueLayout = perturbLayout(officialLayout, 0.08, 3 * DEGREES, 13);
+    LocalizerConfig matchConfig = Simulation::createLocalizerConfig(scenario);
+    matchConfig.tags = officialLayout.tags;
+    LocalizerConfig learningConfig = matchConfig;
+    learningConfig.tagEstimation = TagEstimationConfig::createLearnFull();
+
+    const SimulationResult learningResult = runChecked(scenario, learningConfig);
+    std::string errorMessage;
+    const std::optional<MapState> savedMap = MapFile::parse(MapFile::serialize(learningResult.finalMap), errorMessage);
+    ASSERT_TRUE(savedMap.has_value()) << errorMessage;
+    ScenarioConfig matchScenario = scenario;
+    matchScenario.seed = 99;
+    LocalizerConfig trueLayoutConfig = matchConfig;
+    trueLayoutConfig.tags = scenario.trueLayout.tags;
+    const SimulationResult withMap = Simulation::run(matchScenario, matchConfig, savedMap);
+    const SimulationResult withOfficialLayout = Simulation::run(matchScenario, matchConfig);
+    const SimulationResult withTrueLayout = Simulation::run(matchScenario, trueLayoutConfig);
+    std::printf("[match with a learned map] robot RMS %.4f m with the map, %.4f m with the true layout, %.4f m with the official layout\n",
+                withMap.calculateRmsPositionErrorMeters(5), withTrueLayout.calculateRmsPositionErrorMeters(5),
+                withOfficialLayout.calculateRmsPositionErrorMeters(5));
+
+    EXPECT_TRUE(withMap.finalEstimationReport.quantities.empty());
+    EXPECT_LT(withMap.calculateRmsPositionErrorMeters(5), withTrueLayout.calculateRmsPositionErrorMeters(5) + 0.005);
+    EXPECT_GT(withOfficialLayout.calculateRmsPositionErrorMeters(5), 3 * withMap.calculateRmsPositionErrorMeters(5));
+}
+
+/**
+ * A saved map loaded into LEARN again goes on from where it stopped: its tags start already tightened, at the learned values.
+ */
+TEST(EstimationScenarioTest, mapLoadedIntoLearningContinuesFromIt) {
+    ScenarioConfig scenario = createLearningScenario(20);
+    scenario.trueLayout = perturbLayout(scenario.trueLayout, 0.08, 3 * DEGREES, 17);
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.tags = Simulation::createDefaultScenario().trueLayout.tags;
+    config.tagEstimation = TagEstimationConfig::createLearnFull();
+
+    const SimulationResult firstSession = runChecked(scenario, config);
+    ScenarioConfig secondScenario = scenario;
+    secondScenario.durationSeconds = 2;
+    const SimulationResult secondSession = Simulation::run(secondScenario, config, firstSession.finalMap);
+    const EstimationReport *firstReport = nullptr;
+    for (const CycleResult &cycleResult : secondSession.cycleResults)
+        if (firstReport == nullptr && cycleResult.estimationReport.has_value())
+            firstReport = &cycleResult.estimationReport.value();
+    ASSERT_NE(nullptr, firstReport);
+
+    int tightenedCount = 0;
+    double maximumDifferenceMeters = 0;
+    for (const QuantityEstimate &estimate : firstReport->quantities) {
+        if (!estimate.isTightened)
+            continue;
+        tightenedCount++;
+        maximumDifferenceMeters = std::max(maximumDifferenceMeters, (toPose(estimate.startValue).translation() -
+                                                                     firstSession.finalMap.tags.at(estimate.id).fieldToTag.translation()).norm());
+    }
+    std::printf("[map into learning] %d tags tightened from the start, start values off the saved map by at most %.6f m\n", tightenedCount,
+                maximumDifferenceMeters);
+
+    EXPECT_GE(tightenedCount, 20);
+    EXPECT_LT(maximumDifferenceMeters, 1e-9);
+}
+
+/**
+ * Freezing the map mid-run, as a driver would before a match: the learned values become constants, learning stops, and the pose does not
+ * jump.
+ */
+TEST(EstimationScenarioTest, freezingKeepsTheLearnedMapAndThePose) {
+    ScenarioConfig scenario = createLearningScenario(30);
+    scenario.trueLayout = perturbLayout(scenario.trueLayout, 0.08, 3 * DEGREES, 19);
+    scenario.freezeMapTimesSeconds = {20.0};
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.tags = Simulation::createDefaultScenario().trueLayout.tags;
+    config.tagEstimation = TagEstimationConfig::createLearnFull();
+
+    const SimulationResult result = runChecked(scenario, config);
+    const EstimationReport *lastLearningReport = nullptr;
+    int reportsAfterFreeze = 0;
+    for (const CycleResult &cycleResult : result.cycleResults) {
+        if (!cycleResult.estimationReport.has_value())
+            continue;
+        if (cycleResult.estimationReport->timeSeconds < 20.0)
+            lastLearningReport = &cycleResult.estimationReport.value();
+        else
+            reportsAfterFreeze++;
+    }
+    ASSERT_NE(nullptr, lastLearningReport);
+    double maximumDifferenceMeters = 0;
+    for (const QuantityEstimate &estimate : lastLearningReport->quantities)
+        maximumDifferenceMeters = std::max(maximumDifferenceMeters, (toPose(estimate.value).translation() -
+                                                                     result.finalMap.tags.at(estimate.id).fieldToTag.translation()).norm());
+    std::printf("[freeze] frozen tags within %.4f m of the last learned values; robot max error after the freeze %.4f m\n",
+                maximumDifferenceMeters, result.calculateMaximumPositionErrorMeters(20.0));
+
+    EXPECT_EQ(0, reportsAfterFreeze);
+    EXPECT_TRUE(result.finalMap.estimatedQuantities.empty());
+    EXPECT_LT(maximumDifferenceMeters, 0.003);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(20.0), 0.03);
 }
 
 /**

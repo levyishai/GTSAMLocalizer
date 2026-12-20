@@ -2,6 +2,7 @@
 
 #include "frcgtsamlocalizer/LocalizerConfig.h"
 #include "frcgtsamlocalizer/LocalizerTypes.h"
+#include "frcgtsamlocalizer/MapState.h"
 #include "frcgtsamlocalizer/ReprojectionFactor.h"
 
 #include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
@@ -41,12 +42,20 @@ namespace frcgtsamlocalizer {
             /** The values the quantities started from, for the report. */
             gtsam::Values startValues;
             std::map<int, TagStatisticsAccumulator> tagStatistics;
+            /** When the first accepted frame of the learning arrived. */
+            std::optional<double> dataStartTimeSeconds;
         };
 
         /**
          * Starts from the config: each estimated quantity at its configured value, with its configured prior.
          */
         explicit EstimatedQuantities(const LocalizerConfig &config);
+
+        /**
+         * Starts from a loaded map. The config must already have the map's values (see applyMap). Quantities the map estimated get the
+         * map's joint covariance as their prior, so learning goes on from where it stopped; the others get their configured priors.
+         */
+        EstimatedQuantities(const LocalizerConfig &config, const MapState &map);
 
         /**
          * Starts from what an earlier graph learned.
@@ -112,13 +121,21 @@ namespace frcgtsamlocalizer {
          */
         void updateCovariances(const gtsam::IncrementalFixedLagSmoother &smoother);
 
-        void recordTagObservation(int tagID, double distanceMeters, double viewAngleRadians, double squaredPixelErrorSum, int pixelValueCount);
+        void recordTagObservation(int tagID, double timeSeconds, double distanceMeters, double viewAngleRadians, double squaredPixelErrorSum,
+                                  int pixelValueCount);
 
         /**
          * @param smoother the smoother, or null before there is one
          * @return what a rebuilt graph starts from: the joint marginal of all the variables in the smoother at their current estimates
          */
         CarryOver createCarryOver(const gtsam::IncrementalFixedLagSmoother *smoother) const;
+
+        /**
+         * @param smoother    the smoother, or null before there is one
+         * @param timeSeconds the robot time now, the end of the map's time span
+         * @return every quantity's current value, with the joint covariance of the estimated ones
+         */
+        MapState createMapState(const gtsam::IncrementalFixedLagSmoother *smoother, double timeSeconds) const;
 
         /**
          * @return the current estimates, with the covariances from the last {@link updateCovariances}
@@ -133,12 +150,23 @@ namespace frcgtsamlocalizer {
          */
         Prior createConfigPrior();
 
+        void addConfigPrior(gtsam::Key key, Prior &configPrior);
+
+        /**
+         * @return whether the smoother has the variables, which it has after its first update
+         */
+        bool isInSmoother(const gtsam::IncrementalFixedLagSmoother *smoother) const;
+
         /**
          * @return the joint covariance of all the variables, in the order of their keys, each in its own tangent space
          */
         gtsam::Matrix calculateJointCovariance(const gtsam::IncrementalFixedLagSmoother &smoother) const;
 
-        gtsam::NonlinearFactor::shared_ptr createJointPrior(const gtsam::Values &values, const gtsam::Matrix &covariance) const;
+        /**
+         * @return a Gaussian prior on the keys together, from their joint covariance, held at the given values
+         */
+        static gtsam::NonlinearFactor::shared_ptr createJointPrior(const gtsam::KeyVector &priorKeys, const gtsam::Values &values,
+                                                                   const gtsam::Matrix &covariance);
 
         /**
          * Calculates each variable's covariance under the current prior alone, for the gate before the smoother has the variable.
@@ -155,6 +183,8 @@ namespace frcgtsamlocalizer {
         gtsam::Values startValues;
         gtsam::Values estimates;
         std::map<gtsam::Key, gtsam::Matrix> priorCovariances;
+        gtsam::Matrix priorJointCovariance;
+        std::optional<double> dataStartTimeSeconds;
         std::map<gtsam::Key, gtsam::Vector> configPriorStandardDeviations;
         std::map<gtsam::Key, gtsam::Matrix> smootherCovariances;
         std::map<int, TagStatisticsAccumulator> tagStatistics;

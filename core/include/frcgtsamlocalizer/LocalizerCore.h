@@ -94,6 +94,11 @@ namespace frcgtsamlocalizer {
         EstimatedQuantities::CarryOver createCarryOver();
 
         /**
+         * Solves what is still pending, then returns every quantity's current value, with the joint covariance of the estimated ones.
+         */
+        MapState exportMap();
+
+        /**
          * @return the estimation report now, whatever the report interval
          */
         EstimationReport createEstimationReport() const;
@@ -124,7 +129,8 @@ namespace frcgtsamlocalizer {
                                                       const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
                                                       const Eigen::MatrixXd &residualsByTimeOffset);
 
-        void recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals, const gtsam::Pose3 &fieldToCamera);
+        void recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals, const gtsam::Pose3 &fieldToCamera,
+                                   double timeSeconds);
 
         void updateSmoother();
 

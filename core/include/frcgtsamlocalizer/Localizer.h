@@ -3,6 +3,7 @@
 #include "frcgtsamlocalizer/LocalizerConfig.h"
 #include "frcgtsamlocalizer/LocalizerCore.h"
 #include "frcgtsamlocalizer/LocalizerTypes.h"
+#include "frcgtsamlocalizer/MapState.h"
 #include "frcgtsamlocalizer/ReinitManager.h"
 
 #include <deque>
@@ -22,8 +23,12 @@ namespace frcgtsamlocalizer {
     public:
         /**
          * Creates a localizer. An invalid config puts it straight into FAULT, with the reason as the fault message.
+         *
+         * @param config the config
+         * @param map    a saved map to start from: its values replace the config's, and each quantity the map estimated that is estimated
+         *               again starts from what the map learned. A FIXED quantity is a constant at the map's value (MATCH).
          */
-        explicit Localizer(const LocalizerConfig &config);
+        explicit Localizer(const LocalizerConfig &config, const std::optional<MapState> &map = std::nullopt);
 
         CycleResult process(const CycleBatch &batch);
 
@@ -45,6 +50,12 @@ namespace frcgtsamlocalizer {
          * @return the estimation report now, whatever the report interval, or an empty report when faulted
          */
         EstimationReport createEstimationReport() const;
+
+        /**
+         * Solves what is still pending, then returns every quantity's current value with the joint covariance of the estimated ones, to
+         * save with MapFile. Empty when faulted.
+         */
+        MapState exportMap();
 
     private:
         /**
@@ -98,9 +109,17 @@ namespace frcgtsamlocalizer {
          */
         void rewindAndReplay(const ReinitManager::Decision &decision);
 
+        /**
+         * Fixes every estimated quantity at its current estimate, in a new graph.
+         *
+         * @return a reset at the current pose, for the new graph to start from, or nothing if there is no pose
+         */
+        std::optional<PoseReset> freezeMap();
+
         void enterFault(const std::string &message);
 
-        const LocalizerConfig config;
+        /** The config, which freezing the map changes. */
+        LocalizerConfig config;
         std::unique_ptr<LocalizerCore> core;
         std::unique_ptr<ReinitManager> reinitManager;
         std::deque<CycleBatch> rewindBuffer;

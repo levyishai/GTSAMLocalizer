@@ -85,6 +85,11 @@ namespace frcgtsamlocalizer {
         std::vector<TagFrame> tagFrames;
         std::vector<PoseCandidate> poseCandidates;
         bool shouldReinit = false;
+        /**
+         * Freezes the map: from this batch on, every estimated quantity becomes a constant at its current estimate. The robot pose is kept.
+         * It is an input, like the rest of the batch, so a replay freezes at the same moment.
+         */
+        bool shouldFreezeMap = false;
     };
 
     enum class Health {

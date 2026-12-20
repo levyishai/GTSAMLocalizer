@@ -44,15 +44,17 @@ namespace frcgtsamlocalizer {
         }
     }
 
-    Localizer::Localizer(const LocalizerConfig &config) : config(config) {
+    Localizer::Localizer(const LocalizerConfig &config, const std::optional<MapState> &map)
+            : config(map.has_value() ? applyMap(config, map.value()) : config) {
         try {
-            const std::string configError = findConfigError(config);
+            const std::string configError = findConfigError(this->config);
             if (!configError.empty()) {
                 enterFault("Invalid config: " + configError);
                 return;
             }
-            core = std::make_unique<LocalizerCore>(config);
-            reinitManager = std::make_unique<ReinitManager>(config);
+            core = map.has_value() ? std::make_unique<LocalizerCore>(this->config, EstimatedQuantities(this->config, map.value()).createCarryOver(nullptr))
+                                   : std::make_unique<LocalizerCore>(this->config);
+            reinitManager = std::make_unique<ReinitManager>(this->config);
         } catch (const std::exception &exception) {
             enterFault(exception.what());
         } catch (...) {
@@ -67,9 +69,14 @@ namespace frcgtsamlocalizer {
         if (!isLocalizerFaulted) {
             try {
                 bool hasOdometryTimeJumped = false;
-                const CycleBatch validBatch = removeInvalidInputs(batch, hasOdometryTimeJumped);
+                CycleBatch validBatch = removeInvalidInputs(batch, hasOdometryTimeJumped);
                 if (hasOdometryTimeJumped)
                     startOver();
+                if (validBatch.shouldFreezeMap) {
+                    const std::optional<PoseReset> currentPose = freezeMap();
+                    if (currentPose.has_value())
+                        validBatch.resets.insert(validBatch.resets.begin(), currentPose.value());
+                }
                 addToRewindBuffer(validBatch);
                 core->process(validBatch, result.frameReports);
                 for (const FrameReport &report : result.frameReports) {
@@ -151,6 +158,8 @@ namespace frcgtsamlocalizer {
             if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && config.tags.count(tagEstimation.referenceTagID) == 0)
                 return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " is not in the tag layout";
         }
+        if (!(config.odometryScale > 0))
+            return "the odometry scale must be positive";
         if (config.odometryScaleMode == EstimationMode::ESTIMATE && !(config.odometryScalePriorStandardDeviation > 0))
             return "the estimated odometry scale needs a positive prior standard deviation";
 
@@ -193,6 +202,49 @@ namespace frcgtsamlocalizer {
         return findConfigWarnings(config);
     }
 
+    MapState Localizer::exportMap() {
+        if (isLocalizerFaulted)
+            return {};
+        try {
+            return core->exportMap();
+        } catch (const std::exception &exception) {
+            enterFault(exception.what());
+            return {};
+        }
+    }
+
+    /**
+     * Rebuilds the graph with every estimated quantity fixed at its current estimate. The new graph starts from the current pose, through a
+     * reset at the newest odometry time with the pose's own standard deviations, which the caller adds to the batch.
+     */
+    std::optional<PoseReset> Localizer::freezeMap() {
+        const MapState map = core->exportMap();
+        CycleResult current;
+        core->fillResult(current);
+
+        LocalizerConfig frozenConfig = applyMap(config, map);
+        frozenConfig.tagEstimation.mode = EstimationMode::FIXED;
+        frozenConfig.odometryScaleMode = EstimationMode::FIXED;
+        for (auto &[cameraID, camera] : frozenConfig.cameras) {
+            camera.mountMode = EstimationMode::FIXED;
+            camera.intrinsicsMode = EstimationMode::FIXED;
+            camera.timeOffsetMode = EstimationMode::FIXED;
+        }
+        config = frozenConfig;
+        core = std::make_unique<LocalizerCore>(config);
+        if (!current.hasPose)
+            return std::nullopt;
+
+        // The covariance is in GTSAM's tangent order {roll, pitch, yaw, x, y, z}, in the robot's frame, as the reset's standard deviations are.
+        const gtsam::Matrix6 &covariance = current.covariance;
+        PoseReset reset;
+        reset.timeSeconds = current.poseTimeSeconds;
+        reset.fieldToRobot = current.fieldToRobot;
+        reset.standardDeviations = limitStandardDeviations({std::sqrt(covariance(3, 3)), std::sqrt(covariance(4, 4)), std::sqrt(covariance(5, 5)),
+                                                            std::sqrt(covariance(0, 0)), std::sqrt(covariance(1, 1)), std::sqrt(covariance(2, 2))});
+        return reset;
+    }
+
     EstimationReport Localizer::createEstimationReport() const {
         if (isLocalizerFaulted)
             return {};
@@ -214,6 +266,7 @@ namespace frcgtsamlocalizer {
         CycleBatch validBatch;
         validBatch.cycleID = batch.cycleID;
         validBatch.shouldReinit = batch.shouldReinit;
+        validBatch.shouldFreezeMap = batch.shouldFreezeMap;
         hasOdometryTimeJumped = false;
 
         const auto addOdometryStep = [&](const OdometryStep &step) {

@@ -121,8 +121,9 @@ namespace frcgtsamlocalizer {
         TagEstimationConfig tagEstimation;
         /**
          * The odometry scale corrects a wheel radius error: the robot really moved this many times the distance odometry reports.
-         * Estimated, it starts at 1 with this standard deviation.
+         * Estimated, it starts at this value with the prior standard deviation.
          */
+        double odometryScale = 1.0;
         EstimationMode odometryScaleMode = EstimationMode::FIXED;
         double odometryScalePriorStandardDeviation = 0.01;
 

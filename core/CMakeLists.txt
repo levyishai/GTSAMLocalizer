@@ -5,6 +5,8 @@ add_library(frcgtsamlocalizer_core STATIC
         src/FieldPlanarPriorFactor.cpp
         src/Localizer.cpp
         src/LocalizerCore.cpp
+        src/MapFile.cpp
+        src/MapState.cpp
         src/OdometryChain.cpp
         src/PlanarFactor.cpp
         src/ReinitManager.cpp

@@ -104,6 +104,11 @@ namespace frcgtsamlocalizer {
         return quantities.createCarryOver(smoother.get());
     }
 
+    MapState LocalizerCore::exportMap() {
+        updateSmoother();
+        return quantities.createMapState(smoother.get(), getCurrentTimeSeconds());
+    }
+
     EstimationReport LocalizerCore::createEstimationReport() const {
         return quantities.createReport(getCurrentTimeSeconds());
     }
@@ -423,7 +428,7 @@ namespace frcgtsamlocalizer {
             newFactors.emplace_shared<ReprojectionFactor>(getPoseKey(keyIndex), measurement, quantities.getTagSlot(tagID), mountSlot, intrinsicsSlot,
                                                           timeOffsetSlot, cornerNoise);
 
-        recordTagObservations(knownTags, residuals, keyPose * measurementTemplate.keyToCapture * robotToCamera);
+        recordTagObservations(knownTags, residuals, keyPose * measurementTemplate.keyToCapture * robotToCamera, captureTimeSeconds);
         lastAcceptedFrameTimeSeconds = std::max(lastAcceptedFrameTimeSeconds, captureTimeSeconds);
         report.decision = FrameDecision::ACCEPTED;
         return report;
@@ -468,14 +473,14 @@ namespace frcgtsamlocalizer {
     }
 
     void LocalizerCore::recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals,
-                                              const gtsam::Pose3 &fieldToCamera) {
+                                              const gtsam::Pose3 &fieldToCamera, double timeSeconds) {
         for (size_t tagIndex = 0; tagIndex < tags.size(); tagIndex++) {
             const gtsam::Pose3 fieldToTag = quantities.getTagPose(tags[tagIndex]->tagID);
             const gtsam::Point3 tagToCamera = fieldToCamera.translation() - fieldToTag.translation();
             const double distanceMeters = tagToCamera.norm();
             const gtsam::Point3 faceNormal = fieldToTag.rotation().rotate(gtsam::Point3(1, 0, 0));
             const double viewAngleRadians = std::acos(std::clamp(faceNormal.dot(tagToCamera) / std::max(distanceMeters, 1e-9), -1.0, 1.0));
-            quantities.recordTagObservation(tags[tagIndex]->tagID, distanceMeters, viewAngleRadians,
+            quantities.recordTagObservation(tags[tagIndex]->tagID, timeSeconds, distanceMeters, viewAngleRadians,
                                             residuals.segment(static_cast<Eigen::Index>(tagIndex) * 8, 8).squaredNorm(), 8);
         }
     }

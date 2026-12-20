@@ -97,6 +97,66 @@ namespace frcgtsamlocalizer {
         calculatePriorCovariances();
     }
 
+    /**
+     * The config must already have the map's values (see applyMap). Quantities the map estimated get the map's joint covariance as their
+     * prior, so learning goes on from where it stopped. The others get their configured priors.
+     */
+    EstimatedQuantities::EstimatedQuantities(const LocalizerConfig &config, const MapState &map) : config(config) {
+        addVariableKeys();
+        prior = createConfigPrior();
+        startValues = prior.values;
+
+        std::map<std::pair<QuantityKind, int>, Eigen::Index> mapOffsets;
+        Eigen::Index offset = 0;
+        for (const std::pair<QuantityKind, int> &quantity : map.estimatedQuantities) {
+            mapOffsets[quantity] = offset;
+            offset += MapState::getDimension(quantity.first);
+        }
+
+        Prior mapPrior;
+        gtsam::KeyVector mapKeys;
+        std::vector<Eigen::Index> keyOffsets;
+        for (const gtsam::Key key : keys) {
+            const auto offsetEntry = mapOffsets.find({getKind(key), static_cast<int>(gtsam::Symbol(key).index())});
+            if (offsetEntry == mapOffsets.end()) {
+                addConfigPrior(key, mapPrior);
+                continue;
+            }
+            mapKeys.push_back(key);
+            keyOffsets.push_back(offsetEntry->second);
+            mapPrior.values.insert(key, prior.values.at(key));
+            // The reference tag is held whatever map it came from.
+            if (getKind(key) == QuantityKind::TAG_POSE && config.tagEstimation.gauge == TagGauge::REFERENCE_TAG &&
+                static_cast<int>(gtsam::Symbol(key).index()) == config.tagEstimation.referenceTagID)
+                mapPrior.factors.emplace_shared<FieldPlanarPriorFactor>(key, prior.values.at<gtsam::Pose3>(key),
+                                                                        config.tagEstimation.referenceTagHoldStandardDeviation,
+                                                                        config.tagEstimation.referenceTagHoldStandardDeviation);
+        }
+        if (!mapKeys.empty()) {
+            std::vector<Eigen::Index> dimensions;
+            Eigen::Index dimension = 0;
+            for (const gtsam::Key key : mapKeys) {
+                dimensions.push_back(static_cast<Eigen::Index>(prior.values.at(key).dim()));
+                dimension += dimensions.back();
+            }
+            gtsam::Matrix covariance(dimension, dimension);
+            Eigen::Index rowOffset = 0;
+            for (size_t row = 0; row < mapKeys.size(); row++) {
+                Eigen::Index columnOffset = 0;
+                for (size_t column = 0; column < mapKeys.size(); column++) {
+                    covariance.block(rowOffset, columnOffset, dimensions[row], dimensions[column]) =
+                            map.covariance.block(keyOffsets[row], keyOffsets[column], dimensions[row], dimensions[column]);
+                    columnOffset += dimensions[column];
+                }
+                rowOffset += dimensions[row];
+            }
+            mapPrior.factors.push_back(createJointPrior(mapKeys, mapPrior.values, covariance));
+            prior = std::move(mapPrior);
+        }
+        estimates = prior.values;
+        calculatePriorCovariances();
+    }
+
     EstimatedQuantities::EstimatedQuantities(const LocalizerConfig &config, CarryOver carryOver) : config(config) {
         addVariableKeys();
         // The config prior is always made, since it also records the configured prior standard deviations the report compares with.
@@ -108,6 +168,7 @@ namespace frcgtsamlocalizer {
             startValues = std::move(carryOver.startValues);
         }
         tagStatistics = std::move(carryOver.tagStatistics);
+        dataStartTimeSeconds = carryOver.dataStartTimeSeconds;
         estimates = prior.values;
         calculatePriorCovariances();
     }
@@ -157,7 +218,7 @@ namespace frcgtsamlocalizer {
     }
 
     double EstimatedQuantities::getOdometryScale() const {
-        return config.odometryScaleMode == EstimationMode::ESTIMATE ? estimates.at<double>(ODOMETRY_SCALE_KEY) : 1.0;
+        return config.odometryScaleMode == EstimationMode::ESTIMATE ? estimates.at<double>(ODOMETRY_SCALE_KEY) : config.odometryScale;
     }
 
     FactorSlot<gtsam::Pose3> EstimatedQuantities::getTagSlot(int tagID) const {
@@ -203,8 +264,10 @@ namespace frcgtsamlocalizer {
         }
     }
 
-    void EstimatedQuantities::recordTagObservation(int tagID, double distanceMeters, double viewAngleRadians, double squaredPixelErrorSum,
-                                                   int pixelValueCount) {
+    void EstimatedQuantities::recordTagObservation(int tagID, double timeSeconds, double distanceMeters, double viewAngleRadians,
+                                                   double squaredPixelErrorSum, int pixelValueCount) {
+        if (!dataStartTimeSeconds.has_value())
+            dataStartTimeSeconds = timeSeconds;
         TagStatisticsAccumulator &accumulator = tagStatistics[tagID];
         TagObservationStatistics &statistics = accumulator.statistics;
         if (statistics.frameCount == 0) {
@@ -225,15 +288,42 @@ namespace frcgtsamlocalizer {
         CarryOver carryOver;
         carryOver.startValues = startValues;
         carryOver.tagStatistics = tagStatistics;
-        if (smoother == nullptr || keys.empty()) {
+        carryOver.dataStartTimeSeconds = dataStartTimeSeconds;
+        if (!isInSmoother(smoother)) {
             carryOver.prior = prior;
             return carryOver;
         }
 
         for (const gtsam::Key key : keys)
             carryOver.prior.values.insert(key, estimates.at(key));
-        carryOver.prior.factors.push_back(createJointPrior(carryOver.prior.values, calculateJointCovariance(*smoother)));
+        carryOver.prior.factors.push_back(createJointPrior(keys, carryOver.prior.values, calculateJointCovariance(*smoother)));
         return carryOver;
+    }
+
+    MapState EstimatedQuantities::createMapState(const gtsam::IncrementalFixedLagSmoother *smoother, double timeSeconds) const {
+        MapState map;
+        for (const auto &[tagID, tag] : config.tags)
+            map.tags[tagID] = {getTagPose(tagID), tag.sizeMeters};
+        for (const auto &[cameraID, camera] : config.cameras)
+            map.cameras[cameraID] = {getMount(cameraID), getIntrinsics(cameraID), getTimeOffsetSeconds(cameraID)};
+        map.odometryScale = getOdometryScale();
+        map.tagEstimation = config.tagEstimation;
+        map.startTimeSeconds = dataStartTimeSeconds.value_or(timeSeconds);
+        map.endTimeSeconds = timeSeconds;
+
+        std::vector<double> priorSigmas;
+        for (const gtsam::Key key : keys) {
+            map.estimatedQuantities.emplace_back(getKind(key), static_cast<int>(gtsam::Symbol(key).index()));
+            const gtsam::Vector &sigmas = configPriorStandardDeviations.at(key);
+            priorSigmas.insert(priorSigmas.end(), sigmas.data(), sigmas.data() + sigmas.size());
+        }
+        map.priorStandardDeviations = Eigen::Map<const gtsam::Vector>(priorSigmas.data(), static_cast<Eigen::Index>(priorSigmas.size()));
+        map.covariance = isInSmoother(smoother) ? calculateJointCovariance(*smoother) : priorJointCovariance;
+        return map;
+    }
+
+    bool EstimatedQuantities::isInSmoother(const gtsam::IncrementalFixedLagSmoother *smoother) const {
+        return smoother != nullptr && !keys.empty() && smoother->getLinearizationPoint().exists(keys.front());
     }
 
     gtsam::Matrix EstimatedQuantities::calculateJointCovariance(const gtsam::IncrementalFixedLagSmoother &smoother) const {
@@ -257,7 +347,8 @@ namespace frcgtsamlocalizer {
      * A Gaussian prior on all the keys together, from their joint covariance: a linear factor R * delta = 0 with R^T R the information
      * matrix, held at the given values (GTSAM's LinearContainerFactor, which is what the fixed-lag smoother uses for its own marginals).
      */
-    gtsam::NonlinearFactor::shared_ptr EstimatedQuantities::createJointPrior(const gtsam::Values &values, const gtsam::Matrix &covariance) const {
+    gtsam::NonlinearFactor::shared_ptr EstimatedQuantities::createJointPrior(const gtsam::KeyVector &priorKeys, const gtsam::Values &values,
+                                                                             const gtsam::Matrix &covariance) {
         const gtsam::Matrix identity = gtsam::Matrix::Identity(covariance.rows(), covariance.cols());
         gtsam::Matrix information = covariance.ldlt().solve(identity);
         information = (information + information.transpose()) / 2;
@@ -268,7 +359,7 @@ namespace frcgtsamlocalizer {
 
         std::vector<std::pair<gtsam::Key, gtsam::Matrix>> terms;
         size_t offset = 0;
-        for (const gtsam::Key key : keys) {
+        for (const gtsam::Key key : priorKeys) {
             const size_t dimension = values.at(key).dim();
             terms.emplace_back(key, squareRootInformation.middleCols(offset, dimension));
             offset += dimension;
@@ -306,54 +397,57 @@ namespace frcgtsamlocalizer {
 
     EstimatedQuantities::Prior EstimatedQuantities::createConfigPrior() {
         Prior configPrior;
-        const TagEstimationConfig &tagEstimation = config.tagEstimation;
-        for (const gtsam::Key key : keys) {
-            const int id = static_cast<int>(gtsam::Symbol(key).index());
-            gtsam::Vector sigmas;
-            switch (getKind(key)) {
-                case QuantityKind::TAG_POSE: {
-                    const gtsam::Pose3 &fieldToTag = config.tags.at(id).fieldToTag;
-                    const double angle = tagEstimation.priorAngleStandardDeviationRadians, position = tagEstimation.priorPositionStandardDeviationMeters;
-                    sigmas = (gtsam::Vector6() << angle, angle, angle, position, position, position).finished();
-                    configPrior.values.insert(key, fieldToTag);
-                    configPrior.factors.addPrior(key, fieldToTag, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-                    // A variable reference tag holds only its x, y and yaw (LEARN-FULL). Held fully, it is a constant and has no key.
-                    if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && id == tagEstimation.referenceTagID)
-                        configPrior.factors.emplace_shared<FieldPlanarPriorFactor>(key, fieldToTag, tagEstimation.referenceTagHoldStandardDeviation,
-                                                                                    tagEstimation.referenceTagHoldStandardDeviation);
-                    break;
-                }
-                case QuantityKind::CAMERA_MOUNT: {
-                    const CameraConfig &camera = config.cameras.at(id);
-                    sigmas = toPoseSigmas(camera.mountPriorStandardDeviations);
-                    configPrior.values.insert(key, camera.robotToCamera);
-                    configPrior.factors.addPrior(key, camera.robotToCamera, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-                    break;
-                }
-                case QuantityKind::CAMERA_INTRINSICS: {
-                    const CameraConfig &camera = config.cameras.at(id);
-                    sigmas = camera.intrinsicsPriorStandardDeviations;
-                    configPrior.values.insert(key, camera.intrinsics);
-                    configPrior.factors.addPrior(key, camera.intrinsics, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-                    break;
-                }
-                case QuantityKind::CAMERA_TIME_OFFSET: {
-                    const CameraConfig &camera = config.cameras.at(id);
-                    sigmas = gtsam::Vector1(camera.timeOffsetPriorStandardDeviationSeconds);
-                    configPrior.values.insert(key, camera.timeOffsetSeconds);
-                    configPrior.factors.addPrior(key, camera.timeOffsetSeconds, gtsam::noiseModel::Isotropic::Sigma(1, sigmas(0)));
-                    break;
-                }
-                default: {
-                    sigmas = gtsam::Vector1(config.odometryScalePriorStandardDeviation);
-                    configPrior.values.insert(key, 1.0);
-                    configPrior.factors.addPrior(key, 1.0, gtsam::noiseModel::Isotropic::Sigma(1, sigmas(0)));
-                    break;
-                }
-            }
-            configPriorStandardDeviations[key] = sigmas;
-        }
+        for (const gtsam::Key key : keys)
+            addConfigPrior(key, configPrior);
         return configPrior;
+    }
+
+    void EstimatedQuantities::addConfigPrior(gtsam::Key key, Prior &configPrior) {
+        const TagEstimationConfig &tagEstimation = config.tagEstimation;
+        const int id = static_cast<int>(gtsam::Symbol(key).index());
+        gtsam::Vector sigmas;
+        switch (getKind(key)) {
+            case QuantityKind::TAG_POSE: {
+                const gtsam::Pose3 &fieldToTag = config.tags.at(id).fieldToTag;
+                const double angle = tagEstimation.priorAngleStandardDeviationRadians, position = tagEstimation.priorPositionStandardDeviationMeters;
+                sigmas = (gtsam::Vector6() << angle, angle, angle, position, position, position).finished();
+                configPrior.values.insert(key, fieldToTag);
+                configPrior.factors.addPrior(key, fieldToTag, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+                // A variable reference tag holds only its x, y and yaw (LEARN-FULL). Held fully, it is a constant and has no key.
+                if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && id == tagEstimation.referenceTagID)
+                    configPrior.factors.emplace_shared<FieldPlanarPriorFactor>(key, fieldToTag, tagEstimation.referenceTagHoldStandardDeviation,
+                                                                                tagEstimation.referenceTagHoldStandardDeviation);
+                break;
+            }
+            case QuantityKind::CAMERA_MOUNT: {
+                const CameraConfig &camera = config.cameras.at(id);
+                sigmas = toPoseSigmas(camera.mountPriorStandardDeviations);
+                configPrior.values.insert(key, camera.robotToCamera);
+                configPrior.factors.addPrior(key, camera.robotToCamera, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+                break;
+            }
+            case QuantityKind::CAMERA_INTRINSICS: {
+                const CameraConfig &camera = config.cameras.at(id);
+                sigmas = camera.intrinsicsPriorStandardDeviations;
+                configPrior.values.insert(key, camera.intrinsics);
+                configPrior.factors.addPrior(key, camera.intrinsics, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+                break;
+            }
+            case QuantityKind::CAMERA_TIME_OFFSET: {
+                const CameraConfig &camera = config.cameras.at(id);
+                sigmas = gtsam::Vector1(camera.timeOffsetPriorStandardDeviationSeconds);
+                configPrior.values.insert(key, camera.timeOffsetSeconds);
+                configPrior.factors.addPrior(key, camera.timeOffsetSeconds, gtsam::noiseModel::Isotropic::Sigma(1, sigmas(0)));
+                break;
+            }
+            default: {
+                sigmas = gtsam::Vector1(config.odometryScalePriorStandardDeviation);
+                configPrior.values.insert(key, config.odometryScale);
+                configPrior.factors.addPrior(key, config.odometryScale, gtsam::noiseModel::Isotropic::Sigma(1, sigmas(0)));
+                break;
+            }
+        }
+        configPriorStandardDeviations[key] = sigmas;
     }
 
     void EstimatedQuantities::calculatePriorCovariances() {
@@ -364,11 +458,11 @@ namespace frcgtsamlocalizer {
 
         const gtsam::GaussianFactorGraph::shared_ptr linearPrior = prior.factors.linearize(prior.values);
         const gtsam::Matrix information = linearPrior->hessian(gtsam::Ordering(keys)).first;
-        const gtsam::Matrix covariance = information.ldlt().solve(gtsam::Matrix::Identity(information.rows(), information.cols()));
+        priorJointCovariance = information.ldlt().solve(gtsam::Matrix::Identity(information.rows(), information.cols()));
         size_t offset = 0;
         for (const gtsam::Key key : keys) {
             const size_t dimension = prior.values.at(key).dim();
-            priorCovariances[key] = covariance.block(offset, offset, dimension, dimension);
+            priorCovariances[key] = priorJointCovariance.block(offset, offset, dimension, dimension);
             offset += dimension;
         }
     }
