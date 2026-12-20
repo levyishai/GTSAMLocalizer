@@ -57,6 +57,22 @@ class WireFormatTest {
     }
 
     /**
+     * A record whose own length ends in the middle of a field is corrupt, not an older writer's record. Here the result's last field, the
+     * factor count, keeps 5 of its 8 bytes.
+     */
+    @Test
+    void fieldCutByItsRecordIsRefused() {
+        final byte[] message = TestFiles.readGoldenFile("result.bin");
+        final byte[] cut = Arrays.copyOf(message, message.length - 3);
+        final int rootRecordLengthOffset = 3;
+        final long rootRecordLength = TestFiles.readLittleEndian(message, rootRecordLengthOffset, 4) - 3;
+        for (int i = 0; i < 4; i++)
+            cut[rootRecordLengthOffset + i] = (byte) (rootRecordLength >>> (8 * i));
+
+        assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(cut));
+    }
+
+    /**
      * Random damage gives a result or a WireFormatException, never another exception.
      */
     @Test

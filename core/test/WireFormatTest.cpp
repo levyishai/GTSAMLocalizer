@@ -416,6 +416,20 @@ TEST(WireFormatTest, damagedBytesNeverCrash) {
     }
 }
 
+/**
+ * A record whose own length ends in the middle of a field is corrupt, not an older writer's record, so it is refused. Here the result's last
+ * field, the factor count, keeps 5 of its 8 bytes.
+ */
+TEST(WireFormatTest, fieldCutByItsRecordIsRefused) {
+    const std::vector<uint8_t> original = WireFormat::encodeResult(createDistinctResult());
+    std::vector<uint8_t> cut(original.begin(), original.end() - 3);
+    writeUint32(cut, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - 3);
+    std::string errorMessage;
+
+    EXPECT_FALSE(WireFormat::decodeResult(cut.data(), cut.size(), errorMessage).has_value());
+    EXPECT_FALSE(errorMessage.empty());
+}
+
 TEST(WireFormatTest, countLargerThanTheMessageIsRefused) {
     std::vector<uint8_t> bytes = WireFormat::encodeBatch(createDistinctBatch());
     // The odometry count follows the root record's length, the cycle ID and the cycle time.

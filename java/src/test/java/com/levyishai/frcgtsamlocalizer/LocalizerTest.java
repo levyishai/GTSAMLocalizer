@@ -3,6 +3,7 @@ package com.levyishai.frcgtsamlocalizer;
 import com.levyishai.frcgtsamlocalizer.config.LocalizerConfig;
 import com.levyishai.frcgtsamlocalizer.result.EstimationReport;
 import com.levyishai.frcgtsamlocalizer.result.FrameReport;
+import com.levyishai.frcgtsamlocalizer.result.Health;
 import com.levyishai.frcgtsamlocalizer.result.LocalizerResult;
 import com.levyishai.frcgtsamlocalizer.wireformat.WireFormat;
 import org.junit.jupiter.api.Test;
@@ -94,6 +95,7 @@ class LocalizerTest {
 
             assertTrue(result.hasPose());
             assertFalse(result.isFaulted());
+            assertEquals(Health.OK, result.health());
             assertEquals(50, result.cycleID());
             assertEquals(TestBatches.START_X_METERS + 1.0, result.fieldToRobot().getX(), 1e-3);
             assertEquals(TestBatches.START_Y_METERS, result.fieldToRobot().getY(), 1e-3);

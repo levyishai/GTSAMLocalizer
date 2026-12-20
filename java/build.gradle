@@ -154,6 +154,16 @@ publishing {
 }
 tasks.named('publishToMavenLocal') { dependsOn generateVendordep }
 
+// A soak of the JNI path, run by hand: gradlew jniSoak, with -PsoakRounds=<count> for another length. It needs the native tests' output.
+tasks.register('jniSoak', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.levyishai.frcgtsamlocalizer.JniSoak'
+    args = [project.findProperty('soakRounds') ?: '100']
+    systemProperty 'java.library.path', nativeDirectory.absolutePath
+    systemProperty 'frcgtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
+    environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
+}
+
 test {
     useJUnitPlatform()
     systemProperty 'java.library.path', nativeDirectory.absolutePath
