@@ -78,6 +78,41 @@ class PoseExtrapolatorTest {
         assertEquals(0.104, extrapolator.getNewestOdometryTimeSeconds().orElseThrow(), 1e-12);
     }
 
+    /**
+     * A step with a NaN time or motion, or one that ends before it starts, is ignored, so it can neither stop old steps from being forgotten
+     * nor turn poses into NaN.
+     */
+    @Test
+    void invalidStepsAreIgnored() {
+        final PoseExtrapolator extrapolator = createExtrapolator(1, 0);
+        extrapolator.addOdometry(new OdometryStep(Double.NaN, 1.004, new Transform3d(), STANDARD_DEVIATIONS));
+        extrapolator.addOdometry(new OdometryStep(1.0, 0.99, new Transform3d(), STANDARD_DEVIATIONS));
+        extrapolator.addOdometry(new OdometryStep(1.0, 1.004, new Transform3d(Double.NaN, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        assertEquals(1.0, extrapolator.getNewestOdometryTimeSeconds().orElseThrow(), 1e-12);
+        assertEquals(2.5, extrapolator.getNewestPose(createResult(true, 0.5, new Pose3d(2, 3, 0, new Rotation3d()))).orElseThrow().getX(), 1e-9);
+    }
+
+    /**
+     * Until a result of the reset's cycle or later arrives, the newest result is from before the reset, so the pose starts from the reset.
+     */
+    @Test
+    void resetNewerThanTheResultIsUsed() {
+        final PoseExtrapolator extrapolator = createExtrapolator(1, 0);
+        extrapolator.addReset(10, new PoseReset(0.8, new Pose3d(5, 1, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        final LocalizerResult olderResult = new LocalizerResult(9, true, 0.5, new Pose3d(2, 3, 0, new Rotation3d()), false,
+                Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0, false, "", List.of(), List.of(), 0, Optional.empty(),
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+        final LocalizerResult newerResult = new LocalizerResult(10, true, 0.9, new Pose3d(5.1, 1, 0, new Rotation3d()), false,
+                Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0, false, "", List.of(), List.of(), 0, Optional.empty(),
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+
+        assertEquals(5.2, extrapolator.getNewestPose(olderResult).orElseThrow().getX(), 1e-9);
+        assertEquals(5.2, extrapolator.getNewestPose(null).orElseThrow().getX(), 1e-9);
+        assertEquals(5.2, extrapolator.getNewestPose(newerResult).orElseThrow().getX(), 1e-9);
+        assertEquals(1, extrapolator.getNewestPose(newerResult).orElseThrow().getY(), 1e-9);
+    }
+
     @Test
     void oldStepsAreForgotten() {
         final PoseExtrapolator extrapolator = new PoseExtrapolator(0.1);

@@ -19,8 +19,8 @@ public class InlineRunner implements LocalizerRunner {
     public void start(LocalizerConfig config, String mapText) {
         try {
             worker.start(WireFormat.encodeConfig(config), WireFormat.encodeMap(mapText));
-        } catch (RuntimeException exception) {
-            worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, exception.toString());
+        } catch (Throwable throwable) {
+            worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, "The config could not be encoded: " + throwable);
         }
     }
 
@@ -28,8 +28,9 @@ public class InlineRunner implements LocalizerRunner {
     public SubmitReport submit(CycleBatch batch) {
         try {
             worker.process(WireFormat.encodeBatch(batch));
-        } catch (RuntimeException exception) {
-            worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, exception.toString());
+        } catch (Throwable throwable) {
+            worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, "A batch could not be encoded: " + throwable);
+            return new SubmitReport(false, true);
         }
         return new SubmitReport(false, false);
     }

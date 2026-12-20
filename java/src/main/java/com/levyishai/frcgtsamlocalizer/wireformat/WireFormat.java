@@ -49,6 +49,17 @@ public final class WireFormat {
     private static final int RECORD_LENGTH_SIZE = 4;
     private static final int DOUBLE_SIZE = 8;
     private static final int INT32_SIZE = 4;
+    private static final int COUNT_SIZE = 4;
+    private static final int POSE_SIZE = 7 * DOUBLE_SIZE;
+    /*
+     * The smallest size of each kind of list element in a result: its record's length and its version 1 fields, which every writer writes.
+     * A list's count is bounded by the bytes left divided by it, as on the native side.
+     */
+    private static final int POSE_CANDIDATE_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 2 * DOUBLE_SIZE + POSE_SIZE;
+    private static final int FRAME_REPORT_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + 4 * DOUBLE_SIZE + 1 + COUNT_SIZE;
+    private static final int REINIT_EVENT_SIZE = RECORD_LENGTH_SIZE + 3 * DOUBLE_SIZE + 3 + 2 * POSE_SIZE + 4 * INT32_SIZE + COUNT_SIZE;
+    private static final int QUANTITY_SIZE = RECORD_LENGTH_SIZE + 1 + INT32_SIZE + 4 * COUNT_SIZE + 1;
+    private static final int TAG_STATISTICS_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 5 * DOUBLE_SIZE;
 
     private WireFormat() {
     }
@@ -247,11 +258,11 @@ public final class WireFormat {
         final double secondsSinceLastAcceptedFrame = reader.readDouble(0);
         final boolean isFaulted = reader.readBool(false);
         final String faultMessage = reader.readString("");
-        final int reportCount = reader.readCount(RECORD_LENGTH_SIZE);
+        final int reportCount = reader.readCount(FRAME_REPORT_SIZE);
         final List<FrameReport> frameReports = new ArrayList<>(reportCount);
         for (int i = 0; i < reportCount; i++)
             frameReports.add(readFrameReport(reader.readRecord(true)));
-        final int eventCount = reader.readCount(RECORD_LENGTH_SIZE);
+        final int eventCount = reader.readCount(REINIT_EVENT_SIZE);
         final List<ReinitEvent> reinitEvents = new ArrayList<>(eventCount);
         for (int i = 0; i < eventCount; i++)
             reinitEvents.add(readReinitEvent(reader.readRecord(true)));
@@ -292,7 +303,7 @@ public final class WireFormat {
         final double distanceStandardDeviations = reader.readDouble(0);
         final int agreeingCandidates = reader.readInt32(0);
         final int agreeingCameras = reader.readInt32(0);
-        final int candidateCount = reader.readCount(RECORD_LENGTH_SIZE);
+        final int candidateCount = reader.readCount(POSE_CANDIDATE_SIZE);
         final List<PoseCandidate> candidates = new ArrayList<>(candidateCount);
         for (int i = 0; i < candidateCount; i++)
             candidates.add(readPoseCandidate(reader.readRecord(true)));
@@ -314,7 +325,7 @@ public final class WireFormat {
 
     private static EstimationReport readEstimationReport(WireFormatReader reader) {
         final double timeSeconds = reader.readDouble(0);
-        final int quantityCount = reader.readCount(RECORD_LENGTH_SIZE);
+        final int quantityCount = reader.readCount(QUANTITY_SIZE);
         final List<QuantityEstimate> quantities = new ArrayList<>(quantityCount);
         for (int i = 0; i < quantityCount; i++) {
             final WireFormatReader quantityReader = reader.readRecord(true);
@@ -327,7 +338,7 @@ public final class WireFormat {
             final boolean isTightened = quantityReader.readBool(false);
             quantities.add(new QuantityEstimate(kind, id, value, startValue, standardDeviations, priorStandardDeviations, isTightened));
         }
-        final int tagCount = reader.readCount(RECORD_LENGTH_SIZE);
+        final int tagCount = reader.readCount(TAG_STATISTICS_SIZE);
         final SortedMap<Integer, TagObservationStatistics> tagStatistics = new TreeMap<>();
         for (int i = 0; i < tagCount; i++) {
             final WireFormatReader statisticsReader = reader.readRecord(true);

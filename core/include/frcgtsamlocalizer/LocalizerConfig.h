@@ -13,8 +13,8 @@ namespace frcgtsamlocalizer {
      * Every quantity defaults to FIXED, so turning one switch on never changes anything else.
      */
     enum class EstimationMode {
-        FIXED,
-        ESTIMATE
+        FIXED = 0,
+        ESTIMATE = 1
     };
 
     struct TagConfig {
@@ -30,20 +30,20 @@ namespace frcgtsamlocalizer {
         /**
          * Every tag has a prior at its layout pose, so the map is pinned by the average of all tags, and one badly placed tag barely moves it.
          */
-        AVERAGE,
+        AVERAGE = 0,
         /**
          * One tag, the reference, is held at its layout pose. A small heading error in that one tag turns the whole map (0.5 degrees is
          * about 7 cm at 8 m), so this is for a reference tag whose pose was measured.
          */
-        REFERENCE_TAG
+        REFERENCE_TAG = 1
     };
 
     /** Which parts of the reference tag are held. */
     enum class ReferenceTagHold {
         /** Its whole pose: it is a constant (LEARN). */
-        FULL_POSE,
+        FULL_POSE = 0,
         /** Only its x, y and yaw. Its height, roll and pitch are learned like every other tag's (LEARN-FULL). */
-        PLANAR_POSE
+        PLANAR_POSE = 1
     };
 
     /**

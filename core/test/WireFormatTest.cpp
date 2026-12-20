@@ -430,6 +430,23 @@ TEST(WireFormatTest, fieldCutByItsRecordIsRefused) {
     EXPECT_FALSE(errorMessage.empty());
 }
 
+/**
+ * Every writer writes all of an element's version 1 fields, so a list of empty records is corrupt. Refusing it bounds what decoding
+ * allocates: a thousand empty frame records would otherwise become a thousand frames, each far larger than its 4 bytes.
+ */
+TEST(WireFormatTest, listOfEmptyRecordsIsRefused) {
+    std::vector<uint8_t> bytes = WireFormat::encodeBatch(CycleBatch());
+    // The frame count follows the root record's length, the cycle ID, the cycle time, and the odometry and reset counts.
+    const size_t frameCountOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4 + 4;
+    const uint32_t emptyRecordCount = 1000;
+    writeUint32(bytes, frameCountOffset, emptyRecordCount);
+    bytes.insert(bytes.begin() + static_cast<std::ptrdiff_t>(frameCountOffset + 4), emptyRecordCount * 4, 0);
+    writeUint32(bytes, ROOT_RECORD_OFFSET, static_cast<uint32_t>(bytes.size() - ROOT_RECORD_OFFSET - 4));
+    std::string errorMessage;
+
+    EXPECT_FALSE(WireFormat::decodeBatch(bytes.data(), bytes.size(), errorMessage).has_value());
+}
+
 TEST(WireFormatTest, countLargerThanTheMessageIsRefused) {
     std::vector<uint8_t> bytes = WireFormat::encodeBatch(createDistinctBatch());
     // The odometry count follows the root record's length, the cycle ID and the cycle time.

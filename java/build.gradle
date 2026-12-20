@@ -99,10 +99,16 @@ def nativeZips = packagedPlatforms.collect { platform ->
 }
 
 def vendordepFile = layout.buildDirectory.file('vendordep/FRCGtsamLocalizer.json')
+// Publishing without a platform's library would ship a vendordep that loads nowhere on it, so it fails unless -PallowMissingPlatforms.
+def missingPlatforms = (nativePlatforms - packagedPlatforms).collect { "${it.classifier} (${new File(it.directory, it.file)})" }
 def generateVendordep = tasks.register('generateVendordep') {
     inputs.property('version', project.version)
     inputs.property('platforms', packagedPlatforms.collect { it.classifier })
     outputs.file(vendordepFile)
+    doFirst {
+        if (!missingPlatforms.isEmpty() && !project.hasProperty('allowMissingPlatforms'))
+            throw new GradleException("The JNI library is missing for ${missingPlatforms.join(', ')}; build it, or pass -PallowMissingPlatforms")
+    }
     doLast {
         def platformList = packagedPlatforms.collect { "\"${it.classifier}\"" }.join(', ')
         vendordepFile.get().asFile.text = """{
@@ -137,6 +143,13 @@ def generateVendordep = tasks.register('generateVendordep') {
 }
 
 publishing {
+    // A Maven repository in the build folder, which CI packs as an artifact; publishToMavenLocal fills the laptop's.
+    repositories {
+        maven {
+            name = 'build'
+            url = layout.buildDirectory.dir('repository')
+        }
+    }
     publications {
         java(MavenPublication) {
             artifactId = 'frcgtsamlocalizer-java'
@@ -152,7 +165,7 @@ publishing {
         }
     }
 }
-tasks.named('publishToMavenLocal') { dependsOn generateVendordep }
+tasks.withType(AbstractPublishToMaven).configureEach { dependsOn generateVendordep }
 
 // A soak of the JNI path, run by hand: gradlew jniSoak, with -PsoakRounds=<count> for another length. It needs the native tests' output.
 tasks.register('jniSoak', JavaExec) {

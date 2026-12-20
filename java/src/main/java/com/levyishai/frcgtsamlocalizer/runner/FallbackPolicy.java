@@ -20,7 +20,10 @@ public class FallbackPolicy {
     private int consecutiveUsableCycles = 0;
     private int restartCount = 0;
     private boolean isUsingLocalizer = false;
-    /** Whether a restart was already asked for since the last good result, so one fault asks once. */
+    /**
+     * Whether a restart was asked for and has not happened yet, so one fault asks once even while its result is still the newest. A restart
+     * clears the newest result, after which the next fault may ask again.
+     */
     private boolean hasRequestedRestart = false;
     private FallbackReason previousReason = null;
 
@@ -43,6 +46,13 @@ public class FallbackPolicy {
         return null;
     }
 
+    /**
+     * @return false for faults a restart cannot fix: a native library that cannot be used, and a config that cannot create a localizer
+     */
+    private static boolean canRestartFix(FaultCode faultCode) {
+        return faultCode != FaultCode.NATIVE_LIBRARY_UNAVAILABLE && faultCode != FaultCode.CREATE_FAILED;
+    }
+
     public FallbackPolicy(int cyclesToSwitchBack, int maximumRestarts) {
         this.cyclesToSwitchBack = cyclesToSwitchBack;
         this.maximumRestarts = maximumRestarts;
@@ -61,14 +71,13 @@ public class FallbackPolicy {
         final LocalizerResult result = status.latestResult();
         final boolean isFaulted = status.faultCode() != FaultCode.NONE || (result != null && result.isFaulted());
         final FallbackReason problem = findProblem(isEnabled, status, result, isFaulted);
-        final boolean shouldRestart = isFaulted && !hasRequestedRestart && restartCount < maximumRestarts &&
-                status.faultCode() != FaultCode.NATIVE_LIBRARY_UNAVAILABLE;
+        if ((result == null && status.faultCode() == FaultCode.NONE) || (result != null && !isFaulted))
+            hasRequestedRestart = false;
+        final boolean shouldRestart = isFaulted && !hasRequestedRestart && restartCount < maximumRestarts && canRestartFix(status.faultCode());
         if (shouldRestart) {
             hasRequestedRestart = true;
             restartCount++;
         }
-        if (result != null && !isFaulted)
-            hasRequestedRestart = false;
 
         consecutiveUsableCycles = problem == null ? consecutiveUsableCycles + 1 : 0;
         if (problem != null)

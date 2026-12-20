@@ -155,6 +155,15 @@ class LocalizerTest {
     }
 
     @Test
+    void mapHashIdentifiesTheMap() {
+        final String hash = Localizer.calculateMapHash("FRCGtsamLocalizer map\nversion 1\n");
+
+        assertEquals(64, hash.length());
+        assertEquals(hash, Localizer.calculateMapHash("FRCGtsamLocalizer map\nversion 1\n"));
+        assertFalse(hash.equals(Localizer.calculateMapHash("FRCGtsamLocalizer map\nversion 2\n")));
+    }
+
+    @Test
     void unreadableConfigIsRefused() {
         assertThrows(LocalizerException.class, () -> new Localizer(new byte[]{9, 9, 9}, WireFormat.encodeMap("")));
     }

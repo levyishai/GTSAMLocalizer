@@ -8,7 +8,10 @@ import com.levyishai.frcgtsamlocalizer.result.LocalizerResult;
 import com.levyishai.frcgtsamlocalizer.wireformat.WireFormat;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 
 /**
@@ -21,6 +24,18 @@ import java.util.List;
 public class Localizer implements AutoCloseable {
     private final long handle;
     private boolean isClosed = false;
+
+    /**
+     * @param mapText a map's text, as {@link #exportMap()} gives it
+     * @return the text's SHA-256 hash in hexadecimal, for the boot log, so any log can be tied to the exact map it ran with
+     */
+    public static String calculateMapHash(String mapText) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(mapText.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("Every Java platform has SHA-256", exception);
+        }
+    }
 
     private static String toText(byte[] utf8, String functionName) {
         return new String(requireResult(utf8, functionName), StandardCharsets.UTF_8);

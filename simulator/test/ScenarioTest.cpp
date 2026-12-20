@@ -480,7 +480,7 @@ TEST(SoakTest, graphSizeStaysBounded) {
     const SimulationResult result = runScenario(scenario);
     printSummary("soak 2 min", result, 1.0);
 
-    size_t maximumFactorsEarly = 0, maximumFactorsLate = 0, maximumVariablesEarly = 0, maximumVariablesLate = 0;
+    uint64_t maximumFactorsEarly = 0, maximumFactorsLate = 0, maximumVariablesEarly = 0, maximumVariablesLate = 0;
     for (const CycleResult &cycleResult : result.cycleResults) {
         const bool isEarly = cycleResult.poseTimeSeconds > 10 && cycleResult.poseTimeSeconds < 40;
         const bool isLate = cycleResult.poseTimeSeconds > 90;
@@ -493,8 +493,9 @@ TEST(SoakTest, graphSizeStaysBounded) {
             maximumVariablesLate = std::max(maximumVariablesLate, cycleResult.variableCount);
         }
     }
-    std::printf("[soak 2 min] factors early %zu late %zu, variables early %zu late %zu\n",
-                maximumFactorsEarly, maximumFactorsLate, maximumVariablesEarly, maximumVariablesLate);
+    std::printf("[soak 2 min] factors early %llu late %llu, variables early %llu late %llu\n",
+                static_cast<unsigned long long>(maximumFactorsEarly), static_cast<unsigned long long>(maximumFactorsLate),
+                static_cast<unsigned long long>(maximumVariablesEarly), static_cast<unsigned long long>(maximumVariablesLate));
 
     EXPECT_LE(maximumVariablesLate, maximumVariablesEarly * 1.1);
     EXPECT_LE(maximumFactorsLate, maximumFactorsEarly * 1.3);

@@ -93,22 +93,22 @@ namespace frcgtsamlocalizer {
     };
 
     enum class Health {
-        OK,
-        DEGRADED,
-        LOST
+        OK = 0,
+        DEGRADED = 1,
+        LOST = 2
     };
 
     enum class FrameDecision {
-        ACCEPTED,
-        REJECTED_CHI_SQUARE,
-        REJECTED_TOO_OLD,
-        REJECTED_TOO_NEW,
-        REJECTED_NOT_INITIALIZED,
-        REJECTED_UNKNOWN_CAMERA,
-        REJECTED_NO_KNOWN_TAGS,
+        ACCEPTED = 0,
+        REJECTED_CHI_SQUARE = 1,
+        REJECTED_TOO_OLD = 2,
+        REJECTED_TOO_NEW = 3,
+        REJECTED_NOT_INITIALIZED = 4,
+        REJECTED_UNKNOWN_CAMERA = 5,
+        REJECTED_NO_KNOWN_TAGS = 6,
         /** A corner is behind the camera, or outside the part of the view the lens model describes. */
-        REJECTED_OUT_OF_VIEW,
-        REJECTED_INVALID
+        REJECTED_OUT_OF_VIEW = 7,
+        REJECTED_INVALID = 8
     };
 
     struct FrameReport {
@@ -149,11 +149,11 @@ namespace frcgtsamlocalizer {
 
     /** A quantity the localizer can estimate. */
     enum class QuantityKind {
-        TAG_POSE,
-        CAMERA_MOUNT,
-        CAMERA_INTRINSICS,
-        CAMERA_TIME_OFFSET,
-        ODOMETRY_SCALE
+        TAG_POSE = 0,
+        CAMERA_MOUNT = 1,
+        CAMERA_INTRINSICS = 2,
+        CAMERA_TIME_OFFSET = 3,
+        ODOMETRY_SCALE = 4
     };
 
     /**
@@ -249,7 +249,7 @@ namespace frcgtsamlocalizer {
         /** When any quantity is estimated: the estimates, at most once per report interval. */
         std::optional<EstimationReport> estimationReport;
         InputProblemCounts inputProblemCounts;
-        size_t variableCount = 0;
-        size_t factorCount = 0;
+        uint64_t variableCount = 0;
+        uint64_t factorCount = 0;
     };
 }

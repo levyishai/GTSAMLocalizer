@@ -21,8 +21,9 @@ namespace frcgtsamlocalizer {
      * Integers are little-endian, doubles are their IEEE-754 bits (NaN and infinity pass through, because validating inputs is the core's job),
      * booleans are 0 or 1, enums are explicit codes, strings are UTF-8 with their length, and maps are written in key order. A rotation is a
      * quaternion {w, x, y, z} with w made non-negative, read back without normalizing, so the core's own check rejects a rotation that is not
-     * one. Decoding never throws: corrupt or hostile bytes of any size give nothing and the reason, and no count can make it allocate more
-     * than the input's size.
+     * one. Decoding never throws: corrupt or hostile bytes of any size give nothing and the reason. A list's count is bounded by the bytes
+     * left and its element's smallest size (its version 1 fields, which every writer writes), so what decoding allocates stays within about
+     * ten times the input's size.
      */
     class WireFormat {
     public:

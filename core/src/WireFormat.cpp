@@ -11,6 +11,28 @@ namespace frcgtsamlocalizer {
         constexpr size_t RECORD_LENGTH_SIZE = 4;
         constexpr size_t DOUBLE_SIZE = 8;
         constexpr size_t INT32_SIZE = 4;
+        constexpr size_t COUNT_SIZE = 4;
+        constexpr size_t POSE_SIZE = 7 * DOUBLE_SIZE;
+        constexpr size_t STANDARD_DEVIATIONS_SIZE = 6 * DOUBLE_SIZE;
+        constexpr size_t INTRINSICS_SIZE = CameraModel::INTRINSICS_DIMENSION * DOUBLE_SIZE;
+
+        /*
+         * The smallest size of each kind of list element: its record's length and the fields of format version 1, which every writer writes,
+         * since later versions only append. A list's count is bounded by the bytes left divided by its element's smallest size, which keeps
+         * what decoding allocates within about ten times the message's size, even for a message of empty records.
+         */
+        constexpr size_t TAG_CONFIG_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + POSE_SIZE + DOUBLE_SIZE;
+        constexpr size_t CAMERA_CONFIG_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + POSE_SIZE + 2 * INTRINSICS_SIZE + 3 * DOUBLE_SIZE + 3 +
+                                              STANDARD_DEVIATIONS_SIZE;
+        constexpr size_t ODOMETRY_STEP_SIZE = RECORD_LENGTH_SIZE + 2 * DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
+        constexpr size_t POSE_RESET_SIZE = RECORD_LENGTH_SIZE + DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
+        constexpr size_t TAG_FRAME_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + DOUBLE_SIZE + COUNT_SIZE + 1;
+        constexpr size_t TAG_OBSERVATION_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + 8 * DOUBLE_SIZE;
+        constexpr size_t POSE_CANDIDATE_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 2 * DOUBLE_SIZE + POSE_SIZE;
+        constexpr size_t FRAME_REPORT_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + 4 * DOUBLE_SIZE + 1 + COUNT_SIZE;
+        constexpr size_t REINIT_EVENT_SIZE = RECORD_LENGTH_SIZE + 3 * DOUBLE_SIZE + 3 + 2 * POSE_SIZE + 4 * INT32_SIZE + COUNT_SIZE;
+        constexpr size_t QUANTITY_SIZE = RECORD_LENGTH_SIZE + 1 + INT32_SIZE + 4 * COUNT_SIZE + 1;
+        constexpr size_t TAG_STATISTICS_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 5 * DOUBLE_SIZE;
 
         class Writer {
         public:
@@ -445,7 +467,7 @@ namespace frcgtsamlocalizer {
             TagFrame frame;
             frame.cameraID = reader.readInt32(frame.cameraID);
             frame.captureTimeSeconds = reader.readDouble(frame.captureTimeSeconds);
-            const uint32_t tagCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t tagCount = reader.readCount(TAG_OBSERVATION_SIZE);
             for (uint32_t i = 0; i < tagCount; i++) {
                 Reader tagReader = reader.readRecord(true);
                 TagObservation tag;
@@ -520,7 +542,7 @@ namespace frcgtsamlocalizer {
             event.distanceStandardDeviations = reader.readDouble(event.distanceStandardDeviations);
             event.agreeingCandidates = reader.readInt32(event.agreeingCandidates);
             event.agreeingCameras = reader.readInt32(event.agreeingCameras);
-            const uint32_t candidateCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t candidateCount = reader.readCount(POSE_CANDIDATE_SIZE);
             for (uint32_t i = 0; i < candidateCount; i++)
                 event.candidates.push_back(readPoseCandidate(reader));
             event.isHeadingCorrected = reader.readBool(event.isHeadingCorrected);
@@ -562,7 +584,7 @@ namespace frcgtsamlocalizer {
             Reader reader = parent.readRecord(true);
             EstimationReport report;
             report.timeSeconds = reader.readDouble(report.timeSeconds);
-            const uint32_t quantityCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t quantityCount = reader.readCount(QUANTITY_SIZE);
             for (uint32_t i = 0; i < quantityCount; i++) {
                 Reader quantityReader = reader.readRecord(true);
                 QuantityEstimate quantity;
@@ -575,7 +597,7 @@ namespace frcgtsamlocalizer {
                 quantity.isTightened = quantityReader.readBool(quantity.isTightened);
                 report.quantities.push_back(std::move(quantity));
             }
-            const uint32_t tagCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t tagCount = reader.readCount(TAG_STATISTICS_SIZE);
             for (uint32_t i = 0; i < tagCount; i++) {
                 Reader statisticsReader = reader.readRecord(true);
                 const int tagID = statisticsReader.readInt32(0);
@@ -679,7 +701,7 @@ namespace frcgtsamlocalizer {
     std::optional<LocalizerConfig> WireFormat::decodeConfig(const uint8_t *data, size_t size, std::string &errorMessage) {
         return decodeMessage<LocalizerConfig>(data, size, MessageType::CONFIG, errorMessage, [](Reader &reader) {
             LocalizerConfig config;
-            const uint32_t tagCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t tagCount = reader.readCount(TAG_CONFIG_SIZE);
             for (uint32_t i = 0; i < tagCount; i++) {
                 Reader tagReader = reader.readRecord(true);
                 const int tagID = tagReader.readInt32(0);
@@ -693,7 +715,7 @@ namespace frcgtsamlocalizer {
             config.odometryScale = reader.readDouble(config.odometryScale);
             config.odometryScaleMode = readEnum(reader, config.odometryScaleMode, EstimationMode::ESTIMATE);
             config.odometryScalePriorStandardDeviation = reader.readDouble(config.odometryScalePriorStandardDeviation);
-            const uint32_t cameraCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t cameraCount = reader.readCount(CAMERA_CONFIG_SIZE);
             for (uint32_t i = 0; i < cameraCount; i++) {
                 const auto [cameraID, camera] = readCamera(reader);
                 if (!config.cameras.emplace(cameraID, camera).second)
@@ -760,7 +782,7 @@ namespace frcgtsamlocalizer {
             CycleBatch batch;
             batch.cycleID = reader.readInt64(batch.cycleID);
             batch.cycleTimeSeconds = reader.readDouble(batch.cycleTimeSeconds);
-            const uint32_t stepCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t stepCount = reader.readCount(ODOMETRY_STEP_SIZE);
             for (uint32_t i = 0; i < stepCount; i++) {
                 Reader stepReader = reader.readRecord(true);
                 OdometryStep step;
@@ -770,7 +792,7 @@ namespace frcgtsamlocalizer {
                 step.standardDeviations = readStandardDeviations(stepReader, step.standardDeviations);
                 batch.odometry.push_back(step);
             }
-            const uint32_t resetCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);
             for (uint32_t i = 0; i < resetCount; i++) {
                 Reader resetReader = reader.readRecord(true);
                 PoseReset reset;
@@ -779,10 +801,10 @@ namespace frcgtsamlocalizer {
                 reset.standardDeviations = readStandardDeviations(resetReader, reset.standardDeviations);
                 batch.resets.push_back(reset);
             }
-            const uint32_t frameCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t frameCount = reader.readCount(TAG_FRAME_SIZE);
             for (uint32_t i = 0; i < frameCount; i++)
                 batch.tagFrames.push_back(readTagFrame(reader));
-            const uint32_t candidateCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t candidateCount = reader.readCount(POSE_CANDIDATE_SIZE);
             for (uint32_t i = 0; i < candidateCount; i++)
                 batch.poseCandidates.push_back(readPoseCandidate(reader));
             batch.shouldReinit = reader.readBool(batch.shouldReinit);
@@ -846,18 +868,18 @@ namespace frcgtsamlocalizer {
             result.secondsSinceLastAcceptedFrame = reader.readDouble(result.secondsSinceLastAcceptedFrame);
             result.isFaulted = reader.readBool(result.isFaulted);
             result.faultMessage = reader.readString(result.faultMessage);
-            const uint32_t reportCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t reportCount = reader.readCount(FRAME_REPORT_SIZE);
             for (uint32_t i = 0; i < reportCount; i++)
                 result.frameReports.push_back(readFrameReport(reader));
-            const uint32_t eventCount = reader.readCount(RECORD_LENGTH_SIZE);
+            const uint32_t eventCount = reader.readCount(REINIT_EVENT_SIZE);
             for (uint32_t i = 0; i < eventCount; i++)
                 result.reinitEvents.push_back(readReinitEvent(reader));
             result.reinitCount = reader.readInt32(result.reinitCount);
             if (reader.readBool(false))
                 result.estimationReport = readEstimationReport(reader);
             result.inputProblemCounts = readInputProblemCounts(reader);
-            result.variableCount = static_cast<size_t>(reader.readUint64(result.variableCount));
-            result.factorCount = static_cast<size_t>(reader.readUint64(result.factorCount));
+            result.variableCount = reader.readUint64(result.variableCount);
+            result.factorCount = reader.readUint64(result.factorCount);
             return result;
         });
     }

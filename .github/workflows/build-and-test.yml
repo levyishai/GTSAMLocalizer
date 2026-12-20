@@ -2,6 +2,7 @@
 # - Windows: simulation, replay and the tools.
 # - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
 # - Linux ARM64: the coprocessor, and a rehearsal for SystemCore. Cross-compiled the same way, then tested on a real ARM64 runner.
+# Then it packs both JNI libraries, the jar and the vendordep into one Maven repository.
 # The repository is private, so build minutes are limited: this runs on pull requests, on pushes to main and on request, the build folders
 # are cached so GTSAM is not rebuilt each time, and a newer push cancels an older run of the same branch. Linux minutes cost about 60% of
 # Windows minutes.
@@ -25,6 +26,8 @@ env:
 
 # Windows and the RoboRIO test the very builds that ship. ARM64 does not ship yet, so its build is the checked one: assertions on, and every
 # Eigen value that was never set starts as NaN, which turns a read of one into a test failure on every platform.
+# Each build folder is cached once per version of the build files (not per commit, so the platforms do not push each other out of the
+# 10 GB limit), and saved whenever the build succeeded, even if a test then failed, so a failing test does not mean rebuilding GTSAM.
 jobs:
   windows:
     runs-on: windows-2022
@@ -40,21 +43,29 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # One cache entry per version of the build files, not per commit, so the platforms do not push each other out of the 10 GB limit.
       - name: Restore the build folder
-        uses: actions/cache@v4
+        id: restore
+        uses: actions/cache/restore@v4
         with:
           path: build/msvc
-          key: msvc-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: msvc-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            msvc-v2-
-            msvc-
+            msvc-v3-
 
+      # The JNI library is required, so a build folder from the cache can never leave an old one for the Java tests.
       - name: Configure
-        run: cmake --preset msvc
+        run: cmake --preset msvc -DFRCGTSAMLOCALIZER_REQUIRE_JNI=ON
 
       - name: Build
+        id: build
         run: cmake --build --preset msvc-release --parallel 4
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/msvc
+          key: ${{ steps.restore.outputs.cache-primary-key }}
 
       - name: Test
         run: ctest --preset msvc-release --output-on-failure
@@ -99,7 +110,8 @@ jobs:
           echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
 
       - name: Restore the build folder
-        uses: actions/cache@v4
+        id: restore
+        uses: actions/cache/restore@v4
         with:
           path: build/roborio
           key: roborio-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
@@ -107,10 +119,18 @@ jobs:
             roborio-v2-
 
       - name: Configure
-        run: cmake --preset roborio
+        run: cmake --preset roborio -DFRCGTSAMLOCALIZER_REQUIRE_JNI=ON
 
       - name: Build
+        id: build
         run: cmake --build build/roborio --parallel 2
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/roborio
+          key: ${{ steps.restore.outputs.cache-primary-key }}
 
       - name: Test under qemu
         env:
@@ -121,7 +141,7 @@ jobs:
 
       # The RoboRIO 2026 image has glibc 2.24 and libstdc++ 6.0.30 (GLIBCXX 3.4.30).
       - name: Check the JNI library
-        run: bash scripts/check-jni-library.sh build/roborio/jni/libfrcgtsamlocalizerjni.so 2.24 3.4.30
+        run: bash scripts/check-jni-library.sh build/roborio/jni/libfrcgtsamlocalizerjni.so jni/src/FRCGtsamLocalizerJNI.cpp 2.24 3.4.30
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
@@ -153,18 +173,27 @@ jobs:
           echo "FRCGTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
 
       - name: Restore the build folder
-        uses: actions/cache@v4
+        id: restore
+        uses: actions/cache/restore@v4
         with:
           path: build/arm64
-          key: arm64-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: arm64-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            arm64-v1-
+            arm64-v2-
 
       - name: Configure
         run: cmake --preset arm64 -DFRCGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DFRCGTSAMLOCALIZER_BUILD_JNI=OFF
 
       - name: Build
+        id: build
         run: cmake --build build/arm64 --parallel 2
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/arm64
+          key: ${{ steps.restore.outputs.cache-primary-key }}
 
       - name: Keep the test programs
         uses: actions/upload-artifact@v4
@@ -197,3 +226,41 @@ jobs:
           chmod +x arm64-tests/core/test/frcgtsamlocalizer_core_tests arm64-tests/simulator/test/frcgtsamlocalizer_simulator_tests
           arm64-tests/core/test/frcgtsamlocalizer_core_tests
           arm64-tests/simulator/test/frcgtsamlocalizer_simulator_tests
+
+  # The vendordep as a team would get it: the jar, both JNI libraries and the vendordep file in one Maven repository.
+  package:
+    needs: [windows, roborio]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windowsx86-64-jni
+          path: build/msvc/jni/RelWithDebInfo
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linuxathena-jni
+          path: build/roborio/jni
+
+      - name: Publish to a Maven repository in the build folder
+        working-directory: java
+        run: bash ./gradlew publishAllPublicationsToBuildRepository --console=plain
+
+      - name: Keep the Maven repository and the vendordep
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-repository
+          retention-days: 14
+          path: |
+            java/build/repository
+            java/build/vendordep/FRCGtsamLocalizer.json

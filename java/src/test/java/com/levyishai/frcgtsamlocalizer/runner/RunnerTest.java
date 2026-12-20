@@ -1,8 +1,11 @@
 package com.levyishai.frcgtsamlocalizer.runner;
 
+import com.levyishai.frcgtsamlocalizer.CycleBatch;
 import com.levyishai.frcgtsamlocalizer.Localizer;
+import com.levyishai.frcgtsamlocalizer.PoseCandidate;
 import com.levyishai.frcgtsamlocalizer.TestBatches;
 import com.levyishai.frcgtsamlocalizer.TestFiles;
+import com.levyishai.frcgtsamlocalizer.config.CameraConfig;
 import com.levyishai.frcgtsamlocalizer.config.LocalizerConfig;
 import com.levyishai.frcgtsamlocalizer.result.LocalizerResult;
 import org.junit.jupiter.api.Test;
@@ -177,6 +180,59 @@ class RunnerTest {
         try (Localizer localizer = new Localizer(messages.get(0), messages.get(1))) {
             for (int i = 2; i < messages.size(); i++)
                 assertArrayEquals(resultMessages.get(i - 2), localizer.processMessage(messages.get(i)), "batch " + (i - 2));
+        }
+    }
+
+    /**
+     * A config or batch that cannot be encoded is robot code's mistake, and must show as a fault, never as an exception in the loop.
+     */
+    @Test
+    void unencodableInputIsAFaultNotAnException() {
+        final LocalizerConfig badConfig = new LocalizerConfig();
+        final CameraConfig camera = new CameraConfig();
+        camera.intrinsics = new double[8];
+        badConfig.cameras.put(0, camera);
+        final CycleBatch badBatch = new CycleBatch(1, 0.02);
+        badBatch.addPoseCandidate(new PoseCandidate(0, 0, null, 0, 1));
+        try (AsyncRunner asyncRunner = new AsyncRunner(); InlineRunner inlineRunner = new InlineRunner()) {
+            for (LocalizerRunner runner : List.of(asyncRunner, inlineRunner)) {
+                runner.start(badConfig, "");
+                assertEquals(FaultCode.UNEXPECTED_EXCEPTION, runner.getStatus().faultCode());
+
+                runner.start(new LocalizerConfig(), "");
+                assertTrue(runner.submit(badBatch).wasBatchDropped());
+                assertEquals(FaultCode.UNEXPECTED_EXCEPTION, runner.getStatus().faultCode());
+            }
+        }
+    }
+
+    @Test
+    void closedRunnerDropsBatchesAndFailsExports() {
+        final AsyncRunner runner = new AsyncRunner();
+        runner.start(new LocalizerConfig(), "");
+        runner.close();
+
+        assertTrue(runner.submit(TestBatches.createDrivingBatch(1, 1)).wasBatchDropped());
+        assertTrue(runner.exportMap().isCompletedExceptionally());
+        assertTrue(runner.createEstimationReport().isCompletedExceptionally());
+        runner.close();
+    }
+
+    /**
+     * Each batch goes into the batch file before it is processed, so a batch that makes the native code fail is in the file.
+     */
+    @Test
+    void batchThatFailsIsInTheBatchFile(@TempDir Path folder) {
+        final Path path = folder.resolve("failing.batches");
+        try (InlineRunner runner = new InlineRunner()) {
+            runner.start(new LocalizerConfig(), "");
+            runner.startWritingBatches(path);
+            runner.submit(TestBatches.createDrivingBatch(1, 1));
+            runner.injectNativeFault();
+            runner.submit(TestBatches.createDrivingBatch(2, 1));
+            assertTrue(runner.getStatus().latestResult().isFaulted());
+
+            assertEquals(4, TestFiles.readBatchFileMessages(path).size());
         }
     }
 

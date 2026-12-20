@@ -91,6 +91,31 @@ class FallbackPolicyTest {
         assertEquals(2, policy.getRestartCount());
     }
 
+    /**
+     * A restart clears the newest result, so a localizer that faults again after its restart, before any good result, asks again.
+     */
+    @Test
+    void faultAfterARestartAsksAgain() {
+        final FallbackPolicy policy = new FallbackPolicy(25, 2);
+        final RunnerStatus restarted = new RunnerStatus(null, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "");
+        assertTrue(policy.update(true, createFaultedStatus()).shouldRestart());
+        assertFalse(policy.update(true, createFaultedStatus()).shouldRestart());
+
+        assertFalse(policy.update(true, restarted).shouldRestart());
+
+        assertTrue(policy.update(true, createFaultedStatus()).shouldRestart());
+        assertEquals(2, policy.getRestartCount());
+    }
+
+    @Test
+    void configThatCannotCreateALocalizerIsNotRestarted() {
+        final FallbackPolicy policy = new FallbackPolicy();
+        final RunnerStatus createFailed = new RunnerStatus(null, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.CREATE_FAILED, "", "");
+
+        assertFalse(policy.update(true, createFailed).shouldRestart());
+        assertEquals(FallbackReason.FAULT, policy.update(true, createFailed).reason());
+    }
+
     @Test
     void missingNativeLibraryIsNotRestarted() {
         final FallbackPolicy policy = new FallbackPolicy();

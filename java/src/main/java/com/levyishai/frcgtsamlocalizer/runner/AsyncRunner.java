@@ -1,6 +1,7 @@
 package com.levyishai.frcgtsamlocalizer.runner;
 
 import com.levyishai.frcgtsamlocalizer.CycleBatch;
+import com.levyishai.frcgtsamlocalizer.LocalizerException;
 import com.levyishai.frcgtsamlocalizer.config.LocalizerConfig;
 import com.levyishai.frcgtsamlocalizer.result.EstimationReport;
 import com.levyishai.frcgtsamlocalizer.wireformat.WireFormat;
@@ -22,7 +23,8 @@ import java.util.function.Supplier;
  * <p>
  * When the solver falls behind (the backlog limit), submit drops the new batch's tag frames and pose candidates, but never its odometry,
  * resets or commands, and reports it, so robot code can log it. When the queue is full, whole batches are dropped and the runner reports
- * itself overloaded. Batches waiting longer than the stall limit make it report a stall.
+ * itself overloaded. Batches waiting longer than the stall limit make it report a stall. Nothing throws: a batch or config that cannot be
+ * encoded shows as a fault, and after close, batches are dropped and exports fail.
  */
 public class AsyncRunner implements LocalizerRunner {
     public static final double DEFAULT_STALL_LIMIT_SECONDS = 0.2;
@@ -45,6 +47,9 @@ public class AsyncRunner implements LocalizerRunner {
     private final long stallLimitNanos;
     private final int backlogLimit, queueCapacity;
     private volatile boolean isRunning = true;
+    /** Why the last config or batch could not be encoded on the caller's thread, or an empty text. A good start clears it. */
+    private volatile String encodingFaultMessage = "";
+    private boolean isClosed = false;
     private boolean isOverloaded = false;
 
     /**
@@ -70,8 +75,16 @@ public class AsyncRunner implements LocalizerRunner {
 
     @Override
     public void start(LocalizerConfig config, String mapText) {
-        final byte[] configMessage = WireFormat.encodeConfig(config), mapMessage = WireFormat.encodeMap(mapText);
-        addJob(() -> worker.start(configMessage, mapMessage));
+        final byte[] configMessage, mapMessage;
+        try {
+            configMessage = WireFormat.encodeConfig(config);
+            mapMessage = WireFormat.encodeMap(mapText);
+        } catch (Throwable throwable) {
+            encodingFaultMessage = "The config could not be encoded: " + throwable;
+            return;
+        }
+        if (addJob(() -> worker.start(configMessage, mapMessage)))
+            encodingFaultMessage = "";
     }
 
     @Override
@@ -79,16 +92,23 @@ public class AsyncRunner implements LocalizerRunner {
         final int waitingCount = waitingBatchCount.get();
         if (waitingCount < backlogLimit)
             isOverloaded = false;
-        if (waitingCount >= queueCapacity) {
-            isOverloaded = true;
+        if (isClosed || waitingCount >= queueCapacity) {
+            isOverloaded = !isClosed;
             droppedBatchCount.incrementAndGet();
             return new SubmitReport(false, true);
         }
 
         final boolean shouldDropVision = waitingCount >= backlogLimit;
+        final byte[] batchMessage;
+        try {
+            batchMessage = WireFormat.encodeBatch(shouldDropVision ? batch.createWithoutVision() : batch);
+        } catch (Throwable throwable) {
+            encodingFaultMessage = "A batch could not be encoded: " + throwable;
+            droppedBatchCount.incrementAndGet();
+            return new SubmitReport(false, true);
+        }
         if (shouldDropVision)
             droppedVisionCycleCount.incrementAndGet();
-        final byte[] batchMessage = WireFormat.encodeBatch(shouldDropVision ? batch.createWithoutVision() : batch);
         waitingBatchCount.incrementAndGet();
         waitingBatchSubmitNanos.addLast(nanosecondClock.getAsLong());
         addJob(() -> {
@@ -107,9 +127,12 @@ public class AsyncRunner implements LocalizerRunner {
         final LocalizerWorker.Snapshot snapshot = latestSnapshot.get();
         final Long oldestSubmitNanos = waitingBatchSubmitNanos.peekFirst();
         final boolean isStalled = oldestSubmitNanos != null && nanosecondClock.getAsLong() - oldestSubmitNanos > stallLimitNanos;
+        final String encodingFault = encodingFaultMessage;
+        final boolean hasEncodingFault = snapshot.faultCode() == FaultCode.NONE && !encodingFault.isEmpty();
         return new RunnerStatus(snapshot.latestResult(), snapshot.latestResultMessage(), isStalled, isOverloaded, waitingBatchCount.get(),
                 snapshot.meanSolveTimeSeconds(), snapshot.p99SolveTimeSeconds(), snapshot.maximumSolveTimeSeconds(), droppedVisionCycleCount.get(),
-                droppedBatchCount.get(), snapshot.faultCode(), snapshot.faultMessage(), snapshot.batchFileError());
+                droppedBatchCount.get(), hasEncodingFault ? FaultCode.UNEXPECTED_EXCEPTION : snapshot.faultCode(),
+                hasEncodingFault ? encodingFault : snapshot.faultMessage(), snapshot.batchFileError());
     }
 
     @Override
@@ -150,17 +173,21 @@ public class AsyncRunner implements LocalizerRunner {
     }
 
     /**
-     * Stops the solver thread after the jobs already asked for, and frees the localizer. If the thread does not stop in time, for example
-     * inside a very long solve, it is left to end with the program, and the localizer is not freed.
+     * Stops the solver thread after the jobs already asked for, and frees the localizer. Later batches are dropped and later exports fail.
+     * If the thread does not stop in time, for example inside a very long solve, it is left to end with the program, and the localizer is
+     * not freed.
      */
     @Override
     public void close() {
-        if (!isRunning)
-            return;
-        addJob(() -> {
-            isRunning = false;
-            worker.close();
-        });
+        synchronized (this) {
+            if (isClosed)
+                return;
+            jobs.add(() -> {
+                isRunning = false;
+                worker.close();
+            });
+            isClosed = true;
+        }
         try {
             solverThread.join(CLOSE_TIMEOUT_MILLISECONDS);
         } catch (InterruptedException exception) {
@@ -168,14 +195,31 @@ public class AsyncRunner implements LocalizerRunner {
         }
     }
 
+    /**
+     * @return the call's value, from the solver thread, or a failed future if the runner is closed or the call threw
+     */
     private <T> CompletableFuture<T> callOnSolverThread(Supplier<T> call) {
         final CompletableFuture<T> future = new CompletableFuture<>();
-        addJob(() -> future.complete(call.get()));
+        final boolean wasAdded = addJob(() -> {
+            try {
+                future.complete(call.get());
+            } catch (Throwable throwable) {
+                future.completeExceptionally(throwable);
+            }
+        });
+        if (!wasAdded)
+            future.completeExceptionally(new LocalizerException("The runner is closed"));
         return future;
     }
 
-    private void addJob(Runnable job) {
+    /**
+     * @return whether the job was added: after close, no job is
+     */
+    private synchronized boolean addJob(Runnable job) {
+        if (isClosed)
+            return false;
         jobs.add(job);
+        return true;
     }
 
     private void runJobs() {
@@ -186,8 +230,8 @@ public class AsyncRunner implements LocalizerRunner {
                 job.run();
             } catch (InterruptedException exception) {
                 return;
-            } catch (RuntimeException | LinkageError exception) {
-                worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, exception.toString());
+            } catch (Throwable throwable) {
+                worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
             }
             latestSnapshot.set(worker.createSnapshot());
         }

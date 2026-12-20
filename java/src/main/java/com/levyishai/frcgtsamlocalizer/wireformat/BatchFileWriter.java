@@ -23,19 +23,24 @@ public class BatchFileWriter implements Closeable {
 
     public BatchFileWriter(Path path) throws IOException {
         stream = new BufferedOutputStream(Files.newOutputStream(path));
-        stream.write(MAGIC);
-        writeLittleEndian(FORMAT_VERSION, 2);
-        final byte[] version = LibraryVersion.VERSION.getBytes(StandardCharsets.UTF_8);
-        writeLittleEndian(version.length, 4);
-        stream.write(version);
+        try {
+            stream.write(MAGIC);
+            writeLittleEndian(FORMAT_VERSION, 2);
+            final byte[] version = LibraryVersion.VERSION.getBytes(StandardCharsets.UTF_8);
+            writeLittleEndian(version.length, 4);
+            stream.write(version);
+        } catch (IOException exception) {
+            stream.close();
+            throw exception;
+        }
     }
 
+    /**
+     * Writes one entry and flushes it, so a replay that stops without closing the file still leaves every whole entry in it.
+     */
     public void writeMessage(byte[] message) throws IOException {
         writeLittleEndian(message.length, 4);
         stream.write(message);
-    }
-
-    public void flush() throws IOException {
         stream.flush();
     }
 

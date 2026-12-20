@@ -63,28 +63,29 @@ class LocalizerWorker implements AutoCloseable {
             writeToBatchFile(mapMessage);
         } catch (LocalizerException exception) {
             setFault(FaultCode.CREATE_FAILED, exception.getMessage());
-        } catch (RuntimeException | LinkageError exception) {
-            setFault(FaultCode.UNEXPECTED_EXCEPTION, exception.toString());
+        } catch (Throwable throwable) {
+            setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
         }
     }
 
     /**
-     * Processes one batch, unless the worker is faulted, and keeps its result.
+     * Processes one batch, unless the worker is faulted, and keeps its result. The batch goes into the batch file first, so a batch that
+     * makes the native code fail is in the file too.
      */
     void process(byte[] batchMessage) {
         if (localizer == null || faultCode != FaultCode.NONE)
             return;
+        writeToBatchFile(batchMessage);
         try {
             final long startNanos = System.nanoTime();
             final byte[] resultMessage = localizer.processMessage(batchMessage);
             recordSolveTime((System.nanoTime() - startNanos) / 1e9);
             latestResult = WireFormat.decodeResult(resultMessage);
             latestResultMessage = resultMessage;
-            writeToBatchFile(batchMessage);
         } catch (RuntimeException exception) {
             setFault(FaultCode.NATIVE_CALL_FAILED, exception.toString());
-        } catch (LinkageError exception) {
-            setFault(FaultCode.UNEXPECTED_EXCEPTION, exception.toString());
+        } catch (Throwable throwable) {
+            setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
         }
     }
 
@@ -104,6 +105,10 @@ class LocalizerWorker implements AutoCloseable {
         return callLocalizer(Localizer::createEstimationReport, null);
     }
 
+    /**
+     * Starts the batch file with the current config and map. Call it right after the localizer starts: batches processed before it are not
+     * in the file, so a file started later would replay from a fresh localizer.
+     */
     void startWritingBatches(Path path) {
         closeBatchFile();
         try {
@@ -151,7 +156,7 @@ class LocalizerWorker implements AutoCloseable {
             return valueWithoutLocalizer;
         try {
             return call.apply(localizer);
-        } catch (RuntimeException exception) {
+        } catch (Throwable throwable) {
             return valueWithoutLocalizer;
         }
     }

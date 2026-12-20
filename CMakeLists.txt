@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 # The version lives in version.txt, which the Java side's build reads too.
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" FRCGTSAMLOCALIZER_VERSION LIMIT_COUNT 1)
 project(FRCGtsamLocalizer VERSION ${FRCGTSAMLOCALIZER_VERSION} LANGUAGES CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,6 +23,7 @@ if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
 endif()
 
 option(FRCGTSAMLOCALIZER_BUILD_JNI "Build the JNI library, when a JDK's jni.h is found" ON)
+option(FRCGTSAMLOCALIZER_REQUIRE_JNI "Fail the configure when the JNI library cannot be built, as CI does, so no stale library is tested" OFF)
 
 if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER OR FRCGTSAMLOCALIZER_ENABLE_ASSERTIONS)
     # In the checked builds, every Eigen matrix and vector that is not given a value starts as NaN, in GTSAM too, so code that reads one
@@ -35,6 +37,9 @@ if(MSVC)
     string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
     # The shipped DLL is linked once, not incrementally, without the code it never calls, and with identical functions folded.
     string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO /OPT:REF /OPT:ICF" CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO "${CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO}")
+    # MSVC 14.40 and later made std::mutex's constructor constexpr, which crashes when the process has an older msvcp140.dll loaded, as a
+    # JVM that bundles one does. The old constructor works with every runtime. GTSAM uses std::mutex too, so this applies to everything.
+    add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 else()
     # Every function in its own section, so the JNI library's link drops the parts of GTSAM it never calls.
     add_compile_options(-ffunction-sections -fdata-sections)

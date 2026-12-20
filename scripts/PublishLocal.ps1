@@ -29,7 +29,7 @@ try {
     Invoke-Checked 'Build the RoboRIO JNI library' { & $cmake --build build/roborio --target frcgtsamlocalizerjni --parallel 8 }
     Invoke-Checked 'Check the RoboRIO JNI library' {
         $env:READELF = $roborioReadelf
-        & $bash scripts/check-jni-library.sh build/roborio/jni/libfrcgtsamlocalizerjni.so 2.24 3.4.30
+        & $bash scripts/check-jni-library.sh build/roborio/jni/libfrcgtsamlocalizerjni.so jni/src/FRCGtsamLocalizerJNI.cpp 2.24 3.4.30
     }
 
     $env:JAVA_HOME = $wpilibJdk
