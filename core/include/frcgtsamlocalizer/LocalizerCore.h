@@ -94,9 +94,26 @@ namespace frcgtsamlocalizer {
         EstimatedQuantities::CarryOver createCarryOver();
 
         /**
-         * Solves what is still pending, then returns every quantity's current value, with the joint covariance of the estimated ones.
+         * @return every quantity's current value, with the joint covariance of the estimated ones. It changes nothing, so calling it does not
+         * change what a replay computes. Factors added since the last smoother update are not in it yet.
          */
-        MapState exportMap();
+        MapState exportMap() const;
+
+        /**
+         * Updates the smoother with what was added since the last update, which with estimated quantities may be up to an update interval.
+         */
+        void solvePending();
+
+        /**
+         * Takes over the robot's state from a graph this one replaces, as when the map is frozen: the odometry history, the frames waiting for
+         * it, a pending reset, and the pose and covariance at the newest grid pose, from which this graph starts.
+         */
+        void continueFrom(const LocalizerCore &previous);
+
+        /**
+         * @return the robot's motion between two times the odometry covers, with the odometry scale applied
+         */
+        gtsam::Pose3 getMotion(double fromTimeSeconds, double toTimeSeconds) const;
 
         /**
          * @return the estimation report now, whatever the report interval
@@ -109,6 +126,8 @@ namespace frcgtsamlocalizer {
         void tryInitializeFromPendingReset();
 
         void initialize(const PoseReset &reset);
+
+        void initialize(double timeSeconds, const gtsam::Pose3 &fieldToRobot, const gtsam::Matrix6 &covariance);
 
         void addPosesUpToLatestOdometry();
 

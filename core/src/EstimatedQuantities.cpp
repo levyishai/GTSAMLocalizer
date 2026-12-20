@@ -346,22 +346,38 @@ namespace frcgtsamlocalizer {
     /**
      * A Gaussian prior on all the keys together, from their joint covariance: a linear factor R * delta = 0 with R^T R the information
      * matrix, held at the given values (GTSAM's LinearContainerFactor, which is what the fixed-lag smoother uses for its own marginals).
+     * <p>
+     * A covariance that rounding left slightly short of positive definite gets a tiny diagonal added, a bit more each try. As a last resort
+     * the correlations are dropped, which keeps each quantity's own uncertainty, so a rebuild never faults the localizer over it.
      */
     gtsam::NonlinearFactor::shared_ptr EstimatedQuantities::createJointPrior(const gtsam::KeyVector &priorKeys, const gtsam::Values &values,
                                                                              const gtsam::Matrix &covariance) {
         const gtsam::Matrix identity = gtsam::Matrix::Identity(covariance.rows(), covariance.cols());
-        gtsam::Matrix information = covariance.ldlt().solve(identity);
-        information = (information + information.transpose()) / 2;
-        const Eigen::LLT<gtsam::Matrix> cholesky(information);
-        if (cholesky.info() != Eigen::Success)
-            throw std::runtime_error("The joint covariance of the estimated quantities is not positive definite");
-        const gtsam::Matrix squareRootInformation = cholesky.matrixU();
+        gtsam::Matrix symmetricCovariance = (covariance + covariance.transpose()) / 2;
+        const double scale = symmetricCovariance.diagonal().cwiseAbs().maxCoeff();
+        std::optional<gtsam::Matrix> squareRootInformation;
+        for (const double jitter : {0.0, 1e-12, 1e-9, 1e-6}) {
+            gtsam::Matrix jitteredCovariance = symmetricCovariance;
+            jitteredCovariance.diagonal().array() += jitter * scale;
+            gtsam::Matrix information = jitteredCovariance.ldlt().solve(identity);
+            information = (information + information.transpose()) / 2;
+            const Eigen::LLT<gtsam::Matrix> cholesky(information);
+            if (cholesky.info() == Eigen::Success && information.allFinite()) {
+                squareRootInformation = cholesky.matrixU();
+                break;
+            }
+        }
+        if (!squareRootInformation.has_value()) {
+            if (!(symmetricCovariance.diagonal().minCoeff() > 0))
+                throw std::runtime_error("The covariance of the estimated quantities has a variance that is not positive");
+            squareRootInformation = gtsam::Matrix(symmetricCovariance.diagonal().cwiseSqrt().cwiseInverse().asDiagonal());
+        }
 
         std::vector<std::pair<gtsam::Key, gtsam::Matrix>> terms;
         size_t offset = 0;
         for (const gtsam::Key key : priorKeys) {
             const size_t dimension = values.at(key).dim();
-            terms.emplace_back(key, squareRootInformation.middleCols(offset, dimension));
+            terms.emplace_back(key, squareRootInformation->middleCols(offset, dimension));
             offset += dimension;
         }
         const gtsam::JacobianFactor jointFactor(terms, gtsam::Vector::Zero(covariance.rows()));

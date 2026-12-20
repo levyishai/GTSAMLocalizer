@@ -91,7 +91,8 @@ namespace frcgtsamlocalizer {
 
         const double currentTimeSeconds = getCurrentTimeSeconds();
         if (isCoreInitialized && hasUpdatedSmoother && quantities.hasVariables() &&
-            (currentTimeSeconds - lastEstimationReportTimeSeconds >= config.estimationReportIntervalSeconds || currentTimeSeconds < lastEstimationReportTimeSeconds)) {
+            (currentTimeSeconds - lastEstimationReportTimeSeconds >= config.estimationReportIntervalSeconds - GRID_ROUNDING_TOLERANCE ||
+             currentTimeSeconds < lastEstimationReportTimeSeconds)) {
             quantities.updateCovariances(*smoother);
             estimationReport = quantities.createReport(currentTimeSeconds);
             lastEstimationReportTimeSeconds = currentTimeSeconds;
@@ -104,8 +105,7 @@ namespace frcgtsamlocalizer {
         return quantities.createCarryOver(smoother.get());
     }
 
-    MapState LocalizerCore::exportMap() {
-        updateSmoother();
+    MapState LocalizerCore::exportMap() const {
         return quantities.createMapState(smoother.get(), getCurrentTimeSeconds());
     }
 
@@ -262,19 +262,26 @@ namespace frcgtsamlocalizer {
      * about the tags, cameras and odometry scale is kept: it carries over into the new smoother as one joint prior.
      */
     void LocalizerCore::initialize(const PoseReset &reset) {
+        initialize(reset.timeSeconds, reset.fieldToRobot, OdometryChain::toCovariance(reset.standardDeviations));
+    }
+
+    void LocalizerCore::initialize(double timeSeconds, const gtsam::Pose3 &fieldToRobot, const gtsam::Matrix6 &covariance) {
         if (smoother != nullptr && quantities.hasVariables())
             quantities.startFrom(createCarryOver());
-        smoother = std::make_unique<gtsam::IncrementalFixedLagSmoother>(config.smootherLagSeconds, createSmootherParameters(config.relinearizeSkip));
+        // Relinearization is checked every relinearizeSkip updates. With batched updates, the skip shrinks to keep the same rate in time.
+        const int relinearizeSkip = quantities.hasVariables() ? std::max(1, static_cast<int>(std::lround(
+                config.relinearizeSkip * keyPeriodSeconds / std::max(keyPeriodSeconds, config.estimationUpdateIntervalSeconds)))) : config.relinearizeSkip;
+        smoother = std::make_unique<gtsam::IncrementalFixedLagSmoother>(config.smootherLagSeconds, createSmootherParameters(relinearizeSkip));
         hasUpdatedSmoother = false;
         newFactors = gtsam::NonlinearFactorGraph();
         newValues.clear();
         newTimestamps.clear();
 
-        firstKeyIndex = getFirstKeyIndex(reset.timeSeconds);
+        firstKeyIndex = getFirstKeyIndex(timeSeconds);
         lastKeyIndex = firstKeyIndex;
         const double keyTimeSeconds = getKeyTimeSeconds(firstKeyIndex);
-        const gtsam::Pose3 keyPose = reset.fieldToRobot * odometryChain.getMotion(reset.timeSeconds, keyTimeSeconds);
-        initialCovariance = OdometryChain::toCovariance(reset.standardDeviations);
+        const gtsam::Pose3 keyPose = fieldToRobot * scaleMotion(odometryChain.getMotion(timeSeconds, keyTimeSeconds));
+        initialCovariance = covariance;
 
         newFactors.addPrior(getPoseKey(firstKeyIndex), keyPose, gtsam::noiseModel::Gaussian::Covariance(initialCovariance));
         newFactors.emplace_shared<PlanarFactor>(getPoseKey(firstKeyIndex), config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians);
@@ -284,9 +291,35 @@ namespace frcgtsamlocalizer {
 
         lastKeyEstimate = keyPose;
         hasKeyCovariance = false;
-        lastAcceptedFrameTimeSeconds = reset.timeSeconds;
+        lastAcceptedFrameTimeSeconds = timeSeconds;
         framesWaitingForOdometry.clear();
         isCoreInitialized = true;
+    }
+
+    /**
+     * Takes over the robot's state from a graph this one replaces, as when the map is frozen: the odometry history, the frames waiting for
+     * it, a pending reset, and the pose and its covariance at the newest grid pose, from which this graph starts. Frames captured before
+     * that pose are too old for this graph.
+     */
+    void LocalizerCore::continueFrom(const LocalizerCore &previous) {
+        odometryChain = previous.odometryChain;
+        latestCycleTimeSeconds = previous.latestCycleTimeSeconds;
+        pendingReset = previous.pendingReset;
+        if (previous.isCoreInitialized) {
+            initialize(previous.getKeyTimeSeconds(previous.lastKeyIndex), previous.lastKeyEstimate,
+                       previous.hasKeyCovariance ? previous.keyCovariance : previous.initialCovariance);
+            lastAcceptedFrameTimeSeconds = previous.lastAcceptedFrameTimeSeconds;
+            updateSmoother();
+        }
+        framesWaitingForOdometry = previous.framesWaitingForOdometry;
+    }
+
+    void LocalizerCore::solvePending() {
+        updateSmoother();
+    }
+
+    gtsam::Pose3 LocalizerCore::getMotion(double fromTimeSeconds, double toTimeSeconds) const {
+        return scaleMotion(odometryChain.getMotion(fromTimeSeconds, toTimeSeconds));
     }
 
     void LocalizerCore::addPosesUpToLatestOdometry() {
@@ -304,7 +337,7 @@ namespace frcgtsamlocalizer {
             if (odometryScaleKey.has_value())
                 newFactors.emplace_shared<ScaledOdometryFactor>(getPoseKey(lastKeyIndex), getPoseKey(keyIndex), odometryScaleKey.value(), motion, motionNoise);
             else
-                newFactors.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(getPoseKey(lastKeyIndex), getPoseKey(keyIndex), motion, motionNoise);
+                newFactors.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(getPoseKey(lastKeyIndex), getPoseKey(keyIndex), scaleMotion(motion), motionNoise);
             newFactors.emplace_shared<PlanarFactor>(getPoseKey(keyIndex), config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians);
 
             lastKeyEstimate = lastKeyEstimate * scaleMotion(motion);

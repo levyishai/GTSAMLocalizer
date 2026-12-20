@@ -100,14 +100,10 @@ namespace {
     };
 
     /**
-     * Compares the learned tags that tightened with the true ones, after removing the whole map's x, y and yaw (which nothing can observe:
-     * the gauge pins it to the official layout's average). Heights are compared as they are, since they are observable.
+     * Compares pairs of tag poses, {learned, true}, after removing the whole map's x, y and yaw (which the data cannot observe: the gauge
+     * pins it). Heights are compared as they are, since they are observable.
      */
-    MapError compareLearnedMap(const EstimationReport &report, const FieldLayout &trueLayout) {
-        std::vector<std::pair<gtsam::Pose3, gtsam::Pose3>> pairs;
-        for (const QuantityEstimate &estimate : report.quantities)
-            if (estimate.kind == QuantityKind::TAG_POSE && estimate.isTightened)
-                pairs.emplace_back(toPose(estimate.value), trueLayout.tags.at(estimate.id).fieldToTag);
+    MapError compareTagPoses(const std::vector<std::pair<gtsam::Pose3, gtsam::Pose3>> &pairs) {
         MapError error;
         error.tagCount = static_cast<int>(pairs.size());
         if (pairs.empty())
@@ -143,6 +139,17 @@ namespace {
         error.rmsPositionErrorMeters = std::sqrt(squaredPositionSum / pairs.size());
         error.rmsHeightErrorMeters = std::sqrt(squaredHeightSum / pairs.size());
         return error;
+    }
+
+    /**
+     * Compares the learned tags that tightened with the true ones, as compareTagPoses does.
+     */
+    MapError compareLearnedMap(const EstimationReport &report, const FieldLayout &trueLayout) {
+        std::vector<std::pair<gtsam::Pose3, gtsam::Pose3>> pairs;
+        for (const QuantityEstimate &estimate : report.quantities)
+            if (estimate.kind == QuantityKind::TAG_POSE && estimate.isTightened)
+                pairs.emplace_back(toPose(estimate.value), trueLayout.tags.at(estimate.id).fieldToTag);
+        return compareTagPoses(pairs);
     }
 
     double calculateRmsShiftMeters(const FieldLayout &first, const FieldLayout &second) {
@@ -416,8 +423,10 @@ TEST(EstimationScenarioTest, mountAndTimeOffsetAreRecoveredTogether) {
 }
 
 /**
- * A reset and a requested reinit in the middle of LEARN-FULL rebuild the graph. What was learned must carry over: the estimates stay, and
- * their standard deviations do not jump back toward the prior.
+ * A reset and a requested reinit in the middle of LEARN-FULL rebuild the graph. What was learned must carry over: the tags keep their
+ * geometry, and their standard deviations do not jump back toward the prior. (The whole map may shift a little: a reset is a pose in the
+ * field, and with the AVERAGE gauge the map's own position is only known to about the reset's uncertainty. So the tags are compared after
+ * removing the whole map's x, y and yaw.)
  */
 TEST(EstimationScenarioTest, learnedMapSurvivesAResetAndAReinit) {
     ScenarioConfig scenario = createLearningScenario(40);
@@ -445,22 +454,24 @@ TEST(EstimationScenarioTest, learnedMapSurvivesAResetAndAReinit) {
         ASSERT_NE(nullptr, before);
         ASSERT_NE(nullptr, after);
         ASSERT_LT(before->timeSeconds, eventTimeSeconds);
-        double maximumChangeMeters = 0, maximumStandardDeviationRatio = 0;
+        double maximumStandardDeviationRatio = 0;
+        std::vector<std::pair<gtsam::Pose3, gtsam::Pose3>> afterAndBefore;
         for (const QuantityEstimate &estimateBefore : before->quantities) {
             if (!estimateBefore.isTightened)
                 continue;
             const QuantityEstimate *estimateAfter = findEstimate(*after, estimateBefore.kind, estimateBefore.id);
             ASSERT_NE(nullptr, estimateAfter);
-            maximumChangeMeters = std::max(maximumChangeMeters,
-                                           (toPose(estimateAfter->value).translation() - toPose(estimateBefore.value).translation()).norm());
+            afterAndBefore.emplace_back(toPose(estimateAfter->value), toPose(estimateBefore.value));
             for (size_t i = 0; i < estimateBefore.standardDeviations.size(); i++)
                 maximumStandardDeviationRatio = std::max(maximumStandardDeviationRatio,
                                                          estimateAfter->standardDeviations[i] / estimateBefore.standardDeviations[i]);
         }
-        std::printf("[carry-over at %.0f s] tags moved at most %.4f m, standard deviations grew by at most %.3fx\n", eventTimeSeconds,
-                    maximumChangeMeters, maximumStandardDeviationRatio);
+        const MapError change = compareTagPoses(afterAndBefore);
+        std::printf("[carry-over at %.0f s] %d tags kept their geometry to %.4f m (max), standard deviations grew by at most %.3fx\n",
+                    eventTimeSeconds, change.tagCount, change.maximumPositionErrorMeters, maximumStandardDeviationRatio);
 
-        EXPECT_LT(maximumChangeMeters, 0.01) << eventTimeSeconds;
+        EXPECT_GE(change.tagCount, 10) << eventTimeSeconds;
+        EXPECT_LT(change.maximumPositionErrorMeters, 0.01) << eventTimeSeconds;
         EXPECT_LT(maximumStandardDeviationRatio, 1.2) << eventTimeSeconds;
     }
 }
@@ -562,11 +573,17 @@ TEST(EstimationScenarioTest, freezingKeepsTheLearnedMapAndThePose) {
     for (const QuantityEstimate &estimate : lastLearningReport->quantities)
         maximumDifferenceMeters = std::max(maximumDifferenceMeters, (toPose(estimate.value).translation() -
                                                                      result.finalMap.tags.at(estimate.id).fieldToTag.translation()).norm());
+    int cyclesWithoutPose = 0;
+    for (const CycleRecord &record : result.records)
+        if (record.timeSeconds > 19.0 && !record.hasPose)
+            cyclesWithoutPose++;
     std::printf("[freeze] frozen tags within %.4f m of the last learned values; robot max error after the freeze %.4f m\n",
                 maximumDifferenceMeters, result.calculateMaximumPositionErrorMeters(20.0));
 
     EXPECT_EQ(0, reportsAfterFreeze);
-    EXPECT_TRUE(result.finalMap.estimatedQuantities.empty());
+    EXPECT_EQ(0, cyclesWithoutPose);
+    // After a freeze, the map to save is the one that was frozen, with what was learned.
+    EXPECT_FALSE(result.finalMap.estimatedQuantities.empty());
     EXPECT_LT(maximumDifferenceMeters, 0.003);
     EXPECT_LT(result.calculateMaximumPositionErrorMeters(20.0), 0.03);
 }
@@ -610,6 +627,9 @@ TEST(EstimationScenarioTest, sameInputsGiveIdenticalEstimates) {
 
     const SimulationResult first = runChecked(scenario, config);
     const SimulationResult second = runChecked(scenario, config);
+    // Exact, in hexadecimal, to compare between separate runs of the test program too.
+    std::printf("[determinism] final pose x %a, y %a; first estimate %a\n", first.records.back().estimatedPose.x(),
+                first.records.back().estimatedPose.y(), first.finalEstimationReport.quantities.front().value.front());
 
     ASSERT_EQ(first.finalEstimationReport.quantities.size(), second.finalEstimationReport.quantities.size());
     for (size_t i = 0; i < first.finalEstimationReport.quantities.size(); i++)

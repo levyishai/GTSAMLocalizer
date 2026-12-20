@@ -52,10 +52,10 @@ namespace frcgtsamlocalizer {
         EstimationReport createEstimationReport() const;
 
         /**
-         * Solves what is still pending, then returns every quantity's current value with the joint covariance of the estimated ones, to
-         * save with MapFile. Empty when faulted.
+         * @return every quantity's current value with the joint covariance of the estimated ones, to save with MapFile; after a freeze, the
+         * map as it was frozen; empty when faulted. It changes nothing, so calling it does not change what a replay computes.
          */
-        MapState exportMap();
+        MapState exportMap() const;
 
     private:
         /**
@@ -110,16 +110,16 @@ namespace frcgtsamlocalizer {
         void rewindAndReplay(const ReinitManager::Decision &decision);
 
         /**
-         * Fixes every estimated quantity at its current estimate, in a new graph.
-         *
-         * @return a reset at the current pose, for the new graph to start from, or nothing if there is no pose
+         * Fixes every estimated quantity at its current estimate, in a new graph that takes over the robot's odometry and pose.
          */
-        std::optional<PoseReset> freezeMap();
+        void freezeMap();
 
         void enterFault(const std::string &message);
 
         /** The config, which freezing the map changes. */
         LocalizerConfig config;
+        /** The map as it was when it was frozen, which exportMap returns from then on. */
+        std::optional<MapState> frozenMap;
         std::unique_ptr<LocalizerCore> core;
         std::unique_ptr<ReinitManager> reinitManager;
         std::deque<CycleBatch> rewindBuffer;

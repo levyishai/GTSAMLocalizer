@@ -47,6 +47,11 @@ namespace frcgtsamlocalizer {
     Localizer::Localizer(const LocalizerConfig &config, const std::optional<MapState> &map)
             : config(map.has_value() ? applyMap(config, map.value()) : config) {
         try {
+            const std::string mapError = map.has_value() ? map->findError() : "";
+            if (!mapError.empty()) {
+                enterFault("Invalid map: " + mapError);
+                return;
+            }
             const std::string configError = findConfigError(this->config);
             if (!configError.empty()) {
                 enterFault("Invalid config: " + configError);
@@ -72,11 +77,8 @@ namespace frcgtsamlocalizer {
                 CycleBatch validBatch = removeInvalidInputs(batch, hasOdometryTimeJumped);
                 if (hasOdometryTimeJumped)
                     startOver();
-                if (validBatch.shouldFreezeMap) {
-                    const std::optional<PoseReset> currentPose = freezeMap();
-                    if (currentPose.has_value())
-                        validBatch.resets.insert(validBatch.resets.begin(), currentPose.value());
-                }
+                if (validBatch.shouldFreezeMap)
+                    freezeMap();
                 addToRewindBuffer(validBatch);
                 core->process(validBatch, result.frameReports);
                 for (const FrameReport &report : result.frameReports) {
@@ -146,6 +148,9 @@ namespace frcgtsamlocalizer {
             return "the standard deviation limits must be positive and in order";
         if (!(config.maximumOdometryGapSeconds > 0))
             return "the maximum odometry gap must be positive";
+        for (const double intervalSeconds : {config.covarianceIntervalSeconds, config.estimationReportIntervalSeconds, config.estimationUpdateIntervalSeconds})
+            if (!(intervalSeconds >= 0) || !std::isfinite(intervalSeconds))
+                return "the covariance, report and update intervals must be finite and not negative";
         for (const auto &[tagID, tag] : config.tags)
             if (tagID < 0 || !(tag.sizeMeters > 0))
                 return "tag " + std::to_string(tagID) + " needs a non-negative ID and a size";
@@ -157,6 +162,10 @@ namespace frcgtsamlocalizer {
                 return "estimated tags need positive prior standard deviations";
             if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && config.tags.count(tagEstimation.referenceTagID) == 0)
                 return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " is not in the tag layout";
+            // Holding only x, y and yaw needs a yaw: a tag lying flat (its face up or down) has none.
+            if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && tagEstimation.referenceTagHold == ReferenceTagHold::PLANAR_POSE &&
+                std::abs(config.tags.at(tagEstimation.referenceTagID).fieldToTag.rotation().matrix()(2, 0)) > 0.9)
+                return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " lies flat, so its yaw cannot be held";
         }
         if (!(config.odometryScale > 0))
             return "the odometry scale must be positive";
@@ -202,27 +211,30 @@ namespace frcgtsamlocalizer {
         return findConfigWarnings(config);
     }
 
-    MapState Localizer::exportMap() {
+    MapState Localizer::exportMap() const {
         if (isLocalizerFaulted)
             return {};
+        // After a freeze nothing is estimated any more, so the map learned up to the freeze is the one to save.
+        if (frozenMap.has_value())
+            return frozenMap.value();
         try {
             return core->exportMap();
-        } catch (const std::exception &exception) {
-            enterFault(exception.what());
+        } catch (...) {
             return {};
         }
     }
 
     /**
-     * Rebuilds the graph with every estimated quantity fixed at its current estimate. The new graph starts from the current pose, through a
-     * reset at the newest odometry time with the pose's own standard deviations, which the caller adds to the batch.
+     * Fixes every estimated quantity at its current estimate, in a graph that takes over the robot's odometry history and pose, so nothing
+     * jumps and later reinits still work. With nothing estimated, as when the flag is held for several cycles, it does nothing.
      */
-    std::optional<PoseReset> Localizer::freezeMap() {
-        const MapState map = core->exportMap();
-        CycleResult current;
-        core->fillResult(current);
+    void Localizer::freezeMap() {
+        if (!core->getEstimatedQuantities().hasVariables())
+            return;
+        core->solvePending();
+        frozenMap = core->exportMap();
 
-        LocalizerConfig frozenConfig = applyMap(config, map);
+        LocalizerConfig frozenConfig = applyMap(config, frozenMap.value());
         frozenConfig.tagEstimation.mode = EstimationMode::FIXED;
         frozenConfig.odometryScaleMode = EstimationMode::FIXED;
         for (auto &[cameraID, camera] : frozenConfig.cameras) {
@@ -231,18 +243,9 @@ namespace frcgtsamlocalizer {
             camera.timeOffsetMode = EstimationMode::FIXED;
         }
         config = frozenConfig;
-        core = std::make_unique<LocalizerCore>(config);
-        if (!current.hasPose)
-            return std::nullopt;
-
-        // The covariance is in GTSAM's tangent order {roll, pitch, yaw, x, y, z}, in the robot's frame, as the reset's standard deviations are.
-        const gtsam::Matrix6 &covariance = current.covariance;
-        PoseReset reset;
-        reset.timeSeconds = current.poseTimeSeconds;
-        reset.fieldToRobot = current.fieldToRobot;
-        reset.standardDeviations = limitStandardDeviations({std::sqrt(covariance(3, 3)), std::sqrt(covariance(4, 4)), std::sqrt(covariance(5, 5)),
-                                                            std::sqrt(covariance(0, 0)), std::sqrt(covariance(1, 1)), std::sqrt(covariance(2, 2))});
-        return reset;
+        std::unique_ptr<LocalizerCore> frozenCore = std::make_unique<LocalizerCore>(config);
+        frozenCore->continueFrom(*core);
+        core = std::move(frozenCore);
     }
 
     EstimationReport Localizer::createEstimationReport() const {

@@ -7,6 +7,7 @@
 #include <gtsam/geometry/Pose3.h>
 
 #include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -45,15 +46,25 @@ namespace frcgtsamlocalizer {
         double startTimeSeconds = 0;
         double endTimeSeconds = 0;
 
+        /** A map's estimated quantities may have at most this many dimensions together, which bounds what a corrupt file can allocate. */
+        static constexpr int MAXIMUM_ESTIMATED_DIMENSION = 2000;
+
         /**
          * @return the dimension of a quantity in the covariance
          */
         static int getDimension(QuantityKind kind);
+
+        /**
+         * @return an empty string if the map is consistent (sizes, positive standard deviations, a positive definite covariance, estimated
+         * quantities that exist in the map), or the reason it is not
+         */
+        std::string findError() const;
     };
 
     /**
-     * @return the config with every tag, camera and odometry scale value the map has replaced by the map's. Tags and cameras the config
-     * does not have are left out. The estimation switches are unchanged.
+     * @return the config with the values of the quantities the map estimated replaced by the map's. Values the map only recorded as fixed
+     * are left as the config has them, so a mount or a wheel scale calibrated after the map was learned is not undone by loading it. Tags
+     * and cameras the config does not have are left out. The estimation switches are unchanged.
      */
     LocalizerConfig applyMap(const LocalizerConfig &config, const MapState &map);
 }

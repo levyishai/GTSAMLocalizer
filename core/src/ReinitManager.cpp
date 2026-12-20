@@ -79,7 +79,7 @@ namespace frcgtsamlocalizer {
         })->timeSeconds;
         // Each candidate is moved to the reference time with odometry. It keeps its own capture time, which tells how long a set spans.
         for (PoseCandidate &candidate : trustedCandidates)
-            candidate.fieldToRobot = candidate.fieldToRobot * core.getOdometryChain().getMotion(candidate.timeSeconds, referenceTimeSeconds);
+            candidate.fieldToRobot = candidate.fieldToRobot * core.getMotion(candidate.timeSeconds, referenceTimeSeconds);
 
         const AgreeingSet agreeingSet = findLargestAgreeingSet(trustedCandidates, config.reinit);
         const bool doCandidatesAgree = agreeingSet.candidateCount >= config.reinit.minimumAgreeingCandidates ||

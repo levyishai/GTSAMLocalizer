@@ -4,6 +4,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <locale>
 #include <sstream>
 #include <vector>
 
@@ -87,8 +88,13 @@ namespace frcgtsamlocalizer {
             return numbers;
         }
 
-        gtsam::Pose3 createPose(const std::vector<double> &numbers, size_t first) {
+        /**
+         * @return the pose from {x, y, z, qw, qx, qy, qz}, or nothing if the quaternion is not a unit quaternion
+         */
+        std::optional<gtsam::Pose3> createPose(const std::vector<double> &numbers, size_t first) {
             const Eigen::Quaterniond quaternion(numbers[first + 3], numbers[first + 4], numbers[first + 5], numbers[first + 6]);
+            if (!(std::abs(quaternion.norm() - 1) < 1e-6))
+                return std::nullopt;
             return gtsam::Pose3(gtsam::Rot3(quaternion.normalized()), gtsam::Point3(numbers[first], numbers[first + 1], numbers[first + 2]));
         }
 
@@ -153,6 +159,7 @@ namespace frcgtsamlocalizer {
 
     std::string MapFile::serialize(const MapState &map) {
         std::ostringstream text;
+        text.imbue(std::locale::classic());
         text << HEADER << "\n";
         text << "version " << FORMAT_VERSION << "\n";
         text << "time " << formatNumber(map.startTimeSeconds) << " " << formatNumber(map.endTimeSeconds) << "\n";
@@ -192,6 +199,17 @@ namespace frcgtsamlocalizer {
     }
 
     std::optional<MapState> MapFile::parse(const std::string &text, std::string &errorMessage) {
+        try {
+            return parseLines(text, errorMessage);
+        } catch (const std::exception &exception) {
+            errorMessage = std::string("the map could not be read: ") + exception.what();
+        } catch (...) {
+            errorMessage = "the map could not be read";
+        }
+        return std::nullopt;
+    }
+
+    std::optional<MapState> MapFile::parseLines(const std::string &text, std::string &errorMessage) {
         std::istringstream stream(text);
         std::string line;
         int lineNumber = 0;
@@ -199,9 +217,14 @@ namespace frcgtsamlocalizer {
             errorMessage = "line " + std::to_string(lineNumber) + ": " + reason;
             return std::nullopt;
         };
+        // A map checked out with Windows line ends still reads.
         const auto readLine = [&stream, &line, &lineNumber]() {
             lineNumber++;
-            return static_cast<bool>(std::getline(stream, line));
+            if (!std::getline(stream, line))
+                return false;
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            return true;
         };
 
         if (!readLine() || line != HEADER)
@@ -243,24 +266,32 @@ namespace frcgtsamlocalizer {
             } else if (type == "tag") {
                 const std::optional<int> tagID = words.size() > 1 ? parseInteger(words[1]) : std::nullopt;
                 const std::optional<std::vector<double>> numbers = parseNumbers(words, 2, 8);
-                if (!tagID.has_value() || !numbers.has_value() || !(numbers->at(0) > 0) || map.tags.count(tagID.value()) > 0)
+                if (!tagID.has_value() || tagID.value() < 0 || !numbers.has_value() || !(numbers->at(0) > 0) || map.tags.count(tagID.value()) > 0)
                     return fail("bad tag line");
-                map.tags[tagID.value()] = {createPose(numbers.value(), 1), numbers->at(0)};
+                const std::optional<gtsam::Pose3> fieldToTag = createPose(numbers.value(), 1);
+                if (!fieldToTag.has_value())
+                    return fail("bad tag rotation");
+                map.tags[tagID.value()] = {fieldToTag.value(), numbers->at(0)};
             } else if (type == "camera") {
                 const std::optional<int> cameraID = words.size() > 1 ? parseInteger(words[1]) : std::nullopt;
                 const std::optional<std::vector<double>> numbers = parseNumbers(words, 2, 7 + CameraModel::INTRINSICS_DIMENSION + 1);
-                if (!cameraID.has_value() || !numbers.has_value() || map.cameras.count(cameraID.value()) > 0)
+                if (!cameraID.has_value() || cameraID.value() < 0 || !numbers.has_value() || map.cameras.count(cameraID.value()) > 0)
                     return fail("bad camera line");
+                const std::optional<gtsam::Pose3> robotToCamera = createPose(numbers.value(), 0);
+                if (!robotToCamera.has_value())
+                    return fail("bad camera rotation");
                 MapState::Camera &camera = map.cameras[cameraID.value()];
-                camera.robotToCamera = createPose(numbers.value(), 0);
+                camera.robotToCamera = robotToCamera.value();
                 for (int i = 0; i < CameraModel::INTRINSICS_DIMENSION; i++)
                     camera.intrinsics[i] = numbers->at(7 + i);
                 camera.timeOffsetSeconds = numbers->back();
             } else if (type == "estimated") {
                 const std::optional<QuantityKind> kind = words.size() > 2 ? parseKind(words[1]) : std::nullopt;
                 const std::optional<int> id = words.size() > 2 ? parseInteger(words[2]) : std::nullopt;
-                if (!kind.has_value() || !id.has_value())
+                if (!kind.has_value() || !id.has_value() || id.value() < 0)
                     return fail("bad estimated quantity line");
+                if (static_cast<int>(priorStandardDeviations.size()) + MapState::getDimension(kind.value()) > MapState::MAXIMUM_ESTIMATED_DIMENSION)
+                    return fail("too many estimated quantities");
                 const std::optional<std::vector<double>> numbers = parseNumbers(words, 3, MapState::getDimension(kind.value()));
                 if (!numbers.has_value())
                     return fail("bad estimated quantity line");
@@ -293,15 +324,9 @@ namespace frcgtsamlocalizer {
             return fail("the map ends without its end line");
 
         map.priorStandardDeviations = Eigen::Map<const gtsam::Vector>(priorStandardDeviations.data(), static_cast<Eigen::Index>(priorStandardDeviations.size()));
-        if (map.covariance.rows() != map.priorStandardDeviations.size())
-            return fail("the estimated quantities have no covariance");
-        for (const auto &[kind, id] : map.estimatedQuantities) {
-            const bool isTag = kind == QuantityKind::TAG_POSE, isScale = kind == QuantityKind::ODOMETRY_SCALE;
-            if ((isTag && map.tags.count(id) == 0) || (!isTag && !isScale && map.cameras.count(id) == 0))
-                return fail("an estimated quantity's tag or camera is not in the map");
-        }
-        if (map.covariance.size() > 0 && Eigen::LLT<gtsam::Matrix>(map.covariance).info() != Eigen::Success)
-            return fail("the covariance is not positive definite");
+        const std::string mapError = map.findError();
+        if (!mapError.empty())
+            return fail(mapError);
         return map;
     }
 
@@ -322,6 +347,8 @@ namespace frcgtsamlocalizer {
     }
 
     std::string MapFile::exportCalibrationJson(const MapState &map, const MapState &startMap) {
+        if (!map.findError().empty())
+            return "";
         std::string json = "{\n  \"timeRangeSeconds\": [" + formatJsonNumber(map.startTimeSeconds) + ", " + formatJsonNumber(map.endTimeSeconds) + "],\n";
         json += "  \"cameras\": [";
         bool isFirst = true;

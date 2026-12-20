@@ -82,6 +82,66 @@ TEST(MapFileTest, badMapsAreRejectedWithAReason) {
     expectRejected(MapFile::serialize(missingTag), "not in the map");
 }
 
+/**
+ * A map checked out with Windows line ends (git's autocrlf) must still load, or the robot would fall back to the official layout.
+ */
+TEST(MapFileTest, windowsLineEndsAreRead) {
+    std::string text = MapFile::serialize(createMap());
+    std::string windowsText;
+    for (const char character : text)
+        windowsText += character == '\n' ? std::string("\r\n") : std::string(1, character);
+    std::string errorMessage;
+
+    EXPECT_TRUE(MapFile::parse(windowsText, errorMessage).has_value()) << errorMessage;
+}
+
+/**
+ * A corrupt or hostile file must give nothing and a reason, never an exception or a huge allocation.
+ */
+TEST(MapFileTest, hostileMapsAreRejectedWithoutThrowing) {
+    std::string huge = "FRCGtsamLocalizer map\nversion 1\ncamera 0 0 0 0 1 0 0 0 900 900 640 400 0 0 0 0 0 0 0 0 0\n";
+    for (int i = 0; i < 400; i++)
+        huge += "estimated intrinsics 0 1 1 1 1 1 1 1 1 1 1 1 1\n";
+    huge += "covariance 4800\n";
+    const std::string text = MapFile::serialize(createMap());
+    std::string negativeID = text;
+    negativeID.replace(negativeID.find("tag 3 "), 6, "tag -3 ");
+    std::string zeroQuaternion = text;
+    const size_t cameraLine = zeroQuaternion.find("camera 0 ");
+    const size_t lineEnd = zeroQuaternion.find('\n', cameraLine);
+    zeroQuaternion.replace(cameraLine, lineEnd - cameraLine, "camera 0 0.3 -0.25 0.4 0 0 0 0 910.25 909.75 640.5 400.25 0.05 -0.1 0.001 -0.002 0.03 0.04 -0.05 0.06 0.0123");
+
+    for (const std::string &badText : {huge, negativeID, zeroQuaternion}) {
+        std::string errorMessage;
+        std::optional<MapState> map;
+        EXPECT_NO_THROW(map = MapFile::parse(badText, errorMessage));
+        EXPECT_FALSE(map.has_value());
+        EXPECT_FALSE(errorMessage.empty());
+    }
+}
+
+/**
+ * Loading a tag map learned at an event must not undo a mount or a wheel scale calibrated later: only what the map estimated is applied.
+ */
+TEST(MapFileTest, applyMapReplacesOnlyWhatTheMapEstimated) {
+    LocalizerConfig config;
+    config.tags[3].fieldToTag = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(1, 1, 1));
+    config.tags[8].fieldToTag = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 2, 2));
+    const gtsam::Pose3 calibratedMount(gtsam::Rot3(), gtsam::Point3(0.1, 0.2, 0.3));
+    config.cameras[0].robotToCamera = calibratedMount;
+    config.cameras[0].intrinsics << 900, 900, 640, 400, 0, 0, 0, 0, 0, 0, 0, 0;
+    const MapState map = createMap();
+
+    const LocalizerConfig mappedConfig = applyMap(config, map);
+
+    EXPECT_TRUE(gtsam::assert_equal(map.tags.at(3).fieldToTag, mappedConfig.tags.at(3).fieldToTag));
+    EXPECT_TRUE(gtsam::assert_equal(config.tags.at(8).fieldToTag, mappedConfig.tags.at(8).fieldToTag));
+    EXPECT_TRUE(gtsam::assert_equal(calibratedMount, mappedConfig.cameras.at(0).robotToCamera));
+    EXPECT_EQ(config.cameras.at(0).intrinsics, mappedConfig.cameras.at(0).intrinsics);
+    EXPECT_EQ(map.cameras.at(0).timeOffsetSeconds, mappedConfig.cameras.at(0).timeOffsetSeconds);
+    EXPECT_EQ(1.0, mappedConfig.odometryScale);
+}
+
 TEST(MapFileTest, layoutExportIsWpilibFieldLayoutJson) {
     const std::string json = MapFile::exportLayoutJson(createMap(), 16.541, 8.069);
 

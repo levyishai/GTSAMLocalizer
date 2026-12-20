@@ -651,6 +651,86 @@ TEST(LocalizerCoreTest, frameReprojectsOnlyFromItsOwnPose) {
     EXPECT_NEAR(std::hypot(3.0, 1.12), core.calculateMeanTagDistanceMeters(frame, truePose).value(), 1e-6);
 }
 
+/**
+ * A known odometry scale (set by hand, frozen after learning, or loaded from a map) must scale the motion in the graph, not only in the
+ * pose output.
+ */
+TEST(LocalizerTest, fixedOdometryScaleIsApplied) {
+    LocalizerConfig config = createConfig();
+    config.odometryScale = 2.0;
+    Localizer localizer(config);
+    CycleBatch firstBatch = createDrivingBatch(1, 1);
+    firstBatch.resets.push_back(createReset(0, gtsam::Pose3()));
+    localizer.process(firstBatch);
+
+    CycleResult result;
+    for (int64_t cycle = 2; cycle <= 50; cycle++)
+        result = localizer.process(createDrivingBatch(cycle, 1));
+
+    EXPECT_NEAR(2.0, result.fieldToRobot.x(), 1e-3);
+    ASSERT_TRUE(localizer.getPoseAt(0.5).has_value());
+    EXPECT_NEAR(1.0, localizer.getPoseAt(0.5)->x(), 1e-3);
+}
+
+namespace {
+    LocalizerConfig createLearningConfig() {
+        LocalizerConfig config = createConfig();
+        config.tagEstimation = TagEstimationConfig::createLearn();
+        return config;
+    }
+
+    void driveLocalizer(Localizer &localizer, const gtsam::Pose3 &startPose, double metersPerSecond, int64_t cycleCount) {
+        CycleBatch firstBatch = createDrivingBatch(1, metersPerSecond);
+        firstBatch.resets.push_back(createReset(0, startPose));
+        localizer.process(firstBatch);
+        for (int64_t cycle = 2; cycle <= cycleCount; cycle++)
+            localizer.process(createDrivingBatch(cycle, metersPerSecond));
+    }
+}
+
+/**
+ * Robot code may hold the freeze flag for several cycles, and a freeze can come in a cycle without odometry. The pose must stay, every cycle,
+ * and the frozen map must still be there to save.
+ */
+TEST(LocalizerTest, freezeKeepsThePoseWhenHeldOrWithoutOdometry) {
+    Localizer localizer(createLearningConfig());
+    driveLocalizer(localizer, gtsam::Pose3(), 1, 50);
+
+    std::vector<CycleResult> results;
+    for (int64_t cycle = 51; cycle <= 60; cycle++) {
+        CycleBatch batch = createDrivingBatch(cycle, 1);
+        if (cycle == 52)
+            batch.odometry.clear();
+        batch.shouldFreezeMap = cycle <= 53;
+        results.push_back(localizer.process(batch));
+    }
+
+    for (const CycleResult &result : results)
+        EXPECT_TRUE(result.hasPose) << result.cycleID;
+    // One loop of odometry was missing, and the gap it left is bridged without motion.
+    EXPECT_NEAR(1.18, results.back().fieldToRobot.x(), 0.01);
+    EXPECT_FALSE(localizer.exportMap().estimatedQuantities.empty());
+}
+
+/**
+ * A reinit requested in the same cycle as a freeze must still happen: the frozen graph keeps the odometry history the candidates need.
+ */
+TEST(LocalizerTest, reinitRequestedWithAFreezeIsNotLost) {
+    Localizer localizer(createLearningConfig());
+    driveLocalizer(localizer, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+
+    CycleBatch batch = createDrivingBatch(326, 0);
+    const gtsam::Pose3 candidatePose(gtsam::Rot3(), gtsam::Point3(4, 2, 0));
+    batch.poseCandidates = {createCandidate(0, 6.495, candidatePose), createCandidate(1, 6.500, candidatePose),
+                            createCandidate(0, 6.505, candidatePose)};
+    batch.shouldReinit = true;
+    batch.shouldFreezeMap = true;
+    const CycleResult result = localizer.process(batch);
+
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    EXPECT_NEAR(4, result.fieldToRobot.x(), 0.01);
+}
+
 TEST(LocalizerTest, newestResetWinsBeforeAnyOdometry) {
     Localizer localizer(createConfig());
     CycleBatch resetBatch;
