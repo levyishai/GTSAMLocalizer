@@ -10,7 +10,9 @@ group = 'com.levyishai'
 version = file('../version.txt').text.trim()
 
 def wpilibVersion = '2026.2.1'
-def wpilibLocalMaven = file('C:/Users/Public/wpilib/2026/maven')
+// WPILib installs to C:\Users\Public\wpilib on Windows and to ~/wpilib elsewhere.
+def wpilibHome = System.getProperty('os.name').startsWith('Windows') ? 'C:/Users/Public/wpilib' : "${System.getProperty('user.home')}/wpilib"
+def wpilibLocalMaven = file("$wpilibHome/2026/maven")
 // The folder with the JNI library the tests load: the Windows build's by default.
 def nativeDirectory = file(project.findProperty('nativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')
 // The folder where the native simulator tests write a run as a batch file, which the Java tests replay through JNI.
