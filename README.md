@@ -104,15 +104,17 @@ to its prior's, and whether the data tightened it, plus how each tag was seen (f
 
 ## Performance
 
-Measured on a laptop core (Windows, MSVC, the simulator's 4-camera rig, about 50 to 175 frames a second):
+Measured on a laptop core (Windows, MSVC, simulated 4-camera rigs at 75 and 175 frames a second), per robot loop:
 
-| Mode | Time per robot loop |
-| --- | --- |
-| Tags fixed (MATCH) | 0.2 to 0.35 ms on average, under 1 ms at the 99th percentile |
-| One camera mount estimated | about 0.35 ms |
-| LEARN-FULL, all 32 tags | about 3.5 ms on average. The smoother is updated every 0.1 s (`estimationUpdateIntervalSeconds`), and each update takes 11 to 18 ms, because estimated tags tie the whole graph together. |
+| Mode | Mean | 99th percentile | Worst |
+| --- | --- | --- | --- |
+| Tags fixed (MATCH) | 0.18 to 0.24 ms | under 0.5 ms | 4.4 ms |
+| One camera's mount and time offset estimated | 0.46 ms | 4.3 ms | 6.5 ms |
+| LEARN-FULL, all 32 tags | 4.6 to 7.1 ms | 50 to 66 ms | about 150 ms |
 
-SystemCore will be slower than a laptop. Live learning is meant for practice, and the Java wrapper will run the solver on its own thread.
+Live learning is expensive: estimated tags tie the whole graph together, so the smoother updates only every 0.1 s
+(`estimationUpdateIntervalSeconds`), and each update takes about 20 ms on average and up to about 150 ms. SystemCore will be slower than a
+laptop. Live learning is meant for practice, the Java wrapper will run the solver on its own thread, and making it faster is planned work.
 
 ## Repository layout
 

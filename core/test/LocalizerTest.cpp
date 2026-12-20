@@ -622,6 +622,52 @@ TEST(ReinitManagerTest, candidateMustMovePlausiblyFromItsCamerasPreviousOne) {
 }
 
 /**
+ * A candidate that jumped further from its camera's previous one than the robot can move (here 3 m in 20 ms, as from a misread tag ID) is
+ * not trusted, even when another camera agrees with it. Without the jump, the same three candidates reinit the pose.
+ */
+TEST(ReinitManagerTest, candidateThatJumpedFromItsCamerasPreviousOneIsNotTrusted) {
+    const auto runRequestedReinit = [](double jumpMeters) {
+        Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+        CycleBatch batch = createDrivingBatch(326, 0);
+        const gtsam::Pose3 previousPose(gtsam::Rot3(), gtsam::Point3(4, 2, 0));
+        const gtsam::Pose3 jumpedPose(gtsam::Rot3(), gtsam::Point3(4 + jumpMeters, 2, 0));
+        batch.poseCandidates = {createCandidate(0, 6.46, previousPose), createCandidate(0, 6.48, jumpedPose), createCandidate(1, 6.48, jumpedPose)};
+        batch.shouldReinit = true;
+        return localizer.process(batch);
+    };
+
+    const CycleResult withoutJump = runRequestedReinit(0);
+    ASSERT_EQ(1u, withoutJump.reinitEvents.size());
+    EXPECT_NEAR(4, withoutJump.fieldToRobot.x(), 0.01);
+    EXPECT_TRUE(runRequestedReinit(3).reinitEvents.empty());
+}
+
+/**
+ * A camera that sends candidates without its corners skips the corner checks, so a single tag's flipped solution, which repeats frame after
+ * frame and agrees with itself, is told apart only by its heading: it must not reinit the pose when its heading is far from the gyro's.
+ */
+TEST(ReinitManagerTest, singleTagCandidateWithoutCornersMustFitTheGyroHeading) {
+    const auto runRequestedReinit = [](double candidateYawRadians) {
+        Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 325);
+        CycleBatch batch = createDrivingBatch(326, 0);
+        const gtsam::Pose3 candidatePose(gtsam::Rot3::Yaw(candidateYawRadians), gtsam::Point3(4, 2, 0));
+        for (const double timeSeconds : {6.46, 6.47, 6.48}) {
+            PoseCandidate candidate = createCandidate(0, timeSeconds, candidatePose);
+            candidate.tagCount = 1;
+            candidate.ambiguity = 0.05;
+            batch.poseCandidates.push_back(candidate);
+        }
+        batch.shouldReinit = true;
+        return localizer.process(batch);
+    };
+
+    const CycleResult fittingHeading = runRequestedReinit(0.02);
+    ASSERT_EQ(1u, fittingHeading.reinitEvents.size());
+    EXPECT_NEAR(4, fittingHeading.fieldToRobot.x(), 0.01);
+    EXPECT_TRUE(runRequestedReinit(1.0).reinitEvents.empty());
+}
+
+/**
  * A frame's corners reproject exactly from the pose they were taken at, and far off from a pose turned by 3 degrees.
  */
 TEST(LocalizerCoreTest, frameReprojectsOnlyFromItsOwnPose) {
