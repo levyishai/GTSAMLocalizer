@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -141,6 +142,58 @@ namespace frcgtsamlocalizer {
         int rejectedFramesSincePreviousReinit = 0;
     };
 
+    /** A quantity the localizer can estimate. */
+    enum class QuantityKind {
+        TAG_POSE,
+        CAMERA_MOUNT,
+        CAMERA_INTRINSICS,
+        CAMERA_TIME_OFFSET,
+        ODOMETRY_SCALE
+    };
+
+    /**
+     * One estimated quantity's current estimate, and how much the data has told about it.
+     */
+    struct QuantityEstimate {
+        QuantityKind kind = QuantityKind::TAG_POSE;
+        /** The tag ID or camera ID, or 0 for the odometry scale. */
+        int id = 0;
+        /**
+         * The value: a pose as {x, y, z, roll, pitch, yaw} (meters and radians), the 12 intrinsics, a time offset in seconds, or the scale.
+         */
+        std::vector<double> value;
+        /** The value it started from: the layout or the config, or a loaded map. */
+        std::vector<double> startValue;
+        /**
+         * The standard deviations now, and in the configured prior, in the quantity's own tangent space: for a pose, {roll, pitch, yaw, x, y, z}
+         * in its own frame.
+         */
+        std::vector<double> standardDeviations;
+        std::vector<double> priorStandardDeviations;
+        /**
+         * Whether the data tightened it: some standard deviation is below half its prior's. If not, the data has not helped so far, and the
+         * quantity is unobservable with this data.
+         */
+        bool isTightened = false;
+    };
+
+    /** How a tag was seen in the accepted frames. View angles are between the tag's face normal and the direction to the camera. */
+    struct TagObservationStatistics {
+        int frameCount = 0;
+        double minimumDistanceMeters = 0;
+        double maximumDistanceMeters = 0;
+        double minimumViewAngleRadians = 0;
+        double maximumViewAngleRadians = 0;
+        /** The RMS pixel error of the tag's corners in accepted frames, before the frame was added. */
+        double rmsPixelError = 0;
+    };
+
+    struct EstimationReport {
+        double timeSeconds = 0;
+        std::vector<QuantityEstimate> quantities;
+        std::map<int, TagObservationStatistics> tagStatistics;
+    };
+
     /**
      * Counts of input problems since the localizer was created.
      */
@@ -188,6 +241,8 @@ namespace frcgtsamlocalizer {
         std::vector<ReinitEvent> reinitEvents;
         /** The reinitializations since the localizer was created. */
         int reinitCount = 0;
+        /** When any quantity is estimated: the estimates, at most once per report interval. */
+        std::optional<EstimationReport> estimationReport;
         InputProblemCounts inputProblemCounts;
         size_t variableCount = 0;
         size_t factorCount = 0;

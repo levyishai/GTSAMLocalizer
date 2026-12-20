@@ -1,6 +1,7 @@
 #pragma once
 
 #include "frcgtsamlocalizer/CameraModel.h"
+#include "frcgtsamlocalizer/LocalizerTypes.h"
 
 #include <gtsam/geometry/Pose3.h>
 
@@ -21,6 +22,77 @@ namespace frcgtsamlocalizer {
         double sizeMeters = 6.5 * 0.0254;
     };
 
+    /**
+     * What pins the whole tag map when tags are estimated. The data only measures tags relative to each other and to the robot, so the map's
+     * overall x, y and heading need something else.
+     */
+    enum class TagGauge {
+        /**
+         * Every tag has a prior at its layout pose, so the map is pinned by the average of all tags, and one badly placed tag barely moves it.
+         */
+        AVERAGE,
+        /**
+         * One tag, the reference, is held at its layout pose. A small heading error in that one tag turns the whole map (0.5 degrees is
+         * about 7 cm at 8 m), so this is for a reference tag whose pose was measured.
+         */
+        REFERENCE_TAG
+    };
+
+    /** Which parts of the reference tag are held. */
+    enum class ReferenceTagHold {
+        /** Its whole pose: it is a constant (LEARN). */
+        FULL_POSE,
+        /** Only its x, y and yaw. Its height, roll and pitch are learned like every other tag's (LEARN-FULL). */
+        PLANAR_POSE
+    };
+
+    /**
+     * Tag estimation. The spec's modes are presets of it: LEARN and LEARN-FULL estimate tags, with narrow and wide priors. MATCH is FIXED with
+     * a learned map loaded into the layout.
+     */
+    struct TagEstimationConfig {
+        EstimationMode mode = EstimationMode::FIXED;
+        TagGauge gauge = TagGauge::AVERAGE;
+        int referenceTagID = 8;
+        ReferenceTagHold referenceTagHold = ReferenceTagHold::FULL_POSE;
+        /** The prior every estimated tag gets at its layout pose, on each translation and each rotation axis. */
+        double priorPositionStandardDeviationMeters = 0.02;
+        double priorAngleStandardDeviationRadians = 1.5 * 3.14159265358979323846 / 180;
+        /** How tightly the reference tag's held parts are held, in meters and radians. */
+        double referenceTagHoldStandardDeviation = 1e-4;
+
+        /**
+         * @return LEARN, for a field whose layout is close to right: priors of 2 cm and 1.5 degrees
+         */
+        static TagEstimationConfig createLearn() {
+            TagEstimationConfig config;
+            config.mode = EstimationMode::ESTIMATE;
+            return config;
+        }
+
+        /**
+         * @return LEARN-FULL, for a new field: priors of 10 cm and 5 degrees, so a badly placed tag can move, and a reference tag (if used)
+         * that holds only its x, y and yaw. It needs calibrated, FIXED camera mounts and intrinsics.
+         */
+        static TagEstimationConfig createLearnFull() {
+            TagEstimationConfig config = createLearn();
+            config.referenceTagHold = ReferenceTagHold::PLANAR_POSE;
+            config.priorPositionStandardDeviationMeters = 0.10;
+            config.priorAngleStandardDeviationRadians = 5 * 3.14159265358979323846 / 180;
+            return config;
+        }
+    };
+
+    /**
+     * @return the default prior standard deviations of estimated intrinsics: 5 pixels on the focal lengths and principal point, 0.01 on the
+     * radial coefficients and 0.001 on the tangential ones. Set them from how good the camera's calibration is.
+     */
+    inline CameraModel::Intrinsics createDefaultIntrinsicsPriorStandardDeviations() {
+        CameraModel::Intrinsics standardDeviations;
+        standardDeviations << 5, 5, 5, 5, 0.01, 0.01, 0.001, 0.001, 0.01, 0.01, 0.01, 0.01;
+        return standardDeviations;
+    }
+
     struct CameraConfig {
         /**
          * The camera's pose relative to the robot, in WPILib's camera frame (x forward, y left, z up), like the transforms in robot code.
@@ -28,10 +100,17 @@ namespace frcgtsamlocalizer {
         gtsam::Pose3 robotToCamera;
         CameraModel::Intrinsics intrinsics = CameraModel::Intrinsics::Zero();
         double pixelStandardDeviation = 1.0;
+        /** How much later than its reported capture time the camera really captures a frame. */
+        double timeOffsetSeconds = 0;
+
         EstimationMode mountMode = EstimationMode::FIXED;
         EstimationMode intrinsicsMode = EstimationMode::FIXED;
         EstimationMode timeOffsetMode = EstimationMode::FIXED;
-        double timeOffsetSeconds = 0;
+        /** The priors of the estimated quantities, around the values above. The mount's are in its own frame. */
+        PoseStandardDeviations mountPriorStandardDeviations{0.01, 0.01, 0.01, 3.14159265358979323846 / 180, 3.14159265358979323846 / 180,
+                                                            3.14159265358979323846 / 180};
+        CameraModel::Intrinsics intrinsicsPriorStandardDeviations = createDefaultIntrinsicsPriorStandardDeviations();
+        double timeOffsetPriorStandardDeviationSeconds = 0.005;
     };
 
     /**
@@ -39,9 +118,13 @@ namespace frcgtsamlocalizer {
      */
     struct LocalizerConfig {
         std::map<int, TagConfig> tags;
-        int anchorTagID = 8;
-        EstimationMode tagMode = EstimationMode::FIXED;
+        TagEstimationConfig tagEstimation;
+        /**
+         * The odometry scale corrects a wheel radius error: the robot really moved this many times the distance odometry reports.
+         * Estimated, it starts at 1 with this standard deviation.
+         */
         EstimationMode odometryScaleMode = EstimationMode::FIXED;
+        double odometryScalePriorStandardDeviation = 0.01;
 
         std::map<int, CameraConfig> cameras;
 
@@ -57,6 +140,17 @@ namespace frcgtsamlocalizer {
         int relinearizeSkip = 10;
         /** The pose covariance is recalculated at most this often, in robot time, because it costs solver time. */
         double covarianceIntervalSeconds = 0.1;
+        /**
+         * When any quantity is estimated, the results carry an estimation report at most this often, in robot time. The frame gate's
+         * covariances of the estimated quantities, which change slowly, are recalculated at the same rate.
+         */
+        double estimationReportIntervalSeconds = 1.0;
+        /**
+         * When any quantity is estimated, the smoother is updated at most this often, in robot time. Estimated tags tie the whole graph
+         * together, so an update costs many times more than with fixed tags. Between updates the pose follows odometry, and new frames
+         * wait for the next update.
+         */
+        double estimationUpdateIntervalSeconds = 0.1;
 
         /** Pixel error, in standard deviations, after which the robust loss stops growing quadratically. */
         double huberThreshold = 1.345;

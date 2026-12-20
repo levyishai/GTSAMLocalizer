@@ -73,7 +73,7 @@ namespace frcgtsamlocalizer::simulator {
                                                     double captureTimeSeconds, Random &random, SimulationResult &result) {
             TagFrame frame;
             frame.cameraID = camera.cameraID;
-            frame.captureTimeSeconds = captureTimeSeconds;
+            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds;
 
             for (const auto &[tagID, tag] : scenario.trueLayout.tags) {
                 const std::optional<std::array<Eigen::Vector2d, 4>> corners = SimulatedCamera::detectTag(camera, truePose, tag);
@@ -116,7 +116,7 @@ namespace frcgtsamlocalizer::simulator {
             if (scenario.shouldGenerateCandidates) {
                 PoseCandidate candidate;
                 candidate.cameraID = camera.cameraID;
-                candidate.timeSeconds = captureTimeSeconds;
+                candidate.timeSeconds = frame.captureTimeSeconds;
                 candidate.tagCount = scenario.areCandidatesSingleTag ? 1 : static_cast<int>(frame.tags.size());
                 candidate.ambiguity = candidate.tagCount >= 2 ? 0 : random.uniform(0, 0.3);
                 candidate.fieldToRobot = addPlanarNoise(truePose, scenario.candidatePositionNoiseMeters, scenario.candidateHeadingNoiseRadians, random) *
@@ -297,6 +297,7 @@ namespace frcgtsamlocalizer::simulator {
             result.cycleResults.push_back(cycleResult);
         }
 
+        result.finalEstimationReport = localizer.createEstimationReport();
         return result;
     }
 }

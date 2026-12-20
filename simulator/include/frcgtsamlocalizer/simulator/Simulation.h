@@ -95,6 +95,8 @@ namespace frcgtsamlocalizer::simulator {
         std::vector<ReinitEvent> reinitEvents;
         int framesWithFlippedCorners = 0;
         int framesWithOutlierCorner = 0;
+        /** The localizer's estimates when the run ended. */
+        EstimationReport finalEstimationReport;
 
         /**
          * @return the root-mean-square position error, in meters, of the records with a pose from the given time on

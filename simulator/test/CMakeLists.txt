@@ -1,4 +1,5 @@
 add_executable(frcgtsamlocalizer_simulator_tests
+        EstimationScenarioTest.cpp
         ScenarioTest.cpp
         SimulatorTest.cpp
 )

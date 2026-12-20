@@ -67,11 +67,22 @@ TEST(LocalizerTest, invalidConfigFaultsInsteadOfThrowing) {
     EXPECT_NE(std::string::npos, result.faultMessage.find("camera 0"));
 }
 
-TEST(LocalizerTest, estimationSwitchesFaultUntilStageTwo) {
+TEST(LocalizerTest, estimationSwitchesAreValidatedAndTradeOffsAreWarnedAbout) {
     LocalizerConfig config = createConfig();
+    config.tagEstimation = TagEstimationConfig::createLearn();
     config.cameras[0].mountMode = EstimationMode::ESTIMATE;
+    config.cameras[0].intrinsicsMode = EstimationMode::ESTIMATE;
+    const Localizer localizer(config);
 
-    EXPECT_TRUE(Localizer(config).isFaulted());
+    EXPECT_FALSE(localizer.isFaulted()) << localizer.getFaultMessage();
+    EXPECT_EQ(3u, localizer.getConfigWarnings().size());
+
+    LocalizerConfig missingReferenceConfig = createConfig();
+    missingReferenceConfig.tagEstimation = TagEstimationConfig::createLearnFull();
+    missingReferenceConfig.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
+    missingReferenceConfig.tagEstimation.referenceTagID = 99;
+    EXPECT_TRUE(Localizer(missingReferenceConfig).isFaulted());
+    EXPECT_TRUE(Localizer(createConfig()).getConfigWarnings().empty());
 }
 
 TEST(LocalizerTest, poseFollowsOdometryAfterAReset) {

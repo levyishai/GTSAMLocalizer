@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace frcgtsamlocalizer {
     /**
@@ -35,11 +36,23 @@ namespace frcgtsamlocalizer {
 
         const std::string &getFaultMessage() const;
 
+        /**
+         * @return warnings about the config, such as estimated quantities that trade off against each other
+         */
+        std::vector<std::string> getConfigWarnings() const;
+
+        /**
+         * @return the estimation report now, whatever the report interval, or an empty report when faulted
+         */
+        EstimationReport createEstimationReport() const;
+
     private:
         /**
          * @return an empty string if the config is valid, or the reason it is not
          */
         static std::string findConfigError(const LocalizerConfig &config);
+
+        static std::vector<std::string> findConfigWarnings(const LocalizerConfig &config);
 
         /**
          * Drops invalid inputs and counts them, limits the standard deviations, bridges short odometry gaps, and drops resets older than the

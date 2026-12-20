@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frcgtsamlocalizer/EstimatedQuantities.h"
 #include "frcgtsamlocalizer/LocalizerConfig.h"
 #include "frcgtsamlocalizer/LocalizerTypes.h"
 #include "frcgtsamlocalizer/OdometryChain.h"
@@ -9,6 +10,7 @@
 #include <gtsam/nonlinear/Values.h>
 
 #include <array>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -26,7 +28,11 @@ namespace frcgtsamlocalizer {
      */
     class LocalizerCore {
     public:
-        explicit LocalizerCore(const LocalizerConfig &config);
+        /**
+         * @param config    the config
+         * @param carryOver what an earlier graph learned about the estimated quantities, or nothing to start from the config
+         */
+        explicit LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver = std::nullopt);
 
         /**
          * Adds a batch's odometry, resets and tag frames, and runs one smoother update.
@@ -82,6 +88,18 @@ namespace frcgtsamlocalizer {
          */
         std::optional<double> calculateMeanTagDistanceMeters(const TagFrame &frame, const gtsam::Pose3 &fieldToRobot) const;
 
+        /**
+         * Solves what is still pending, then returns what this graph learned, for a graph that replaces it.
+         */
+        EstimatedQuantities::CarryOver createCarryOver();
+
+        /**
+         * @return the estimation report now, whatever the report interval
+         */
+        EstimationReport createEstimationReport() const;
+
+        const EstimatedQuantities &getEstimatedQuantities() const;
+
     private:
         void tryInitializeFromPendingReset();
 
@@ -96,7 +114,26 @@ namespace frcgtsamlocalizer {
          */
         std::optional<FrameReport> handleFrame(const TagFrame &frame);
 
+        /**
+         * @return the covariance of a frame's predicted pixels, which the chi-square gate measures the residuals against
+         */
+        Eigen::MatrixXd calculateInnovationCovariance(int cameraID, const std::vector<const TagObservation *> &tags,
+                                                      const Eigen::MatrixXd &residualsByPose, const Eigen::MatrixXd &residualsByTag,
+                                                      const FactorSlot<gtsam::Pose3> &mountSlot, const Eigen::MatrixXd &residualsByMount,
+                                                      const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
+                                                      const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
+                                                      const Eigen::MatrixXd &residualsByTimeOffset);
+
+        void recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals, const gtsam::Pose3 &fieldToCamera);
+
         void updateSmoother();
+
+        bool isSmootherUpdateDue() const;
+
+        /**
+         * @return the odometry motion with its translation scaled by the current odometry scale
+         */
+        gtsam::Pose3 scaleMotion(const gtsam::Pose3 &motion) const;
 
         gtsam::Pose3 getPoseKeyEstimate(int64_t keyIndex) const;
 
@@ -112,6 +149,9 @@ namespace frcgtsamlocalizer {
 
         const LocalizerConfig config;
         const double keyPeriodSeconds;
+        EstimatedQuantities quantities;
+        std::optional<EstimationReport> estimationReport;
+        double lastEstimationReportTimeSeconds = -std::numeric_limits<double>::infinity();
         std::map<int, std::array<Eigen::Vector3d, 4>> tagCornersInTagFrame;
         std::map<int, double> cameraMaximumNormalizedRadii;
 
@@ -121,6 +161,8 @@ namespace frcgtsamlocalizer {
         gtsam::NonlinearFactorGraph newFactors;
         gtsam::Values newValues;
         gtsam::FixedLagSmoother::KeyTimestampMap newTimestamps;
+        bool hasUpdatedSmoother = false;
+        double lastSmootherUpdateKeyTimeSeconds = 0;
 
         std::optional<PoseReset> pendingReset;
         std::vector<TagFrame> framesWaitingForOdometry;

@@ -1,0 +1,162 @@
+#pragma once
+
+#include "frcgtsamlocalizer/LocalizerConfig.h"
+#include "frcgtsamlocalizer/LocalizerTypes.h"
+#include "frcgtsamlocalizer/ReprojectionFactor.h"
+
+#include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
+#include <gtsam/nonlinear/NonlinearFactorGraph.h>
+#include <gtsam/nonlinear/Values.h>
+
+#include <map>
+#include <optional>
+
+namespace frcgtsamlocalizer {
+    /**
+     * The quantities that live as long as the localizer, unlike robot poses: tag poses, camera mounts, intrinsics and time offsets, and the
+     * odometry scale. Each is a constant (FIXED) or a variable with a prior (ESTIMATE).
+     * <p>
+     * Variables stay in the smoother for good, because their timestamps are refreshed on every update, so the fixed-lag smoother never
+     * marginalizes them. When the graph is rebuilt (after a reset, a reinit or a clock change), what was learned carries over as one joint
+     * prior: the marginal of all the variables together. Separate priors per variable would lose what is known about the tags relative to
+     * each other, which is far more than what is known about each one alone.
+     */
+    class EstimatedQuantities {
+    public:
+        /** The prior the variables start from: their values, and factors on them alone. */
+        struct Prior {
+            gtsam::Values values;
+            gtsam::NonlinearFactorGraph factors;
+        };
+
+        struct TagStatisticsAccumulator {
+            TagObservationStatistics statistics;
+            double squaredPixelErrorSum = 0;
+            int pixelValueCount = 0;
+        };
+
+        /** Everything a rebuilt graph takes over. */
+        struct CarryOver {
+            Prior prior;
+            /** The values the quantities started from, for the report. */
+            gtsam::Values startValues;
+            std::map<int, TagStatisticsAccumulator> tagStatistics;
+        };
+
+        /**
+         * Starts from the config: each estimated quantity at its configured value, with its configured prior.
+         */
+        explicit EstimatedQuantities(const LocalizerConfig &config);
+
+        /**
+         * Starts from what an earlier graph learned.
+         */
+        EstimatedQuantities(const LocalizerConfig &config, CarryOver carryOver);
+
+        /**
+         * Starts again from what the graph learned, before a new smoother replaces the old one. The observation statistics and the start
+         * values stay.
+         */
+        void startFrom(CarryOver carryOver);
+
+        bool hasVariables() const;
+
+        /** @return the keys of every variable, in a fixed order: tags by ID, then each camera's mount, intrinsics and time offset, then the scale */
+        const gtsam::KeyVector &getKeys() const;
+
+        /**
+         * Adds every variable, with its prior, to a new smoother's first update.
+         */
+        void addTo(gtsam::NonlinearFactorGraph &factors, gtsam::Values &values, gtsam::FixedLagSmoother::KeyTimestampMap &timestamps,
+                   double timeSeconds) const;
+
+        /**
+         * Keeps every variable inside the smoother's window.
+         */
+        void refreshTimestamps(gtsam::FixedLagSmoother::KeyTimestampMap &timestamps, double timeSeconds) const;
+
+        /**
+         * Reads the variables' estimates after a smoother update.
+         */
+        void readEstimates(const gtsam::IncrementalFixedLagSmoother &smoother);
+
+        gtsam::Pose3 getTagPose(int tagID) const;
+
+        gtsam::Pose3 getMount(int cameraID) const;
+
+        CameraModel::Intrinsics getIntrinsics(int cameraID) const;
+
+        double getTimeOffsetSeconds(int cameraID) const;
+
+        double getOdometryScale() const;
+
+        FactorSlot<gtsam::Pose3> getTagSlot(int tagID) const;
+
+        FactorSlot<gtsam::Pose3> getMountSlot(int cameraID) const;
+
+        FactorSlot<CameraModel::Intrinsics> getIntrinsicsSlot(int cameraID) const;
+
+        FactorSlot<double> getTimeOffsetSlot(int cameraID) const;
+
+        std::optional<gtsam::Key> getOdometryScaleKey() const;
+
+        /**
+         * @return a variable's covariance, for the frame gate and the report: its marginal from the last {@link updateCovariances}, or its
+         * prior's before that
+         */
+        const gtsam::Matrix &getCovariance(gtsam::Key key) const;
+
+        /**
+         * Recalculates every variable's covariance from the smoother, all at once from their joint marginal, which costs far less than
+         * one marginal per variable. The caller does it once per report interval, since the estimated quantities change slowly.
+         */
+        void updateCovariances(const gtsam::IncrementalFixedLagSmoother &smoother);
+
+        void recordTagObservation(int tagID, double distanceMeters, double viewAngleRadians, double squaredPixelErrorSum, int pixelValueCount);
+
+        /**
+         * @param smoother the smoother, or null before there is one
+         * @return what a rebuilt graph starts from: the joint marginal of all the variables in the smoother at their current estimates
+         */
+        CarryOver createCarryOver(const gtsam::IncrementalFixedLagSmoother *smoother) const;
+
+        /**
+         * @return the current estimates, with the covariances from the last {@link updateCovariances}
+         */
+        EstimationReport createReport(double timeSeconds) const;
+
+    private:
+        void addVariableKeys();
+
+        /**
+         * @return each estimated quantity at its configured value with its configured prior. Also records the prior standard deviations.
+         */
+        Prior createConfigPrior();
+
+        /**
+         * @return the joint covariance of all the variables, in the order of their keys, each in its own tangent space
+         */
+        gtsam::Matrix calculateJointCovariance(const gtsam::IncrementalFixedLagSmoother &smoother) const;
+
+        gtsam::NonlinearFactor::shared_ptr createJointPrior(const gtsam::Values &values, const gtsam::Matrix &covariance) const;
+
+        /**
+         * Calculates each variable's covariance under the current prior alone, for the gate before the smoother has the variable.
+         */
+        void calculatePriorCovariances();
+
+        bool isTagVariable(int tagID) const;
+
+        QuantityEstimate createQuantityEstimate(gtsam::Key key, const gtsam::Matrix &covariance) const;
+
+        const LocalizerConfig config;
+        gtsam::KeyVector keys;
+        Prior prior;
+        gtsam::Values startValues;
+        gtsam::Values estimates;
+        std::map<gtsam::Key, gtsam::Matrix> priorCovariances;
+        std::map<gtsam::Key, gtsam::Vector> configPriorStandardDeviations;
+        std::map<gtsam::Key, gtsam::Matrix> smootherCovariances;
+        std::map<int, TagStatisticsAccumulator> tagStatistics;
+    };
+}
