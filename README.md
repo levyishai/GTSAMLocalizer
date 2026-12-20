@@ -120,7 +120,7 @@ laptop. Live learning is meant for practice, the Java wrapper will run the solve
 
 | Folder | Contents |
 | --- | --- |
-| `core/` | The C++17 solver. Depends on GTSAM and Eigen only, with no WPILib, so it can also run on a coprocessor. |
+| `core/` | The C++17 solver. Depends on GTSAM and Eigen only, with no WPILib, so the tests and offline tools run it without robot code. |
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
 | `jni/`, `java/`, `tools/` | Arrive in later stages: the Java API and vendordep, and offline calibration tools that run as standalone programs. |
 
