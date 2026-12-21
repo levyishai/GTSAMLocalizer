@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/Localizer.h"
+#include "gtsamlocalizer/Localizer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 #include <limits>
 #include <set>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         /** A cap on the rewind buffer, so it stays bounded even if neither the odometry time nor the cycle time advances. */
         constexpr size_t MAXIMUM_REWIND_BUFFER_BATCHES = 1000;
@@ -363,6 +363,8 @@ namespace frcgtsamlocalizer {
         }
 
         for (const TagFrame &frame : batch.tagFrames) {
+            if (frame.tags.empty())
+                continue;
             if (!isValid(frame)) {
                 inputProblemCounts.tagFrames++;
                 continue;
@@ -424,7 +426,7 @@ namespace frcgtsamlocalizer {
     }
 
     bool Localizer::isValid(const TagFrame &frame) const {
-        if (!isValidTime(frame.captureTimeSeconds) || frame.tags.empty())
+        if (!isValidTime(frame.captureTimeSeconds))
             return false;
         if (frame.robotToCamera.has_value() && !isValid(frame.robotToCamera.value()))
             return false;

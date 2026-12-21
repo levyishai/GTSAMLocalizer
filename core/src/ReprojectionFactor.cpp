@@ -1,8 +1,8 @@
-#include "frcgtsamlocalizer/ReprojectionFactor.h"
+#include "gtsamlocalizer/ReprojectionFactor.h"
 
 #include <gtsam/nonlinear/Values.h>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     std::optional<Eigen::Vector2d> ReprojectionFactor::predictPixel(const gtsam::Pose3 &fieldToKeyRobot, const Measurement &measurement,
                                                                     const gtsam::Pose3 &fieldToTag, const gtsam::Pose3 &robotToCamera,
                                                                     const CameraModel::Intrinsics &intrinsics, double timeOffsetSeconds,

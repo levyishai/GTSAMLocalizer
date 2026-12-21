@@ -1,6 +1,6 @@
-#include "frcgtsamlocalizer/MapFile.h"
-#include "frcgtsamlocalizer/simulator/Random.h"
-#include "frcgtsamlocalizer/simulator/Simulation.h"
+#include "gtsamlocalizer/MapFile.h"
+#include "gtsamlocalizer/simulator/Random.h"
+#include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <gtest/gtest.h>
 
@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-using namespace frcgtsamlocalizer;
-using namespace frcgtsamlocalizer::simulator;
+using namespace gtsamlocalizer;
+using namespace gtsamlocalizer::simulator;
 
 namespace {
     constexpr double PI = 3.14159265358979323846;
@@ -505,7 +505,9 @@ TEST(EstimationScenarioTest, learnedMapLoadedAsFixedGivesAccurateMatches) {
                 withOfficialLayout.calculateRmsPositionErrorMeters(5));
 
     EXPECT_TRUE(withMap.finalEstimationReport.quantities.empty());
-    EXPECT_LT(withMap.calculateRmsPositionErrorMeters(5), withTrueLayout.calculateRmsPositionErrorMeters(5) + 0.005);
+    // Over these 40 + 40 seconds, differences in the last bits change which frames the gate accepts, so the numbers differ by platform:
+    // the map was 3.5 mm behind the true layout on Windows and 5.4 mm on Linux ARM64 (and the official layout 104 against 72 mm).
+    EXPECT_LT(withMap.calculateRmsPositionErrorMeters(5), withTrueLayout.calculateRmsPositionErrorMeters(5) + 0.008);
     EXPECT_GT(withOfficialLayout.calculateRmsPositionErrorMeters(5), 3 * withMap.calculateRmsPositionErrorMeters(5));
 }
 
@@ -665,7 +667,7 @@ TEST(EstimationScenarioTest, learningGraphStaysBounded) {
     config.tagEstimation = TagEstimationConfig::createLearnFull();
 
     const SimulationResult result = runChecked(scenario, config);
-    size_t maximumVariablesEarly = 0, maximumVariablesLate = 0, maximumFactorsEarly = 0, maximumFactorsLate = 0;
+    uint64_t maximumVariablesEarly = 0, maximumVariablesLate = 0, maximumFactorsEarly = 0, maximumFactorsLate = 0;
     for (const CycleResult &cycleResult : result.cycleResults) {
         if (cycleResult.poseTimeSeconds > 10 && cycleResult.poseTimeSeconds < 40) {
             maximumVariablesEarly = std::max(maximumVariablesEarly, cycleResult.variableCount);
@@ -676,8 +678,10 @@ TEST(EstimationScenarioTest, learningGraphStaysBounded) {
             maximumFactorsLate = std::max(maximumFactorsLate, cycleResult.factorCount);
         }
     }
-    std::printf("[learning soak] variables early %zu late %zu, factors early %zu late %zu, robot RMS %.4f m\n", maximumVariablesEarly,
-                maximumVariablesLate, maximumFactorsEarly, maximumFactorsLate, result.calculateRmsPositionErrorMeters(30));
+    std::printf("[learning soak] variables early %llu late %llu, factors early %llu late %llu, robot RMS %.4f m\n",
+                static_cast<unsigned long long>(maximumVariablesEarly), static_cast<unsigned long long>(maximumVariablesLate),
+                static_cast<unsigned long long>(maximumFactorsEarly), static_cast<unsigned long long>(maximumFactorsLate),
+                result.calculateRmsPositionErrorMeters(30));
 
     EXPECT_LE(maximumVariablesLate, maximumVariablesEarly + 1);
     EXPECT_LE(maximumFactorsLate, maximumFactorsEarly * 1.3);

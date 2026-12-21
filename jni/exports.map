@@ -1,0 +1,7 @@
+/* The JNI library exports only its JNI functions, so its copies of GTSAM and Eigen never clash with WPILib's own. */
+{
+    global:
+        Java_*;
+    local:
+        *;
+};

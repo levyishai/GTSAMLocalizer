@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/CameraModel.h"
+#include "gtsamlocalizer/CameraModel.h"
 
 #include <Eigen/Geometry>
 #include <gtest/gtest.h>
@@ -6,7 +6,7 @@
 #include <array>
 #include <cmath>
 
-using frcgtsamlocalizer::CameraModel;
+using gtsamlocalizer::CameraModel;
 
 namespace {
     constexpr double NUMERICAL_DERIVATIVE_STEP = 1e-6;
@@ -37,7 +37,7 @@ namespace {
 
 /**
  * The expected pixels are tag 8's corners as PhotonVision 2026.3.4's simulation (PhotonCameraSim, which projects with OpenCV) reported them,
- * averaged over 4443 frames from the Stage 0 simulation logs, so the simulated pixel noise (0.19 px per frame) averages out to about 0.003 px.
+ * averaged over 4443 frames of a simulation log, so the simulated pixel noise (0.19 px per frame) averages out to about 0.003 px.
  * The robot stood 2 meters in front of tag 8 in the 2026 Rebuilt welded field, facing it, with the camera at the robot's center
  * (an identity robot-to-camera transform), and the simulated camera had no distortion.
  */

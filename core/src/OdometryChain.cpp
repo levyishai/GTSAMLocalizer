@@ -1,9 +1,9 @@
-#include "frcgtsamlocalizer/OdometryChain.h"
+#include "gtsamlocalizer/OdometryChain.h"
 
 #include <algorithm>
 #include <stdexcept>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     gtsam::Matrix6 OdometryChain::toCovariance(const PoseStandardDeviations &standardDeviations) {
         const gtsam::Vector6 variances = gtsam::Vector6(
                 standardDeviations.roll, standardDeviations.pitch, standardDeviations.yaw,

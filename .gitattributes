@@ -1,0 +1,6 @@
+# The binary format's golden files are bytes, never text.
+*.bin binary
+*.jar binary
+# Scripts that run on Linux keep Unix line ends.
+*.sh text eol=lf
+gradlew text eol=lf

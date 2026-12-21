@@ -1,0 +1,126 @@
+package com.levyishai.gtsamlocalizer;
+
+import com.levyishai.gtsamlocalizer.result.Health;
+import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
+import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Rotation3d;
+import edu.wpi.first.math.geometry.Transform3d;
+import org.junit.jupiter.api.Test;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class GTSAMSmartPoseProviderTest {
+    private static final double STEP_SECONDS = 0.004;
+    private static final PoseStandardDeviations STANDARD_DEVIATIONS = new PoseStandardDeviations(0, 0, 0, 0, 0, 0);
+
+    private static GTSAMLocalizerResult createResult(boolean hasPose, double poseTimeSeconds, Pose3d fieldToRobot) {
+        return new GTSAMLocalizerResult(1, hasPose, poseTimeSeconds, fieldToRobot, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0,
+                false, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+    }
+
+    /**
+     * @return a pose provider with one second of steps of the given motion per second, from time 0
+     */
+    private static GTSAMSmartPoseProvider createPoseProvider(double metersPerSecond, double radiansPerSecond) {
+        final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(2);
+        for (int i = 0; i < 250; i++)
+            poseProvider.addOdometry(new OdometryStep(i * STEP_SECONDS, (i + 1) * STEP_SECONDS,
+                    new Transform3d(metersPerSecond * STEP_SECONDS, 0, 0, new Rotation3d(0, 0, radiansPerSecond * STEP_SECONDS)), STANDARD_DEVIATIONS));
+        return poseProvider;
+    }
+
+    @Test
+    void poseMovesForwardAndBackWithOdometry() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        final GTSAMLocalizerResult result = createResult(true, 0.5, new Pose3d(2, 3, 0, new Rotation3d()));
+
+        assertEquals(2.2, poseProvider.getPoseAt(result, 0.7).orElseThrow().getX(), 1e-9);
+        assertEquals(1.8, poseProvider.getPoseAt(result, 0.3).orElseThrow().getX(), 1e-9);
+        assertEquals(2.002, poseProvider.getPoseAt(result, 0.502).orElseThrow().getX(), 1e-9);
+        assertEquals(2.5, poseProvider.getNewestPose(result).orElseThrow().getX(), 1e-9);
+        assertEquals(3, poseProvider.getNewestPose(result).orElseThrow().getY(), 1e-9);
+    }
+
+    @Test
+    void poseTurnsWithOdometry() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(0, 1);
+        final GTSAMLocalizerResult result = createResult(true, 0.5, new Pose3d(2, 3, 0, new Rotation3d()));
+
+        assertEquals(0.1, poseProvider.getPoseAt(result, 0.6).orElseThrow().getRotation().getZ(), 1e-9);
+        assertEquals(0.001, poseProvider.getPoseAt(result, 0.501).orElseThrow().getRotation().getZ(), 1e-9);
+    }
+
+    @Test
+    void nothingOutsideTheOdometryOrWithoutAPose() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+
+        assertTrue(poseProvider.getPoseAt(createResult(true, 0.5, new Pose3d()), 1.1).isEmpty());
+        assertTrue(poseProvider.getPoseAt(createResult(true, 0.5, new Pose3d()), -0.1).isEmpty());
+        assertTrue(poseProvider.getPoseAt(createResult(false, 0.5, new Pose3d()), 0.6).isEmpty());
+        assertTrue(poseProvider.getPoseAt(null, 0.6).isEmpty());
+    }
+
+    /**
+     * A step that starts before the newest one ends means the clock changed, so the old history cannot move poses anymore.
+     */
+    @Test
+    void clockChangeStartsTheHistoryOver() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addOdometry(new OdometryStep(0.1, 0.104, new Transform3d(), STANDARD_DEVIATIONS));
+
+        assertTrue(poseProvider.getPoseAt(createResult(true, 0.5, new Pose3d()), 0.7).isEmpty());
+        assertEquals(0.104, poseProvider.getNewestOdometryTimeSeconds().orElseThrow(), 1e-12);
+    }
+
+    /**
+     * A step with a NaN time or motion, or one that does not end after it starts, is ignored, so it can neither stop old steps from being
+     * forgotten nor turn poses into NaN, and a zero-length step cannot move the pose.
+     */
+    @Test
+    void invalidStepsAreIgnored() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addOdometry(new OdometryStep(Double.NaN, 1.004, new Transform3d(), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(1.0, 0.99, new Transform3d(), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(1.0, 1.0, new Transform3d(0.3, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(1.0, 1.004, new Transform3d(Double.NaN, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        assertEquals(1.0, poseProvider.getNewestOdometryTimeSeconds().orElseThrow(), 1e-12);
+        assertEquals(2.5, poseProvider.getNewestPose(createResult(true, 0.5, new Pose3d(2, 3, 0, new Rotation3d()))).orElseThrow().getX(), 1e-9);
+    }
+
+    /**
+     * Until a result of the reset's cycle or later arrives, the newest result is from before the reset, so the pose starts from the reset.
+     */
+    @Test
+    void resetNewerThanTheResultIsUsed() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addReset(10, new PoseReset(0.8, new Pose3d(5, 1, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        final GTSAMLocalizerResult olderResult = new GTSAMLocalizerResult(9, true, 0.5, new Pose3d(2, 3, 0, new Rotation3d()), false,
+                Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0, false, "", List.of(), List.of(), 0, Optional.empty(),
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+        final GTSAMLocalizerResult newerResult = new GTSAMLocalizerResult(10, true, 0.9, new Pose3d(5.1, 1, 0, new Rotation3d()), false,
+                Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0, false, "", List.of(), List.of(), 0, Optional.empty(),
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+
+        assertEquals(5.2, poseProvider.getNewestPose(olderResult).orElseThrow().getX(), 1e-9);
+        assertEquals(5.2, poseProvider.getNewestPose(null).orElseThrow().getX(), 1e-9);
+        assertEquals(5.2, poseProvider.getNewestPose(newerResult).orElseThrow().getX(), 1e-9);
+        assertEquals(1, poseProvider.getNewestPose(newerResult).orElseThrow().getY(), 1e-9);
+    }
+
+    @Test
+    void oldStepsAreForgotten() {
+        final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(0.1);
+        for (int i = 0; i < 250; i++)
+            poseProvider.addOdometry(new OdometryStep(i * STEP_SECONDS, (i + 1) * STEP_SECONDS, new Transform3d(), STANDARD_DEVIATIONS));
+
+        assertTrue(poseProvider.getPoseAt(createResult(true, 0.95, new Pose3d()), 0.5).isEmpty());
+        assertTrue(poseProvider.getPoseAt(createResult(true, 0.95, new Pose3d()), 0.92).isPresent());
+    }
+}

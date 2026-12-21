@@ -1,6 +1,6 @@
-#include "frcgtsamlocalizer/EstimatedQuantities.h"
+#include "gtsamlocalizer/EstimatedQuantities.h"
 
-#include "frcgtsamlocalizer/FieldPlanarPriorFactor.h"
+#include "gtsamlocalizer/FieldPlanarPriorFactor.h"
 
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
@@ -14,7 +14,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         /** A quantity counts as tightened when some standard deviation fell below this fraction of its prior's. */
         constexpr double TIGHTENED_RATIO = 0.5;
@@ -429,7 +429,8 @@ namespace frcgtsamlocalizer {
                 sigmas = (gtsam::Vector6() << angle, angle, angle, position, position, position).finished();
                 configPrior.values.insert(key, fieldToTag);
                 configPrior.factors.addPrior(key, fieldToTag, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-                // A variable reference tag holds only its x, y and yaw (LEARN-FULL). Held fully, it is a constant and has no key.
+                // A variable reference tag holds only its x, y and yaw (ReferenceTagHold::PLANAR_POSE). Held fully, it is a constant and
+                // has no key.
                 if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && id == tagEstimation.referenceTagID)
                     configPrior.factors.emplace_shared<FieldPlanarPriorFactor>(key, fieldToTag, tagEstimation.referenceTagHoldStandardDeviation,
                                                                                 tagEstimation.referenceTagHoldStandardDeviation);

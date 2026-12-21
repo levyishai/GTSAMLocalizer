@@ -1,14 +1,18 @@
 cmake_minimum_required(VERSION 3.24)
-project(FRCGtsamLocalizer VERSION 0.1.0 LANGUAGES CXX)
+# The version lives in version.txt, which the Java side's build reads too.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" GTSAMLOCALIZER_VERSION LIMIT_COUNT 1)
+project(GTSAMLocalizer VERSION ${GTSAMLOCALIZER_VERSION} LANGUAGES CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(FRCGTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
-option(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
+option(GTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
+option(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
+option(GTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
 
-if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
+if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
     if(MSVC)
         add_compile_options(/fsanitize=address /Zi)
         add_link_options(/INCREMENTAL:NO)
@@ -16,6 +20,29 @@ if(FRCGTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
         add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
         add_link_options(-fsanitize=address)
     endif()
+endif()
+
+option(GTSAMLOCALIZER_BUILD_JNI "Build the JNI library, when a JDK's jni.h is found" ON)
+option(GTSAMLOCALIZER_REQUIRE_JNI "Fail the configure when the JNI library cannot be built, as CI does, so no stale library is tested" OFF)
+
+if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER OR GTSAMLOCALIZER_ENABLE_ASSERTIONS)
+    # In the checked builds, every Eigen matrix and vector that is not given a value starts as NaN, in GTSAM too, so code that reads one
+    # before setting it gets NaN, which the tests see, instead of whatever was in memory, which can look right on one platform and not on
+    # another. gtsam::Point3() is such a vector, not a zero.
+    add_compile_definitions(EIGEN_INITIALIZE_MATRICES_BY_NAN)
+endif()
+
+if(MSVC)
+    # RelWithDebInfo is the configuration that ships, with its PDB: it gets the full inlining of Release, which Eigen needs to be fast.
+    string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+    # The shipped DLL is linked once, not incrementally, without the code it never calls, and with identical functions folded.
+    string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO /OPT:REF /OPT:ICF" CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO "${CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO}")
+    # MSVC 14.40 and later made std::mutex's constructor constexpr, which crashes when the process has an older msvcp140.dll loaded, as a
+    # JVM that bundles one does. The old constructor works with every runtime. GTSAM uses std::mutex too, so this applies to everything.
+    add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+else()
+    # Every function in its own section, so the JNI library's link drops the parts of GTSAM it never calls.
+    add_compile_options(-ffunction-sections -fdata-sections)
 endif()
 
 include(FetchContent)
@@ -46,8 +73,11 @@ FetchContent_MakeAvailable(gtsam)
 
 add_subdirectory(core)
 add_subdirectory(simulator)
+if(GTSAMLOCALIZER_BUILD_JNI)
+    add_subdirectory(jni)
+endif()
 
-if(FRCGTSAMLOCALIZER_BUILD_TESTS)
+if(GTSAMLOCALIZER_BUILD_TESTS)
     enable_testing()
 
     # GTSAM turns shared libraries on, and a GoogleTest DLL would not be found next to the test programs, so GoogleTest is built static.

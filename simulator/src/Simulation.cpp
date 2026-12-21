@@ -1,13 +1,14 @@
-#include "frcgtsamlocalizer/simulator/Simulation.h"
+#include "gtsamlocalizer/simulator/Simulation.h"
 
-#include "frcgtsamlocalizer/Localizer.h"
-#include "frcgtsamlocalizer/simulator/Random.h"
+#include "gtsamlocalizer/Localizer.h"
+#include "gtsamlocalizer/simulator/Random.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <optional>
 
-namespace frcgtsamlocalizer::simulator {
+namespace gtsamlocalizer::simulator {
     namespace {
         constexpr double PI = 3.14159265358979323846;
         constexpr double TIME_TOLERANCE_SECONDS = 1e-9;
@@ -172,7 +173,10 @@ namespace frcgtsamlocalizer::simulator {
     }
 
     std::string Simulation::getDataPath(const std::string &fileName) {
-        return std::string(FRCGTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY) + "/" + fileName;
+        const char *overridingDirectory = std::getenv("GTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY");
+        const std::string directory = overridingDirectory != nullptr && *overridingDirectory != '\0' ? overridingDirectory
+                                                                                                      : GTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY;
+        return directory + "/" + fileName;
     }
 
     ScenarioConfig Simulation::createDefaultScenario() {
@@ -280,6 +284,8 @@ namespace frcgtsamlocalizer::simulator {
                 if (freezeTimeSeconds > previousSeconds && freezeTimeSeconds <= nowSeconds)
                     batch.shouldFreezeMap = true;
 
+            if (scenario.shouldRecordBatches)
+                result.batches.push_back(batch);
             const CycleResult cycleResult = localizer.process(batch);
 
             CycleRecord record;

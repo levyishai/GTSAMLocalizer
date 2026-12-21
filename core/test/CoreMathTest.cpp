@@ -1,9 +1,9 @@
-#include "frcgtsamlocalizer/ChiSquare.h"
-#include "frcgtsamlocalizer/EstimatedQuantities.h"
-#include "frcgtsamlocalizer/FieldPlanarPriorFactor.h"
-#include "frcgtsamlocalizer/OdometryChain.h"
-#include "frcgtsamlocalizer/PlanarFactor.h"
-#include "frcgtsamlocalizer/ScaledOdometryFactor.h"
+#include "gtsamlocalizer/ChiSquare.h"
+#include "gtsamlocalizer/EstimatedQuantities.h"
+#include "gtsamlocalizer/FieldPlanarPriorFactor.h"
+#include "gtsamlocalizer/OdometryChain.h"
+#include "gtsamlocalizer/PlanarFactor.h"
+#include "gtsamlocalizer/ScaledOdometryFactor.h"
 
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/inference/Symbol.h>
@@ -13,15 +13,15 @@
 
 #include <cmath>
 
-using frcgtsamlocalizer::ChiSquare;
-using frcgtsamlocalizer::EstimatedQuantities;
-using frcgtsamlocalizer::FieldPlanarPriorFactor;
-using frcgtsamlocalizer::LocalizerConfig;
-using frcgtsamlocalizer::OdometryChain;
-using frcgtsamlocalizer::OdometryStep;
-using frcgtsamlocalizer::PlanarFactor;
-using frcgtsamlocalizer::ScaledOdometryFactor;
-using frcgtsamlocalizer::TagEstimationConfig;
+using gtsamlocalizer::ChiSquare;
+using gtsamlocalizer::EstimatedQuantities;
+using gtsamlocalizer::FieldPlanarPriorFactor;
+using gtsamlocalizer::LocalizerConfig;
+using gtsamlocalizer::OdometryChain;
+using gtsamlocalizer::OdometryStep;
+using gtsamlocalizer::PlanarFactor;
+using gtsamlocalizer::ScaledOdometryFactor;
+using gtsamlocalizer::TagEstimationConfig;
 
 namespace {
     OdometryStep createStep(double startSeconds, double endSeconds, const gtsam::Pose3 &motion, double standardDeviation) {

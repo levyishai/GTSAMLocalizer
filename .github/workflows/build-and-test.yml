@@ -1,6 +1,12 @@
-# Builds the library and runs every test on Windows, the platform the simulation, replay and tools run on.
-# The repository is private, so build minutes are limited (Windows minutes count double): this runs on pull requests, on pushes to main
-# and on request, the build folder is cached so GTSAM is not rebuilt each time, and a newer push cancels an older run of the same branch.
+# Builds the library and runs its tests for every platform it ships for:
+# - Windows: robot simulation and log replay on a computer.
+# - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
+# - Linux ARM64: for an ARM64 coprocessor, and the same kind of build SystemCore needs. Cross-compiled the same way, then tested on a real
+#   ARM64 runner.
+# Then it packs both JNI libraries, the jar and the vendordep into one Maven repository.
+# To save build minutes, it runs on pull requests, on pushes to main and on request, the build folders are cached so GTSAM is not rebuilt
+# each time, and a newer push cancels an older run of the same branch. A cached build folder holds absolute paths, so the cache keys'
+# version is bumped whenever the checkout's path changes (the repository was renamed, for example).
 name: Build and test
 
 on:
@@ -13,6 +19,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CMAKE_VERSION: 3.31.6
+  # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower, and the check
+  # that results depend on nothing but the inputs.
+  ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered:BatchFileScenarioTest.resultsDependOnNothingButTheBatches"
+
+# Windows and the RoboRIO test the very builds that ship. ARM64 does not ship yet, so its build is the checked one: assertions on, and every
+# Eigen value that was never set starts as NaN, which turns a read of one into a test failure on every platform.
+# Each build folder is cached once per version of the build files (not per commit, so the platforms do not push each other out of the
+# 10 GB limit), and saved whenever the build succeeded, even if a test then failed, so a failing test does not mean rebuilding GTSAM.
 jobs:
   windows:
     runs-on: windows-2022
@@ -20,19 +36,232 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The JDK gives the JNI headers and runs the Java tests.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Restore the build folder
-        uses: actions/cache@v4
+        id: restore
+        uses: actions/cache/restore@v4
         with:
           path: build/msvc
-          key: msvc-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}-${{ github.sha }}
+          key: msvc-v4-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
           restore-keys: |
-            msvc-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}-
+            msvc-v4-
 
+      # The JNI library is required, so a build folder from the cache can never leave an old one for the Java tests.
       - name: Configure
-        run: cmake --preset msvc
+        run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON
 
       - name: Build
+        id: build
         run: cmake --build --preset msvc-release --parallel 4
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/msvc
+          key: ${{ steps.restore.outputs.cache-primary-key }}
 
       - name: Test
         run: ctest --preset msvc-release --output-on-failure
+
+      # After the native tests, which write the simulator run the Java tests replay through JNI.
+      - name: Test the Java side
+        working-directory: java
+        run: ./gradlew.bat test --console=plain
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: windowsx86-64-jni
+          retention-days: 7
+          path: build/msvc/jni/RelWithDebInfo/gtsamlocalizerjni.dll
+
+  roborio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    container:
+      image: wpilib/roborio-cross-ubuntu:2025-22.04
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the build and test tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ninja-build qemu-user curl ca-certificates binutils
+          curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      # The image's JDK gives the JNI headers (jni.h is the same for every platform).
+      - name: Find the toolchain and the JDK
+        run: |
+          toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
+          echo "Toolchain file: $toolchain_file"
+          echo "GTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
+          echo "SYSROOT=$(dirname "$toolchain_file")/arm-nilrt-linux-gnueabi/sysroot" >> "$GITHUB_ENV"
+          java_home="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
+          echo "JDK: $java_home"
+          echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
+
+      - name: Restore the build folder
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build/roborio
+          key: roborio-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            roborio-v3-
+
+      - name: Configure
+        run: cmake --preset roborio -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build/roborio --parallel 2
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/roborio
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      - name: Test under qemu
+        env:
+          QEMU_CPU: cortex-a9
+        run: |
+          qemu-arm -L "$SYSROOT" build/roborio/core/test/gtsamlocalizer_core_tests
+          qemu-arm -L "$SYSROOT" build/roborio/simulator/test/gtsamlocalizer_simulator_tests --gtest_filter="$ROBORIO_SIMULATOR_TEST_FILTER"
+
+      # The RoboRIO 2026 image has glibc 2.24 and libstdc++ 6.0.30 (GLIBCXX 3.4.30).
+      - name: Check the JNI library
+        run: bash scripts/check-jni-library.sh build/roborio/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.24 3.4.30
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: linuxathena-jni
+          retention-days: 7
+          path: build/roborio/jni/libgtsamlocalizerjni.so
+
+  arm64-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    container:
+      image: wpilib/aarch64-cross-ubuntu:bookworm-22.04
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ninja-build curl ca-certificates
+          curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Find the toolchain
+        run: |
+          toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
+          echo "Toolchain file: $toolchain_file"
+          echo "GTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
+
+      - name: Restore the build folder
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build/arm64
+          key: arm64-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            arm64-v3-
+
+      - name: Configure
+        run: cmake --preset arm64 -DGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DGTSAMLOCALIZER_BUILD_JNI=OFF
+
+      - name: Build
+        id: build
+        run: cmake --build build/arm64 --parallel 2
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/arm64
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      - name: Keep the test programs
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-tests
+          retention-days: 3
+          path: |
+            build/arm64/core/test/gtsamlocalizer_core_tests
+            build/arm64/simulator/test/gtsamlocalizer_simulator_tests
+
+  # The programs built against WPILib's bookworm sysroot (glibc 2.36) run on this runner's newer Ubuntu as they would on a coprocessor.
+  arm64-test:
+    needs: arm64-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-tests
+          path: arm64-tests
+
+      - name: Test
+        env:
+          GTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY: ${{ github.workspace }}/simulator/data
+          GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY: ${{ github.workspace }}/core/test/data
+          GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY: ${{ runner.temp }}/test-output
+        run: |
+          chmod +x arm64-tests/core/test/gtsamlocalizer_core_tests arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
+          arm64-tests/core/test/gtsamlocalizer_core_tests
+          arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
+
+  # The vendordep as a team would get it: the jar, both JNI libraries and the vendordep file in one Maven repository.
+  package:
+    needs: [windows, roborio]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windowsx86-64-jni
+          path: build/msvc/jni/RelWithDebInfo
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linuxathena-jni
+          path: build/roborio/jni
+
+      - name: Publish to a Maven repository in the build folder
+        working-directory: java
+        run: bash ./gradlew publishAllPublicationsToBuildRepository --console=plain
+
+      - name: Keep the Maven repository and the vendordep
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-repository
+          retention-days: 14
+          path: |
+            java/build/repository
+            java/build/vendordep/GTSAMLocalizer.json

@@ -1,8 +1,8 @@
-#include "frcgtsamlocalizer/simulator/Trajectory.h"
+#include "gtsamlocalizer/simulator/Trajectory.h"
 
 #include <cmath>
 
-namespace frcgtsamlocalizer::simulator {
+namespace gtsamlocalizer::simulator {
     Trajectory::Trajectory(const Config &config, const std::vector<Shift> &shifts) : config(config), shifts(shifts) {
     }
 
@@ -28,7 +28,7 @@ namespace frcgtsamlocalizer::simulator {
             if (timeSeconds < shift.timeSeconds)
                 continue;
             const gtsam::Point3 pivot = getSmoothPose(shift.timeSeconds).translation();
-            const gtsam::Pose3 turnAboutPivot = gtsam::Pose3(gtsam::Rot3(), pivot) * gtsam::Pose3(gtsam::Rot3::Yaw(shift.yawRadians), gtsam::Point3()) *
+            const gtsam::Pose3 turnAboutPivot = gtsam::Pose3(gtsam::Rot3(), pivot) * gtsam::Pose3(gtsam::Rot3::Yaw(shift.yawRadians), gtsam::Point3::Zero()) *
                                                 gtsam::Pose3(gtsam::Rot3(), -pivot);
             const gtsam::Pose3 move(gtsam::Rot3(), gtsam::Point3(shift.offsetXMeters, shift.offsetYMeters, 0));
             truePose = move * turnAboutPivot * truePose;

@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/MapFile.h"
+#include "gtsamlocalizer/MapFile.h"
 
 #include <Eigen/Cholesky>
 
@@ -8,9 +8,9 @@
 #include <sstream>
 #include <vector>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
-        const char *const HEADER = "FRCGtsamLocalizer map";
+        const char *const HEADER = "GTSAMLocalizer map";
         /** A quantity counts as tightened when some standard deviation fell below this fraction of its prior's. */
         constexpr double TIGHTENED_RATIO = 0.5;
 

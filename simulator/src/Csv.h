@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace frcgtsamlocalizer::simulator {
+namespace gtsamlocalizer::simulator {
     /**
      * @return the numbers in the text, split by the separator, skipping empty fields
      */

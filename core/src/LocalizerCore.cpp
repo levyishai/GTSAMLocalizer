@@ -1,9 +1,9 @@
-#include "frcgtsamlocalizer/LocalizerCore.h"
+#include "gtsamlocalizer/LocalizerCore.h"
 
-#include "frcgtsamlocalizer/ChiSquare.h"
-#include "frcgtsamlocalizer/PlanarFactor.h"
-#include "frcgtsamlocalizer/ReprojectionFactor.h"
-#include "frcgtsamlocalizer/ScaledOdometryFactor.h"
+#include "gtsamlocalizer/ChiSquare.h"
+#include "gtsamlocalizer/PlanarFactor.h"
+#include "gtsamlocalizer/ReprojectionFactor.h"
+#include "gtsamlocalizer/ScaledOdometryFactor.h"
 
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/NoiseModel.h>
@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         constexpr double GRID_ROUNDING_TOLERANCE = 1e-6;
         /** Frames are only attached to poses this many grid periods inside the window, so the smoother cannot drop the pose in the same update. */
@@ -258,7 +258,7 @@ namespace frcgtsamlocalizer {
 
     /**
      * Starts a new graph: a fresh smoother with a prior at the first grid pose after the reset's time.
-     * A reset throws away all earlier robot history, as the spec asks for a known pose such as the start of autonomous. What was learned
+     * A reset is a known pose, such as the start of autonomous, so it throws away all earlier robot history. What was learned
      * about the tags, cameras and odometry scale is kept: it carries over into the new smoother as one joint prior.
      */
     void LocalizerCore::initialize(const PoseReset &reset) {

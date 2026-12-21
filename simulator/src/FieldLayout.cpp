@@ -1,4 +1,4 @@
-#include "frcgtsamlocalizer/simulator/FieldLayout.h"
+#include "gtsamlocalizer/simulator/FieldLayout.h"
 
 #include "Csv.h"
 
@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace frcgtsamlocalizer::simulator {
+namespace gtsamlocalizer::simulator {
     namespace {
         const std::string FIELD_SIZE_COMMENT = "# field length and width (meters):";
     }

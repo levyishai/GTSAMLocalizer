@@ -1,10 +1,10 @@
-#include "frcgtsamlocalizer/ReinitManager.h"
+#include "gtsamlocalizer/ReinitManager.h"
 
 #include <algorithm>
 #include <cmath>
 #include <set>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     namespace {
         /** A cap on the stored candidates, so they stay bounded even if the time stops advancing. */
         constexpr size_t MAXIMUM_CANDIDATES = 1000;

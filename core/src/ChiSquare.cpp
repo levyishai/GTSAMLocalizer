@@ -1,9 +1,9 @@
-#include "frcgtsamlocalizer/ChiSquare.h"
+#include "gtsamlocalizer/ChiSquare.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     double ChiSquare::calculateQuantile(double probability, int degreesOfFreedom) {
         const double k = degreesOfFreedom;
         const double z = calculateStandardNormalQuantile(probability);

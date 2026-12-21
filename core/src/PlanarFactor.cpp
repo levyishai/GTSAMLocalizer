@@ -1,8 +1,8 @@
-#include "frcgtsamlocalizer/PlanarFactor.h"
+#include "gtsamlocalizer/PlanarFactor.h"
 
 #include <gtsam/linear/NoiseModel.h>
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     PlanarFactor::PlanarFactor(gtsam::Key robotPoseKey, double heightStandardDeviationMeters, double tiltStandardDeviationRadians)
             : gtsam::NoiseModelFactorN<gtsam::Pose3>(
             gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector3(heightStandardDeviationMeters, tiltStandardDeviationRadians, tiltStandardDeviationRadians)),

@@ -1,10 +1,10 @@
-#include "frcgtsamlocalizer/MapFile.h"
+#include "gtsamlocalizer/MapFile.h"
 
 #include <gtest/gtest.h>
 
 #include <string>
 
-using namespace frcgtsamlocalizer;
+using namespace gtsamlocalizer;
 
 namespace {
     MapState createMap() {
@@ -99,7 +99,7 @@ TEST(MapFileTest, windowsLineEndsAreRead) {
  * A corrupt or hostile file must give nothing and a reason, never an exception or a huge allocation.
  */
 TEST(MapFileTest, hostileMapsAreRejectedWithoutThrowing) {
-    std::string huge = "FRCGtsamLocalizer map\nversion 1\ncamera 0 0 0 0 1 0 0 0 900 900 640 400 0 0 0 0 0 0 0 0 0\n";
+    std::string huge = "GTSAMLocalizer map\nversion 1\ncamera 0 0 0 0 1 0 0 0 900 900 640 400 0 0 0 0 0 0 0 0 0\n";
     for (int i = 0; i < 400; i++)
         huge += "estimated intrinsics 0 1 1 1 1 1 1 1 1 1 1 1 1\n";
     huge += "covariance 4800\n";

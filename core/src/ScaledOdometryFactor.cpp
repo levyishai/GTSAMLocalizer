@@ -1,6 +1,6 @@
-#include "frcgtsamlocalizer/ScaledOdometryFactor.h"
+#include "gtsamlocalizer/ScaledOdometryFactor.h"
 
-namespace frcgtsamlocalizer {
+namespace gtsamlocalizer {
     ScaledOdometryFactor::ScaledOdometryFactor(gtsam::Key fromPoseKey, gtsam::Key toPoseKey, gtsam::Key scaleKey, const gtsam::Pose3 &measuredMotion,
                                                const gtsam::SharedNoiseModel &noiseModel)
             : gtsam::NoiseModelFactorN<gtsam::Pose3, gtsam::Pose3, double>(noiseModel, fromPoseKey, toPoseKey, scaleKey),

@@ -1,13 +1,14 @@
-# FRCGtsamLocalizer
+# GTSAMLocalizer
 
 A robot localizer for FRC, built on [GTSAM](https://github.com/borglab/gtsam). It takes the raw AprilTag corners your cameras detect, swerve
 odometry and pose resets, and estimates where the robot is, with an honest uncertainty. It can also learn where the tags really are on a
 field, and calibrate the cameras and the wheel scale, while the robot drives.
 
-Robot code will use it through a vendordep (coming in a later stage). Today it is a C++ library with a simulator and tests.
+Robot code uses it through a WPILib vendordep: a Java API over a native library, for Windows (simulation and replay) and the RoboRIO,
+with GTSAM inside. The core is plain C++ with a simulator and tests.
 
-> **Status: not verified on hardware.** Everything below runs and is tested on a laptop, in simulation. Nothing has run on a RoboRIO or
-> SystemCore yet.
+> **Status: in development, not verified on hardware.** Everything below is tested in simulation: on Windows, on ARM64 Linux, and as RoboRIO
+> code under emulation. Nothing has run on a real RoboRIO or SystemCore yet.
 
 ## Why
 
@@ -27,14 +28,95 @@ This library works from the corners themselves:
 | Learns the field and the cameras | Tag poses, camera mounts, intrinsics, camera time offsets and the odometry scale can each be estimated, live, and saved to a map file. |
 | Deterministic | The same inputs give the same outputs, bit for bit, so AdvantageKit replay reproduces it. |
 
-## How it is used
+## Installation
+
+The library is not on a public Maven repository yet. Build it (see [Building and testing](#building-and-testing)) and run
+`scripts/PublishLocal.ps1`, which publishes it to your local Maven repository (`~/.m2`). Then, in your robot project:
+
+1. copy `java/build/vendordep/GTSAMLocalizer.json` into the `vendordeps` folder;
+2. add `mavenLocal()` to the repositories in `build.gradle`.
+
+## Using it from robot code (Java)
+
+Every robot loop, you give the localizer a batch with everything that happened since the previous loop, and read back its newest result.
+
+```java
+// Once, at startup
+GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField));
+CameraConfig frontCamera = new CameraConfig();
+frontCamera.robotToCamera = ROBOT_TO_FRONT_CAMERA;                  // in WPILib's camera frame
+frontCamera.setIntrinsics(cameraMatrix, distortionCoefficients);   // PhotonVision's calibration, at the resolution you run
+config.cameras.put(FRONT_CAMERA_ID, frontCamera);
+
+GTSAMLocalizerRunner runner = new GTSAMAsyncRunner();              // or GTSAMInlineRunner, which solves on the calling thread
+runner.start(config, savedMapText);                                // "" to start without a saved map
+GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
+GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(1.0);
+
+// Every loop, on the main thread
+CycleBatch batch = new CycleBatch(loopCount, Timer.getFPGATimestamp());
+for (OdometryStep step : odometryStepsSinceLastLoop) {
+    batch.addOdometry(step);
+    poseProvider.addOdometry(step);
+}
+tagFramesSinceLastLoop.forEach(batch::addTagFrame);
+if (poseReset != null) {                                           // the autonomous starting pose, a driver's reset, or after a restart
+    batch.addReset(poseReset);
+    poseProvider.addReset(loopCount, poseReset);
+}
+runner.submit(batch);
+
+RunnerStatus status = runner.getStatus();
+FallbackDecision decision = fallbackPolicy.update(isLocalizerAllowed, status);
+if (decision.shouldRestart())
+    runner.start(config, savedMapText);                            // then submit a reset from your other pose source
+Pose2d pose = decision.isUsingLocalizer()
+        ? poseProvider.getNewestPose(status.latestResult()).map(Pose3d::toPose2d).orElse(otherSourcePose)
+        : otherSourcePose;
+```
+
+**Inputs.** All times are seconds on the robot clock (the FPGA timestamp, which PhotonVision's capture times already use).
+
+- `OdometryStep`: how the robot moved, in its own frame, between two times, with 6 standard deviations. Each step should start where the
+  previous one ended; the differences between consecutive wheel odometry poses work.
+- `TagFrame`: one camera frame: the camera's ID in the config, its capture time, and each detected tag's ID with its 4 corners in pixels,
+  exactly as PhotonVision reports them (`PhotonTrackedTarget.getDetectedCorners()`). The library uses the raw corners, not pose solves.
+- `PoseReset`: a pose you know, such as the autonomous starting pose, with its standard deviations. History before it is discarded.
+- `PoseCandidate` (optional): pose solves from the cameras, such as PhotonVision's multi-tag result. They are used only to recover when the
+  localizer is lost, never to correct it.
+
+**Runners.** `GTSAMAsyncRunner` solves on a thread of its own, so the robot loop never waits. Every native call happens on that thread,
+batches are solved in order, a backlogged batch loses its tag frames but never its odometry, and batches waiting too long are reported as
+a stall. `GTSAMInlineRunner` solves on the calling thread, for robots whose solves fit in their loop, and for re-solving logs. Neither
+throws: a missing native library or a native fault shows in the status.
+
+**Fallback.** Keep another pose source running, such as WPILib's `SwerveDrivePoseEstimator`. `GTSAMFallbackPolicy` decides each loop
+which one to use: the localizer, while it has a pose, is not LOST, and has no fault, stall or overload, once that has held for 25 loops in
+a row (the default). Passing `false` as its first argument always selects the other source, for example from a switch on a dashboard. After a fault
+it asks for a restart, at most twice per program run (the default); after a restart, submit a reset from the other source's pose.
+
+**The pose now.** With `GTSAMAsyncRunner`, the newest result is a loop or more old by the time you read it, and the robot has kept moving.
+`GTSAMSmartPoseProvider` applies the odometry since the result's time, so `getNewestPose` gives the pose at the newest odometry, and
+`getPoseAt` at any recent time, for example when a camera frame was captured. After a reset, poses start from the reset until a result
+that includes it arrives.
+
+**AdvantageKit.** Which result is ready in a given loop depends on timing, so log `RunnerStatus` as an input, including
+`latestResultMessage()`, the result's bytes, and decode them in replay with `WireFormat.decodeResult`. `GTSAMFallbackPolicy` and
+`GTSAMSmartPoseProvider` work only from logged values, so a replay makes the same decisions and gives the same poses.
+
+**Reproducing a run.** At startup, log `GTSAMLocalizerVersion.VERSION` and `GTSAMLocalizer.calculateMapHash(savedMapText)`, so every log
+can be tied to the library and map it ran with. In replay, `runner.startWritingBatches(path)`, called right after `start`, writes every
+batch the localizer receives to a file, in the order received and before solving it, so a crash still leaves the file complete up to it.
+The C++ `BatchFile` reads these files.
+
+## Using it from C++
 
 One call per robot loop: everything that arrived during the loop goes in as a batch, and the newest pose comes out.
 
 ```cpp
-#include <frcgtsamlocalizer/Localizer.h>
+#include <gtsamlocalizer/Localizer.h>
 
-using namespace frcgtsamlocalizer;
+using namespace gtsamlocalizer;
 
 LocalizerConfig config;
 config.tags[8] = {fieldToTag8, 0.1651};                       // the layout: pose and size of each tag
@@ -94,7 +176,10 @@ const std::optional<MapState> map = MapFile::parse(mapText, errorMessage);
 Localizer matchLocalizer(configWithTagsFixed, map);
 ```
 
-The library never touches files: robot code reads and writes them, and logs the map text it loaded, so a replay loads the same map.
+From Java, set `config.tagEstimation = TagEstimationConfig.createLearn()` before `start`; `runner.exportMap()` returns the map text (as a
+`CompletableFuture`, since the solver thread produces it), and `runner.start(config, mapText)` loads it.
+
+The library never reads or writes map files itself: robot code does, and logs the map text it loaded, so a replay loads the same map.
 `MapFile::exportLayoutJson` writes the learned tags as a WPILib `AprilTagFieldLayout` JSON, and `MapFile::exportCalibrationJson` writes
 every quantity with its start value, estimate, standard deviation and whether the data actually pinned it down, for a person to review.
 Learning can also be frozen mid-run (`CycleBatch::shouldFreezeMap`), keeping the pose.
@@ -104,7 +189,8 @@ to its prior's, and whether the data tightened it, plus how each tag was seen (f
 
 ## Performance
 
-Measured on a laptop core (Windows, MSVC, simulated 4-camera rigs at 75 and 175 frames a second), per robot loop:
+Measured on one core of an Intel Core Ultra 7 155H laptop (Windows, MSVC, simulated 4-camera rigs at 75 and 175 frames a second), per
+robot loop:
 
 | Mode | Mean | 99th percentile | Worst |
 | --- | --- | --- | --- |
@@ -113,28 +199,47 @@ Measured on a laptop core (Windows, MSVC, simulated 4-camera rigs at 75 and 175 
 | LEARN-FULL, all 32 tags | 4.6 to 7.1 ms | 50 to 66 ms | about 150 ms |
 
 Live learning is expensive: estimated tags tie the whole graph together, so the smoother updates only every 0.1 s
-(`estimationUpdateIntervalSeconds`), and each update takes about 20 ms on average and up to about 150 ms. SystemCore will be slower than a
-laptop. Live learning is meant for practice, the Java wrapper will run the solver on its own thread, and making it faster is planned work.
+(`estimationUpdateIntervalSeconds`), and each update takes about 20 ms on average and up to about 150 ms. Robot controllers are slower
+than a laptop. Live learning is meant for practice, `GTSAMAsyncRunner` keeps it off the robot loop, and speeding it up is planned.
+
+## Platforms
+
+| Platform | What | Tested |
+| --- | --- | --- |
+| Windows x64 | The JNI library, for simulation and replay | Every test, C++ and Java |
+| RoboRIO (2026) | The JNI library, built with WPILib's GCC 12.1 toolchain. It exports only its JNI functions and needs no newer glibc or libstdc++ than the RoboRIO's | The C++ tests, under qemu as a Cortex-A9 |
+| Linux ARM64 | The core, for a coprocessor and as a rehearsal for SystemCore | Every C++ test, on an ARM64 machine, in the checked build |
 
 ## Repository layout
 
 | Folder | Contents |
 | --- | --- |
-| `core/` | The C++17 solver. Depends on GTSAM and Eigen only, with no WPILib, so the tests, the offline tools and an optional coprocessor program run it without robot code. |
+| `core/` | The C++17 solver. Depends on GTSAM and Eigen only, with no WPILib, so the tests, the offline tools and an optional coprocessor program run it without robot code. It also has the binary format (`WireFormat`) that carries configs, batches and results to and from Java, in batch files and to a coprocessor. |
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
-| `jni/`, `java/`, `tools/` | Arrive in later stages: the Java API and vendordep, and offline calibration tools that run as standalone programs. |
+| `jni/` | The JNI glue, with no logic: byte arrays in and out. |
+| `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
+| `scripts/` | `PublishLocal.ps1`, and the check of the Linux JNI library. |
+
+Planned: offline calibration tools as standalone programs reading batch files, an optional coprocessor program, and SystemCore support.
 
 ## Building and testing
 
-Windows, with Visual Studio Build Tools 2022 and CMake 3.24 or newer. The first configure downloads GTSAM and GoogleTest.
+Windows, with Visual Studio Build Tools 2022, CMake 3.24 or newer, and WPILib 2026 (its JDK and RoboRIO toolchain). The first configure
+downloads GTSAM and GoogleTest.
 
 ```
 cmake --preset msvc
 cmake --build --preset msvc-release
 ctest --preset msvc-release
+cd java
+gradlew test
 ```
 
-The `msvc-asan` preset builds and runs everything under AddressSanitizer.
+The Java tests run after the C++ ones, which write a simulator run that the Java tests replay through JNI. `scripts/PublishLocal.ps1`
+also cross-builds the RoboRIO library (the `roborio-windows` preset) and publishes everything to the local Maven repository.
+
+The `msvc-asan` preset builds and runs everything under AddressSanitizer, and `msvc-checked` with assertions on and every Eigen value that
+was never set starting as NaN, which turns a read of one into a test failure (a default-constructed `gtsam::Point3` is not a zero).
 
 The tests are built to fail when something breaks: the simulator injects known errors (wrong tag positions, a wrong mount, a clock offset,
 a wheel radius error, flipped detections, wrong resets, kidnapped starts) and the tests check the localizer recovers them, against limits
@@ -144,8 +249,9 @@ set from requirements. To check your own cameras, put them in `simulator/data/lo
 ## Determinism
 
 The core reads no clock, file or random number, uses ordered containers only, and is built single-threaded (no TBB, no Eigen
-parallelism), so the same inputs give the same outputs bit for bit on the same platform. Different CPUs (x86 and ARM) can differ in the
-last bits of floating point.
+parallelism), so the same inputs give the same outputs bit for bit, run after run. A test checks that the results do not move with the
+heap's layout or with what was left on the stack. Different builds can differ in the last bits: x86 and ARM, and even two Windows
+binaries, since each keeps its own compiled copy of inline functions. Through JNI the results match the C++ test programs' to rounding.
 
 ## Dependencies
 
@@ -153,5 +259,8 @@ last bits of floating point.
 | --- | --- | --- |
 | GTSAM 4.3.0 | Simplified BSD (bundles Eigen 3.4, MPL2) | The solver |
 | GoogleTest 1.17.0 | BSD-3-Clause | Tests only |
+| JNI headers, from the JDK | GPL 2 with the Classpath Exception | Building the JNI library; `jni/include-linux/jni_md.h` is written for this project |
+| WPILib 2026 | BSD | The Java API's geometry types, provided by the robot project |
+| JUnit 5.10 | EPL 2.0 | Java tests only |
 
 `simulator/data/2026-rebuilt-welded.csv` is converted from WPILib's 2026 field layout (BSD license, FIRST and WPILib contributors).

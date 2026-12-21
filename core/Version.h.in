@@ -1,0 +1,9 @@
+#pragma once
+
+namespace gtsamlocalizer {
+    /**
+     * The library's version, from version.txt, which the Java side's build reads too. The Java side checks at load that the native library
+     * has the same version, so stale native files are found at once.
+     */
+    inline constexpr const char *LIBRARY_VERSION = "@PROJECT_VERSION@";
+}
