@@ -54,7 +54,7 @@ GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
 GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(1.0);
 
 // Every loop, on the main thread
-CycleBatch batch = new CycleBatch(loopCount, Timer.getFPGATimestamp());
+GTSAMCycleBatch batch = new GTSAMCycleBatch(loopCount, Timer.getFPGATimestamp());
 for (OdometryStep step : odometryStepsSinceLastLoop) {
     batch.addOdometry(step);
     poseProvider.addOdometry(step);

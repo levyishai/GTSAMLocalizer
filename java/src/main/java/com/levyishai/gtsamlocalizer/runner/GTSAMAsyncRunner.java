@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer.runner;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizerException;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
@@ -97,7 +97,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     }
 
     @Override
-    public synchronized SubmitReport submit(CycleBatch batch) {
+    public synchronized SubmitReport submit(GTSAMCycleBatch batch) {
         final int waitingCount = waitingBatchCount.get();
         if (waitingCount < backlogLimit)
             isOverloaded = false;

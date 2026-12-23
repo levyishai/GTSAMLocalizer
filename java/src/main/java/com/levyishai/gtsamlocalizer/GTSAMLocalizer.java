@@ -91,7 +91,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      * @return the cycle's result, which is faulted while the localizer is in its fault state
      * @throws GTSAMLocalizerException if the localizer is closed, or the native call fails
      */
-    public GTSAMLocalizerResult process(CycleBatch batch) {
+    public GTSAMLocalizerResult process(GTSAMCycleBatch batch) {
         return WireFormat.decodeResult(processMessage(WireFormat.encodeBatch(batch)));
     }
 
@@ -109,7 +109,7 @@ public class GTSAMLocalizer implements AutoCloseable {
 
     /**
      * Exports the map: every tag pose, camera mount, camera intrinsics, camera time offset and the odometry scale, with the uncertainty of
-     * the estimated ones. After {@link CycleBatch#freezeMap()}, it is the map as it was frozen. Exporting changes nothing in the localizer.
+     * the estimated ones. After {@link GTSAMCycleBatch#freezeMap()}, it is the map as it was frozen. Exporting changes nothing in the localizer.
      *
      * @return the map's text, to save and pass to a later localizer, or an empty text when faulted
      * @throws GTSAMLocalizerException if the localizer is closed

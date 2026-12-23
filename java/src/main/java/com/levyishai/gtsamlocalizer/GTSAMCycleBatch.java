@@ -14,7 +14,7 @@ import java.util.List;
  * The localizer has no pose until it gets a {@link PoseReset}, or reinitializes from {@link PoseCandidate}s. Invalid inputs never fault it:
  * they are dropped and counted in {@link com.levyishai.gtsamlocalizer.result.InputProblemCounts}.
  */
-public class CycleBatch {
+public class GTSAMCycleBatch {
     private final long cycleID;
     private final double cycleTimeSeconds;
     private final List<OdometryStep> odometry = new ArrayList<>();
@@ -29,7 +29,7 @@ public class CycleBatch {
      * @param cycleTimeSeconds the robot clock time when the batch was closed, in seconds, or 0 if unknown. The localizer's health and
      *                         buffers use it to keep advancing while no odometry arrives
      */
-    public CycleBatch(long cycleID, double cycleTimeSeconds) {
+    public GTSAMCycleBatch(long cycleID, double cycleTimeSeconds) {
         this.cycleID = cycleID;
         this.cycleTimeSeconds = cycleTimeSeconds;
     }
@@ -91,8 +91,8 @@ public class CycleBatch {
      * @return a copy of this batch without its tag frames and pose candidates, keeping its odometry, resets, reinit request and map freeze,
      * for catching up when solving falls behind
      */
-    public CycleBatch createWithoutVision() {
-        final CycleBatch batch = new CycleBatch(cycleID, cycleTimeSeconds);
+    public GTSAMCycleBatch createWithoutVision() {
+        final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycleID, cycleTimeSeconds);
         batch.odometry.addAll(odometry);
         batch.resets.addAll(resets);
         batch.shouldReinit = shouldReinit;

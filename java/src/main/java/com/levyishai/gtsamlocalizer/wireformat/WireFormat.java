@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer.wireformat;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.PoseReset;
@@ -125,7 +125,7 @@ public final class WireFormat {
      * @param batch the batch to encode
      * @return the batch message
      */
-    public static byte[] encodeBatch(CycleBatch batch) {
+    public static byte[] encodeBatch(GTSAMCycleBatch batch) {
         final WireFormatWriter writer = new WireFormatWriter(BATCH_MESSAGE);
         writer.writeRecord(() -> {
             writer.writeInt64(batch.getCycleID());

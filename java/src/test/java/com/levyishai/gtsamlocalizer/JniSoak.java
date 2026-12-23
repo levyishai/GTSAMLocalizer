@@ -47,7 +47,7 @@ public final class JniSoak {
 
     /**
      * The threaded runner gets the same run as Java batches would arrive: it replays the messages through a synchronous localizer of its own
-     * here, since the runner takes CycleBatch objects, so this round checks the runner's thread, queue and futures around one more localizer.
+     * here, since the runner takes GTSAMCycleBatch objects, so this round checks the runner's thread, queue and futures around one more localizer.
      */
     private static void runThreadedRound(List<byte[]> messages) throws Exception {
         try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 1000, 2000, System::nanoTime)) {

@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer.wireformat;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.PoseReset;
@@ -121,9 +121,9 @@ class DistinctValues {
         return config;
     }
 
-    static CycleBatch createDistinctBatch() {
+    static GTSAMCycleBatch createDistinctBatch() {
         final DistinctValues values = new DistinctValues();
-        final CycleBatch batch = new CycleBatch(1234567890123L, values.nextDouble());
+        final GTSAMCycleBatch batch = new GTSAMCycleBatch(1234567890123L, values.nextDouble());
         for (int i = 0; i < 2; i++) {
             final double startTimeSeconds = values.nextDouble(), endTimeSeconds = values.nextDouble();
             final Pose3d motion = values.nextPose();
