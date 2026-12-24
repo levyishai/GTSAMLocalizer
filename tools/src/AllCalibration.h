@@ -20,6 +20,9 @@ namespace gtsamlocalizer::tools {
         /** The cameras and the tags solved together, from the stages' results: the result. */
         CamerasCalibrationResult refinedCameras;
         TagsCalibrationResult refinedTags;
+        /** The result checked on logs it was not fitted on: the segments, each held out in turn, or the halves of a single one, each
+         * solved jointly alone. */
+        std::optional<MapValidation> validation;
     };
 
     /**

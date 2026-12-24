@@ -90,6 +90,8 @@ namespace gtsamlocalizer::tools {
         std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> estimates;
         std::map<int, TagObservationStatistics> statistics;
         std::optional<MapState> lastMap;
+        std::vector<size_t> usedIndices;
+        std::vector<FoldEstimates> segmentEstimates;
         for (size_t index = 0; index < segments.size(); index++) {
             const LocalizerConfig config = createTagsConfig(startConfigs[index], options, settings, segments[index]);
             log << "Learning the tags, " << segments[index].name << "\n";
@@ -104,6 +106,8 @@ namespace gtsamlocalizer::tools {
             if (!run.isRefined)
                 result.warnings.push_back(segments[index].name + ": the batch solve at the end failed, so the smoother's running estimate is used");
             result.usedSegments.push_back(segments[index].name);
+            usedIndices.push_back(index);
+            segmentEstimates.push_back(collectFoldEstimates(run.map));
             result.tagEstimation = config.tagEstimation;
             for (const auto &[tagID, tagStatistics] : run.report.tagStatistics) {
                 mergeStatistics(tagStatistics, statistics[tagID]);
@@ -123,6 +127,26 @@ namespace gtsamlocalizer::tools {
         }
 
         fillTagsResult(firstConfig, estimates, statistics, lastMap.value(), options, result);
+        if (!options.shouldValidate)
+            return result;
+
+        // The check: on the segments, each held out in turn, or on the halves of the only one, each learned alone.
+        const ValidationFolds folds = createValidationFolds(segments, usedIndices);
+        std::vector<FoldEstimates> foldEstimates = segmentEstimates;
+        if (folds.isSplit) {
+            foldEstimates.assign(folds.segments.size(), FoldEstimates());
+            for (size_t fold = 0; fold < folds.segments.size(); fold++) {
+                const size_t index = folds.segmentIndices[fold];
+                log << "Checking: learning the tags on " << folds.segments[fold].name << " alone\n";
+                RunOptions runOptions;
+                runOptions.odometryNoise = settings.odometryNoise;
+                const RunResult run = runSegment(folds.segments[fold], createTagsConfig(startConfigs[index], options, settings, segments[index]),
+                                                 runOptions);
+                if (!run.isFaulted && run.hasStarted)
+                    foldEstimates[fold] = collectFoldEstimates(run.map);
+            }
+        }
+        result.validation = validateMap(folds, foldEstimates, startConfigs, settings, log);
         return result;
     }
 
@@ -219,6 +243,8 @@ namespace gtsamlocalizer::tools {
         listTags("Never seen (left at the layout)", unseen);
         listTags("Not tightened (seen too little, from too far, or from one angle: do not trust them for long shots)", notTightened);
         listTags("Flagged (check them with a tape measure)", flagged);
+        if (result.validation.has_value())
+            out << "Checked on " << result.validation->folds << ": " << result.validation->confirmation << "\n";
         for (const std::string &warning : result.warnings)
             out << "warning: " << warning << "\n";
         return out.str();
@@ -236,7 +262,7 @@ namespace gtsamlocalizer::tools {
                                               {"minimumViewAngleRadians", tag.statistics.minimumViewAngleRadians},
                                               {"maximumViewAngleRadians", tag.statistics.maximumViewAngleRadians},
                                               {"rmsPixelError", tag.statistics.rmsPixelError}}}});
-        return {
+        nlohmann::json json = {
                 {"tags", tags},
                 {"gauge", {{"gauge", result.tagEstimation.gauge == TagGauge::AVERAGE ? "AVERAGE" : "REFERENCE_TAG"},
                            {"referenceTagID", result.tagEstimation.referenceTagID},
@@ -245,5 +271,8 @@ namespace gtsamlocalizer::tools {
                 {"priors", result.priors},
                 {"warnings", result.warnings}
         };
+        if (result.validation.has_value())
+            json["validation"] = toJson(result.validation.value());
+        return json;
     }
 }

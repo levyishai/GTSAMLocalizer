@@ -112,6 +112,10 @@ TEST(TagsCalibrationTest, theFieldIsLearnedWithTheAverageGauge) {
     std::string errorMessage;
     EXPECT_TRUE(MapFile::parse(MapFile::serialize(calibration.result.map), errorMessage).has_value()) << errorMessage;
     EXPECT_FALSE(MapFile::exportLayoutJson(calibration.result.map, 16.541, 8.069).empty());
+    // One log: checked on its two halves, each learned alone and held out in turn.
+    ASSERT_TRUE(calibration.result.validation.has_value());
+    EXPECT_TRUE(calibration.result.validation->isConfirmed) << calibration.result.validation->confirmation;
+    EXPECT_LT(calibration.result.validation->heldOutRmsPixels, calibration.result.validation->startHeldOutRmsPixels);
 }
 
 /**

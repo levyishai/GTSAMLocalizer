@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Calibration.h"
+#include "Validation.h"
 
 #include <iosfwd>
 #include <map>
@@ -35,6 +36,8 @@ namespace gtsamlocalizer::tools {
          * well estimated.
          */
         std::optional<std::map<int, TagConfig>> heldTags;
+        /** Whether the result is checked on logs it was not fitted on (see CamerasCalibrationResult::validation). */
+        bool shouldValidate = true;
     };
 
     struct CameraCalibration {
@@ -68,6 +71,17 @@ namespace gtsamlocalizer::tools {
         double finalRmsPixels = NAN;
         bool isCalibrated = false;
         std::string notCalibratedReason;
+
+        /** The check on logs the values were not fitted on: how many folds calibrated the camera alone (tightened its mount), whether
+         * their estimates agree, and the reference tags' residuals on each fold with the values the other folds give, and with the start
+         * values. */
+        size_t validationFoldCount = 0;
+        Consistency mountConsistency;
+        Consistency timeOffsetConsistency;
+        double heldOutRmsPixels = NAN;
+        double startHeldOutRmsPixels = NAN;
+        bool isConfirmed = false;
+        std::string confirmation;
     };
 
     struct CamerasCalibrationResult {
@@ -84,12 +98,21 @@ namespace gtsamlocalizer::tools {
         std::vector<std::string> warnings;
         /** The priors the estimation used, as the --priors fields name them. */
         nlohmann::json priors;
+        /** What the result was checked on (empty when it was not), and whether every calibrated camera was confirmed. */
+        std::string validation;
+        bool isConfirmed = false;
+        std::string confirmation;
     };
 
     /**
      * Calibrates the camera mounts and time offsets (and optionally the intrinsics) against one trusted tag: the mounts, then the time
      * offsets with the mounts fixed, then a joint solve. Each stage is kept, per camera, only if the trusted tag's residuals improved and
      * the data tightened the quantity.
+     *
+     * Then the result is checked on logs it was not fitted on. Each fold (a segment, or a half of the only one) is calibrated alone, from the
+     * start values, in the last stage's way. A camera is confirmed when at least two folds calibrate it, their estimates agree within their
+     * uncertainties, and each fold, run with the values the other folds give, fits the reference tags at least as well as with the start
+     * values.
      *
      * @param segments     the segments, with their start configs (the robot's values, with earlier results applied)
      * @param startConfigs one config per segment

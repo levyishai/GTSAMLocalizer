@@ -88,11 +88,13 @@ namespace gtsamlocalizer::tools {
          * @param layoutConfig             the config with the layout, for the tags' start values
          * @param shouldReportTradeOffs    whether the localizer's warnings about quantities that trade off are passed on: not when the
          *                                 trusted tag is held, which removes the trade-off they warn about
+         * @param segmentEstimates         set to each segment's own estimates, for the check (unusable for a segment left out)
          */
         bool solveJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &configs, const LocalizerConfig &startCameras,
                           const LocalizerConfig &layoutConfig, const TagsOptions &tagsOptions, const CalibrationSettings &settings,
                           bool shouldReportTradeOffs, std::ostream &log, CamerasCalibrationResult &cameras, TagsCalibrationResult &tags,
-                          std::string &errorMessage) {
+                          std::vector<FoldEstimates> &segmentEstimates, std::string &errorMessage) {
+            segmentEstimates.assign(segments.size(), FoldEstimates());
             std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> mounts, tagEstimates;
             std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
             std::map<int, TagObservationStatistics> statistics;
@@ -108,6 +110,7 @@ namespace gtsamlocalizer::tools {
                     continue;
                 }
                 cameras.usedSegments.push_back(segments[index].name);
+                segmentEstimates[index] = collectFoldEstimates(run.map);
                 for (const std::string &warning : run.configWarnings)
                     if (shouldReportTradeOffs && std::find(cameras.warnings.begin(), cameras.warnings.end(), warning) == cameras.warnings.end())
                         cameras.warnings.push_back(warning);
@@ -184,6 +187,36 @@ namespace gtsamlocalizer::tools {
             return true;
         }
 
+        /**
+         * Checks a joint result on logs it was not fitted on: the segments, each held out in turn, or the halves of the only one, each
+         * solved jointly alone with the same config.
+         *
+         * @param startConfigs the values the calibration started from, for the comparison
+         */
+        MapValidation validateJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &jointConfigs,
+                                      const std::vector<LocalizerConfig> &startConfigs, const std::vector<FoldEstimates> &segmentEstimates,
+                                      const CalibrationSettings &settings, std::ostream &log) {
+            std::vector<size_t> usedIndices;
+            for (size_t index = 0; index < segments.size(); index++)
+                if (segmentEstimates[index].isUsable)
+                    usedIndices.push_back(index);
+            const ValidationFolds folds = createValidationFolds(segments, usedIndices);
+            std::vector<FoldEstimates> foldEstimates;
+            for (size_t fold = 0; fold < folds.segments.size(); fold++) {
+                const size_t index = folds.segmentIndices[fold];
+                if (!folds.isSplit) {
+                    foldEstimates.push_back(segmentEstimates[index]);
+                    continue;
+                }
+                log << "Checking: solving the cameras and the tags on " << folds.segments[fold].name << " alone\n";
+                RunOptions runOptions;
+                runOptions.odometryNoise = settings.odometryNoise;
+                const RunResult run = runSegment(folds.segments[fold], jointConfigs[index], runOptions);
+                foldEstimates.push_back(!run.isFaulted && run.hasStarted ? collectFoldEstimates(run.map) : FoldEstimates());
+            }
+            return validateMap(folds, foldEstimates, startConfigs, settings, log);
+        }
+
         void setCamerasFree(LocalizerConfig &config, const CamerasOptions &camerasOptions) {
             for (auto &[cameraID, camera] : config.cameras) {
                 camera.mountMode = EstimationMode::ESTIMATE;
@@ -219,6 +252,10 @@ namespace gtsamlocalizer::tools {
         // The joint solve learns the tags, so the first stage needs only the trusted tag, which keeps it fast on a field full of tags.
         CamerasOptions trustedTagOptions = camerasOptions;
         trustedTagOptions.shouldUseOtherTags = false;
+        // The stages are checked as part of the result, which is checked as a whole at the end.
+        trustedTagOptions.shouldValidate = false;
+        TagsOptions stagedTagsOptions = tagsOptions;
+        stagedTagsOptions.shouldValidate = false;
         std::optional<CamerasCalibrationResult> cameras = calibrateCameras(segments, startConfigs, trustedTagOptions, settings, log, errorMessage);
         if (!cameras.has_value())
             return std::nullopt;
@@ -226,7 +263,7 @@ namespace gtsamlocalizer::tools {
         const std::vector<LocalizerConfig> stagedCameraConfigs = applyCameras(startConfigs, result.cameras);
 
         log << "Stage 2: the tags with those cameras\n";
-        std::optional<TagsCalibrationResult> tags = calibrateTags(segments, stagedCameraConfigs, tagsOptions, settings, log, errorMessage);
+        std::optional<TagsCalibrationResult> tags = calibrateTags(segments, stagedCameraConfigs, stagedTagsOptions, settings, log, errorMessage);
         if (!tags.has_value())
             return std::nullopt;
         result.tags = tags.value();
@@ -250,9 +287,11 @@ namespace gtsamlocalizer::tools {
                 applyConfigOverrides(settings.priorOverrides.value(), config, ignoredError);
             }
         }
+        std::vector<FoldEstimates> segmentEstimates;
         if (!solveJointly(segments, jointConfigs, stagedCameraConfigs.front(), startConfigs.front(), tagsOptions, settings, false, log,
-                          result.refinedCameras, result.refinedTags, errorMessage))
+                          result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
+        result.validation = validateJointly(segments, jointConfigs, startConfigs, segmentEstimates, settings, log);
         // The tags were solved with the trusted tag held; on the average gauge, the map is put back where that gauge pins it.
         result.refinedTags.tagEstimation = result.tags.tagEstimation;
         result.refinedTags.map.tagEstimation = result.tags.tagEstimation;
@@ -302,9 +341,11 @@ namespace gtsamlocalizer::tools {
                 applyConfigOverrides(settings.priorOverrides.value(), config, ignoredError);
             }
         }
+        std::vector<FoldEstimates> segmentEstimates;
         if (!solveJointly(segments, configs, startConfigs.front(), startConfigs.front(), tagsOptions, settings, true, log, result.refinedCameras,
-                          result.refinedTags, errorMessage))
+                          result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
+        result.validation = validateJointly(segments, configs, startConfigs, segmentEstimates, settings, log);
         result.cameras = result.refinedCameras;
         result.tags = result.refinedTags;
         return result;
@@ -319,6 +360,8 @@ namespace gtsamlocalizer::tools {
         out << "\n=== Stage 2: the tags with those cameras ===\n" << formatTagsReport(result.tags);
         out << "\n=== The result: the cameras and the tags solved together ===\n" << formatCamerasReport(result.refinedCameras);
         out << "\n" << formatTagsReport(result.refinedTags);
+        if (result.validation.has_value())
+            out << "\nChecked on " << result.validation->folds << ": " << result.validation->confirmation << "\n";
         return out.str();
     }
 
@@ -328,6 +371,8 @@ namespace gtsamlocalizer::tools {
         nlohmann::json json = {{"cameras", cameras.at("cameras")}, {"tags", tags.at("tags")}, {"gauge", tags.at("gauge")},
                                {"stages", {{"cameras", toJson(result.cameras)}, {"tags", toJson(result.tags)}}},
                                {"warnings", cameras.at("warnings")}};
+        if (result.validation.has_value())
+            json["validation"] = toJson(result.validation.value());
         if (result.odometry.has_value()) {
             const nlohmann::json odometry = toJson(result.odometry.value());
             json["odometryScale"] = odometry.at("odometryScale");

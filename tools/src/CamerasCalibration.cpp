@@ -29,6 +29,12 @@ namespace gtsamlocalizer::tools {
          */
         constexpr double MINIMUM_REPORTED_TIME_OFFSET_SECONDS = 0.005;
 
+        std::string format(const char *pattern, double value) {
+            char text[64];
+            std::snprintf(text, sizeof(text), pattern, value);
+            return text;
+        }
+
         struct CameraValues {
             gtsam::Pose3 mount;
             double timeOffsetSeconds = 0;
@@ -131,6 +137,8 @@ namespace gtsamlocalizer::tools {
                     rmsBefore = runStage(Stage::JOINT, rmsBefore);
 
                 finish(evaluate(values, false));
+                if (options.shouldValidate)
+                    validate();
                 return result;
             }
 
@@ -336,25 +344,7 @@ namespace gtsamlocalizer::tools {
                 std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> mounts, otherTagPoses;
                 std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
                 for (const size_t index : activeSegments()) {
-                    std::map<int, CameraValues> segmentValues = values;
-                    RunResult run;
-                    for (int pass = 0; pass < std::max(1, settings.passCount); pass++) {
-                        const LocalizerConfig config = createStageConfig(stage, index, segmentValues);
-                        log << "Stage " << getStageName(stage) << ", " << segments[index].name << ", pass " << pass + 1 << "\n";
-                        RunOptions runOptions;
-                        runOptions.odometryNoise = settings.odometryNoise;
-                        run = runSegment(segments[index], config, runOptions);
-                        if (run.isFaulted || !run.hasStarted)
-                            break;
-                        for (auto &[cameraID, cameraValues] : segmentValues) {
-                            const auto camera = run.map.cameras.find(cameraID);
-                            if (camera == run.map.cameras.end())
-                                continue;
-                            cameraValues.mount = camera->second.robotToCamera;
-                            cameraValues.timeOffsetSeconds = camera->second.timeOffsetSeconds;
-                            cameraValues.intrinsics = camera->second.intrinsics;
-                        }
-                    }
+                    const RunResult run = runEstimation(stage, segments[index], index, values);
                     if (run.isFaulted || !run.hasStarted) {
                         addWarning("Stage " + getStageName(stage) + " left out " + segments[index].name +
                                    (run.isFaulted ? ": the localizer faulted: " + run.faultMessage : ": the solve never started"));
@@ -376,6 +366,185 @@ namespace gtsamlocalizer::tools {
                 for (const auto &[tagID, estimates] : otherTagPoses)
                     stageResult.otherTags[tagID] = combinePoses(estimates);
                 return stageResult;
+            }
+
+            /**
+             * Runs a stage's estimation on one segment, or a part of one, each pass starting from the previous pass's values.
+             *
+             * @param index the segment whose config it runs with
+             * @return the last pass's run
+             */
+            RunResult runEstimation(Stage stage, const LogSegment &segment, size_t index, std::map<int, CameraValues> segmentValues) {
+                RunResult run;
+                for (int pass = 0; pass < std::max(1, settings.passCount); pass++) {
+                    const LocalizerConfig config = createStageConfig(stage, index, segmentValues);
+                    log << "Stage " << getStageName(stage) << ", " << segment.name << ", pass " << pass + 1 << "\n";
+                    RunOptions runOptions;
+                    runOptions.odometryNoise = settings.odometryNoise;
+                    run = runSegment(segment, config, runOptions);
+                    if (run.isFaulted || !run.hasStarted)
+                        break;
+                    for (auto &[cameraID, cameraValues] : segmentValues) {
+                        const auto camera = run.map.cameras.find(cameraID);
+                        if (camera == run.map.cameras.end())
+                            continue;
+                        cameraValues.mount = camera->second.robotToCamera;
+                        cameraValues.timeOffsetSeconds = camera->second.timeOffsetSeconds;
+                        cameraValues.intrinsics = camera->second.intrinsics;
+                    }
+                }
+                return run;
+            }
+
+            /**
+             * @return an evaluation run of one segment, or a part of one, with the reference tags and the given values
+             */
+            RunResult evaluateOn(const LogSegment &segment, size_t index, const std::map<int, CameraValues> &cameraValues) const {
+                RunOptions runOptions;
+                runOptions.shouldEvaluate = true;
+                runOptions.odometryNoise = settings.odometryNoise;
+                return runSegment(segment, createFixedConfig(startConfigs[index], cameraValues, referenceTags, getLagSeconds(settings, segment)),
+                                  runOptions);
+            }
+
+            /**
+             * Checks the result on logs it was not fitted on: each fold (a segment, or a half of the only one) is calibrated alone from the
+             * start values, in the last stage's way; the folds' estimates must agree within their uncertainties, and each fold, run with the
+             * values the other folds give, must fit the reference tags at least as well as with the start values.
+             */
+            void validate() {
+                const ValidationFolds folds = createValidationFolds(segments, activeSegments());
+                result.validation = describeFolds(folds);
+                const Stage stage = options.shouldEstimateTimeOffsets || options.shouldRefineIntrinsics ? Stage::JOINT : Stage::MOUNTS;
+                const size_t foldCount = folds.segments.size();
+                std::vector<std::map<int, std::pair<gtsam::Pose3, Estimate>>> foldMounts(foldCount);
+                std::vector<std::map<int, Estimate>> foldTimeOffsets(foldCount), foldIntrinsics(foldCount);
+                for (size_t fold = 0; fold < foldCount; fold++) {
+                    log << "Checking: " << folds.segments[fold].name << " alone\n";
+                    const RunResult run = runEstimation(stage, folds.segments[fold], folds.segmentIndices[fold], startValues);
+                    if (run.isFaulted || !run.hasStarted)
+                        continue;
+                    std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> mounts, otherTagPoses;
+                    std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
+                    collectEstimates(run.map, mounts, timeOffsets, intrinsics, otherTagPoses);
+                    // A fold calibrates a camera alone when it tightens the camera's mount.
+                    for (const auto &[cameraID, estimates] : mounts)
+                        if (isTightened(estimates.front().second.covariance, estimates.front().second.priorStandardDeviations))
+                            foldMounts[fold][cameraID] = estimates.front();
+                    for (const auto &[cameraID, estimates] : timeOffsets)
+                        if (foldMounts[fold].count(cameraID) > 0)
+                            foldTimeOffsets[fold][cameraID] = estimates.front();
+                    for (const auto &[cameraID, estimates] : intrinsics)
+                        if (foldMounts[fold].count(cameraID) > 0)
+                            foldIntrinsics[fold][cameraID] = estimates.front();
+                }
+
+                std::map<int, std::vector<TagResidual>> heldOutResiduals, startResiduals;
+                for (size_t fold = 0; fold < foldCount; fold++) {
+                    std::map<int, CameraValues> heldOutValues = startValues;
+                    for (auto &[cameraID, cameraValues] : heldOutValues) {
+                        std::vector<std::pair<gtsam::Pose3, Estimate>> mounts;
+                        std::vector<Estimate> timeOffsets, intrinsics;
+                        for (size_t other = 0; other < foldCount; other++) {
+                            if (other == fold || foldMounts[other].count(cameraID) == 0)
+                                continue;
+                            mounts.push_back(foldMounts[other].at(cameraID));
+                            if (foldTimeOffsets[other].count(cameraID) > 0)
+                                timeOffsets.push_back(foldTimeOffsets[other].at(cameraID));
+                            if (foldIntrinsics[other].count(cameraID) > 0)
+                                intrinsics.push_back(foldIntrinsics[other].at(cameraID));
+                        }
+                        if (!mounts.empty())
+                            cameraValues.mount = combinePoses(mounts).first;
+                        if (!timeOffsets.empty())
+                            cameraValues.timeOffsetSeconds = combineEstimates(timeOffsets).value(0);
+                        if (!intrinsics.empty())
+                            cameraValues.intrinsics = combineEstimates(intrinsics).value;
+                    }
+                    log << "Checking: " << folds.segments[fold].name << " with the values of the others\n";
+                    for (const auto &[foldValues, foldResiduals] : {std::pair(&heldOutValues, &heldOutResiduals),
+                                                                    std::pair(&startValues, &startResiduals)}) {
+                        const RunResult evaluation = evaluateOn(folds.segments[fold], folds.segmentIndices[fold], *foldValues);
+                        for (const TagResidual &residual : evaluation.residuals)
+                            if (referenceTags.count(residual.tagID) > 0)
+                                (*foldResiduals)[residual.cameraID].push_back(residual);
+                    }
+                }
+
+                std::vector<int> unconfirmedCameras;
+                bool hasCalibratedCamera = false;
+                for (auto &[cameraID, calibration] : result.cameras) {
+                    std::vector<std::pair<gtsam::Pose3, Estimate>> mounts;
+                    std::vector<Estimate> timeOffsets;
+                    for (size_t fold = 0; fold < foldCount; fold++) {
+                        if (foldMounts[fold].count(cameraID) > 0)
+                            mounts.push_back(foldMounts[fold].at(cameraID));
+                        if (foldTimeOffsets[fold].count(cameraID) > 0)
+                            timeOffsets.push_back(foldTimeOffsets[fold].at(cameraID));
+                    }
+                    calibration.validationFoldCount = mounts.size();
+                    calibration.mountConsistency = checkConsistency(mounts);
+                    calibration.timeOffsetConsistency = checkConsistency(timeOffsets);
+                    if (heldOutResiduals.count(cameraID) > 0)
+                        calibration.heldOutRmsPixels = calculateCappedRmsPixels(heldOutResiduals.at(cameraID));
+                    if (startResiduals.count(cameraID) > 0)
+                        calibration.startHeldOutRmsPixels = calculateCappedRmsPixels(startResiduals.at(cameraID));
+                    calibration.confirmation = confirmCamera(calibration, folds);
+                    calibration.isConfirmed = calibration.confirmation.rfind("confirmed", 0) == 0;
+                    if (calibration.isCalibrated) {
+                        hasCalibratedCamera = true;
+                        if (!calibration.isConfirmed)
+                            unconfirmedCameras.push_back(cameraID);
+                    }
+                }
+                result.isConfirmed = hasCalibratedCamera && unconfirmedCameras.empty();
+                if (!hasCalibratedCamera) {
+                    result.confirmation = "not confirmed: no camera was calibrated";
+                } else if (unconfirmedCameras.empty()) {
+                    result.confirmation = "confirmed: every calibrated camera";
+                } else {
+                    result.confirmation = "not confirmed: camera";
+                    for (size_t i = 0; i < unconfirmedCameras.size(); i++)
+                        result.confirmation += (i == 0 ? " " : ", ") + std::to_string(unconfirmedCameras[i]);
+                    result.confirmation += " (see each camera)";
+                }
+            }
+
+            static std::string describeConsistency(const Consistency &consistency) {
+                char text[128];
+                std::snprintf(text, sizeof(text), "chi-square %.3g for %d degrees of freedom, p = %.2g", consistency.chiSquare,
+                              consistency.degreesOfFreedom, consistency.pValue);
+                return text;
+            }
+
+            static std::string confirmCamera(const CameraCalibration &calibration, const ValidationFolds &folds) {
+                if (!calibration.isCalibrated)
+                    return "not confirmed: not calibrated";
+                if (calibration.validationFoldCount < 2)
+                    return folds.isSplit ? "not confirmed: a half of its one log is too short to calibrate it alone (" +
+                                           std::to_string(calibration.validationFoldCount) + " of 2 did); a second log would check it"
+                                         : "not confirmed: only " + std::to_string(calibration.validationFoldCount) + " of the " +
+                                           std::to_string(folds.segments.size()) + " segments calibrate it alone";
+                if (!calibration.mountConsistency.isConsistent)
+                    return "not confirmed: the folds disagree on its mount (" + describeConsistency(calibration.mountConsistency) +
+                           "): did the camera move between the logs, or is the data too little to say?";
+                if (!calibration.timeOffsetConsistency.isConsistent)
+                    return "not confirmed: the folds disagree on its time offset (" + describeConsistency(calibration.timeOffsetConsistency) +
+                           "): is the camera's time sync steady?";
+                char text[256];
+                if (!(calibration.heldOutRmsPixels <= calibration.startHeldOutRmsPixels * (1 + RMS_TOLERANCE))) {
+                    std::snprintf(text, sizeof(text), "not confirmed: on the folds they were not fitted on, its values fit the reference tags "
+                                                      "worse than the start values (%.3f px against %.3f px)", calibration.heldOutRmsPixels,
+                                  calibration.startHeldOutRmsPixels);
+                    return text;
+                }
+                std::snprintf(text, sizeof(text), "confirmed: %zu folds agree (mount p = %.2g%s), and on the folds they were not fitted on its "
+                                                  "values fit the reference tags %.3f px against %.3f px with the start values",
+                              calibration.validationFoldCount, calibration.mountConsistency.pValue,
+                              calibration.timeOffsetConsistency.isChecked ? (", time offset p = " + format("%.2g", calibration.timeOffsetConsistency.pValue)).c_str()
+                                                                          : "",
+                              calibration.heldOutRmsPixels, calibration.startHeldOutRmsPixels);
+                return text;
             }
 
             void collectEstimates(const MapState &map, std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> &mounts,
@@ -551,12 +720,6 @@ namespace gtsamlocalizer::tools {
             std::set<size_t> excluded;
         };
 
-        std::string format(const char *pattern, double value) {
-            char text[64];
-            std::snprintf(text, sizeof(text), pattern, value);
-            return text;
-        }
-
         std::string formatPose(const gtsam::Pose3 &pose) {
             char text[160];
             std::snprintf(text, sizeof(text), "x %.4f, y %.4f, z %.4f m, roll %.3f, pitch %.3f, yaw %.3f deg", pose.x(), pose.y(), pose.z(),
@@ -594,6 +757,8 @@ namespace gtsamlocalizer::tools {
         out << "Segments used: " << result.usedSegments.size() << "\n";
         for (const std::string &excluded : result.excludedSegments)
             out << "  left out: " << excluded << "\n";
+        if (!result.validation.empty())
+            out << "Checked on " << result.validation << ": " << result.confirmation << "\n";
         for (const auto &[cameraID, camera] : result.cameras) {
             out << "\nCamera " << cameraID << ": " << (camera.isCalibrated ? "calibrated" : "NOT calibrated: " + camera.notCalibratedReason) << "\n";
             out << "  mount:       " << formatPose(camera.mount) << "\n";
@@ -624,6 +789,8 @@ namespace gtsamlocalizer::tools {
             for (const StageDecision &stage : camera.stages)
                 out << "  stage " << stage.stage << ": " << format("%.3f", stage.rmsBeforePixels) << " -> " << format("%.3f", stage.rmsAfterPixels)
                     << " px, " << (stage.isTightened ? "tightened" : "not tightened") << ", " << (stage.isKept ? "kept" : "not kept") << "\n";
+            if (!result.validation.empty())
+                out << "  check: " << camera.confirmation << "\n";
         }
         if (!result.otherTags.empty()) {
             out << "\nOther tags, placed relative to tag " << result.trustedTagID << ":\n";
@@ -676,6 +843,11 @@ namespace gtsamlocalizer::tools {
                 stages.push_back({{"stage", stage.stage}, {"rmsBeforePixels", stage.rmsBeforePixels}, {"rmsAfterPixels", stage.rmsAfterPixels},
                                   {"tightened", stage.isTightened}, {"kept", stage.isKept}});
             cameraJson["stages"] = stages;
+            if (!result.validation.empty())
+                cameraJson["validation"] = {{"folds", camera.validationFoldCount}, {"mountConsistency", toJson(camera.mountConsistency)},
+                                            {"timeOffsetConsistency", toJson(camera.timeOffsetConsistency)},
+                                            {"heldOutRmsPixels", camera.heldOutRmsPixels}, {"startHeldOutRmsPixels", camera.startHeldOutRmsPixels},
+                                            {"confirmed", camera.isConfirmed}, {"confirmation", camera.confirmation}};
             cameras.push_back(cameraJson);
         }
         nlohmann::json otherTags = nlohmann::json::array();
@@ -690,6 +862,8 @@ namespace gtsamlocalizer::tools {
                 {"priors", result.priors},
                 {"warnings", result.warnings}
         };
+        if (!result.validation.empty())
+            json["validation"] = {{"on", result.validation}, {"confirmed", result.isConfirmed}, {"confirmation", result.confirmation}};
         return json;
     }
 }

@@ -83,5 +83,9 @@ TEST(AllCalibrationTest, everythingIsCalibratedFromFieldLogs) {
     std::printf("[all] %d tags, %.2f mm RMS from the real ones\n", tightenedCount, tagRmsMeters * 1000);
     EXPECT_GE(tightenedCount, 10);
     EXPECT_LT(tagRmsMeters, 0.005);
+    // Two logs: each solved alone and held out in turn.
+    ASSERT_TRUE(result->validation.has_value());
+    std::printf("[all] %s\n", result->validation->confirmation.c_str());
+    EXPECT_TRUE(result->validation->isConfirmed) << result->validation->confirmation;
 }
 

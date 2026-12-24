@@ -69,6 +69,12 @@ TEST(CamerasCalibrationTest, mountsAreRecoveredAgainstOneTrustedTag) {
     const HomeCalibration calibration = calibrateAtHome(0, CamerasOptions());
     std::cout << formatCamerasReport(calibration.result);
 
+    // One log: checked on its two halves, each calibrated alone and held out in turn.
+    EXPECT_TRUE(calibration.result.isConfirmed) << calibration.result.confirmation;
+    for (const auto &[cameraID, camera] : calibration.result.cameras) {
+        EXPECT_EQ(camera.validationFoldCount, 2u) << cameraID;
+        EXPECT_LT(camera.heldOutRmsPixels, camera.startHeldOutRmsPixels) << cameraID;
+    }
     ASSERT_EQ(calibration.scenario.cameras.size(), calibration.result.cameras.size());
     for (const simulator::SimulatedCamera::Config &trueCamera : calibration.scenario.cameras) {
         const CameraCalibration &camera = calibration.result.cameras.at(trueCamera.cameraID);
@@ -123,4 +129,39 @@ TEST(CamerasCalibrationTest, timeOffsetsAreRecoveredAgainstOneTrustedTag) {
         EXPECT_LT(getAngleDegrees(error), 0.1);
         EXPECT_LT(std::abs(camera.timeOffsetSeconds - trueCamera.clockOffsetSeconds), 0.001);
     }
+}
+
+/**
+ * Two logs, with camera 0 knocked a centimeter and a degree between them: each log calibrates it alone, the two disagree far beyond their
+ * uncertainties, and camera 0 is not confirmed, while the cameras that stayed put are.
+ */
+TEST(CamerasCalibrationTest, aCameraThatMovedBetweenLogsIsNotConfirmed) {
+    std::vector<LogSegment> segments;
+    std::vector<LocalizerConfig> configs;
+    for (int log = 0; log < 2; log++) {
+        simulator::ScenarioConfig scenario = createHomeScenario(40);
+        scenario.seed = 10 + log;
+        if (log == 1)
+            scenario.cameras[0].robotToCamera = scenario.cameras[0].robotToCamera *
+                                                gtsam::Pose3(gtsam::Rot3::Yaw(1.0 * DEGREES), gtsam::Point3(0.01, 0, 0));
+        LocalizerConfig robotConfig = createHomeRobotConfig(createHomeScenario(40));
+        for (auto &[cameraID, camera] : robotConfig.cameras)
+            camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+        segments.push_back(createSegment(simulator::Simulation::run(scenario, robotConfig), robotConfig, "home " + std::to_string(log)));
+        configs.push_back(robotConfig);
+    }
+    std::ostringstream log;
+    std::string errorMessage;
+    const std::optional<CamerasCalibrationResult> result = calibrateCameras(segments, configs, CamerasOptions(), CalibrationSettings(), log,
+                                                                            errorMessage);
+    ASSERT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
+    std::cout << formatCamerasReport(result.value());
+
+    EXPECT_FALSE(result->isConfirmed);
+    const CameraCalibration &moved = result->cameras.at(0);
+    EXPECT_EQ(moved.validationFoldCount, 2u);
+    EXPECT_FALSE(moved.mountConsistency.isConsistent) << moved.confirmation;
+    EXPECT_FALSE(moved.isConfirmed);
+    for (const int cameraID : {1, 2, 3})
+        EXPECT_TRUE(result->cameras.at(cameraID).isConfirmed) << cameraID << ": " << result->cameras.at(cameraID).confirmation;
 }

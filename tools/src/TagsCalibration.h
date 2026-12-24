@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Calibration.h"
+#include "Validation.h"
 
 #include <iosfwd>
 #include <map>
@@ -20,6 +21,8 @@ namespace gtsamlocalizer::tools {
         /** A tag is flagged as moved when it is farther than this from its layout pose, and than three of its standard deviations. */
         double flagDistanceMeters = 0.02;
         double flagAngleRadians = 2 * 3.14159265358979323846 / 180;
+        /** Whether the map is checked on logs it was not fitted on (see TagsCalibrationResult::validation). */
+        bool shouldValidate = true;
     };
 
     struct TagCalibration {
@@ -48,6 +51,8 @@ namespace gtsamlocalizer::tools {
         std::vector<std::string> excludedSegments;
         std::vector<std::string> warnings;
         nlohmann::json priors;
+        /** The map checked on logs it was not fitted on: the segments, each held out in turn, or the halves of a single one. */
+        std::optional<MapValidation> validation;
     };
 
     /**
