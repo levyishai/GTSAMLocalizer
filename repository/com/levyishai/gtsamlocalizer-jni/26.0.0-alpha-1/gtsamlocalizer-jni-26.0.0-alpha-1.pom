@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.levyishai</groupId>
+  <artifactId>gtsamlocalizer-jni</artifactId>
+  <version>26.0.0-alpha-1</version>
+  <packaging>pom</packaging>
+  <name>GTSAMLocalizer</name>
+  <description>The native library of GTSAMLocalizer, with GTSAM inside, for each platform it ships for</description>
+  <url>https://github.com/levyishai/GTSAMLocalizer</url>
+  <licenses>
+    <license>
+      <name>BSD-3-Clause</name>
+      <url>https://github.com/levyishai/GTSAMLocalizer/blob/main/LICENSE</url>
+    </license>
+  </licenses>
+  <scm>
+    <connection>scm:git:https://github.com/levyishai/GTSAMLocalizer.git</connection>
+    <url>https://github.com/levyishai/GTSAMLocalizer</url>
+  </scm>
+</project>
