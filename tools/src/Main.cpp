@@ -4,7 +4,9 @@
 #include "ConfigOverrides.h"
 #include "Inspect.h"
 #include "LogSegment.h"
+#include "OdometryCalibration.h"
 #include "ResultFiles.h"
+#include "RobotCalibration.h"
 
 #include "gtsamlocalizer/Version.h"
 
@@ -135,7 +137,17 @@ namespace {
         return 0;
     }
 
-    int runCameras(const Options &options, const Inputs &inputs) {
+    int runOdometry(const Options &options, const Inputs &inputs) {
+        std::string errorMessage;
+        const std::optional<OdometryCalibrationResult> result = calibrateOdometry(inputs.segments, inputs.startConfigs, errorMessage);
+        if (!result.has_value()) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        return finish(options, "odometry", toJson(result.value()), formatOdometryReport(result.value()));
+    }
+
+    CamerasOptions createCamerasOptions(const Options &options) {
         CamerasOptions camerasOptions;
         camerasOptions.trustedTagID = options.tagID;
         camerasOptions.tagHeightMeters = options.tagHeightMeters;
@@ -146,14 +158,29 @@ namespace {
         camerasOptions.shouldRefineIntrinsics = options.shouldRefineIntrinsics;
         camerasOptions.shouldEstimateTimeOffsets = options.shouldEstimateTimeOffsets;
         camerasOptions.shouldUseOtherTags = !options.shouldIgnoreOtherTags;
+        return camerasOptions;
+    }
+
+    int runCameras(const Options &options, const Inputs &inputs) {
         std::string errorMessage;
-        const std::optional<CamerasCalibrationResult> result = calibrateCameras(inputs.segments, inputs.startConfigs, camerasOptions,
+        const std::optional<CamerasCalibrationResult> result = calibrateCameras(inputs.segments, inputs.startConfigs, createCamerasOptions(options),
                                                                                 createSettings(options, inputs), std::cout, errorMessage);
         if (!result.has_value()) {
             std::cerr << "error: " << errorMessage << "\n";
             return 1;
         }
         return finish(options, "cameras", toJson(result.value()), "\n" + formatCamerasReport(result.value()));
+    }
+
+    int runRobot(const Options &options, const Inputs &inputs) {
+        std::string errorMessage;
+        const std::optional<RobotCalibrationResult> result = calibrateRobot(inputs.segments, inputs.startConfigs, createCamerasOptions(options),
+                                                                            createSettings(options, inputs), std::cout, errorMessage);
+        if (!result.has_value()) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        return finish(options, "robot", toJson(result.value()), "\n" + formatRobotReport(result.value()));
     }
 
     int runBenchmark(const Options &options, Inputs &inputs) {
@@ -192,8 +219,12 @@ namespace {
                 return 0;
             case Command::BENCHMARK:
                 return runBenchmark(options, inputs);
+            case Command::ODOMETRY:
+                return runOdometry(options, inputs);
             case Command::CAMERAS:
                 return runCameras(options, inputs);
+            case Command::ROBOT:
+                return runRobot(options, inputs);
             default:
                 std::cerr << "error: " << getCommandName(options.command.value()) << " is not available yet\n";
                 return 1;

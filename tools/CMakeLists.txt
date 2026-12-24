@@ -14,8 +14,10 @@ add_library(gtsamlocalizer_tools STATIC
         src/ConfigOverrides.cpp
         src/Inspect.cpp
         src/LogSegment.cpp
+        src/OdometryCalibration.cpp
         src/OdometryNoiseModel.cpp
         src/ResultFiles.cpp
+        src/RobotCalibration.cpp
         src/SegmentRun.cpp
         src/TagPlacement.cpp
 )

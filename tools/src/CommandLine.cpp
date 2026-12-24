@@ -170,9 +170,10 @@ Calibrates the wheel scale: how much farther the robot really moves than its whe
 in place turns the wheels along known circles, so the yaw the wheels report against the gyro's gives the scale. No camera or tag is
 needed, and the robot's own place on the floor does not matter.
 
-The logs: spin the robot in place, several full turns in each direction, at a steady speed (around 1 to 3 rad/s), ideally on the carpet
-the robot drives on. Steps whose wheels say the robot also moved, or with a collision, are left out. The batch files must carry the
-steps' quality signals (GTSAMOdometryStepBuilder fills them).
+The logs: spin the robot in place, several full turns each way (three or more in all), at a steady speed of at least 1 rad/s, ideally
+on the carpet the robot drives on. Each stretch of turning in place (at least a quarter turn, moving less than 0.1 m/s) gives its own
+scale; steps that drive, collide or set the gyro are left out. The batch files must carry the steps' quality signals
+(GTSAMOdometryStepBuilder fills them). The result is confirmed when at least three stretches, both ways, agree.
 
 Result (odometry.json): the odometry scale, with its standard deviation, the number of turns behind it, and the wheel radius factor: multiply
 the wheel radius in the drivetrain's constants by it (or set the localizer's odometryScale to the scale).

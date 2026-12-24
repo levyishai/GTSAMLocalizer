@@ -3,8 +3,10 @@ add_executable(gtsamlocalizer_tools_tests
         CommandLineTest.cpp
         ConfigOverridesTest.cpp
         LogSegmentTest.cpp
+        OdometryCalibrationTest.cpp
         OdometryNoiseModelTest.cpp
         ResultFilesTest.cpp
+        RobotCalibrationTest.cpp
         SegmentRunTest.cpp
 )
 target_link_libraries(gtsamlocalizer_tools_tests PRIVATE gtsamlocalizer_tools gtsamlocalizer_simulator GTest::gtest_main)

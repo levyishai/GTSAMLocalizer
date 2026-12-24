@@ -46,6 +46,19 @@ namespace gtsamlocalizer::tools::test {
     }
 
     /**
+     * The robot spinning in place, swinging about three turns each way and back, in front of the home tags.
+     */
+    inline simulator::ScenarioConfig createSpinScenario(double durationSeconds) {
+        simulator::ScenarioConfig scenario = createHomeScenario(durationSeconds);
+        scenario.trajectory.amplitudeXMeters = 0;
+        scenario.trajectory.amplitudeYMeters = 0;
+        scenario.trajectory.headingAmplitudeRadians = 18;
+        scenario.trajectory.headingFrequencyRadiansPerSecond = 0.1;
+        scenario.trajectory.spinRadiansPerSecond = 0;
+        return scenario;
+    }
+
+    /**
      * @return the config the robot code would have: the official layout, which has the trusted tag where it is at home (its x, y and
      * yaw define the home origin, and its height, roll and pitch were measured) and the other tags somewhere else entirely
      */
