@@ -1,0 +1,112 @@
+# The documentation site, built from docs/ (pip install -r docs/requirements.txt, then mkdocs serve to preview it). CI builds it with
+# --strict on every pull request and publishes it to GitHub Pages, beside the Maven repository and the vendordeps.
+site_name: GTSAMLocalizer
+site_description: A GTSAM-based robot localizer for FRC, from raw AprilTag corners and swerve odometry.
+site_url: https://levyishai.github.io/GTSAMLocalizer/
+repo_url: https://github.com/levyishai/GTSAMLocalizer
+repo_name: levyishai/GTSAMLocalizer
+edit_uri: edit/main/docs/
+copyright: GTSAMLocalizer is under the BSD 3-Clause License.
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+  icon:
+    repo: fontawesome/brands/github
+
+extra_css:
+  - assets/stylesheets/extra.css
+
+extra_javascript:
+  - assets/javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - footnotes
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+# Strict builds fail on any broken link, including a missing anchor on a page.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+exclude_docs: |
+  requirements.txt
+  media/scripts/
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Quick start: getting-started/quick-start.md
+      - Examples: getting-started/examples.md
+  - Understanding it:
+      - What is GTSAM?: understanding/what-is-gtsam.md
+      - How the localizer works: understanding/how-it-works.md
+      - The math behind it: understanding/math.md
+  - Using it:
+      - Cameras: using/cameras.md
+      - Odometry: using/odometry.md
+      - Health, uncertainty and fallback: using/health-and-fallback.md
+      - Learning the field and the cameras: using/learning.md
+      - Logging and replay: using/logging-and-replay.md
+      - Configuration reference: using/configuration.md
+      - Troubleshooting: using/troubleshooting.md
+  - Calibration:
+      - Calibrating a robot: calibration/calibrating-a-robot.md
+      - gtsamcalibrator reference: calibration/gtsamcalibrator.md
+  - Results:
+      - Simulation results: results/simulation.md
+      - Real-robot validation: results/real-robot.md
+      - Performance and benchmarks: results/performance.md
+  - Reference:
+      - Java API: reference/java-api.md
+      - C++ API: reference/cpp-api.md
+      - Versions and releases: reference/versions.md
+      - Licenses: reference/licenses.md

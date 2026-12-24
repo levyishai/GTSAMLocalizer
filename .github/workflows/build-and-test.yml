@@ -5,8 +5,9 @@
 #   ARM64 runner.
 # Then it packs both JNI libraries, the jar and the vendordep into one Maven repository.
 # A tag v<version> (the version in version.txt) releases it: the Maven repository and the vendordep go to the repository's GitHub Pages
-# site, which keeps every version, and a GitHub release gets the vendordep. A pull request runs the same publishing without pushing it,
-# and keeps the site it would publish as an artifact.
+# site, which keeps every version, and a GitHub release gets the vendordep. The documentation site and the Javadoc go to the same site on
+# every push to main and on every release. A pull request runs the same publishing without pushing it, and keeps the site it would
+# publish as an artifact.
 # To save build minutes, it runs on pull requests, on pushes to main, on release tags and on request, the build folders are cached so GTSAM
 # is not rebuilt each time, and a newer push cancels an older run of the same branch. A cached build folder holds absolute paths, so the
 # cache keys' version is bumped whenever the checkout's path changes (the repository was renamed, for example).
@@ -277,14 +278,15 @@ jobs:
             java/build/repository
             java/build/vendordep/GTSAMLocalizer.json
 
-  # The release: on a tag v<version>, after every test passed on every platform, the jar and both JNI libraries are published into the
-  # Maven repository of the GitHub Pages site (the gh-pages branch, which keeps every version), with the vendordep beside it at the
-  # address its jsonUrl names, and a GitHub release gets the vendordep, the calibrator and their SHA-256 sums. GitHub attests that this
-  # workflow built the jar, the native zips and the release's files (gh attestation verify <file> -R levyishai/GTSAMLocalizer). A
-  # version is published once and never changes: a tag whose version is already there fails. On a pull request it is a dry run: the same
-  # site is built, kept as an artifact, and not pushed.
+  # The GitHub Pages site (the gh-pages branch). On a tag v<version>, after every test passed on every platform, the jar and both JNI
+  # libraries are published into its Maven repository, which keeps every version, with the vendordep beside it at the address its jsonUrl
+  # names, and a GitHub release gets the vendordep, the calibrator and their SHA-256 sums. GitHub attests that this workflow built the
+  # jar, the native zips and the release's files (gh attestation verify <file> -R levyishai/GTSAMLocalizer). A version is published once
+  # and never changes: a tag whose version is already there fails. On a release and on every push to main, the documentation site (built
+  # strictly, so a broken link fails) and the Javadoc replace the site's pages, and the Maven repository and the vendordeps stay. On a pull
+  # request it is all a dry run: the same site is built, kept as an artifact, and not pushed.
   publish:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: [windows, roborio, arm64-test, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -298,6 +300,8 @@ jobs:
       cancel-in-progress: false
     env:
       IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      IS_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      NO_MKDOCS_2_WARNING: 1
     steps:
       - uses: actions/checkout@v4
 
@@ -342,6 +346,7 @@ jobs:
           path: site
 
       - name: Refuse to publish a version twice
+        if: env.IS_MAIN_PUSH != 'true'
         run: |
           if [ -d "site/repository/com/levyishai/gtsamlocalizer-java/${VERSION}" ]; then
             message="Version ${VERSION} is already published, and a published version never changes: raise version.txt"
@@ -351,18 +356,36 @@ jobs:
 
       # Publishing into the site's repository keeps the earlier versions in each artifact's maven-metadata.xml.
       - name: Publish into the site's Maven repository
+        if: env.IS_MAIN_PUSH != 'true'
         working-directory: java
         run: bash ./gradlew publishAllPublicationsToBuildRepository "-PrepositoryDirectory=${GITHUB_WORKSPACE}/site/repository" --console=plain
 
       # Its own file, its year's channels, and the top file while it is the newest full release (see the script).
       - name: Put the vendordep on the site
+        if: env.IS_MAIN_PUSH != 'true'
         run: |
           result=$(python3 scripts/publish-vendordep.py site java/build/vendordep/GTSAMLocalizer.json)
           echo "$result"
           echo "IS_LATEST=${result#latest=}" >> "$GITHUB_ENV"
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The pages replace the site's own; the Maven repository and the vendordeps stay.
+      - name: Build the documentation and the Javadoc into the site
+        run: |
+          pip install --quiet -r docs/requirements.txt
+          mkdocs build --strict -d build/docs-site
+          (cd java && bash ./gradlew javadoc --console=plain)
+          rsync -a --delete --exclude /repository/ --exclude /vendordeps/ --exclude /GTSAMLocalizer.json --exclude /.git --exclude /javadoc/ \
+            build/docs-site/ site/
+          rm -rf site/javadoc
+          cp -r java/build/docs/javadoc site/javadoc
+          touch site/.nojekyll
+
       - name: Keep the site a dry run would publish
-        if: env.IS_RELEASE != 'true'
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: site-preview
@@ -374,13 +397,15 @@ jobs:
           if-no-files-found: error
 
       - name: Push the site
-        if: env.IS_RELEASE == 'true'
+        if: env.IS_RELEASE == 'true' || env.IS_MAIN_PUSH == 'true'
         working-directory: site
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Publish GTSAMLocalizer ${VERSION}"
+          if git diff --cached --quiet; then echo "The site has not changed"; exit 0; fi
+          if [ "$IS_RELEASE" = "true" ]; then message="Publish GTSAMLocalizer ${VERSION}"; else message="The documentation of ${GITHUB_SHA:0:7}"; fi
+          git commit -m "$message"
           git push origin gh-pages
 
       - name: Gather the release's files
