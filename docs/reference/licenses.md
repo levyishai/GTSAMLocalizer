@@ -3,8 +3,11 @@
 GTSAMLocalizer is under the **BSD 3-Clause License**, the license of WPILib and of GTSAM, so a robot project that uses them can use this
 library on the same terms. The full text is in [LICENSE](https://github.com/levyishai/GTSAMLocalizer/blob/main/LICENSE).
 
-The license provides the library "as is", without any warranty. Large parts of its code are AI-assisted or AI-generated; it has been
-partly reviewed and heavily tested in simulation, but use it at your own risk.
+The license provides the library "as is", without any warranty.
+
+**Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed and heavily
+tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and somewhat the skills to do this solely myself. This is
+simply a library I developed for my team, and saw fit to publish :)
 
 ## What the library ships with
 

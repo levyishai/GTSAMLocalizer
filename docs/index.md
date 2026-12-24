@@ -12,9 +12,9 @@ Windows.
 > errors, PhotonVision's simulation, and the RoboRIO build under emulation. Nothing has been measured on a real robot yet; the
 > [real-robot validation](results/real-robot.md) page will report it.
 >
-> **Disclaimer:** large parts of this library's code are AI-assisted or AI-generated. It has been partly reviewed and heavily tested
-> in simulation, but **use it at your own risk.** I lack the time, and to some degree the skills, to have written all of it myself:
-> this is a library I developed for my team, and saw fit to publish.
+> **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed and heavily
+> tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and somewhat the skills to do this solely myself. This is
+> simply a library I developed for my team, and saw fit to publish :)
 
 ## Why another localizer
 
