@@ -60,7 +60,7 @@ on this field is itself about 2 cm off the real one: most of the difference betw
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
-<figcaption>One tag measured, replayed in AdvantageScope.</figcaption>
+<figcaption>One tag measured, replayed in AdvantageScope, with the learned tag poses drawn as axes.</figcaption>
 </figure>
 
 ## Tracking

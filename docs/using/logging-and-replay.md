@@ -42,7 +42,8 @@ The learned map's tag poses, from the result's estimation report, can be logged 
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
-<figcaption>AdvantageScope's 3D field replaying a 90-second run in PhotonVision's simulation, at three times real speed, on a field whose
+<figcaption>AdvantageScope's 3D field replaying a 90-second run in PhotonVision's simulation, at three times real speed, with the
+learned tag poses drawn as axes, on a field whose
 tags are off the official layout (the run in the <a href="../../results/simulation/#against-wpilibs-estimator">simulation results</a>).
 GTSAMLocalizer's pose stays on the robot; WPILib's estimator, fed with PhotonVision's pose solves, drifts off it.</figcaption>
 </figure>
