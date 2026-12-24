@@ -192,6 +192,12 @@ tag. The last row places each tag from the camera's true view of it, without det
 calibrated one (blue), against the detected corners (green).</figcaption>
 </figure>
 
+<figure>
+<video autoplay loop muted playsinline src="../../media/advantagescope-calibration.mp4"></video>
+<figcaption>The same log in AdvantageScope, at real speed, cut to the moments camera 0 sees the two tags on the wall. Each line runs
+from the robot to a tag the camera sees, placed through the configured mount (red) and through the calibrated one (blue).</figcaption>
+</figure>
+
 ## What simulation does not model
 
 - **Lenses:** the simulated cameras follow their lens model exactly. A real calibration has its own error, which the localizer can only

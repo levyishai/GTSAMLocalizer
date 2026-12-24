@@ -48,16 +48,20 @@ def main():
     tags = simulation.read_csv(folder / "tags.csv")
     placed = simulation.read_csv(folder / "placed-tags.csv")
 
+    # Every record carries its own time stamp from the run (a time stamp of 0 would mean the computer's clock now).
+    first = 1
     log = wpiutil.DataLogWriter(str(Path(arguments.output).resolve()))
     for name, schema in SCHEMAS:
-        log.addSchema(name, "structschema", schema)
-    true_pose = wpiutil.log.RawLogEntry(log, "/Calibration/TruePose", "", "struct:Pose3d")
-    tag_poses = wpiutil.log.RawLogEntry(log, "/Calibration/Tags", "", "struct:Pose3d[]")
-    placed_entries = {mount: wpiutil.log.RawLogEntry(log, f"/Calibration/Camera0/{label}", "", "struct:Pose3d[]")
+        log.addSchema(name, "structschema", schema, first)
+    true_pose = wpiutil.log.RawLogEntry(log, "/Calibration/TruePose", "", "struct:Pose3d", first)
+    tag_poses = wpiutil.log.RawLogEntry(log, "/Calibration/Tags", "", "struct:Pose3d[]", first)
+    tag_ids = wpiutil.log.IntegerArrayLogEntry(log, "/Calibration/TagIDs", first)
+    placed_entries = {mount: wpiutil.log.RawLogEntry(log, f"/Calibration/Camera0/{label}", "", "struct:Pose3d[]", first)
                       for mount, label in [("configured", "TagsThroughConfiguredMount"), ("calibrated", "TagsThroughCalibratedMount")]}
 
     start = truth["time"][0]
-    tag_poses.append(encode([pose_columns(tags, "tag", index) for index in range(len(tags["id"]))]), microseconds(1e-6))
+    tag_poses.append(encode([pose_columns(tags, "tag", index) for index in range(len(tags["id"]))]), first)
+    tag_ids.append([int(tag_id) for tag_id in tags["id"]], first)
     for index, time in enumerate(truth["time"]):
         true_pose.append(encode([pose_columns(truth, "robot", index)]), microseconds(time - start + 1e-6))
 

@@ -66,6 +66,18 @@ field, with the true pose as the 2026 KitBot, GTSAMLocalizer's pose as a blue gh
 tags as AprilTags, seen from a fixed camera at (3.4, 2.3, 2.9) m looking at (1.3, 5.0, 0.1) m in field coordinates. It was recorded at
 real speed, cropped to the 3D view and sped up three times, with the legend added by ffmpeg.
 
+`../advantagescope-calibration.mp4` is AdvantageScope 26 replaying the C++ simulator's calibration run, written as a WPILib data log:
+
+```
+python calibration_wpilog.py %RUNS%\calibration %RUNS%\calibration\calibration.wpilog
+```
+
+Its 3D Field tab, on the Evergreen field, shows `/Calibration/TruePose` as the 2026 KitBot, `/Calibration/Tags` as AprilTags (with
+`/Calibration/TagIDs` as their IDs), and the two `/Calibration/Camera0/` entries as the robot's vision targets, red for the configured
+mount and blue for the calibrated one. It is seen from a fixed camera at (4.8, 3.3, 2.3) m looking at (0, 3.4, 0.6) m, with a 22°
+field of view, recorded at real speed, cut to the four parts of the log in which camera 0 sees tags 3 and 8 (2.0 to 4.6, 12.7 to 14.9,
+16.3 to 18.4 and 44.7 to 49.6 s), and cropped to the 3D view, with the legend added by ffmpeg.
+
 ## Files
 
 | File | What it is |
