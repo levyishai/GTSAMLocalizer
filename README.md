@@ -30,11 +30,27 @@ This library works from the corners themselves:
 
 ## Installation
 
-The library is not on a public Maven repository yet. Build it (see [Building and testing](#building-and-testing)) and run
-`scripts/PublishLocal.ps1`, which publishes it to your local Maven repository (`~/.m2`). Then, in your robot project:
+Install the vendordep in your robot project from this address, in VS Code with **WPILib: Manage Vendor Libraries**, then
+**Install new library (online)**:
 
-1. copy `java/build/vendordep/GTSAMLocalizer.json` into the `vendordeps` folder;
-2. add `mavenLocal()` to the repositories in `build.gradle`.
+```
+https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
+```
+
+That file always names the newest release, and WPILib checks it for updates. Each release's own file is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json`, and on the release's GitHub page. The vendordep
+holds the Java library and the native library for Windows (simulation and replay) and the RoboRIO.
+
+To use a version you built yourself (see [Building and testing](#building-and-testing)), run `scripts/PublishLocal.ps1`, which publishes
+it to your local Maven repository (`~/.m2`); copy `java/build/vendordep/GTSAMLocalizer.json` into the robot project's `vendordeps` folder
+and add `mavenLocal()` to the repositories in its `build.gradle`.
+
+### Releasing (for maintainers)
+
+Raise the version in `version.txt`, merge to `main`, and push the tag `v<version>` on that commit. CI builds and tests every platform,
+publishes the Maven repository and the vendordep to the `gh-pages` branch (GitHub Pages), and makes a GitHub release. A published version
+never changes: a tag whose version is already published fails. Every pull request runs the same publishing as a dry run and keeps the site
+it would publish as the `site-preview` artifact.
 
 ## Using it from robot code (Java)
 
@@ -264,3 +280,10 @@ binaries, since each keeps its own compiled copy of inline functions. Through JN
 | JUnit 5.10 | EPL 2.0 | Java tests only |
 
 `simulator/data/2026-rebuilt-welded.csv` is converted from WPILib's 2026 field layout (BSD license, FIRST and WPILib contributors).
+The notices of everything the shipped native library has compiled in are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which ships
+in the jar and in every native zip.
+
+## License
+
+GTSAMLocalizer is under the BSD 3-Clause License: see [LICENSE](LICENSE). It is the license of WPILib and of GTSAM, so a robot project
+that uses them can use this library on the same terms.
