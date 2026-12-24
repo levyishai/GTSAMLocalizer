@@ -1,0 +1,11 @@
+add_executable(gtsamlocalizer_tools_tests
+        CommandLineTest.cpp
+        ConfigOverridesTest.cpp
+        LogSegmentTest.cpp
+        OdometryNoiseModelTest.cpp
+)
+target_link_libraries(gtsamlocalizer_tools_tests PRIVATE gtsamlocalizer_tools gtsamlocalizer_simulator GTest::gtest_main)
+# The tables the tools' tests share with the core's and the Java tests.
+target_compile_definitions(gtsamlocalizer_tools_tests PRIVATE GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY="${PROJECT_SOURCE_DIR}/core/test/data"
+        GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY="${CMAKE_BINARY_DIR}/test-output")
+gtest_discover_tests(gtsamlocalizer_tools_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 1800)

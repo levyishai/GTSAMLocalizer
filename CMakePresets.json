@@ -25,7 +25,8 @@
       "cacheVariables": {
         "GTSAMLOCALIZER_ENABLE_ASSERTIONS": "ON",
         "FETCHCONTENT_SOURCE_DIR_GTSAM": "${sourceDir}/build/msvc/_deps/gtsam-src",
-        "FETCHCONTENT_SOURCE_DIR_GOOGLETEST": "${sourceDir}/build/msvc/_deps/googletest-src"
+        "FETCHCONTENT_SOURCE_DIR_GOOGLETEST": "${sourceDir}/build/msvc/_deps/googletest-src",
+        "FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON": "${sourceDir}/build/msvc/_deps/nlohmann_json-src"
       }
     },
     {

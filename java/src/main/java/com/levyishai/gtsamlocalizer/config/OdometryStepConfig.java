@@ -44,4 +44,42 @@ public class OdometryStepConfig {
     public double collisionHoldSeconds = 0.25;
     /** What the standard deviations are multiplied by during a collision. */
     public double collisionStandardDeviationFactor = 10;
+
+    /**
+     * @param durationSeconds         the step's duration, in seconds
+     * @param lengthMeters            how far the step moved, in meters
+     * @param kinematicResidualMeters the step's kinematic residual, in meters
+     * @param yawMismatchRadians      the step's wheel versus gyro yaw mismatch, in radians (zero on a gyro jump, whose mismatch is the jump)
+     * @param isCollision             whether the step is in a collision
+     * @return the step's translation standard deviation by the noise formula, in meters
+     */
+    public double calculateTranslationStandardDeviationMeters(double durationSeconds, double lengthMeters, double kinematicResidualMeters,
+                                                              double yawMismatchRadians, boolean isCollision) {
+        return getCollisionFactor(isCollision) * (
+                translationStandardDeviationFloorMetersPerSquareRootSecond * Math.sqrt(durationSeconds) +
+                        translationStandardDeviationPerMeter * lengthMeters +
+                        kinematicResidualGain * kinematicResidualMeters +
+                        yawMismatchGainMetersPerRadian * yawMismatchRadians
+        );
+    }
+
+    /**
+     * @param durationSeconds the step's duration, in seconds
+     * @param rotationRadians how far the step turned, in radians
+     * @param isGyroJump      whether the step is a gyro jump
+     * @param isCollision     whether the step is in a collision
+     * @return the step's rotation standard deviation by the noise formula, in radians
+     */
+    public double calculateRotationStandardDeviationRadians(double durationSeconds, double rotationRadians, boolean isGyroJump,
+                                                            boolean isCollision) {
+        return getCollisionFactor(isCollision) * (
+                rotationStandardDeviationFloorRadiansPerSquareRootSecond * Math.sqrt(durationSeconds) +
+                        rotationStandardDeviationPerRadian * Math.abs(rotationRadians) +
+                        (isGyroJump ? gyroJumpRotationStandardDeviationRadians : 0)
+        );
+    }
+
+    private double getCollisionFactor(boolean isCollision) {
+        return isCollision ? collisionStandardDeviationFactor : 1;
+    }
 }

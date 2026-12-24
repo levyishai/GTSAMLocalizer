@@ -196,19 +196,10 @@ public class GTSAMOdometryStepBuilder {
     private PoseStandardDeviations calculateStandardDeviations(double durationSeconds, double stepLengthMeters, double stepRotationRadians,
                                                                double kinematicResidualMeters, double yawMismatchRadians, boolean isGyroJump,
                                                                boolean isCollision) {
-        final double factor = isCollision ? config.collisionStandardDeviationFactor : 1;
-        final double squareRootOfDuration = Math.sqrt(durationSeconds);
-        final double translationStandardDeviationMeters = factor * (
-                config.translationStandardDeviationFloorMetersPerSquareRootSecond * squareRootOfDuration +
-                        config.translationStandardDeviationPerMeter * stepLengthMeters +
-                        config.kinematicResidualGain * kinematicResidualMeters +
-                        config.yawMismatchGainMetersPerRadian * yawMismatchRadians
-        );
-        final double rotationStandardDeviationRadians = factor * (
-                config.rotationStandardDeviationFloorRadiansPerSquareRootSecond * squareRootOfDuration +
-                        config.rotationStandardDeviationPerRadian * stepRotationRadians +
-                        (isGyroJump ? config.gyroJumpRotationStandardDeviationRadians : 0)
-        );
+        final double translationStandardDeviationMeters = config.calculateTranslationStandardDeviationMeters(durationSeconds, stepLengthMeters,
+                kinematicResidualMeters, yawMismatchRadians, isCollision);
+        final double rotationStandardDeviationRadians = config.calculateRotationStandardDeviationRadians(durationSeconds, stepRotationRadians,
+                isGyroJump, isCollision);
         return new PoseStandardDeviations(
                 translationStandardDeviationMeters,
                 translationStandardDeviationMeters,
