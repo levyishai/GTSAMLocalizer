@@ -272,9 +272,10 @@ jobs:
 
   # The release: on a tag v<version>, after every test passed on every platform, the jar and both JNI libraries are published into the
   # Maven repository of the GitHub Pages site (the gh-pages branch, which keeps every version), with the vendordep beside it at the
-  # address its jsonUrl names, and a GitHub release gets the vendordep and the calibrator. A version is published once and never changes:
-  # a tag whose version is already there fails. On a pull request it is a dry run: the same site is built, kept as an artifact, and not
-  # pushed.
+  # address its jsonUrl names, and a GitHub release gets the vendordep, the calibrator and their SHA-256 sums. GitHub attests that this
+  # workflow built the jar, the native zips and the release's files (gh attestation verify <file> -R levyishai/GTSAMLocalizer). A
+  # version is published once and never changes: a tag whose version is already there fails. On a pull request it is a dry run: the same
+  # site is built, kept as an artifact, and not pushed.
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
     needs: [windows, roborio, arm64-test, package]
@@ -282,6 +283,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     # Two releases at once must not push the site over each other.
     concurrency:
       group: github-pages-site
@@ -371,16 +374,31 @@ jobs:
           git commit -m "Publish GTSAMLocalizer ${VERSION}"
           git push origin gh-pages
 
+      - name: Gather the release's files
+        if: env.IS_RELEASE == 'true'
+        run: |
+          mkdir release
+          cp java/build/vendordep/GTSAMLocalizer.json release/
+          if [ -f calibrator/gtsamcalibrator.exe ]; then
+            cp calibrator/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
+          fi
+          (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Attest where they were built
+        if: env.IS_RELEASE == 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            java/build/libs/*.jar
+            java/build/jni-zips/*.zip
+            release/*
+
       - name: Make the GitHub release
         if: env.IS_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(java/build/vendordep/GTSAMLocalizer.json)
-          if [ -f calibrator/gtsamcalibrator.exe ]; then
-            cp calibrator/gtsamcalibrator.exe "gtsamcalibrator-${VERSION}-windowsx86-64.exe"
-            files+=("gtsamcalibrator-${VERSION}-windowsx86-64.exe")
-          fi
+          files=(release/*)
           flags=(--latest="${IS_LATEST}")
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "GTSAMLocalizer ${VERSION}" --notes "Install this version's vendordep from https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-${VERSION}.json (WPILib: Manage Vendor Libraries, Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's vendordeps folder. Licenses: LICENSE and THIRD-PARTY-NOTICES.md." "${files[@]}"

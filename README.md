@@ -60,6 +60,10 @@ marked as a pre-release for `-alpha`, `-beta` and `-rc`. A published version nev
 fails, and release tags cannot be moved or deleted. Every pull request runs the same publishing as a dry run and keeps the site it would
 publish as the `site-preview` artifact.
 
+Each release lists the SHA-256 sums of its files, and GitHub attests that this repository's workflow built them, the jar and the native
+zips: `gh attestation verify <file> -R levyishai/GTSAMLocalizer` checks a downloaded file. The calibrator is not code-signed, so Windows
+may warn before running it the first time.
+
 ## Using it from robot code (Java)
 
 Every robot loop, you give the localizer a batch with everything that happened since the previous loop, and read back its newest result.
