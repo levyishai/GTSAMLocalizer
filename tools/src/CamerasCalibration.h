@@ -1,0 +1,103 @@
+#pragma once
+
+#include "Calibration.h"
+
+#include <iosfwd>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace gtsamlocalizer::tools {
+    struct CamerasOptions {
+        /** The trusted tag, or nothing for the config's reference tag. */
+        std::optional<int> trustedTagID;
+        /** The trusted tag's height, roll and pitch, or nothing for the layout's. */
+        std::optional<double> tagHeightMeters;
+        std::optional<double> tagRollRadians;
+        std::optional<double> tagPitchRadians;
+        bool shouldRefineIntrinsics = false;
+        /**
+         * Whether the time offsets are estimated and applied. From one tag, where one camera at a time sees it, a time offset is estimated
+         * only roughly, so by default it is only checked, with a warning for a camera that looks clearly late or early.
+         */
+        bool shouldEstimateTimeOffsets = false;
+        bool shouldUseOtherTags = true;
+        /** The default priors: CAD mounts are often a few centimeters and degrees off, and camera clocks a few milliseconds. */
+        PoseStandardDeviations mountPriorStandardDeviations{0.05, 0.05, 0.05, 5 * 3.14159265358979323846 / 180, 5 * 3.14159265358979323846 / 180,
+                                                            5 * 3.14159265358979323846 / 180};
+        double timeOffsetPriorStandardDeviationSeconds = 0.02;
+        /** A camera with fewer accepted frames of the trusted tag is not calibrated. */
+        int minimumFrameCount = 50;
+    };
+
+    struct CameraCalibration {
+        int cameraID = 0;
+        gtsam::Pose3 startMount;
+        gtsam::Pose3 mount;
+        /** The mount's covariance in its own tangent space {roll, pitch, yaw, x, y, z}, when a kept stage estimated it. */
+        std::optional<gtsam::Matrix> mountCovariance;
+        bool isMountTightened = false;
+        double startTimeOffsetSeconds = 0;
+        double timeOffsetSeconds = 0;
+        std::optional<double> timeOffsetStandardDeviationSeconds;
+        bool isTimeOffsetTightened = false;
+        CameraModel::Intrinsics startIntrinsics = CameraModel::Intrinsics::Zero();
+        CameraModel::Intrinsics intrinsics = CameraModel::Intrinsics::Zero();
+        std::optional<gtsam::Matrix> intrinsicsCovariance;
+        bool areIntrinsicsTightened = false;
+        std::vector<StageDecision> stages;
+
+        /** Coverage, from the final evaluation: the trusted tag's accepted frames, their range of distances and view angles, and how far the
+         * robot turned in place each way (left is counterclockwise, seen from above) while the camera saw the tag. Turning both ways is what
+         * tells a time offset from a yaw of the mount. */
+        int frameCount = 0;
+        double minimumDistanceMeters = NAN;
+        double maximumDistanceMeters = NAN;
+        double minimumViewAngleRadians = NAN;
+        double maximumViewAngleRadians = NAN;
+        double inPlaceTurnLeftRadians = 0;
+        double inPlaceTurnRightRadians = 0;
+        double startRmsPixels = NAN;
+        double finalRmsPixels = NAN;
+        bool isCalibrated = false;
+        std::string notCalibratedReason;
+    };
+
+    struct CamerasCalibrationResult {
+        int trustedTagID = 0;
+        gtsam::Pose3 trustedTagPose;
+        std::map<int, CameraCalibration> cameras;
+        /** The other tags, as the solve placed them relative to the trusted tag. */
+        std::map<int, gtsam::Pose3> otherTags;
+        std::vector<std::string> usedSegments;
+        /** Segments left out, with the reason. */
+        std::vector<std::string> excludedSegments;
+        std::vector<std::string> warnings;
+        /** The priors the estimation used, as the --priors fields name them. */
+        nlohmann::json priors;
+    };
+
+    /**
+     * Calibrates the camera mounts and time offsets (and optionally the intrinsics) against one trusted tag: the mounts, then the time
+     * offsets with the mounts fixed, then a joint solve. Each stage is kept, per camera, only if the trusted tag's residuals improved and
+     * the data tightened the quantity.
+     *
+     * @param segments     the segments, with their start configs (the robot's values, with earlier results applied)
+     * @param startConfigs one config per segment
+     * @param log          where progress goes
+     */
+    std::optional<CamerasCalibrationResult> calibrateCameras(const std::vector<LogSegment> &segments,
+                                                             const std::vector<LocalizerConfig> &startConfigs, const CamerasOptions &options,
+                                                             const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage);
+
+    /**
+     * @return the result as the report's text
+     */
+    std::string formatCamerasReport(const CamerasCalibrationResult &result);
+
+    /**
+     * @return the result as cameras.json, which --apply reads
+     */
+    nlohmann::json toJson(const CamerasCalibrationResult &result);
+}

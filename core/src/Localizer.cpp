@@ -224,6 +224,16 @@ namespace gtsamlocalizer {
         }
     }
 
+    std::optional<MapState> Localizer::refineMap(int maximumIterations) {
+        if (isLocalizerFaulted || frozenMap.has_value())
+            return std::nullopt;
+        try {
+            return core->refineMap(maximumIterations);
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+
     /**
      * Fixes every estimated quantity at its current estimate, in a graph that takes over the robot's odometry history and pose, so nothing
      * jumps and later reinits still work. With nothing estimated, as when the flag is held for several cycles, it does nothing.

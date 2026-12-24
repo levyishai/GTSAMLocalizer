@@ -40,6 +40,13 @@ namespace gtsamlocalizer::simulator {
         double odometryOffPlaneNoise = 0;
         /** A wheel radius error: the odometry reports this fraction more distance than the robot drove. */
         double odometryScaleError = 0;
+        /**
+         * The yaw change the wheels imply, which each step carries as a quality signal: the true yaw change with the wheel radius error, plus
+         * a floor and a fraction of the yaw change as noise. The step's own rotation is the gyro's. The signals come from their own random
+         * numbers, so they leave every other value of a run as it was.
+         */
+        double wheelYawNoiseFloorRadians = 0.0002;
+        double wheelYawNoiseFraction = 0.02;
         /** The standard deviations reported to the localizer, as a multiple of the real noise. */
         double reportedOdometryNoiseMultiplier = 1.5;
 

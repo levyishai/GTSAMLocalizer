@@ -79,8 +79,9 @@ TEST(CommandLineTest, helpNeedsNoBatchFiles) {
 TEST(CommandLineTest, everyCommandsHelpNamesItsOptions) {
     const std::vector<std::pair<Command, std::vector<std::string>>> commandOptions = {
             {Command::ODOMETRY, {"--fit-noise", "--output", "--apply", "--priors", "--lag", "--maximum-tag-distance"}},
-            {Command::CAMERAS, {"--tag ", "--tag-height", "--tag-roll", "--tag-pitch", "--refine-intrinsics", "--ignore-other-tags", "--apply"}},
-            {Command::ROBOT, {"--fit-noise", "--tag-height", "--ignore-other-tags", "--apply"}},
+            {Command::CAMERAS, {"--tag ", "--tag-height", "--tag-roll", "--tag-pitch", "--refine-intrinsics", "--time-offsets", "--ignore-other-tags",
+                                 "--apply"}},
+            {Command::ROBOT, {"--fit-noise", "--tag-height", "--time-offsets", "--ignore-other-tags", "--apply"}},
             {Command::TAGS, {"--gauge", "--hold", "--tag ", "--apply"}},
             {Command::ALL, {"--from-scratch", "--gauge", "--hold", "--tag-height", "--refine-intrinsics"}},
             {Command::BENCHMARK, {"--output", "--priors", "--apply", "--lag", "--maximum-tag-distance"}},

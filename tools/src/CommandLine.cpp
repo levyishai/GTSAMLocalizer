@@ -94,6 +94,7 @@ namespace gtsamlocalizer::tools {
                     {"tag-pitch", {{Command::CAMERAS, Command::ROBOT, Command::ALL}, readNumber(&Options::tagPitchDegrees)}},
                     {"refine-intrinsics", {{Command::CAMERAS, Command::ROBOT, Command::ALL}, setFlag(&Options::shouldRefineIntrinsics), false}},
                     {"ignore-other-tags", {{Command::CAMERAS, Command::ROBOT}, setFlag(&Options::shouldIgnoreOtherTags), false}},
+                    {"time-offsets", {{Command::CAMERAS, Command::ROBOT}, setFlag(&Options::shouldEstimateTimeOffsets), false}},
                     {"fit-noise", {{Command::ODOMETRY, Command::ROBOT}, setFlag(&Options::shouldFitNoise), false}},
                     {"gauge", {{Command::TAGS, Command::ALL}, [](const std::string &value, Options &options) {
                         if (value == "average")
@@ -152,7 +153,8 @@ Options for every calibration command:
   --priors <file>              Changes priors and solver settings, by the Java GTSAMLocalizerConfig's field names, for example
                                {"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03, ...}}}}. The report prints every
                                prior next to its result.
-  --lag <seconds>              The smoother's window during the solve (default 10). Longer uses more of the log at once, and is slower.
+  --lag <seconds>              The smoother's window during the solves (default: each log's whole length, so the batch solve at the
+                               end of each solve uses all of it). A shorter window uses less memory on very long logs.
   --maximum-tag-distance <m>   Leaves out tags estimated, from their size in the image, to be farther than this from their camera.
                                A batch file holds only the tags the robot code passed on, so this can only tighten a cutoff the robot
                                code already has; to loosen it, write the batch file again from the log with the robot code's cutoff
@@ -185,26 +187,30 @@ radius.
 
         const char *const CAMERAS_HELP = R"(gtsamlocalizer cameras [options] <batch files...>
 
-Calibrates each camera's mount (its pose on the robot) and its time offset, against one trusted tag whose height, roll and pitch are
-known precisely. Its x, y and yaw can be anything: they define where the solve's field is. In stages: the mounts, then each camera's
-time offset with its mount fixed, then a short joint solve of both. The lens calibration stays as PhotonVision measured it, unless
---refine-intrinsics.
+Calibrates each camera's mount (its pose on the robot), against one trusted tag whose height, roll and pitch are known precisely. Its
+x, y and yaw can be anything: they define where the solve's field is. The lens calibration stays as PhotonVision measured it, unless
+--refine-intrinsics, and so do the cameras' time offsets, unless --time-offsets: with one tag, which one camera at a time sees, a time
+offset is estimated only roughly (short of the truth, with too small an uncertainty). The time offsets are still checked, and a camera
+whose frames look more than 5 ms late or early is reported, which usually means its time sync is not working. Estimate time offsets
+where several tags are in view at once, with all on a field.
 
 Other tags seen in the logs are estimated too, as free poses (their poses in any layout are not used): each is a square of known size,
 so it adds information without biasing anything. --ignore-other-tags leaves them out.
 
 The logs: each camera sees the trusted tag from several distances and viewing angles, and the robot also turns in place in view of it,
-which pins down a mount's x and y. A camera that faces elsewhere needs its own pass. Drive slowly. A camera with too little data is
-reported as not calibrated, with the reason.
+both ways, which pins down a mount's x and y (the report shows how far it turned each way while each camera saw the tag). A camera that
+faces elsewhere needs its own pass. Drive slowly. A camera with too little data is reported as not calibrated, with the reason.
 
-Result (cameras.json): per camera, its mount as a robot-to-camera transform (x, y, z in meters; roll, pitch, yaw in radians) and its time
-offset, each with the start value, the estimate, its standard deviation and whether the data tightened it.
+Result (cameras.json): per camera, its mount as a robot-to-camera transform (x, y, z in meters; roll, pitch, yaw in radians), its time
+offset and its intrinsics, each with the start value, the estimate, its standard deviations and whether the data tightened it, the stages
+and whether each was kept, and the coverage; and the other tags as the solve placed them.
 
   --tag <id>              The trusted tag (default: the config's reference tag).
   --tag-height <meters>   The height of the trusted tag's center above the floor (default: its height in the batch file's layout).
   --tag-roll <degrees>    The trusted tag's roll and pitch, as in a WPILib field layout (default: the layout's, 0 for an upright tag).
   --tag-pitch <degrees>
-  --refine-intrinsics     Also estimates the lens calibration in the joint solve, around PhotonVision's values.
+  --refine-intrinsics     Also estimates the lens calibration in a joint solve after the mounts, around PhotonVision's values.
+  --time-offsets          Also estimates the time offsets (with the mounts fixed, then jointly with them).
   --ignore-other-tags     Uses the trusted tag only.
 )";
 
@@ -216,7 +222,7 @@ The logs need both: spins in place (the odometry part, which can be in view of t
 
 Result (robot.json): both results, which --apply takes as one file.
 
-  --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics, --ignore-other-tags   As for cameras.
+  --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics, --time-offsets, --ignore-other-tags   As for cameras.
   --fit-noise   After the cameras, fits the odometry noise formula against the calibrated cameras' path, then runs the cameras once more
                 with the fitted noise and reports how much they changed.
 )";

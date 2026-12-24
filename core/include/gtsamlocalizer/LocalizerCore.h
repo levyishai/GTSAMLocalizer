@@ -105,6 +105,17 @@ namespace gtsamlocalizer {
         void solvePending();
 
         /**
+         * Solves the whole graph in the smoother's window again, as one batch, to convergence, and returns the quantities from that solve with
+         * their joint covariance. The smoother itself is left as it is (what is pending is solved first). The live smoother stops short of
+         * full convergence by design: it relinearizes a variable only after it moved far. Offline tools use this with a window that holds a
+         * whole log, for the hindsight solve.
+         *
+         * @param maximumIterations the most solver iterations
+         * @return the map, or nothing when nothing is estimated or the graph has not started
+         */
+        std::optional<MapState> refineMap(int maximumIterations);
+
+        /**
          * Takes over the robot's state from a graph this one replaces, as when the map is frozen: the odometry history, the frames waiting for
          * it, a pending reset, and the pose and covariance at the newest grid pose, from which this graph starts.
          */

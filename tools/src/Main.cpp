@@ -1,16 +1,23 @@
 #include "Benchmark.h"
+#include "CamerasCalibration.h"
 #include "CommandLine.h"
 #include "ConfigOverrides.h"
 #include "Inspect.h"
 #include "LogSegment.h"
+#include "ResultFiles.h"
+
+#include "gtsamlocalizer/Version.h"
 
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 
+using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
 
 namespace {
+    constexpr double PI = 3.14159265358979323846;
+
     bool readJsonFile(const std::string &path, nlohmann::json &json, std::string &errorMessage) {
         std::ifstream file(path);
         if (!file) {
@@ -38,66 +45,155 @@ namespace {
         return true;
     }
 
-    /**
-     * Loads every batch file and applies the options that change the inputs or the config, the same for every command.
-     */
-    bool loadSegments(const Options &options, std::vector<LogSegment> &segments, std::string &errorMessage) {
+    /** What every command starts from: the segments, and for each, the config it starts from with the --apply results. */
+    struct Inputs {
+        std::vector<LogSegment> segments;
+        std::vector<LocalizerConfig> startConfigs;
+        std::optional<nlohmann::json> priorOverrides;
+        std::optional<OdometryNoiseModel> odometryNoise;
+    };
+
+    bool loadInputs(const Options &options, Inputs &inputs, std::string &errorMessage) {
         for (const std::string &path : options.batchFiles) {
             const std::optional<LoadedFile> file = loadBatchFile(path, errorMessage);
             if (!file.has_value())
                 return false;
             for (const std::string &warning : file->warnings)
                 std::cerr << "warning: " << warning << "\n";
-            segments.insert(segments.end(), file->segments.begin(), file->segments.end());
+            inputs.segments.insert(inputs.segments.end(), file->segments.begin(), file->segments.end());
+        }
+        std::vector<nlohmann::json> results;
+        for (const std::string &path : options.applyFiles) {
+            nlohmann::json result;
+            if (!readJsonFile(path, result, errorMessage))
+                return false;
+            results.push_back(result);
         }
         if (options.priorsFile.has_value()) {
             nlohmann::json overrides;
             if (!readJsonFile(options.priorsFile.value(), overrides, errorMessage))
                 return false;
-            for (LogSegment &segment : segments) {
-                if (!applyConfigOverrides(overrides, segment.config, errorMessage)) {
-                    errorMessage = options.priorsFile.value() + ", for " + segment.name + ": " + errorMessage;
-                    return false;
-                }
-            }
+            inputs.priorOverrides = overrides;
         }
-        if (!options.applyFiles.empty()) {
-            errorMessage = "--apply is not available yet";
-            return false;
-        }
-        for (LogSegment &segment : segments) {
-            if (options.lagSeconds.has_value())
-                segment.config.smootherLagSeconds = options.lagSeconds.value();
+        for (LogSegment &segment : inputs.segments) {
             if (options.maximumTagDistanceMeters.has_value()) {
                 const int removedTagCount = removeFarTags(segment, options.maximumTagDistanceMeters.value());
                 std::cout << segment.name << ": " << removedTagCount << " tag detections past " << options.maximumTagDistanceMeters.value()
                           << " m left out\n";
             }
+            LocalizerConfig config = getStartConfig(segment);
+            for (size_t i = 0; i < results.size(); i++) {
+                if (!applyResult(results[i], config, inputs.odometryNoise, errorMessage)) {
+                    errorMessage = options.applyFiles[i] + ": " + errorMessage;
+                    return false;
+                }
+            }
+            // A --priors file names fields, and a mistake must show before a long run, not after it.
+            if (inputs.priorOverrides.has_value()) {
+                LocalizerConfig checkedConfig = config;
+                if (!applyConfigOverrides(inputs.priorOverrides.value(), checkedConfig, errorMessage)) {
+                    errorMessage = options.priorsFile.value() + ", for " + segment.name + ": " + errorMessage;
+                    return false;
+                }
+            }
+            inputs.startConfigs.push_back(config);
+        }
+        if (inputs.segments.empty()) {
+            errorMessage = "The batch files hold no localizer";
+            return false;
         }
         return true;
     }
 
-    int run(const Options &options) {
-        std::vector<LogSegment> segments;
+    CalibrationSettings createSettings(const Options &options, const Inputs &inputs) {
+        CalibrationSettings settings;
+        settings.lagSeconds = options.lagSeconds;
+        settings.priorOverrides = inputs.priorOverrides;
+        settings.odometryNoise = inputs.odometryNoise;
+        return settings;
+    }
+
+    nlohmann::json createToolJson(const Options &options) {
+        return {{"tool", "gtsamlocalizer"}, {"version", LIBRARY_VERSION}, {"command", getCommandName(options.command.value())},
+                {"batchFiles", options.batchFiles}, {"applied", options.applyFiles}};
+    }
+
+    /**
+     * Writes a result and its report to the output folder, and prints the report.
+     */
+    int finish(const Options &options, const std::string &name, nlohmann::json result, const std::string &report) {
+        std::cout << report;
+        result["createdBy"] = createToolJson(options);
+        const std::filesystem::path directory = options.outputDirectory.value_or(".");
         std::string errorMessage;
-        if (!loadSegments(options, segments, errorMessage)) {
+        if (!writeTextFile(directory / (name + ".json"), result.dump(2) + "\n", errorMessage) ||
+            !writeTextFile(directory / (name + "-report.txt"), report, errorMessage)) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        std::cout << "\nWrote " << (directory / (name + ".json")).string() << " and " << (directory / (name + "-report.txt")).string() << "\n";
+        return 0;
+    }
+
+    int runCameras(const Options &options, const Inputs &inputs) {
+        CamerasOptions camerasOptions;
+        camerasOptions.trustedTagID = options.tagID;
+        camerasOptions.tagHeightMeters = options.tagHeightMeters;
+        if (options.tagRollDegrees.has_value())
+            camerasOptions.tagRollRadians = options.tagRollDegrees.value() * PI / 180;
+        if (options.tagPitchDegrees.has_value())
+            camerasOptions.tagPitchRadians = options.tagPitchDegrees.value() * PI / 180;
+        camerasOptions.shouldRefineIntrinsics = options.shouldRefineIntrinsics;
+        camerasOptions.shouldEstimateTimeOffsets = options.shouldEstimateTimeOffsets;
+        camerasOptions.shouldUseOtherTags = !options.shouldIgnoreOtherTags;
+        std::string errorMessage;
+        const std::optional<CamerasCalibrationResult> result = calibrateCameras(inputs.segments, inputs.startConfigs, camerasOptions,
+                                                                                createSettings(options, inputs), std::cout, errorMessage);
+        if (!result.has_value()) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        return finish(options, "cameras", toJson(result.value()), "\n" + formatCamerasReport(result.value()));
+    }
+
+    int runBenchmark(const Options &options, Inputs &inputs) {
+        for (size_t i = 0; i < inputs.segments.size(); i++) {
+            LocalizerConfig config = inputs.startConfigs[i];
+            if (inputs.priorOverrides.has_value()) {
+                std::string ignoredError;
+                applyConfigOverrides(inputs.priorOverrides.value(), config, ignoredError);
+            }
+            if (options.lagSeconds.has_value())
+                config.smootherLagSeconds = options.lagSeconds.value();
+            inputs.segments[i].config = config;
+            inputs.segments[i].mapText.clear();
+        }
+        const std::string report = benchmarkSegments(inputs.segments);
+        std::cout << report;
+        std::string errorMessage;
+        if (options.outputDirectory.has_value() &&
+            !writeTextFile(std::filesystem::path(options.outputDirectory.value()) / "benchmark-report.txt", report, errorMessage)) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        return 0;
+    }
+
+    int run(const Options &options) {
+        Inputs inputs;
+        std::string errorMessage;
+        if (!loadInputs(options, inputs, errorMessage)) {
             std::cerr << "error: " << errorMessage << "\n";
             return 1;
         }
         switch (options.command.value()) {
             case Command::INSPECT:
-                std::cout << inspectSegments(segments);
+                std::cout << inspectSegments(inputs.segments);
                 return 0;
-            case Command::BENCHMARK: {
-                const std::string report = benchmarkSegments(segments);
-                std::cout << report;
-                if (options.outputDirectory.has_value() &&
-                    !writeTextFile(std::filesystem::path(options.outputDirectory.value()) / "benchmark-report.txt", report, errorMessage)) {
-                    std::cerr << "error: " << errorMessage << "\n";
-                    return 1;
-                }
-                return 0;
-            }
+            case Command::BENCHMARK:
+                return runBenchmark(options, inputs);
+            case Command::CAMERAS:
+                return runCameras(options, inputs);
             default:
                 std::cerr << "error: " << getCommandName(options.command.value()) << " is not available yet\n";
                 return 1;

@@ -36,8 +36,11 @@ namespace gtsamlocalizer::simulator {
             return false;
         }
 
+        /** The quality signals' random numbers are their own, seeded from the scenario's seed and this. */
+        constexpr std::uint64_t QUALITY_SIGNAL_SEED_OFFSET = 0x9E3779B97F4A7C15ULL;
+
         OdometryStep createNoisyOdometryStep(const ScenarioConfig &scenario, const gtsam::Pose3 &trueMotion, double startTimeSeconds,
-                                             double endTimeSeconds, Random &random) {
+                                             double endTimeSeconds, Random &random, Random &qualitySignalRandom) {
             const gtsam::Point3 trueTranslation = trueMotion.translation();
             const double translationNoise = scenario.odometryTranslationNoiseFloorMeters + scenario.odometryTranslationNoiseFraction * trueTranslation.norm();
             const gtsam::Point3 measuredTranslation = trueTranslation * (1 + scenario.odometryScaleError) +
@@ -59,6 +62,12 @@ namespace gtsamlocalizer::simulator {
             step.standardDeviations.z = offPlaneStandardDeviation;
             step.standardDeviations.roll = offPlaneStandardDeviation;
             step.standardDeviations.pitch = offPlaneStandardDeviation;
+
+            const double trueYawChangeRadians = trueMotion.rotation().yaw();
+            step.wheelYawChangeRadians = trueYawChangeRadians * (1 + scenario.odometryScaleError) +
+                                         qualitySignalRandom.normal(scenario.wheelYawNoiseFloorRadians +
+                                                                    scenario.wheelYawNoiseFraction * std::abs(trueYawChangeRadians));
+            step.kinematicResidualMeters = 0;
             return step;
         }
 
@@ -204,6 +213,7 @@ namespace gtsamlocalizer::simulator {
     SimulationResult Simulation::run(const ScenarioConfig &scenario, const LocalizerConfig &localizerConfig, const std::optional<MapState> &map) {
         SimulationResult result;
         Random random(scenario.seed);
+        Random qualitySignalRandom(scenario.seed ^ QUALITY_SIGNAL_SEED_OFFSET);
         const Trajectory trajectory(scenario.trajectory, scenario.shifts);
         Localizer localizer(localizerConfig, map);
 
@@ -227,7 +237,7 @@ namespace gtsamlocalizer::simulator {
                 const double startSeconds = odometrySampleIndex * odometryPeriodSeconds;
                 const double endSeconds = (odometrySampleIndex + 1) * odometryPeriodSeconds;
                 const gtsam::Pose3 trueMotion = trajectory.getSmoothPose(startSeconds).between(trajectory.getSmoothPose(endSeconds));
-                const OdometryStep step = createNoisyOdometryStep(scenario, trueMotion, startSeconds, endSeconds, random);
+                const OdometryStep step = createNoisyOdometryStep(scenario, trueMotion, startSeconds, endSeconds, random, qualitySignalRandom);
                 odometryOnlyPose = odometryOnlyPose * step.motion;
                 batch.odometry.push_back(step);
                 odometrySampleIndex++;

@@ -7,6 +7,8 @@
 
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/NoiseModel.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/Marginals.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
 
@@ -316,6 +318,23 @@ namespace gtsamlocalizer {
 
     void LocalizerCore::solvePending() {
         updateSmoother();
+    }
+
+    std::optional<MapState> LocalizerCore::refineMap(int maximumIterations) {
+        if (!isCoreInitialized || !quantities.hasVariables())
+            return std::nullopt;
+        updateSmoother();
+        gtsam::NonlinearFactorGraph graph;
+        for (const gtsam::NonlinearFactor::shared_ptr &factor : smoother->getFactors())
+            if (factor != nullptr)
+                graph.push_back(factor);
+        gtsam::LevenbergMarquardtParams parameters;
+        parameters.maxIterations = maximumIterations;
+        // QR for the same reason as the smoother: a very uncertain reset chained by very precise odometry.
+        parameters.linearSolverType = gtsam::NonlinearOptimizerParams::MULTIFRONTAL_QR;
+        const gtsam::Values solution = gtsam::LevenbergMarquardtOptimizer(graph, smoother->calculateEstimate(), parameters).optimize();
+        const gtsam::Marginals marginals(graph, solution, gtsam::Marginals::QR);
+        return quantities.createMapState(solution, marginals.jointMarginalCovariance(quantities.getKeys()), getCurrentTimeSeconds());
     }
 
     gtsam::Pose3 LocalizerCore::getMotion(double fromTimeSeconds, double toTimeSeconds) const {

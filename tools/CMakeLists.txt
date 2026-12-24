@@ -8,11 +8,16 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 add_library(gtsamlocalizer_tools STATIC
         src/Benchmark.cpp
+        src/Calibration.cpp
+        src/CamerasCalibration.cpp
         src/CommandLine.cpp
         src/ConfigOverrides.cpp
         src/Inspect.cpp
         src/LogSegment.cpp
         src/OdometryNoiseModel.cpp
+        src/ResultFiles.cpp
+        src/SegmentRun.cpp
+        src/TagPlacement.cpp
 )
 target_include_directories(gtsamlocalizer_tools PUBLIC src)
 target_link_libraries(gtsamlocalizer_tools PUBLIC gtsamlocalizer_core nlohmann_json::nlohmann_json)
