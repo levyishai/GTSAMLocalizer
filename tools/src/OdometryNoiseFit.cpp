@@ -54,6 +54,11 @@ namespace gtsamlocalizer::tools {
         constexpr double MAXIMUM_EXPECTED_OUTLIER_FRACTION = 0.05;
         /** Too unlikely to be considered, for a covariance that is not positive definite. */
         constexpr double IMPOSSIBLE_NEGATIVE_LOG_LIKELIHOOD = 1e30;
+        /**
+         * The floors stay at least this (in meters or radians per square root of a second): a floor of zero gives a robot at rest a
+         * standard deviation of zero, and the localizer drops such steps.
+         */
+        constexpr double MINIMUM_FLOOR = 1e-4;
 
         enum Parameter : size_t {
             FLOOR,
@@ -76,6 +81,10 @@ namespace gtsamlocalizer::tools {
                 "rotationStandardDeviationPerRadian", "gyroJumpRotationStandardDeviationRadians", "collisionStandardDeviationFactor",
                 "fixNoiseFactor"
         };
+
+        double getLowerBound(size_t parameter) {
+            return parameter == FLOOR || parameter == ROTATION_FLOOR ? MINIMUM_FLOOR : 0;
+        }
 
         bool isSignal(size_t parameter) {
             return parameter == RESIDUAL_GAIN || parameter == MISMATCH_GAIN || parameter == GYRO_JUMP || parameter == COLLISION_FACTOR;
@@ -240,22 +249,35 @@ namespace gtsamlocalizer::tools {
             if (!translation.has_value() || !rotation.has_value())
                 return std::nullopt;
 
-            // The gyro jump's value is what a jump step adds to its rotation's; the collision factor multiplies a step's whole formula.
+            // The collision factor multiplies a step's whole formula, so a collision's translation gives it; the gyro jump's value is what a
+            // jump step adds to its rotation's, inside the factor on a collision.
             std::vector<double> jumpValues, jumpBases, collisionValues, collisionBases;
-            const std::array<double, 3> rotationValuesWithoutJump = {rotation.value()[0], rotation.value()[1], 0};
             for (const PlanarStep *step : steps) {
                 if (step->isCollision) {
                     collisionValues.push_back(step->loggedTranslationStandardDeviation);
                     collisionBases.push_back(evaluate(translation.value(), step->translationInputs));
-                } else if (step->rotationInputs[2] != 0) {
-                    jumpValues.push_back(step->loggedYawStandardDeviation - evaluate(rotationValuesWithoutJump, step->rotationInputs));
+                }
+            }
+            const std::optional<double> collision = findCommonFactor(collisionValues, collisionBases, fallback[COLLISION_FACTOR]);
+            if (!collision.has_value() || !(collision.value() > 0))
+                return std::nullopt;
+            const std::array<double, 3> rotationValuesWithoutJump = {rotation.value()[0], rotation.value()[1], 0};
+            for (const PlanarStep *step : steps) {
+                if (step->rotationInputs[2] != 0) {
+                    jumpValues.push_back(step->loggedYawStandardDeviation / (step->isCollision ? collision.value() : 1) -
+                                         evaluate(rotationValuesWithoutJump, step->rotationInputs));
                     jumpBases.push_back(1);
                 }
             }
             const std::optional<double> jump = findCommonFactor(jumpValues, jumpBases, fallback[GYRO_JUMP]);
-            const std::optional<double> collision = findCommonFactor(collisionValues, collisionBases, fallback[COLLISION_FACTOR]);
-            if (!jump.has_value() || !collision.has_value())
+            if (!jump.has_value())
                 return std::nullopt;
+            const std::array<double, 3> rotationWithJump = {rotation.value()[0], rotation.value()[1], jump.value()};
+            for (const PlanarStep *step : steps) {
+                const double expected = collision.value() * evaluate(rotationWithJump, step->rotationInputs);
+                if (step->isCollision && !(std::abs(step->loggedYawStandardDeviation - expected) <= 1e-12 + 1e-6 * std::abs(expected)))
+                    return std::nullopt;
+            }
             return toModel({translation.value()[0], translation.value()[1], translation.value()[2], translation.value()[3], rotation.value()[0],
                             rotation.value()[1], jump.value(), collision.value(), 1});
         }
@@ -433,13 +455,14 @@ namespace gtsamlocalizer::tools {
                 const gtsam::Matrix3 adjoint = motionAfter.inverse().AdjointMap();
                 const gtsam::Matrix3 translationBasis = adjoint.leftCols<2>() * adjoint.leftCols<2>().transpose();
                 const gtsam::Matrix3 rotationBasis = adjoint.col(2) * adjoint.col(2).transpose();
-                // A part of a step is taken as a step of that part's duration and size.
+                // A part of a step gets that fraction of the step's variance, as the logged standard deviations are taken below.
                 const double squareRootFraction = std::sqrt(fraction);
-                const std::array<double, 4> translationInputs = {squareRootFraction * step->translationInputs[0],
-                                                                 fraction * step->translationInputs[1], fraction * step->translationInputs[2],
-                                                                 fraction * step->translationInputs[3]};
-                const std::array<double, 3> rotationInputs = {squareRootFraction * step->rotationInputs[0], fraction * step->rotationInputs[1],
-                                                              fraction * step->rotationInputs[2]};
+                std::array<double, 4> translationInputs = step->translationInputs;
+                for (double &input : translationInputs)
+                    input *= squareRootFraction;
+                std::array<double, 3> rotationInputs = step->rotationInputs;
+                for (double &input : rotationInputs)
+                    input *= squareRootFraction;
                 const int group = step->isCollision ? 1 : 0;
                 for (size_t k = 0; k < 4; k++)
                     for (size_t l = 0; l < 4; l++)
@@ -563,6 +586,23 @@ namespace gtsamlocalizer::tools {
             return sum;
         }
 
+        /**
+         * @return the negative log-likelihood with each window's squared distance capped at the outliers': windows of the half a fit did not
+         * see are all scored, outliers too, and the cap keeps one blunder from deciding the comparison
+         */
+        double calculateCappedNegativeLogLikelihood(const std::vector<const Window *> &windows, const Parameters &parameters, NoiseSource source) {
+            double sum = 0;
+            for (const Window *window : windows) {
+                const Eigen::LLT<gtsam::Matrix3> decomposition(calculateCovariance(*window, parameters, source));
+                if (decomposition.info() != Eigen::Success)
+                    return IMPOSSIBLE_NEGATIVE_LOG_LIKELIHOOD;
+                const double squaredDistance = std::min(decomposition.matrixL().solve(window->error).squaredNorm(), OUTLIER_SQUARED_DISTANCE);
+                const double logDeterminant = 2 * decomposition.matrixLLT().diagonal().array().log().sum();
+                sum += 0.5 * (squaredDistance + logDeterminant + 3 * std::log(2 * PI));
+            }
+            return std::isfinite(sum) ? sum : IMPOSSIBLE_NEGATIVE_LOG_LIKELIHOOD;
+        }
+
         double calculateSquaredDistance(const Window &window, const Parameters &parameters, NoiseSource source) {
             const Eigen::LLT<gtsam::Matrix3> decomposition(calculateCovariance(window, parameters, source));
             return decomposition.info() == Eigen::Success ? decomposition.matrixL().solve(window.error).squaredNorm() : INFINITY;
@@ -656,14 +696,16 @@ namespace gtsamlocalizer::tools {
             Fit fit;
             fit.parameters = start;
             for (const size_t parameter : freeParameters)
-                fit.parameters[parameter] = std::max(0.0, fit.parameters[parameter]);
+                fit.parameters[parameter] = std::max(getLowerBound(parameter), fit.parameters[parameter]);
             fit.negativeLogLikelihood = calculateNegativeLogLikelihood(windows, fit.parameters, source);
             for (int iteration = 0; iteration < 200 && !freeParameters.empty(); iteration++) {
                 const auto [gradient, information] = calculateScore(windows, fit.parameters, freeParameters, source);
                 std::vector<Eigen::Index> moving;
-                for (Eigen::Index a = 0; a < gradient.size(); a++)
-                    if (!(fit.parameters[freeParameters[static_cast<size_t>(a)]] <= 0 && gradient(a) > 0))
+                for (Eigen::Index a = 0; a < gradient.size(); a++) {
+                    const size_t parameter = freeParameters[static_cast<size_t>(a)];
+                    if (!(fit.parameters[parameter] <= getLowerBound(parameter) && gradient(a) > 0))
                         moving.push_back(a);
+                }
                 if (moving.empty())
                     break;
                 const Eigen::Index count = static_cast<Eigen::Index>(moving.size());
@@ -684,7 +726,7 @@ namespace gtsamlocalizer::tools {
                     candidate.parameters = fit.parameters;
                     for (Eigen::Index a = 0; a < count; a++) {
                         const size_t parameter = freeParameters[static_cast<size_t>(moving[static_cast<size_t>(a)])];
-                        candidate.parameters[parameter] = std::max(0.0, fit.parameters[parameter] + amount * step(a));
+                        candidate.parameters[parameter] = std::max(getLowerBound(parameter), fit.parameters[parameter] + amount * step(a));
                     }
                     candidate.negativeLogLikelihood = calculateNegativeLogLikelihood(windows, candidate.parameters, source);
                     if (candidate.negativeLogLikelihood < fit.negativeLogLikelihood) {
@@ -773,20 +815,24 @@ namespace gtsamlocalizer::tools {
                                          const std::optional<Eigen::MatrixXd> &covariance, const std::vector<size_t> &group, bool isHeading) {
             if (!covariance.has_value())
                 return INFINITY;
+            // The group's own share of the noise: with the signals' share in it, the relative uncertainty would look smaller than it is.
+            Parameters own = parameters;
+            for (const size_t signal : isHeading ? std::vector<size_t>{GYRO_JUMP} : std::vector<size_t>{RESIDUAL_GAIN, MISMATCH_GAIN})
+                own[signal] = getDroppedValue(signal);
             const std::vector<size_t> freeParameters = getFreeParameters(isFree);
             Eigen::VectorXd gradient = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(freeParameters.size()));
             for (const size_t parameter : group) {
                 const auto position = std::find(freeParameters.begin(), freeParameters.end(), parameter);
                 if (position == freeParameters.end())
                     continue;
-                const double increment = 1e-6 * std::max(parameters[parameter], 1e-6);
-                Parameters above = parameters, below = parameters;
+                const double increment = 1e-6 * std::max(own[parameter], 1e-6);
+                Parameters above = own, below = own;
                 above[parameter] += increment;
                 below[parameter] -= increment;
                 gradient(position - freeParameters.begin()) = (calculateMeanOdometryVariance(windows, above, isHeading) -
                                                                calculateMeanOdometryVariance(windows, below, isHeading)) / (2 * increment);
             }
-            const double value = calculateMeanOdometryVariance(windows, parameters, isHeading);
+            const double value = calculateMeanOdometryVariance(windows, own, isHeading);
             const double variance = gradient.dot(*covariance * gradient);
             return value > 0 && variance >= 0 ? std::sqrt(variance) / value : INFINITY;
         }
@@ -794,6 +840,118 @@ namespace gtsamlocalizer::tools {
         /** @return the p-value of a likelihood ratio with one degree of freedom, halved for a value tested at the edge of its range */
         double calculatePValue(double likelihoodRatio, bool isAtEdge) {
             return (isAtEdge ? 0.5 : 1.0) * std::erfc(std::sqrt(std::max(0.0, likelihoodRatio) / 2));
+        }
+
+        /**
+         * Fits, leaves out the windows past the outlier distance, and fits again, for a few rounds.
+         *
+         * @param inliers set to the windows left in
+         */
+        Fit fitWithoutOutliers(const std::vector<const Window *> &windows, const Parameters &start, const ParameterFlags &isFree, NoiseSource source,
+                               std::vector<const Window *> &inliers) {
+            inliers = windows;
+            Fit fit = fitParameters(inliers, start, isFree, source);
+            for (int round = 0; round < OUTLIER_ROUNDS; round++) {
+                std::vector<const Window *> kept;
+                for (const Window *window : windows)
+                    if (calculateSquaredDistance(*window, fit.parameters, source) <= OUTLIER_SQUARED_DISTANCE)
+                        kept.push_back(window);
+                if (kept.size() == inliers.size())
+                    break;
+                inliers = kept;
+                fit = fitParameters(inliers, fit.parameters, isFree, source);
+            }
+            return fit;
+        }
+
+        /** The values fitted to a set of windows, with the decision on each. */
+        struct DecidedFit {
+            std::vector<const Window *> inliers;
+            double translationNoiseUncertainty = INFINITY;
+            double headingNoiseUncertainty = INFINITY;
+            std::vector<NoiseCoefficient> coefficients;
+            ParameterFlags isFinalFree{};
+            /** With every value as decided: the fitted ones free, the others at the start or dropped. */
+            Fit finalFit;
+        };
+
+        /**
+         * Fits the values to the windows and decides each: the signals by the likelihood they add, the rest by how well the windows determine
+         * them. The whole of it, outliers and decisions too, so the held-out check can run it on half of the windows.
+         */
+        DecidedFit fitAndDecide(const std::vector<const Window *> &windows, const Parameters &start) {
+            DecidedFit result;
+            ParameterFlags isFree{};
+            for (const size_t parameter : {FLOOR, PER_METER, ROTATION_FLOOR, ROTATION_PER_RADIAN, FIX_FACTOR})
+                isFree[parameter] = true;
+            const auto countWindows = [&](bool Window::*flag) {
+                return static_cast<size_t>(std::count_if(windows.begin(), windows.end(), [&](const Window *window) { return window->*flag; }));
+            };
+            isFree[RESIDUAL_GAIN] = countWindows(&Window::hasKinematicResidual) > 0;
+            isFree[MISMATCH_GAIN] = countWindows(&Window::hasYawMismatch) > 0;
+            isFree[GYRO_JUMP] = countWindows(&Window::hasGyroJump) >= MINIMUM_EVENT_WINDOWS;
+            isFree[COLLISION_FACTOR] = countWindows(&Window::hasCollision) >= MINIMUM_EVENT_WINDOWS;
+
+            const Fit full = fitWithoutOutliers(windows, start, isFree, NoiseSource::FORMULA, result.inliers);
+            const std::vector<const Window *> &inliers = result.inliers;
+            const std::optional<Eigen::MatrixXd> fullCovariance = calculateParameterCovariance(inliers, full.parameters, isFree, NoiseSource::FORMULA);
+            const Parameters fullStandardDeviations = toStandardDeviations(fullCovariance, isFree);
+            // The floors and the per-meter and per-radian values trade off with each other, so they are judged together: by how well the
+            // windows determine the odometry's noise as a whole. Small against the fixes' noise, it is not determined, and they are kept.
+            result.translationNoiseUncertainty = calculateGroupUncertainty(inliers, full.parameters, isFree, fullCovariance, {FLOOR, PER_METER}, false);
+            result.headingNoiseUncertainty = calculateGroupUncertainty(inliers, full.parameters, isFree, fullCovariance,
+                                                                       {ROTATION_FLOOR, ROTATION_PER_RADIAN}, true);
+
+            Parameters decided = start;
+            decided[FIX_FACTOR] = full.parameters[FIX_FACTOR];
+            result.isFinalFree[FIX_FACTOR] = true;
+            for (size_t parameter = 0; parameter < FIX_FACTOR; parameter++) {
+                NoiseCoefficient coefficient;
+                coefficient.name = PARAMETER_NAMES[parameter];
+                coefficient.isSignal = isSignal(parameter);
+                coefficient.startValue = start[parameter];
+                if (isFree[parameter]) {
+                    coefficient.fittedValue = full.parameters[parameter];
+                    coefficient.standardDeviation = fullStandardDeviations[parameter];
+                    const double upperBound = coefficient.fittedValue + 2 * coefficient.standardDeviation;
+                    if (coefficient.isSignal) {
+                        const double droppedValue = getDroppedValue(parameter);
+                        Parameters restrictedStart = full.parameters;
+                        restrictedStart[parameter] = droppedValue;
+                        ParameterFlags isRestrictedFree = isFree;
+                        isRestrictedFree[parameter] = false;
+                        const Fit restricted = fitParameters(inliers, restrictedStart, isRestrictedFree, NoiseSource::FORMULA);
+                        coefficient.likelihoodRatio = std::max(0.0, 2 * (restricted.negativeLogLikelihood - full.negativeLogLikelihood));
+                        coefficient.pValue = calculatePValue(coefficient.likelihoodRatio, parameter != COLLISION_FACTOR);
+                        if (coefficient.pValue < SIGNAL_P_VALUE && coefficient.fittedValue > droppedValue)
+                            coefficient.decision = NoiseCoefficient::Decision::FITTED;
+                        else if (upperBound < coefficient.startValue)
+                            coefficient.decision = NoiseCoefficient::Decision::DROPPED;
+                        else
+                            coefficient.decision = NoiseCoefficient::Decision::KEPT_NOT_SHOWN;
+                        if (coefficient.decision == NoiseCoefficient::Decision::DROPPED)
+                            decided[parameter] = droppedValue;
+                    } else {
+                        // Fitted together with the other value of its group even when it alone is uncertain: holding one at its start
+                        // would push the other wrong.
+                        const double groupUncertainty = parameter == FLOOR || parameter == PER_METER ? result.translationNoiseUncertainty
+                                                                                                     : result.headingNoiseUncertainty;
+                        coefficient.decision = groupUncertainty <= MAXIMUM_RELATIVE_STANDARD_DEVIATION ? NoiseCoefficient::Decision::FITTED
+                                                                                                        : NoiseCoefficient::Decision::KEPT_NOT_DETERMINED;
+                        coefficient.isUncertain = coefficient.decision == NoiseCoefficient::Decision::FITTED &&
+                                                  !(coefficient.standardDeviation <= MAXIMUM_RELATIVE_STANDARD_DEVIATION * coefficient.fittedValue);
+                    }
+                    if (coefficient.decision == NoiseCoefficient::Decision::FITTED) {
+                        result.isFinalFree[parameter] = true;
+                        decided[parameter] = full.parameters[parameter];
+                    }
+                }
+                result.coefficients.push_back(coefficient);
+            }
+            result.finalFit = fitParameters(inliers, decided, result.isFinalFree, NoiseSource::FORMULA);
+            for (size_t parameter = 0; parameter < FIX_FACTOR; parameter++)
+                result.coefficients[parameter].value = result.finalFit.parameters[parameter];
+            return result;
         }
 
         NoiseFitRow createRow(const std::string &label, const std::vector<const Window *> &windows, const Parameters &parameters,
@@ -909,7 +1067,8 @@ namespace gtsamlocalizer::tools {
     }
 
     std::optional<NoiseFitResult> fitOdometryNoise(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &configs,
-                                                   const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage) {
+                                                   const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage,
+                                                   const std::optional<OdometryNoiseModel> &pathNoise) {
         NoiseFitResult result;
         std::vector<std::vector<PlanarStep>> stepsBySegment(segments.size());
         std::vector<Window> windows;
@@ -925,7 +1084,7 @@ namespace gtsamlocalizer::tools {
             options.shouldEvaluate = true;
             options.shouldRecordFrames = true;
             options.shouldRefine = false;
-            options.odometryNoise = settings.odometryNoise;
+            options.odometryNoise = pathNoise.has_value() ? pathNoise : settings.odometryNoise;
             log << "Fitting the odometry noise: the hindsight path of " << segment.name << "\n";
             const RunResult run = runSegment(segment, createEvaluationConfig(configs[index], getLagSeconds(settings, segment)), options);
             if (run.isFaulted) {
@@ -936,6 +1095,8 @@ namespace gtsamlocalizer::tools {
                 result.excludedSegments.push_back(segment.name + ": no camera frame gave a trustworthy pose to start from");
                 continue;
             }
+            if (run.reinitCount > 0)
+                result.warnings.push_back(describeReinits(run));
             std::vector<Fix> fixes;
             for (const FrameSample &sample : run.frames) {
                 if (!sample.wasAccepted)
@@ -998,97 +1159,20 @@ namespace gtsamlocalizer::tools {
         }
         result.startModel = toModel(start);
 
-        // What the logs can fit.
-        ParameterFlags isFree{};
-        for (const size_t parameter : {FLOOR, PER_METER, ROTATION_FLOOR, ROTATION_PER_RADIAN, FIX_FACTOR})
-            isFree[parameter] = true;
-        const auto countWindows = [&](bool Window::*flag) {
-            return static_cast<size_t>(std::count_if(windows.begin(), windows.end(), [&](const Window &window) { return window.*flag; }));
-        };
-        isFree[RESIDUAL_GAIN] = countWindows(&Window::hasKinematicResidual) > 0;
-        isFree[MISMATCH_GAIN] = countWindows(&Window::hasYawMismatch) > 0;
-        isFree[GYRO_JUMP] = countWindows(&Window::hasGyroJump) >= MINIMUM_EVENT_WINDOWS;
-        isFree[COLLISION_FACTOR] = countWindows(&Window::hasCollision) >= MINIMUM_EVENT_WINDOWS;
-
         log << "Fitting the odometry noise: " << windows.size() << " windows between " << result.fixCount << " camera fixes\n";
-        std::vector<const Window *> activeWindows;
+        std::vector<const Window *> allWindows;
         for (const Window &window : windows)
-            activeWindows.push_back(&window);
-        Fit full = fitParameters(activeWindows, start, isFree, NoiseSource::FORMULA);
-        for (int round = 0; round < OUTLIER_ROUNDS; round++) {
-            std::vector<const Window *> inliers;
-            for (const Window &window : windows)
-                if (calculateSquaredDistance(window, full.parameters, NoiseSource::FORMULA) <= OUTLIER_SQUARED_DISTANCE)
-                    inliers.push_back(&window);
-            if (inliers.size() == activeWindows.size())
-                break;
-            activeWindows = inliers;
-            full = fitParameters(activeWindows, full.parameters, isFree, NoiseSource::FORMULA);
-        }
+            allWindows.push_back(&window);
+        const DecidedFit decidedFit = fitAndDecide(allWindows, start);
+        const std::vector<const Window *> &activeWindows = decidedFit.inliers;
+        const Fit &finalFit = decidedFit.finalFit;
+        const ParameterFlags &isFinalFree = decidedFit.isFinalFree;
         result.outlierCount = windows.size() - activeWindows.size();
-        const std::optional<Eigen::MatrixXd> fullCovariance = calculateParameterCovariance(activeWindows, full.parameters, isFree,
-                                                                                            NoiseSource::FORMULA);
-        const Parameters fullStandardDeviations = toStandardDeviations(fullCovariance, isFree);
-        // The floors and the per-meter and per-radian values trade off with each other, so they are judged together: by how well the logs
-        // determine the odometry's noise as a whole. Small against the fixes' noise, it is not determined, and they are kept.
-        result.translationNoiseUncertainty = calculateGroupUncertainty(activeWindows, full.parameters, isFree, fullCovariance,
-                                                                       {FLOOR, PER_METER}, false);
-        result.headingNoiseUncertainty = calculateGroupUncertainty(activeWindows, full.parameters, isFree, fullCovariance,
-                                                                   {ROTATION_FLOOR, ROTATION_PER_RADIAN}, true);
-
-        // Each value: the signals by the likelihood they add, the rest by how well the logs determine them.
-        Parameters decided = start;
-        decided[FIX_FACTOR] = full.parameters[FIX_FACTOR];
-        ParameterFlags isFinalFree{};
-        isFinalFree[FIX_FACTOR] = true;
-        for (size_t parameter = 0; parameter < FIX_FACTOR; parameter++) {
-            NoiseCoefficient coefficient;
-            coefficient.name = PARAMETER_NAMES[parameter];
-            coefficient.isSignal = isSignal(parameter);
-            coefficient.startValue = start[parameter];
-            if (isFree[parameter]) {
-                coefficient.fittedValue = full.parameters[parameter];
-                coefficient.standardDeviation = fullStandardDeviations[parameter];
-                const double upperBound = coefficient.fittedValue + 2 * coefficient.standardDeviation;
-                if (coefficient.isSignal) {
-                    const double droppedValue = getDroppedValue(parameter);
-                    Parameters restrictedStart = full.parameters;
-                    restrictedStart[parameter] = droppedValue;
-                    ParameterFlags isRestrictedFree = isFree;
-                    isRestrictedFree[parameter] = false;
-                    const Fit restricted = fitParameters(activeWindows, restrictedStart, isRestrictedFree, NoiseSource::FORMULA);
-                    coefficient.likelihoodRatio = std::max(0.0, 2 * (restricted.negativeLogLikelihood - full.negativeLogLikelihood));
-                    coefficient.pValue = calculatePValue(coefficient.likelihoodRatio, parameter != COLLISION_FACTOR);
-                    if (coefficient.pValue < SIGNAL_P_VALUE && coefficient.fittedValue > droppedValue)
-                        coefficient.decision = NoiseCoefficient::Decision::FITTED;
-                    else if (upperBound < coefficient.startValue)
-                        coefficient.decision = NoiseCoefficient::Decision::DROPPED;
-                    else
-                        coefficient.decision = NoiseCoefficient::Decision::KEPT_NOT_SHOWN;
-                    if (coefficient.decision == NoiseCoefficient::Decision::DROPPED)
-                        decided[parameter] = droppedValue;
-                } else {
-                    // Fitted together with the other value of its group even when it alone is uncertain: holding one at its start would
-                    // push the other wrong.
-                    const double groupUncertainty = parameter == FLOOR || parameter == PER_METER ? result.translationNoiseUncertainty
-                                                                                                 : result.headingNoiseUncertainty;
-                    coefficient.decision = groupUncertainty <= MAXIMUM_RELATIVE_STANDARD_DEVIATION ? NoiseCoefficient::Decision::FITTED
-                                                                                                    : NoiseCoefficient::Decision::KEPT_NOT_DETERMINED;
-                    coefficient.isUncertain = coefficient.decision == NoiseCoefficient::Decision::FITTED &&
-                                              !(coefficient.standardDeviation <= MAXIMUM_RELATIVE_STANDARD_DEVIATION * coefficient.fittedValue);
-                }
-                if (coefficient.decision == NoiseCoefficient::Decision::FITTED) {
-                    isFinalFree[parameter] = true;
-                    decided[parameter] = full.parameters[parameter];
-                }
-            }
-            result.coefficients.push_back(coefficient);
-        }
-        const Fit finalFit = fitParameters(activeWindows, decided, isFinalFree, NoiseSource::FORMULA);
+        result.translationNoiseUncertainty = decidedFit.translationNoiseUncertainty;
+        result.headingNoiseUncertainty = decidedFit.headingNoiseUncertainty;
+        result.coefficients = decidedFit.coefficients;
         const Parameters finalStandardDeviations = toStandardDeviations(
                 calculateParameterCovariance(activeWindows, finalFit.parameters, isFinalFree, NoiseSource::FORMULA), isFinalFree);
-        for (size_t parameter = 0; parameter < FIX_FACTOR; parameter++)
-            result.coefficients[parameter].value = finalFit.parameters[parameter];
         result.model = toModel(finalFit.parameters);
         result.fixNoiseFactor = std::sqrt(finalFit.parameters[FIX_FACTOR]);
         result.fixNoiseFactorStandardDeviation = finalStandardDeviations[FIX_FACTOR] / (2 * result.fixNoiseFactor);
@@ -1125,22 +1209,25 @@ namespace gtsamlocalizer::tools {
         }
         result.heading = createRow("heading", activeWindows, finalFit.parameters, startFit.parameters, startSource, true);
 
-        // Each half of the logs, by values fitted on the other half.
+        // Each half of the logs, by values fitted on the other half alone: its outliers and decisions too, so nothing the fit did saw the
+        // half it is scored on, and every window of that half is scored.
         double heldOutLogLikelihood = 0, startHeldOutLogLikelihood = 0;
         size_t heldOutCount = 0;
         bool isHeldOutPossible = true;
         for (int half = 0; half < 2 && isHeldOutPossible; half++) {
             std::vector<const Window *> training, testing;
-            for (const Window *window : activeWindows)
+            for (const Window *window : allWindows)
                 (window->half == half ? testing : training).push_back(window);
             if (training.size() < MINIMUM_HELD_OUT_WINDOWS || testing.size() < MINIMUM_HELD_OUT_WINDOWS) {
                 isHeldOutPossible = false;
                 break;
             }
-            const Fit fitted = fitParameters(training, finalFit.parameters, isFinalFree, NoiseSource::FORMULA);
-            const Fit startOnTraining = fitParameters(training, start, isOnlyFixFree, startSource);
-            heldOutLogLikelihood -= calculateNegativeLogLikelihood(testing, fitted.parameters, NoiseSource::FORMULA);
-            startHeldOutLogLikelihood -= calculateNegativeLogLikelihood(testing, startOnTraining.parameters, startSource);
+            log << "Fitting the odometry noise: checking on half " << half + 1 << " of the logs\n";
+            const DecidedFit fitted = fitAndDecide(training, start);
+            std::vector<const Window *> startInliers;
+            const Fit startOnTraining = fitWithoutOutliers(training, start, isOnlyFixFree, startSource, startInliers);
+            heldOutLogLikelihood -= calculateCappedNegativeLogLikelihood(testing, fitted.finalFit.parameters, NoiseSource::FORMULA);
+            startHeldOutLogLikelihood -= calculateCappedNegativeLogLikelihood(testing, startOnTraining.parameters, startSource);
             heldOutCount += testing.size();
         }
         const bool hasChange = std::any_of(result.coefficients.begin(), result.coefficients.end(), [](const NoiseCoefficient &coefficient) {
@@ -1243,7 +1330,9 @@ namespace gtsamlocalizer::tools {
             out << "warning: " << warning << "\n";
         out << "  Limits: the windows' errors are the odometry against single-frame camera fixes, so a noise far below the fixes' (as the\n"
                "  gyro's heading noise usually is) is not determined, and a value is fitted only from what the logs did: a slip, collision or\n"
-               "  gyro jump that never happened in them cannot be fitted.\n";
+               "  gyro jump that never happened in them cannot be fitted. The fixes are the frames the hindsight solve accepted, near its\n"
+               "  path: a slip so large that the solve rejected the frames after it leaves no window across it, so the fit can lean low on\n"
+               "  the largest slips. The floors stay at least " << formatNumber(MINIMUM_FLOOR) << " per square root of a second.\n";
         return out.str();
     }
 

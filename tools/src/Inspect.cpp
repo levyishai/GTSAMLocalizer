@@ -1,5 +1,6 @@
 #include "Inspect.h"
 
+#include "OdometryCalibration.h"
 #include "OdometryNoiseModel.h"
 
 #include <cmath>
@@ -92,8 +93,16 @@ namespace gtsamlocalizer::tools {
                     << " per second; quality signals on " << signalStepCount << ", gyro jumps " << gyroJumpCount << ", collision steps "
                     << collisionStepCount;
             }
+            // What the odometry calibration takes: stretches of at least a quarter turn, nearly without moving.
+            const std::vector<SpinStretch> stretches = findSpinStretches(segment);
+            double stretchYawRadians = 0, leftYawRadians = 0, rightYawRadians = 0;
+            for (const SpinStretch &stretch : stretches) {
+                stretchYawRadians += std::abs(stretch.gyroYawRadians);
+                (stretch.gyroYawRadians > 0 ? leftYawRadians : rightYawRadians) += std::abs(stretch.gyroYawRadians);
+            }
             out << "\n  turning in place: " << format("%.2f", spinYawRadians / (2 * PI)) << " turns over " << format("%.1f", spinSeconds)
-                << " s\n";
+                << " s; of them, the odometry calibration uses " << stretches.size() << " stretches: " << format("%.2f", leftYawRadians / (2 * PI))
+                << " turns left and " << format("%.2f", rightYawRadians / (2 * PI)) << " right\n";
             out << "  resets: " << resetCount << "; pose candidates: " << candidateCount << " (" << multiTagCandidateCount
                 << " multi-tag)\n";
             if (frameCounts.empty())
@@ -119,8 +128,8 @@ namespace gtsamlocalizer::tools {
                 reportMissing("odometry (nothing can be calibrated)");
             else if (signalStepCount == 0)
                 reportMissing("quality signals (odometry needs them, and so does --fit-noise)");
-            if (stepCount > 0 && spinYawRadians < 2 * PI)
-                reportMissing("a full turn in place (odometry needs several)");
+            if (stepCount > 0 && signalStepCount > 0 && (stretchYawRadians < 3 * 2 * PI || leftYawRadians == 0 || rightYawRadians == 0))
+                reportMissing("turning in place, three turns or more both ways, in stretches of a quarter turn or more (odometry needs them)");
             if (frameCounts.empty())
                 reportMissing("tag frames (cameras, tags and --fit-noise need them)");
             if (!isMissingAnything)

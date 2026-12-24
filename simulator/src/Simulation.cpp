@@ -141,6 +141,8 @@ namespace gtsamlocalizer::simulator {
             step.wheelYawChangeRadians = trueYawChangeRadians * (1 + scenario.odometryScaleError) +
                                          qualitySignalRandom.normal(scenario.wheelYawNoiseFloorRadians +
                                                                     scenario.wheelYawNoiseFraction * std::abs(trueYawChangeRadians));
+            // The wheels' yaw and a residual of zero are reported, so the odometry calibration runs on these steps; their standard
+            // deviations do not follow the noise formula (only the formula mode's do), which the noise fit finds and says.
             step.kinematicResidualMeters = 0;
             return step;
         }

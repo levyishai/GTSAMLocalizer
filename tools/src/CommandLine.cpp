@@ -1,9 +1,15 @@
 #include "CommandLine.h"
 
+#include "SegmentRun.h"
+
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <regex>
+#include <set>
 
 namespace gtsamlocalizer::tools {
     namespace {
@@ -27,15 +33,74 @@ namespace gtsamlocalizer::tools {
             return first;
         }
 
+        /**
+         * @return the number, written in decimal (not hexadecimal, as std::stod would also take, nor inf or nan), or nothing
+         */
         std::optional<double> parseNumber(const std::string &text) {
+            static const std::regex DECIMAL(R"([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?)");
+            if (!std::regex_match(text, DECIMAL))
+                return std::nullopt;
             try {
-                size_t parsedLength = 0;
-                const double value = std::stod(text, &parsedLength);
-                if (parsedLength == text.size() && std::isfinite(value))
+                const double value = std::stod(text);
+                if (std::isfinite(value))
                     return value;
             } catch (const std::logic_error &) {
             }
             return std::nullopt;
+        }
+
+        bool matchesPattern(const std::string &name, const std::string &pattern) {
+            const auto isSame = [](char first, char second) {
+#if defined(_WIN32)
+                return std::tolower(static_cast<unsigned char>(first)) == std::tolower(static_cast<unsigned char>(second));
+#else
+                return first == second;
+#endif
+            };
+            size_t nameIndex = 0, patternIndex = 0, starIndex = std::string::npos, starNameIndex = 0;
+            while (nameIndex < name.size()) {
+                if (patternIndex < pattern.size() && (pattern[patternIndex] == '?' || isSame(pattern[patternIndex], name[nameIndex]))) {
+                    nameIndex++;
+                    patternIndex++;
+                } else if (patternIndex < pattern.size() && pattern[patternIndex] == '*') {
+                    starIndex = patternIndex++;
+                    starNameIndex = nameIndex;
+                } else if (starIndex != std::string::npos) {
+                    patternIndex = starIndex + 1;
+                    nameIndex = ++starNameIndex;
+                } else {
+                    return false;
+                }
+            }
+            while (patternIndex < pattern.size() && pattern[patternIndex] == '*')
+                patternIndex++;
+            return patternIndex == pattern.size();
+        }
+
+        /**
+         * @return the files a batch file argument names: itself, or with * or ? in its name, every matching file of its folder, in order
+         */
+        std::optional<std::vector<std::string>> expandBatchFile(const std::string &argument, std::string &errorMessage) {
+            const std::filesystem::path path(argument);
+            const std::string pattern = path.filename().string();
+            if (pattern.find_first_of("*?") == std::string::npos)
+                return std::vector<std::string>{argument};
+            if (path.parent_path().string().find_first_of("*?") != std::string::npos) {
+                errorMessage = "Only a file name may have * or ?, not its folder: " + argument;
+                return std::nullopt;
+            }
+            const std::filesystem::path directory = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+            std::vector<std::string> files;
+            std::error_code error;
+            for (std::filesystem::directory_iterator entry(directory, error), end; !error && entry != end; entry.increment(error))
+                if (entry->is_regular_file() && matchesPattern(entry->path().filename().string(), pattern))
+                    files.push_back((path.has_parent_path() ? directory / entry->path().filename() : entry->path().filename()).string());
+            if (files.empty()) {
+                errorMessage = "No file matches " + argument;
+                return std::nullopt;
+            }
+            std::sort(files.begin(), files.end());
+            return files;
         }
 
         std::function<std::string(const std::string &, Options &)> readPositiveNumber(std::optional<double> Options::*field) {
@@ -73,7 +138,7 @@ namespace gtsamlocalizer::tools {
                         return std::string();
                     }}},
                     {"priors", {solvingCommands, [](const std::string &value, Options &options) {
-                        options.priorsFile = value;
+                        options.priorsFiles.push_back(value);
                         return std::string();
                     }}},
                     {"apply", {solvingCommands, [](const std::string &value, Options &options) {
@@ -146,15 +211,18 @@ Run gtsamcalibrator <command> --help for a command's options, the logs it needs 
 
         const char *const SHARED_OPTIONS_HELP = R"(
 Options for every calibration command:
-  --output <directory>         Where the result and the report are written (default: the current directory).
+  --output <directory>         Where the result and the report are written (default: gtsamcalibrator-output in the current directory).
+                               Files of the same command already there are replaced. Batch files may be given as patterns, such as
+                               logs/*.batches.
   --apply <result.json>        Applies an earlier command's result to the batches before solving, for example the odometry result
                                to cameras, or a robot result to tags. May be given more than once; later files win. The batch files
                                themselves never change.
   --priors <file>              Changes priors and solver settings, by the Java GTSAMLocalizerConfig's field names, for example
-                               {"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03, ...}}}}. The report prints every
-                               prior next to its result.
+                               {"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03, ...}}}}. Every standard deviation must
+                               be above zero. How the solve is set up is the command's and its flags' (--gauge, --tag, --hold, --lag),
+                               so a file that sets those is refused. The report prints the priors the estimates used.
   --lag <seconds>              The smoother's window during the solves (default: each log's whole length, so the batch solve at the
-                               end of each solve uses all of it). A shorter window uses less memory on very long logs.
+                               end of each solve uses all of it), at least 3 s. A shorter window uses less memory on very long logs.
   --maximum-tag-distance <m>   Leaves out tags estimated, from their size in the image, to be farther than this from their camera.
                                A batch file holds only the tags the robot code passed on, so this can only tighten a cutoff the robot
                                code already has; to loosen it, write the batch file again from the log with the robot code's cutoff
@@ -274,12 +342,16 @@ Result (all.json, map.txt, layout.json): everything, as the other commands write
 
         const char *const BENCHMARK_HELP = R"(gtsamcalibrator benchmark [options] <batch files...>
 
-Runs the batch files through the localizer at full speed, with the config they hold (changed by --priors, --apply and --lag when given),
-and reports the time per cycle (mean, 99th percentile and maximum), the slowest cycles with what happened in them, and the process's peak
-memory. Times are this computer's; a robot's processor is slower.
+Runs the batch files through the localizer at full speed, with the config they hold (changed by --apply and --lag when given), and
+reports the time per cycle (mean, 99th percentile and maximum), the cycles over twice the median by what happened in them (a
+reinitialization, a covariance, an estimation report, many frames), the slowest cycles, and the process's peak memory. Times are this
+computer's; a robot's processor is slower. A localizer that faults is reported, and the command then exits with an error.
 
   --output <directory>   Also writes the report there.
-  --priors, --apply, --lag, --maximum-tag-distance   As for the calibration commands, to compare settings.
+  --priors <file>        A setting to compare: the batch files' config changed by the file, by the Java config's field names, which
+                         here may also set smootherLagSeconds and the tag gauge. May be given more than once; each file is run, after
+                         the batch files' own config, and the report ends with a table of them.
+  --apply, --lag, --maximum-tag-distance   As for the calibration commands.
 )";
 
         const char *const INSPECT_HELP = R"(gtsamcalibrator inspect [options] <batch files...>
@@ -307,6 +379,7 @@ turns in place, and whether the steps carry the quality signals. Use it to check
         }
         options.command = command->second;
 
+        std::set<std::string> givenOptions;
         for (size_t i = 1; i < arguments.size(); i++) {
             const std::string &argument = arguments[i];
             if (argument == "--help" || argument == "-h") {
@@ -314,7 +387,10 @@ turns in place, and whether the steps carry the quality signals. Use it to check
                 continue;
             }
             if (argument.rfind("--", 0) != 0) {
-                options.batchFiles.push_back(argument);
+                const std::optional<std::vector<std::string>> files = expandBatchFile(argument, errorMessage);
+                if (!files.has_value())
+                    return std::nullopt;
+                options.batchFiles.insert(options.batchFiles.end(), files->begin(), files->end());
                 continue;
             }
             const size_t equalsPosition = argument.find('=');
@@ -327,11 +403,16 @@ turns in place, and whether the steps carry the quality signals. Use it to check
                                getCommandName(options.command.value()) + " --help for its options";
                 return std::nullopt;
             }
+            const bool isRepeatable = name == "apply" || (name == "priors" && options.command == Command::BENCHMARK);
+            if (!givenOptions.insert(name).second && !isRepeatable) {
+                errorMessage = "--" + name + " is given more than once";
+                return std::nullopt;
+            }
             std::string value;
             if (specification->second.hasValue) {
                 if (equalsPosition != std::string::npos) {
                     value = argument.substr(equalsPosition + 1);
-                } else if (i + 1 < arguments.size()) {
+                } else if (i + 1 < arguments.size() && arguments[i + 1].rfind("--", 0) != 0) {
                     value = arguments[++i];
                 } else {
                     errorMessage = "--" + name + " needs a value";
@@ -356,6 +437,14 @@ turns in place, and whether the steps carry the quality signals. Use it to check
         }
         if (options.referenceTagHold.has_value() && options.gauge != TagGauge::REFERENCE_TAG) {
             errorMessage = "--hold applies only with --gauge reference";
+            return std::nullopt;
+        }
+        // The checks read each pose a while after it, once the smoother has corrected it, so the window must hold that while.
+        if (options.lagSeconds.has_value() && options.command != Command::BENCHMARK && options.lagSeconds.value() < MINIMUM_CALIBRATION_LAG_SECONDS) {
+            char text[200];
+            std::snprintf(text, sizeof(text), "--lag must be at least %.0f s for a calibration: its checks read each pose %.0f s after it, once "
+                                              "the smoother has corrected it", MINIMUM_CALIBRATION_LAG_SECONDS, EVALUATION_DELAY_SECONDS);
+            errorMessage = text;
             return std::nullopt;
         }
         return options;

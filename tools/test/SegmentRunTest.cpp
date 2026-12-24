@@ -103,3 +103,43 @@ TEST(SegmentRunTest, aWrongRobotResetIsReplacedByAStartFromTheCandidates) {
     EXPECT_LT(result.startTimeSeconds, 2.0);
     EXPECT_LT(calculateMaximumPathErrorMeters(result, scenario, result.startTimeSeconds + 1), 0.02);
 }
+
+/**
+ * The robot code's request to freeze the map is dropped with its resets: a frozen map fixes every quantity, so the run would estimate
+ * nothing after it, and its batch solve would have nothing to solve.
+ */
+TEST(SegmentRunTest, aLoggedFreezeOrReinitRequestIsDropped) {
+    const simulator::ScenarioConfig scenario = createHomeScenario(20);
+    LocalizerConfig config = createTrustedTagConfig(scenario);
+    config.cameras.at(3).mountMode = EstimationMode::ESTIMATE;
+    LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "home");
+    for (size_t index = segment.batches.size() / 2; index < segment.batches.size(); index++) {
+        segment.batches[index].shouldFreezeMap = true;
+        segment.batches[index].shouldReinit = index % 50 == 0;
+    }
+
+    const RunResult result = runSegment(segment, config, RunOptions());
+
+    ASSERT_FALSE(result.isFaulted) << result.faultMessage;
+    EXPECT_TRUE(result.isRefined) << "a frozen map has nothing to refine";
+    EXPECT_EQ(0, result.reinitCount);
+    EXPECT_FALSE(result.map.estimatedQuantities.empty());
+}
+
+/**
+ * The checks read each pose 2 s after it, once the smoother has corrected it, so a shorter window leaves nothing to read: the run says so
+ * instead of giving no residuals.
+ */
+TEST(SegmentRunTest, anEvaluationNeedsAWindowLongerThanItsDelay) {
+    const simulator::ScenarioConfig scenario = createHomeScenario(10);
+    LocalizerConfig config = createTrustedTagConfig(scenario);
+    const LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "home");
+    config.smootherLagSeconds = 1.5;
+    RunOptions options;
+    options.shouldEvaluate = true;
+
+    const RunResult result = runSegment(segment, config, options);
+
+    EXPECT_TRUE(result.isFaulted);
+    EXPECT_NE(std::string::npos, result.faultMessage.find("must be longer than")) << result.faultMessage;
+}

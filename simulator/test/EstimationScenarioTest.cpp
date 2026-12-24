@@ -1,3 +1,4 @@
+#include "gtsamlocalizer/Localizer.h"
 #include "gtsamlocalizer/MapFile.h"
 #include "gtsamlocalizer/simulator/Random.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
@@ -337,6 +338,46 @@ TEST(EstimationScenarioTest, mountErrorIsRecovered) {
     EXPECT_TRUE(estimate->isTightened);
     EXPECT_LT(error.translation().norm(), 0.004);
     EXPECT_LT(gtsam::Rot3::Logmap(error.rotation()).norm(), 0.25 * DEGREES);
+}
+
+/**
+ * The offline batch solve of a window shorter than the log keeps what the smoother marginalized out of it, as linear factors read at the
+ * smoother's linearization point: so its mount agrees with the solve of the whole log, and it converges.
+ */
+TEST(EstimationScenarioTest, batchSolveOfAShortWindowAgreesWithTheWholeLog) {
+    ScenarioConfig scenario = createLearningScenario(40);
+    scenario.shouldRecordBatches = true;
+    const int cameraID = scenario.cameras.front().cameraID;
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.cameras.at(cameraID).robotToCamera = scenario.cameras.front().robotToCamera *
+                                                gtsam::Pose3(gtsam::Rot3::Ypr(0, 1 * DEGREES, 0), gtsam::Point3(0.01, 0, 0));
+    config.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATE;
+    const SimulationResult simulation = runChecked(scenario, config);
+
+    std::map<double, std::pair<MapState, RefineSummary>> refinedByLag;
+    for (const double lagSeconds : {5.0, 60.0}) {
+        LocalizerConfig lagConfig = config;
+        lagConfig.smootherLagSeconds = lagSeconds;
+        Localizer localizer(lagConfig);
+        for (const CycleBatch &batch : simulation.batches)
+            localizer.process(batch);
+        RefineSummary summary;
+        const std::optional<MapState> map = localizer.refineMap(50, &summary);
+        ASSERT_TRUE(map.has_value()) << "lag " << lagSeconds;
+        ASSERT_FALSE(localizer.isFaulted()) << localizer.getFaultMessage();
+        refinedByLag[lagSeconds] = {map.value(), summary};
+    }
+    const gtsam::Pose3 shortMount = refinedByLag.at(5.0).first.cameras.at(cameraID).robotToCamera;
+    const gtsam::Pose3 wholeMount = refinedByLag.at(60.0).first.cameras.at(cameraID).robotToCamera;
+    const gtsam::Pose3 difference = wholeMount.between(shortMount);
+    std::printf("[refine] a 5 s window against the whole log: %.3f mm, %.4f deg; %d and %d iterations\n",
+                difference.translation().norm() * 1000, gtsam::Rot3::Logmap(difference.rotation()).norm() / DEGREES,
+                refinedByLag.at(5.0).second.iterations, refinedByLag.at(60.0).second.iterations);
+
+    EXPECT_TRUE(refinedByLag.at(5.0).second.isConverged);
+    EXPECT_TRUE(refinedByLag.at(60.0).second.isConverged);
+    EXPECT_LT(difference.translation().norm(), 0.001);
+    EXPECT_LT(gtsam::Rot3::Logmap(difference.rotation()).norm(), 0.05 * DEGREES);
 }
 
 TEST(EstimationScenarioTest, intrinsicsErrorIsRecovered) {

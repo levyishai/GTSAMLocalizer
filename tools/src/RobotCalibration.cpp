@@ -130,9 +130,11 @@ namespace gtsamlocalizer::tools {
 
         CalibrationSettings noiseSettings = settings;
         for (int pass = 1; pass < MAXIMUM_CAMERAS_PASSES; pass++) {
+            // Every pass starts from the robot's own values, so its report, decisions and check compare against them, not against the
+            // previous pass's fit; only the hindsight path uses the newest fitted noise.
             std::string noiseErrorMessage;
             std::optional<NoiseFitResult> noiseFit = fitOdometryNoise(segments, applyCamerasAndTheirTags(startConfigs, result.cameras),
-                                                                      noiseSettings, log, noiseErrorMessage);
+                                                                      settings, log, noiseErrorMessage, noiseSettings.odometryNoise);
             if (!noiseFit.has_value()) {
                 result.noiseFitErrorMessage = noiseErrorMessage;
                 break;

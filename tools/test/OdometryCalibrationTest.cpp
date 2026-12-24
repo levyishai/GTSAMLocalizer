@@ -11,6 +11,29 @@ using namespace gtsamlocalizer::tools;
 using namespace gtsamlocalizer::tools::test;
 
 namespace {
+    /**
+     * Adds a stretch of turning in place, 20 ms steps at 2 rad/s, whose wheels report the gyro's yaw over the scale, and a pause after it.
+     */
+    void addStretch(LogSegment &segment, double &timeSeconds, double turns, double scale) {
+        CycleBatch batch;
+        batch.cycleTimeSeconds = timeSeconds;
+        const double stepRadians = (turns > 0 ? 1 : -1) * 2 * 0.02;
+        const int stepCount = static_cast<int>(std::round(std::abs(turns) * 2 * PI / std::abs(stepRadians)));
+        for (int i = 0; i <= stepCount; i++) {
+            const bool isPause = i == stepCount;
+            OdometryStep step;
+            step.startTimeSeconds = timeSeconds;
+            step.endTimeSeconds = timeSeconds + 0.02;
+            step.motion = gtsam::Pose3(gtsam::Rot3::Yaw(isPause ? 0 : stepRadians), gtsam::Point3());
+            step.wheelYawChangeRadians = isPause ? 0 : stepRadians / scale;
+            step.kinematicResidualMeters = 0;
+            step.standardDeviations = {0.001, 0.001, 0.001, 0.001, 0.001, 0.001};
+            batch.odometry.push_back(step);
+            timeSeconds += 0.02;
+        }
+        segment.batches.push_back(batch);
+    }
+
     LogSegment recordSpins(simulator::ScenarioConfig scenario, double odometryScaleError) {
         scenario.odometryScaleError = odometryScaleError;
         const LocalizerConfig config = createHomeRobotConfig(scenario);
@@ -52,6 +75,27 @@ TEST(OdometryCalibrationTest, turningOneWayIsNotConfirmed) {
     EXPECT_FALSE(result->isConfirmed);
     EXPECT_NE(std::string::npos, result->confirmation.find("one way")) << result->confirmation;
     EXPECT_LT(std::abs(result->odometryScale * 1.02 - 1), 0.001) << "the value is still right";
+}
+
+/**
+ * A lone stretch one way has no spread of its own, so it is judged by the other way's: two turns left that agree and one right 3% off are
+ * not confirmed as agreeing.
+ */
+TEST(OdometryCalibrationTest, aLoneStretchOneWayMustAgreeWithTheOtherWay) {
+    LogSegment segment;
+    segment.name = "spins";
+    double timeSeconds = 0;
+    addStretch(segment, timeSeconds, 1.2, 1.000);
+    addStretch(segment, timeSeconds, 1.2, 1.001);
+    addStretch(segment, timeSeconds, -1.2, 1.03);
+    std::string errorMessage;
+
+    const std::optional<OdometryCalibrationResult> result = calibrateOdometry({segment}, {segment.config}, errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage;
+    ASSERT_EQ(3u, result->stretches.size());
+    EXPECT_FALSE(result->isConfirmed) << result->confirmation;
+    EXPECT_NE(std::string::npos, result->confirmation.find("disagree")) << result->confirmation;
 }
 
 /**

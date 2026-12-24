@@ -14,12 +14,18 @@
 #include <vector>
 
 namespace gtsamlocalizer::tools {
+    /** An evaluation run reads each pose this long after it, once the smoother has had the time to correct it. */
+    constexpr double EVALUATION_DELAY_SECONDS = 2.0;
+    /** The shortest smoother window a calibration takes: the evaluation's delay, and a second more for the poses to be read in it. */
+    constexpr double MINIMUM_CALIBRATION_LAG_SECONDS = EVALUATION_DELAY_SECONDS + 1;
+
     /** How a segment's batches are run through the localizer for a calibration. */
     struct RunOptions {
         /**
          * Whether the robot code's resets are replaced by one start reset at the first trustworthy pose candidate. A reset in robot code is
          * a guess (where autonomous starts, say) with a tight uncertainty, which would hold the solve to the guess; the start reset is loose,
-         * so the tags decide. The odometry stays continuous across the robot code's resets, so nothing else is lost.
+         * so the tags decide. The odometry stays continuous across the robot code's resets, so nothing else is lost. The robot code's
+         * requests to reinitialize and to freeze the map are dropped with them: a calibration estimates from the whole log.
          */
         bool shouldReplaceResets = true;
         /** The start reset's standard deviations: loose in x, y and heading, and tight off the floor, where the floor holds the robot. */
@@ -31,7 +37,7 @@ namespace gtsamlocalizer::tools {
          * is read once the smoother has had this long to correct it, so it is the hindsight estimate, not the live one.
          */
         bool shouldEvaluate = false;
-        double evaluationDelaySeconds = 2.0;
+        double evaluationDelaySeconds = EVALUATION_DELAY_SECONDS;
         double pathSamplePeriodSeconds = 0.02;
         /** When given, every odometry step that carries quality signals gets its standard deviations from this noise formula. */
         std::optional<OdometryNoiseModel> odometryNoise;
@@ -92,11 +98,13 @@ namespace gtsamlocalizer::tools {
         double startTimeSeconds = 0;
         /** The quantities at the end, with the joint covariance of the estimated ones. */
         MapState map;
-        /** Whether the map comes from the batch solve at the end. */
+        /** Whether the map comes from the batch solve at the end, and how that solve went. */
         bool isRefined = false;
+        RefineSummary refineSummary;
         EstimationReport report;
         std::map<FrameDecision, int> frameDecisionCounts;
         std::map<int, std::map<FrameDecision, int>> frameDecisionCountsByCamera;
+        /** The localizer's own reinitializations, when its pose and the tags disagreed: the path jumps there. */
         int reinitCount = 0;
         size_t cycleCount = 0;
         double solveSeconds = 0;
@@ -110,14 +118,26 @@ namespace gtsamlocalizer::tools {
     };
 
     /**
+     * @param mapErrorMessage when given, set to why the segment's saved map cannot be read, if it cannot (the robot then ran without it
+     *                        too), or cleared
      * @return the values the robot ran with: the segment's config with the values of the map it loaded, if any
      */
-    LocalizerConfig getStartConfig(const LogSegment &segment);
+    LocalizerConfig getStartConfig(const LogSegment &segment, std::string *mapErrorMessage = nullptr);
 
     /**
      * Runs a segment's batches through a localizer with the given config (its own config is ignored).
      */
     RunResult runSegment(const LogSegment &segment, const LocalizerConfig &config, const RunOptions &options);
+
+    /**
+     * @return a warning for a run in which the localizer reinitialized, or an empty string
+     */
+    std::string describeReinits(const RunResult &run);
+
+    /**
+     * @return a warning for a run whose batch solve at the end failed or stopped before it converged, or an empty string
+     */
+    std::string describeRefine(const RunResult &run);
 
     /**
      * @return the 4 corners of a tag in its own frame, in PhotonVision's order, as the localizer uses them

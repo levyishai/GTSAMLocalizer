@@ -165,3 +165,33 @@ TEST(CamerasCalibrationTest, aCameraThatMovedBetweenLogsIsNotConfirmed) {
     for (const int cameraID : {1, 2, 3})
         EXPECT_TRUE(result->cameras.at(cameraID).isConfirmed) << cameraID << ": " << result->cameras.at(cameraID).confirmation;
 }
+
+/**
+ * A camera with too few frames of the trusted tag is not calibrated, so its result keeps the start values: applied to later commands, it
+ * must not move the camera on so little; and no stage is kept for it, so it does not move the other cameras' later stages either.
+ */
+TEST(CamerasCalibrationTest, aCameraWithTooFewFramesKeepsItsStartValues) {
+    const simulator::ScenarioConfig scenario = createHomeScenario(20);
+    LocalizerConfig robotConfig = createHomeRobotConfig(scenario);
+    for (auto &[cameraID, camera] : robotConfig.cameras)
+        camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+    CamerasOptions options;
+    options.minimumFrameCount = 1000000;
+    options.shouldValidate = false;
+    std::ostringstream log;
+    std::string errorMessage;
+
+    const std::optional<CamerasCalibrationResult> result = calibrateCameras({createSegment(simulator::Simulation::run(scenario, robotConfig),
+                                                                                           robotConfig, "home")}, {robotConfig}, options,
+                                                                            CalibrationSettings(), log, errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
+    for (const auto &[cameraID, camera] : result->cameras) {
+        EXPECT_FALSE(camera.isCalibrated) << cameraID;
+        EXPECT_TRUE(camera.mount.equals(robotConfig.cameras.at(cameraID).robotToCamera, 1e-12)) << cameraID;
+        EXPECT_FALSE(camera.mountCovariance.has_value()) << cameraID;
+        for (const StageDecision &stage : camera.stages)
+            EXPECT_FALSE(stage.isKept) << cameraID << " " << stage.stage;
+    }
+    EXPECT_NE(std::string::npos, formatCamerasReport(result.value()).find("its values stay at the start"));
+}

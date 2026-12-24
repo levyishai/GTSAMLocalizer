@@ -32,6 +32,11 @@ namespace gtsamlocalizer::tools {
         /** The covariance in the tag's own tangent space {roll, pitch, yaw, x, y, z}, when the tag was seen. */
         std::optional<gtsam::Matrix> covariance;
         bool isSeen = false;
+        /**
+         * Whether the solve held the tag's whole pose (a reference tag with its whole pose held, or the trusted tag of all): its value is
+         * the held pose, not an estimate, and every other tag is placed relative to it.
+         */
+        bool isHeld = false;
         bool isTightened = false;
         TagObservationStatistics statistics;
         double deviationMeters = 0;
@@ -71,10 +76,17 @@ namespace gtsamlocalizer::tools {
      * @param layoutConfig the config with the layout, which gives each tag's start
      * @param estimates    each seen tag's estimates, one per segment
      * @param statistics   each tag's observations, over every segment
+     * @param heldTag      the tag the solve held whole, with the pose it held, if any: it is reported, and put in the map, at that pose
      */
     void fillTagsResult(const LocalizerConfig &layoutConfig, const std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> &estimates,
                         const std::map<int, TagObservationStatistics> &statistics, const MapState &baseMap, const TagsOptions &options,
-                        TagsCalibrationResult &result);
+                        const std::optional<std::pair<int, gtsam::Pose3>> &heldTag, TagsCalibrationResult &result);
+
+    /**
+     * Moves the tags by the planar transform (x, y and yaw) that fits the tightened and held ones to the layout best, each counting the
+     * same, which is where the average gauge pins a map. Every seen or held tag moves, so their relative geometry is kept.
+     */
+    void alignToLayoutAverage(TagsCalibrationResult &tags);
 
     std::string formatTagsReport(const TagsCalibrationResult &result);
 

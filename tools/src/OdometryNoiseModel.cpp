@@ -38,7 +38,7 @@ namespace gtsamlocalizer::tools {
                                                                          double kinematicResidualMeters, double yawMismatchRadians,
                                                                          bool isCollision) const {
         return (isCollision ? collisionStandardDeviationFactor : 1) * (
-                translationStandardDeviationFloorMetersPerSquareRootSecond * std::sqrt(durationSeconds) +
+                translationStandardDeviationFloorMetersPerSquareRootSecond * std::sqrt(std::max(0.0, durationSeconds)) +
                 translationStandardDeviationPerMeter * lengthMeters +
                 kinematicResidualGain * kinematicResidualMeters +
                 yawMismatchGainMetersPerRadian * yawMismatchRadians);
@@ -47,7 +47,7 @@ namespace gtsamlocalizer::tools {
     double OdometryNoiseModel::calculateRotationStandardDeviationRadians(double durationSeconds, double rotationRadians, bool isGyroJump,
                                                                        bool isCollision) const {
         return (isCollision ? collisionStandardDeviationFactor : 1) * (
-                rotationStandardDeviationFloorRadiansPerSquareRootSecond * std::sqrt(durationSeconds) +
+                rotationStandardDeviationFloorRadiansPerSquareRootSecond * std::sqrt(std::max(0.0, durationSeconds)) +
                 rotationStandardDeviationPerRadian * std::abs(rotationRadians) +
                 (isGyroJump ? gyroJumpRotationStandardDeviationRadians : 0));
     }
@@ -100,6 +100,17 @@ namespace gtsamlocalizer::tools {
                 return false;
             }
             read.*(field->second) = value.get<double>();
+        }
+        // A floor of zero gives a robot at rest a standard deviation of zero, which the localizer drops; a negative value is no noise.
+        for (const auto &[name, field] : FIELDS) {
+            const double value = read.*field;
+            const bool isFloor = field == &OdometryNoiseModel::translationStandardDeviationFloorMetersPerSquareRootSecond ||
+                                 field == &OdometryNoiseModel::rotationStandardDeviationFloorRadiansPerSquareRootSecond ||
+                                 field == &OdometryNoiseModel::collisionStandardDeviationFactor;
+            if (!std::isfinite(value) || value < 0 || (isFloor && !(value > 0))) {
+                errorMessage = std::string("The odometry noise field ") + name + (isFloor ? " must be above zero" : " must be zero or more");
+                return false;
+            }
         }
         *this = read;
         return true;

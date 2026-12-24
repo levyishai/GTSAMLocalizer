@@ -15,11 +15,14 @@
 
 namespace gtsamlocalizer::tools {
     /**
-     * Whether independent estimates of one quantity agree within their uncertainties: the chi-square of each estimate's difference from
-     * their combination, in its own covariance, against its degrees of freedom.
+     * Whether estimates of one quantity from different folds agree within their uncertainties. The folds share the quantity's prior, which
+     * pulls every estimate toward the same start, so the check compares what the data alone said: the chi-square of each fold's data-only
+     * estimate against their combination, along the directions where the data said at least as much as the prior, with one degree of
+     * freedom for each such direction beyond those the combination fits.
      */
     struct Consistency {
-        /** How many estimates were compared; fewer than two cannot be checked. */
+        /** How many estimates were compared; fewer than two, or estimates whose well-determined directions do not overlap, cannot be
+         * checked. */
         size_t estimateCount = 0;
         double chiSquare = 0;
         int degreesOfFreedom = 0;
@@ -82,9 +85,10 @@ namespace gtsamlocalizer::tools {
     };
 
     /**
+     * @param runConfig the config the run started from, where its priors were centered
      * @return the tightened estimates of a run's map (a camera's time offset and intrinsics only with its tightened mount)
      */
-    FoldEstimates collectFoldEstimates(const MapState &map);
+    FoldEstimates collectFoldEstimates(const MapState &map, const LocalizerConfig &runConfig);
 
     /** A map's values (tags, and cameras when estimated with them) checked on folds they were not fitted on. */
     struct MapValidation {
@@ -93,9 +97,16 @@ namespace gtsamlocalizer::tools {
         std::map<int, Consistency> tagConsistency;
         std::map<int, Consistency> mountConsistency;
         std::map<int, Consistency> timeOffsetConsistency;
-        /** Every tag's residuals, over every fold, with the values the other folds give, and with the start values. */
+        /**
+         * The residuals, over every fold, with the values the other folds give, and with the start values: of the tags (and through the
+         * cameras) that the other folds estimated, since elsewhere both runs use the start values.
+         */
         double heldOutRmsPixels = NAN;
         double startHeldOutRmsPixels = NAN;
+        /** Tags estimated on one fold only, which nothing checks. */
+        std::vector<int> uncheckedTagIDs;
+        /** Folds that could not be run for the comparison, with the reason. */
+        std::vector<std::string> skippedFolds;
         bool isConfirmed = false;
         std::string confirmation;
     };
@@ -103,7 +114,8 @@ namespace gtsamlocalizer::tools {
     /**
      * Checks a map on folds it was not fitted on: the folds that estimated a tag or a camera must agree on it within their uncertainties,
      * and each fold, run with every value fixed at what the other folds give (combined by their uncertainties; the start value where no
-     * other fold estimated it), must fit the tags at least as well as with the start values.
+     * other fold estimated it), must fit the tags the other folds estimated at least as well as with the start values. Tags estimated on
+     * one fold only are listed as not checked.
      *
      * @param folds          the folds
      * @param foldEstimates  each fold's own estimates

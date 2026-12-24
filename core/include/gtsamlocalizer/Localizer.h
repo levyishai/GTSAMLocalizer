@@ -74,9 +74,11 @@ namespace gtsamlocalizer {
          * that calls it can differ from one that does not.
          *
          * @param maximumIterations the most solver iterations
-         * @return the map, or nothing when nothing is estimated, the graph has not started, the localizer is faulted or the solve fails
+         * @param summary           when given, set to how the solve went
+         * @return the map, or nothing when nothing is estimated, the graph has not started, the localizer is faulted or the solve fails; when
+         * solving what was pending fails, the localizer faults, as a cycle that failed would
          */
-        std::optional<MapState> refineMap(int maximumIterations = 20);
+        std::optional<MapState> refineMap(int maximumIterations = 20, RefineSummary *summary = nullptr);
 
     private:
         /**

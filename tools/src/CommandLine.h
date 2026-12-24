@@ -25,7 +25,8 @@ namespace gtsamlocalizer::tools {
         std::vector<std::string> batchFiles;
 
         std::optional<std::string> outputDirectory;
-        std::optional<std::string> priorsFile;
+        /** The --priors files: at most one for a calibration; for the benchmark, each is a setting to compare with the batch files' own. */
+        std::vector<std::string> priorsFiles;
         /** Earlier results to apply to the batches, in order. */
         std::vector<std::string> applyFiles;
         std::optional<double> lagSeconds;
@@ -47,9 +48,13 @@ namespace gtsamlocalizer::tools {
         bool isFromScratch = false;
     };
 
+    /** Where the results go without --output: a folder of the tool's own, in the current directory. */
+    constexpr const char *DEFAULT_OUTPUT_DIRECTORY = "gtsamcalibrator-output";
+
     /**
      * Reads the command line: the command, then options and batch files in any order. An option's value follows it, or is joined to it
-     * with "=".
+     * with "=". A batch file with * or ? in its name is every file its folder has that matches (no shell on Windows expands them). Each
+     * option is given once, except --apply, and --priors for the benchmark.
      *
      * @param arguments    the arguments after the program's name
      * @param errorMessage set to the reason when the command line is wrong

@@ -1,5 +1,6 @@
 add_executable(gtsamlocalizer_tools_tests
         AllCalibrationTest.cpp
+        CalibrationTest.cpp
         CamerasCalibrationTest.cpp
         CommandLineTest.cpp
         ConfigOverridesTest.cpp

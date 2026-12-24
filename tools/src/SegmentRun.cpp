@@ -14,6 +14,8 @@ namespace gtsamlocalizer::tools {
     namespace {
         /** A candidate starts the solve only if its own frame's corners, projected from it, land at most this far off (RMS, in pixels). */
         constexpr double MAXIMUM_START_CANDIDATE_ERROR_PIXELS = 20;
+        /** The batch solve at the end converges in a few iterations from the smoother's estimate; this many is far more than it needs. */
+        constexpr int REFINE_ITERATIONS = 50;
 
         struct PendingFrame {
             TagFrame frame;
@@ -173,17 +175,27 @@ namespace gtsamlocalizer::tools {
         };
     }
 
-    LocalizerConfig getStartConfig(const LogSegment &segment) {
+    LocalizerConfig getStartConfig(const LogSegment &segment, std::string *mapErrorMessage) {
+        if (mapErrorMessage != nullptr)
+            mapErrorMessage->clear();
         if (segment.mapText.empty())
             return segment.config;
         std::string errorMessage;
         const std::optional<MapState> map = MapFile::parse(segment.mapText, errorMessage);
+        if (!map.has_value() && mapErrorMessage != nullptr)
+            *mapErrorMessage = errorMessage;
         return map.has_value() ? applyMap(segment.config, map.value()) : segment.config;
     }
 
     RunResult runSegment(const LogSegment &segment, const LocalizerConfig &config, const RunOptions &options) {
         RunResult result;
         result.segmentName = segment.name;
+        if (options.shouldEvaluate && !(config.smootherLagSeconds > options.evaluationDelaySeconds)) {
+            result.isFaulted = true;
+            result.faultMessage = "the smoother's window (" + std::to_string(config.smootherLagSeconds) + " s) must be longer than the " +
+                                  std::to_string(options.evaluationDelaySeconds) + " s after which the checks read each pose";
+            return result;
+        }
         const auto start = std::chrono::steady_clock::now();
         Localizer localizer(config);
         result.configWarnings = localizer.getConfigWarnings();
@@ -202,6 +214,8 @@ namespace gtsamlocalizer::tools {
             }
             if (options.shouldReplaceResets) {
                 batch.resets.clear();
+                batch.shouldReinit = false;
+                batch.shouldFreezeMap = false;
                 if (!hasPose) {
                     const std::optional<PoseReset> reset = findStartReset(batch, config, options);
                     if (reset.has_value())
@@ -240,13 +254,35 @@ namespace gtsamlocalizer::tools {
             evaluator.evaluateUpTo(localizer, latestTimeSeconds);
 
         if (!result.isFaulted) {
-            const std::optional<MapState> refinedMap = options.shouldRefine && result.hasStarted ? localizer.refineMap() : std::nullopt;
-            result.isRefined = refinedMap.has_value();
-            result.map = refinedMap.value_or(localizer.exportMap());
-            result.report = localizer.createEstimationReport();
+            const std::optional<MapState> refinedMap = options.shouldRefine && result.hasStarted
+                                                        ? localizer.refineMap(REFINE_ITERATIONS, &result.refineSummary) : std::nullopt;
+            if (localizer.isFaulted()) {
+                result.isFaulted = true;
+                result.faultMessage = localizer.getFaultMessage();
+            } else {
+                result.isRefined = refinedMap.has_value();
+                result.map = refinedMap.value_or(localizer.exportMap());
+                result.report = localizer.createEstimationReport();
+            }
         }
         result.solveSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         return result;
+    }
+
+    std::string describeRefine(const RunResult &run) {
+        if (!run.isRefined)
+            return run.segmentName + ": the batch solve at the end failed, so the smoother's running estimate is used";
+        if (!run.refineSummary.isConverged)
+            return run.segmentName + ": the batch solve at the end stopped at " + std::to_string(run.refineSummary.iterations) +
+                   " iterations before it converged, so its values may be short of the best fit";
+        return "";
+    }
+
+    std::string describeReinits(const RunResult &run) {
+        if (run.reinitCount == 0)
+            return "";
+        return run.segmentName + ": the localizer reinitialized " + std::to_string(run.reinitCount) + " times (its pose and the tags "
+                                 "disagreed), so the path jumps there; check the log there for a slip, a collision or a misplaced tag";
     }
 
     std::array<Eigen::Vector3d, 4> getTagCornersInTagFrame(double sizeMeters) {

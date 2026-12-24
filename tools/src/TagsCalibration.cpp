@@ -52,6 +52,12 @@ namespace gtsamlocalizer::tools {
             return config;
         }
 
+        std::string format(const char *pattern, double value) {
+            char text[64];
+            std::snprintf(text, sizeof(text), pattern, value);
+            return text;
+        }
+
         std::string formatPose(const gtsam::Pose3 &pose) {
             char text[160];
             std::snprintf(text, sizeof(text), "x %.4f, y %.4f, z %.4f m, roll %.2f, pitch %.2f, yaw %.2f deg", pose.x(), pose.y(), pose.z(),
@@ -103,19 +109,20 @@ namespace gtsamlocalizer::tools {
                                                                                         : ": no pose candidate could start the solve"));
                 continue;
             }
-            if (!run.isRefined)
-                result.warnings.push_back(segments[index].name + ": the batch solve at the end failed, so the smoother's running estimate is used");
+            if (!describeRefine(run).empty())
+                result.warnings.push_back(describeRefine(run));
+            if (run.reinitCount > 0)
+                result.warnings.push_back(describeReinits(run));
             result.usedSegments.push_back(segments[index].name);
             usedIndices.push_back(index);
-            segmentEstimates.push_back(collectFoldEstimates(run.map));
+            segmentEstimates.push_back(collectFoldEstimates(run.map, config));
             result.tagEstimation = config.tagEstimation;
-            for (const auto &[tagID, tagStatistics] : run.report.tagStatistics) {
+            for (const auto &[tagID, tagStatistics] : run.report.tagStatistics)
                 mergeStatistics(tagStatistics, statistics[tagID]);
-                const std::optional<gtsam::Matrix> covariance = findCovariance(run.map, QuantityKind::TAG_POSE, tagID);
-                const std::optional<gtsam::Vector> priorStandardDeviations = findPriorStandardDeviations(run.map, QuantityKind::TAG_POSE, tagID);
-                if (tagStatistics.frameCount > 0 && covariance.has_value() && priorStandardDeviations.has_value() && run.map.tags.count(tagID) > 0)
-                    estimates[tagID].emplace_back(run.map.tags.at(tagID).fieldToTag,
-                                                  Estimate{gtsam::Vector::Zero(6), covariance.value(), priorStandardDeviations.value()});
+            for (const QuantityEstimate &quantity : collectQuantityEstimates(run.map, config)) {
+                const auto tagStatistics = run.report.tagStatistics.find(quantity.id);
+                if (quantity.kind == QuantityKind::TAG_POSE && tagStatistics != run.report.tagStatistics.end() && tagStatistics->second.frameCount > 0)
+                    estimates[quantity.id].emplace_back(quantity.pose, quantity.estimate);
             }
             lastMap = run.map;
         }
@@ -126,7 +133,10 @@ namespace gtsamlocalizer::tools {
             return std::nullopt;
         }
 
-        fillTagsResult(firstConfig, estimates, statistics, lastMap.value(), options, result);
+        std::optional<std::pair<int, gtsam::Pose3>> heldTag;
+        if (options.gauge == TagGauge::REFERENCE_TAG && options.referenceTagHold == ReferenceTagHold::FULL_POSE)
+            heldTag = std::pair(referenceTagID, firstConfig.tags.at(referenceTagID).fieldToTag);
+        fillTagsResult(firstConfig, estimates, statistics, lastMap.value(), options, heldTag, result);
         if (!options.shouldValidate)
             return result;
 
@@ -140,10 +150,10 @@ namespace gtsamlocalizer::tools {
                 log << "Checking: learning the tags on " << folds.segments[fold].name << " alone\n";
                 RunOptions runOptions;
                 runOptions.odometryNoise = settings.odometryNoise;
-                const RunResult run = runSegment(folds.segments[fold], createTagsConfig(startConfigs[index], options, settings, segments[index]),
-                                                 runOptions);
+                const LocalizerConfig config = createTagsConfig(startConfigs[index], options, settings, segments[index]);
+                const RunResult run = runSegment(folds.segments[fold], config, runOptions);
                 if (!run.isFaulted && run.hasStarted)
-                    foldEstimates[fold] = collectFoldEstimates(run.map);
+                    foldEstimates[fold] = collectFoldEstimates(run.map, config);
             }
         }
         result.validation = validateMap(folds, foldEstimates, startConfigs, settings, log);
@@ -152,7 +162,7 @@ namespace gtsamlocalizer::tools {
 
     void fillTagsResult(const LocalizerConfig &layoutConfig, const std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> &estimates,
                         const std::map<int, TagObservationStatistics> &statistics, const MapState &baseMap, const TagsOptions &options,
-                        TagsCalibrationResult &result) {
+                        const std::optional<std::pair<int, gtsam::Pose3>> &heldTag, TagsCalibrationResult &result) {
         MapState map = baseMap;
         map.estimatedQuantities.clear();
         std::vector<gtsam::Matrix> covarianceBlocks;
@@ -164,7 +174,14 @@ namespace gtsamlocalizer::tools {
             calibration.start = tag.fieldToTag;
             calibration.value = tag.fieldToTag;
             const auto tagEstimates = estimates.find(tagID);
-            if (tagEstimates != estimates.end()) {
+            if (heldTag.has_value() && heldTag->first == tagID) {
+                calibration.isHeld = true;
+                calibration.value = heldTag->second;
+                calibration.statistics = statistics.count(tagID) > 0 ? statistics.at(tagID) : TagObservationStatistics();
+                const gtsam::Pose3 deviation = calibration.start.between(calibration.value);
+                calibration.deviationMeters = deviation.translation().norm();
+                calibration.deviationRadians = gtsam::Rot3::Logmap(deviation.rotation()).norm();
+            } else if (tagEstimates != estimates.end()) {
                 const auto [pose, combined] = combinePoses(tagEstimates->second);
                 calibration.isSeen = true;
                 calibration.value = pose;
@@ -204,6 +221,38 @@ namespace gtsamlocalizer::tools {
                                             {"priorAngleStandardDeviationRadians", result.tagEstimation.priorAngleStandardDeviationRadians}}}};
     }
 
+    void alignToLayoutAverage(TagsCalibrationResult &tags) {
+        std::vector<const TagCalibration *> fitted;
+        for (const auto &[tagID, tag] : tags.tags)
+            if (tag.isTightened || tag.isHeld)
+                fitted.push_back(&tag);
+        if (fitted.size() < 2)
+            return;
+        Eigen::Vector2d center = Eigen::Vector2d::Zero(), layoutCenter = Eigen::Vector2d::Zero();
+        for (const TagCalibration *tag : fitted) {
+            center += tag->value.translation().head<2>() / static_cast<double>(fitted.size());
+            layoutCenter += tag->start.translation().head<2>() / static_cast<double>(fitted.size());
+        }
+        double crossSum = 0, dotSum = 0;
+        for (const TagCalibration *tag : fitted) {
+            const Eigen::Vector2d learned = tag->value.translation().head<2>() - center, layout = tag->start.translation().head<2>() - layoutCenter;
+            crossSum += learned.x() * layout.y() - learned.y() * layout.x();
+            dotSum += learned.dot(layout);
+        }
+        const double yaw = std::atan2(crossSum, dotSum);
+        const Eigen::Vector2d rotatedCenter = Eigen::Rotation2Dd(yaw) * center;
+        const gtsam::Pose3 alignment(gtsam::Rot3::Yaw(yaw), gtsam::Point3(layoutCenter.x() - rotatedCenter.x(), layoutCenter.y() - rotatedCenter.y(), 0));
+        for (auto &[tagID, tag] : tags.tags) {
+            if (!tag.isSeen && !tag.isHeld)
+                continue;
+            tag.value = alignment * tag.value;
+            const gtsam::Pose3 deviation = tag.start.between(tag.value);
+            tag.deviationMeters = deviation.translation().norm();
+            tag.deviationRadians = gtsam::Rot3::Logmap(deviation.rotation()).norm();
+            tags.map.tags[tagID].fieldToTag = tag.value;
+        }
+    }
+
     std::string formatTagsReport(const TagsCalibrationResult &result) {
         std::ostringstream out;
         out << "Tags, pinned by " << (result.tagEstimation.gauge == TagGauge::AVERAGE
@@ -214,8 +263,19 @@ namespace gtsamlocalizer::tools {
         out << "Segments used: " << result.usedSegments.size() << "\n";
         for (const std::string &excluded : result.excludedSegments)
             out << "  left out: " << excluded << "\n";
+        out << "Prior of every tag, around its start: " << format("%.3f", result.tagEstimation.priorPositionStandardDeviationMeters) << " m, "
+            << format("%.2f", result.tagEstimation.priorAngleStandardDeviationRadians * DEGREES_PER_RADIAN) << " deg\n";
         std::vector<int> unseen, notTightened, flagged;
         for (const auto &[tagID, tag] : result.tags) {
+            if (tag.isHeld) {
+                char line[320];
+                std::snprintf(line, sizeof(line), "  tag %2d: %s, HELD, not estimated: every other tag is placed relative to it, so an error in "
+                                                  "this pose moves them all (%.1f mm and %.2f deg from the layout, %d frames)\n",
+                              tagID, formatPose(tag.value).c_str(), tag.deviationMeters * 1000, tag.deviationRadians * DEGREES_PER_RADIAN,
+                              tag.statistics.frameCount);
+                out << line;
+                continue;
+            }
             if (!tag.isSeen) {
                 unseen.push_back(tagID);
                 continue;
@@ -254,6 +314,7 @@ namespace gtsamlocalizer::tools {
         nlohmann::json tags = nlohmann::json::array();
         for (const auto &[tagID, tag] : result.tags)
             tags.push_back({{"id", tagID}, {"value", toJson(tag.value)}, {"start", toJson(tag.start)}, {"estimated", tag.isSeen},
+                            {"held", tag.isHeld},
                             {"standardDeviations", toStandardDeviationsJson(tag.covariance)}, {"tightened", tag.isTightened},
                             {"deviationFromLayoutMeters", tag.deviationMeters}, {"deviationFromLayoutRadians", tag.deviationRadians},
                             {"flagged", tag.isFlagged},

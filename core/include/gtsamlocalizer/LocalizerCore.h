@@ -110,10 +110,20 @@ namespace gtsamlocalizer {
          * full convergence by design: it relinearizes a variable only after it moved far. Offline tools use this with a window that holds a
          * whole log, for the hindsight solve.
          *
+         * The smoother's marginal factors, from the poses that left its window, are linear and hold no linearization point; the batch solve
+         * gives them the smoother's own, at which the smoother reads them, so they keep their error and follow the solve as it moves.
+         *
          * @param maximumIterations the most solver iterations
+         * @param summary           when given, set to how the solve went
          * @return the map, or nothing when nothing is estimated or the graph has not started
          */
-        std::optional<MapState> refineMap(int maximumIterations);
+        std::optional<MapState> refineMap(int maximumIterations, RefineSummary *summary = nullptr);
+
+        /**
+         * @return the graph's factors for a batch solve: the nonlinear ones as they are, and each linear one without a linearization point
+         * given the one in the values, at which it is read
+         */
+        static gtsam::NonlinearFactorGraph withLinearizationPoints(const gtsam::NonlinearFactorGraph &factors, const gtsam::Values &linearizationPoint);
 
         /**
          * Takes over the robot's state from a graph this one replaces, as when the map is frozen: the odometry history, the frames waiting for

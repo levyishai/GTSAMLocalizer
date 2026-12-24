@@ -3,26 +3,86 @@
 #include <algorithm>
 #include <cmath>
 
+#include <Eigen/Eigenvalues>
+
 namespace gtsamlocalizer::tools {
     namespace {
         /** The localizer's ratio for tightened: some standard deviation below this fraction of its prior's. */
         constexpr double TIGHTENED_RATIO = 0.5;
         /** A window for the whole segment reaches this much further back than its first step. */
         constexpr double WHOLE_SEGMENT_MARGIN_SECONDS = 5;
+        /**
+         * A direction counts as told by the data when the data's information along it is at least this fraction of the prior's (the
+         * posterior's variance at most half the prior's); along the others, an estimate is mostly its prior, and the data's small share
+         * of it is lost in the rounding of a difference of nearly equal informations.
+         */
+        constexpr double MINIMUM_DATA_INFORMATION_RATIO = 1;
+
+        gtsam::Matrix invertSymmetric(const gtsam::Matrix &matrix) {
+            const gtsam::Matrix inverse = matrix.ldlt().solve(gtsam::Matrix::Identity(matrix.rows(), matrix.cols()));
+            return (inverse + inverse.transpose()) / 2;
+        }
+
+        bool hasPrior(const Estimate &estimate, Eigen::Index dimension) {
+            return estimate.priorValue.size() == dimension && estimate.priorStandardDeviations.size() == dimension &&
+                   estimate.priorValue.allFinite() && (estimate.priorStandardDeviations.array() > 0).all() &&
+                   estimate.priorStandardDeviations.allFinite();
+        }
+
+        gtsam::Vector getPriorPrecision(const Estimate &estimate) {
+            return estimate.priorStandardDeviations.array().square().inverse().matrix();
+        }
+
+        /**
+         * @return the information with every eigenvalue, in the coordinates whitened by the prior, at least 1: the data can only add to the
+         * prior's information, so less is rounding
+         */
+        gtsam::Matrix keepAtLeastPrior(const gtsam::Matrix &information, const gtsam::Vector &priorPrecision) {
+            const gtsam::Vector scale = priorPrecision.cwiseSqrt().cwiseInverse();
+            const gtsam::Matrix whitened = scale.asDiagonal() * information * scale.asDiagonal();
+            const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver((whitened + whitened.transpose()) / 2);
+            const gtsam::Vector eigenvalues = solver.eigenvalues().cwiseMax(1.0);
+            const gtsam::Matrix clamped = solver.eigenvectors() * eigenvalues.asDiagonal() * solver.eigenvectors().transpose();
+            return scale.cwiseInverse().asDiagonal() * clamped * scale.cwiseInverse().asDiagonal();
+        }
     }
 
     Estimate combineEstimates(const std::vector<Estimate> &estimates) {
-        gtsam::Matrix information = gtsam::Matrix::Zero(estimates.front().covariance.rows(), estimates.front().covariance.cols());
-        gtsam::Vector weightedSum = gtsam::Vector::Zero(estimates.front().value.size());
+        const Eigen::Index dimension = estimates.front().value.size();
+        const bool hasSharedPrior = estimates.size() > 1 && std::all_of(estimates.begin(), estimates.end(), [&](const Estimate &estimate) {
+            return hasPrior(estimate, dimension);
+        });
+        gtsam::Matrix information = gtsam::Matrix::Zero(dimension, dimension);
+        gtsam::Vector informationVector = gtsam::Vector::Zero(dimension);
+        gtsam::Vector priorPrecisionSum = gtsam::Vector::Zero(dimension), priorInformationVectorSum = gtsam::Vector::Zero(dimension);
         for (const Estimate &estimate : estimates) {
-            const gtsam::Matrix estimateInformation = estimate.covariance.inverse();
+            const gtsam::Matrix estimateInformation = invertSymmetric(estimate.covariance);
             information += estimateInformation;
-            weightedSum += estimateInformation * estimate.value;
+            informationVector += estimateInformation * estimate.value;
+            if (hasSharedPrior) {
+                const gtsam::Vector precision = getPriorPrecision(estimate);
+                priorPrecisionSum += precision;
+                priorInformationVectorSum += precision.cwiseProduct(estimate.priorValue);
+            }
         }
         Estimate combined;
-        combined.covariance = information.inverse();
-        combined.value = combined.covariance * weightedSum;
         combined.priorStandardDeviations = estimates.front().priorStandardDeviations;
+        if (estimates.size() == 1) {
+            combined.priorValue = estimates.front().priorValue;
+            combined.priorPose = estimates.front().priorPose;
+        }
+        if (hasSharedPrior) {
+            const double count = static_cast<double>(estimates.size());
+            // Each estimate holds the prior once; all but one of them come out, which leaves the priors' average.
+            information -= gtsam::Matrix(((count - 1) / count * priorPrecisionSum).asDiagonal());
+            informationVector -= (count - 1) / count * priorInformationVectorSum;
+            const gtsam::Vector averagePrecision = priorPrecisionSum / count;
+            information = keepAtLeastPrior(information, averagePrecision);
+            combined.priorStandardDeviations = averagePrecision.cwiseSqrt().cwiseInverse();
+            combined.priorValue = priorInformationVectorSum.cwiseQuotient(priorPrecisionSum);
+        }
+        combined.covariance = invertSymmetric(information);
+        combined.value = combined.covariance * informationVector;
         return combined;
     }
 
@@ -32,12 +92,104 @@ namespace gtsamlocalizer::tools {
         for (const auto &[pose, estimate] : poses) {
             Estimate local = estimate;
             local.value = reference.localCoordinates(pose);
+            local.priorValue = estimate.priorPose.has_value() ? gtsam::Vector(reference.localCoordinates(estimate.priorPose.value())) : gtsam::Vector();
+            local.priorPose.reset();
             localEstimates.push_back(local);
         }
         Estimate combined = combineEstimates(localEstimates);
         const gtsam::Pose3 combinedPose = reference.retract(combined.value);
         combined.value = gtsam::Vector::Zero(6);
+        if (combined.priorValue.size() == 6)
+            combined.priorPose = reference.retract(combined.priorValue);
+        combined.priorValue = gtsam::Vector();
         return {combinedPose, combined};
+    }
+
+    DataInformation findDataInformation(const std::vector<Estimate> &estimates) {
+        DataInformation data;
+        if (estimates.empty())
+            return data;
+        const Eigen::Index dimension = estimates.front().value.size();
+        data.hasPriors = std::all_of(estimates.begin(), estimates.end(), [&](const Estimate &estimate) {
+            return hasPrior(estimate, dimension);
+        });
+        if (!data.hasPriors)
+            return data;
+        gtsam::Vector averagePrecision = gtsam::Vector::Zero(dimension);
+        for (const Estimate &estimate : estimates)
+            averagePrecision += getPriorPrecision(estimate) / static_cast<double>(estimates.size());
+        const gtsam::Vector scale = averagePrecision.cwiseSqrt().cwiseInverse();
+        for (const Estimate &estimate : estimates) {
+            const gtsam::Matrix posteriorInformation = invertSymmetric(estimate.covariance);
+            const gtsam::Vector precision = getPriorPrecision(estimate);
+            const gtsam::Matrix dataInformation = scale.asDiagonal() * (posteriorInformation - gtsam::Matrix(precision.asDiagonal())) *
+                                                  scale.asDiagonal();
+            const gtsam::Vector dataInformationVector = scale.asDiagonal() * (posteriorInformation * estimate.value -
+                                                                              precision.cwiseProduct(estimate.priorValue));
+            // Only the directions the data told, at least as much as the prior did.
+            const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver((dataInformation + dataInformation.transpose()) / 2);
+            gtsam::Matrix kept = gtsam::Matrix::Zero(dimension, dimension);
+            gtsam::Vector keptVector = gtsam::Vector::Zero(dimension);
+            for (Eigen::Index i = 0; i < dimension; i++) {
+                if (!(solver.eigenvalues()(i) >= MINIMUM_DATA_INFORMATION_RATIO))
+                    continue;
+                const gtsam::Vector direction = solver.eigenvectors().col(i);
+                kept += solver.eigenvalues()(i) * direction * direction.transpose();
+                keptVector += direction * direction.dot(dataInformationVector);
+            }
+            data.information.push_back(kept);
+            data.informationVectors.push_back(keptVector);
+        }
+        return data;
+    }
+
+    std::vector<QuantityEstimate> collectQuantityEstimates(const MapState &map, const LocalizerConfig &runConfig) {
+        std::vector<QuantityEstimate> estimates;
+        for (const auto &[kind, id] : map.estimatedQuantities) {
+            const std::optional<gtsam::Matrix> covariance = findCovariance(map, kind, id);
+            const std::optional<gtsam::Vector> priorStandardDeviations = findPriorStandardDeviations(map, kind, id);
+            if (!covariance.has_value() || !priorStandardDeviations.has_value())
+                continue;
+            QuantityEstimate quantity;
+            quantity.kind = kind;
+            quantity.id = id;
+            quantity.estimate.covariance = covariance.value();
+            quantity.estimate.priorStandardDeviations = priorStandardDeviations.value();
+            if (kind == QuantityKind::TAG_POSE) {
+                const auto tag = map.tags.find(id);
+                if (tag == map.tags.end())
+                    continue;
+                quantity.pose = tag->second.fieldToTag;
+                quantity.estimate.value = gtsam::Vector::Zero(6);
+                const auto configTag = runConfig.tags.find(id);
+                if (configTag != runConfig.tags.end())
+                    quantity.estimate.priorPose = configTag->second.fieldToTag;
+            } else if (kind == QuantityKind::CAMERA_MOUNT || kind == QuantityKind::CAMERA_TIME_OFFSET || kind == QuantityKind::CAMERA_INTRINSICS) {
+                const auto camera = map.cameras.find(id);
+                if (camera == map.cameras.end())
+                    continue;
+                const auto configCamera = runConfig.cameras.find(id);
+                const bool hasConfigCamera = configCamera != runConfig.cameras.end();
+                if (kind == QuantityKind::CAMERA_MOUNT) {
+                    quantity.pose = camera->second.robotToCamera;
+                    quantity.estimate.value = gtsam::Vector::Zero(6);
+                    if (hasConfigCamera)
+                        quantity.estimate.priorPose = configCamera->second.robotToCamera;
+                } else if (kind == QuantityKind::CAMERA_TIME_OFFSET) {
+                    quantity.estimate.value = gtsam::Vector1(camera->second.timeOffsetSeconds);
+                    if (hasConfigCamera)
+                        quantity.estimate.priorValue = gtsam::Vector1(configCamera->second.timeOffsetSeconds);
+                } else {
+                    quantity.estimate.value = camera->second.intrinsics;
+                    if (hasConfigCamera)
+                        quantity.estimate.priorValue = configCamera->second.intrinsics;
+                }
+            } else {
+                continue;
+            }
+            estimates.push_back(quantity);
+        }
+        return estimates;
     }
 
     double getLagSeconds(const CalibrationSettings &settings, const LogSegment &segment) {

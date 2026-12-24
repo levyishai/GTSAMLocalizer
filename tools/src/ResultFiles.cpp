@@ -2,6 +2,9 @@
 
 #include "Calibration.h"
 
+#include <algorithm>
+#include <cmath>
+#include <set>
 #include <stdexcept>
 
 namespace gtsamlocalizer::tools {
@@ -9,6 +12,18 @@ namespace gtsamlocalizer::tools {
         struct ResultError : std::runtime_error {
             using std::runtime_error::runtime_error;
         };
+
+        /** The fields a camera and a tag of a result have: a misspelled one is refused, not skipped as if it were not there. */
+        const std::set<std::string> CAMERA_FIELDS = {"id", "isCalibrated", "notCalibratedReason", "robotToCamera", "timeOffsetSeconds", "intrinsics",
+                                                     "residualRmsPixels", "coverage", "stages", "validation"};
+        const std::set<std::string> TAG_FIELDS = {"id", "value", "start", "estimated", "held", "standardDeviations", "tightened",
+                                                  "deviationFromLayoutMeters", "deviationFromLayoutRadians", "flagged", "observations"};
+
+        void requireKnownFields(const nlohmann::json &json, const std::set<std::string> &fields, const std::string &path) {
+            for (const auto &[name, value] : json.items())
+                if (fields.count(name) == 0)
+                    throw ResultError(path + " has a field " + name + " that no result has");
+        }
 
         const nlohmann::json &requireValue(const nlohmann::json &quantity, const std::string &path) {
             if (!quantity.is_object() || !quantity.contains("value"))
@@ -26,6 +41,8 @@ namespace gtsamlocalizer::tools {
             const std::optional<gtsam::Pose3> pose = readPoseJson(json);
             if (!pose.has_value())
                 throw ResultError(path + " must be a pose {x, y, z, roll, pitch, yaw}");
+            if (!pose->translation().allFinite() || !pose->rotation().matrix().allFinite())
+                throw ResultError(path + " must be finite");
             return pose.value();
         }
 
@@ -39,10 +56,12 @@ namespace gtsamlocalizer::tools {
                 cameraMatrix[i] = readNumber(json.at("cameraMatrix")[i], path + ".cameraMatrix");
             for (int i = 0; i < 8; i++)
                 distortionCoefficients[i] = readNumber(json.at("distortionCoefficients")[i], path + ".distortionCoefficients");
+            if (!(cameraMatrix[0] > 0) || !(cameraMatrix[4] > 0))
+                throw ResultError(path + ".cameraMatrix must have positive focal lengths");
             return CameraModel::createIntrinsics(cameraMatrix, distortionCoefficients);
         }
 
-        void applyCameras(const nlohmann::json &cameras, LocalizerConfig &config) {
+        void applyCameras(const nlohmann::json &cameras, LocalizerConfig &config, std::vector<std::string> &notes) {
             if (!cameras.is_array())
                 throw ResultError("cameras must be a list");
             for (const nlohmann::json &camera : cameras) {
@@ -50,9 +69,18 @@ namespace gtsamlocalizer::tools {
                     throw ResultError("Every camera needs its id");
                 const int cameraID = camera.at("id").get<int>();
                 const std::string path = "camera " + std::to_string(cameraID);
+                requireKnownFields(camera, CAMERA_FIELDS, path);
                 const auto configCamera = config.cameras.find(cameraID);
-                if (configCamera == config.cameras.end())
+                if (configCamera == config.cameras.end()) {
+                    notes.push_back(path + " is not in the batch file's config, so its values are skipped");
                     continue;
+                }
+                if (camera.contains("isCalibrated") && camera.at("isCalibrated") == false) {
+                    notes.push_back(path + " was not calibrated" + (camera.contains("notCalibratedReason") && camera.at("notCalibratedReason").is_string()
+                                                                    ? " (" + camera.at("notCalibratedReason").get<std::string>() + ")" : std::string()) +
+                                    ", so its values are not applied");
+                    continue;
+                }
                 if (camera.contains("robotToCamera"))
                     configCamera->second.robotToCamera = readPose(requireValue(camera.at("robotToCamera"), path + ".robotToCamera"),
                                                                   path + ".robotToCamera.value");
@@ -65,22 +93,26 @@ namespace gtsamlocalizer::tools {
             }
         }
 
-        void applyTags(const nlohmann::json &tags, LocalizerConfig &config) {
+        void applyTags(const nlohmann::json &tags, LocalizerConfig &config, std::vector<std::string> &notes) {
             if (!tags.is_array())
                 throw ResultError("tags must be a list");
             for (const nlohmann::json &tag : tags) {
                 if (!tag.is_object() || !tag.contains("id") || !tag.at("id").is_number_integer())
                     throw ResultError("Every tag needs its id");
                 const int tagID = tag.at("id").get<int>();
+                const std::string path = "tag " + std::to_string(tagID);
+                requireKnownFields(tag, TAG_FIELDS, path);
                 const auto configTag = config.tags.find(tagID);
                 if (configTag != config.tags.end())
-                    configTag->second.fieldToTag = readPose(requireValue(tag, "tag " + std::to_string(tagID)), "tag " + std::to_string(tagID));
+                    configTag->second.fieldToTag = readPose(requireValue(tag, path), path);
+                else
+                    notes.push_back(path + " is not in the batch file's layout, so it is skipped");
             }
         }
     }
 
     bool applyResult(const nlohmann::json &result, LocalizerConfig &config, std::optional<OdometryNoiseModel> &odometryNoise,
-                     std::string &errorMessage) {
+                     std::vector<std::string> &notes, std::string &errorMessage) {
         if (!result.is_object() || !(result.contains("cameras") || result.contains("odometryScale") || result.contains("tags") ||
                                      result.contains("odometryNoise"))) {
             errorMessage = "It is not a result of this tool: it has none of cameras, odometryScale, tags and odometryNoise";
@@ -88,17 +120,30 @@ namespace gtsamlocalizer::tools {
         }
         LocalizerConfig changedConfig = config;
         std::optional<OdometryNoiseModel> changedNoise = odometryNoise;
+        std::vector<std::string> changedNotes;
         try {
+            const nlohmann::json *createdBy = result.contains("createdBy") ? &result.at("createdBy") : nullptr;
+            if (createdBy == nullptr || !createdBy->is_object() || createdBy->value("tool", std::string()) != "gtsamcalibrator")
+                changedNotes.push_back("it was not written by gtsamcalibrator (its createdBy says otherwise, or nothing), so check its values by hand");
             if (result.contains("cameras"))
-                applyCameras(result.at("cameras"), changedConfig);
-            if (result.contains("odometryScale"))
+                applyCameras(result.at("cameras"), changedConfig, changedNotes);
+            if (result.contains("odometryScale")) {
                 changedConfig.odometryScale = readNumber(requireValue(result.at("odometryScale"), "odometryScale"), "odometryScale.value");
+                if (!(changedConfig.odometryScale > 0))
+                    throw ResultError("odometryScale.value must be above zero");
+            }
             if (result.contains("tags"))
-                applyTags(result.at("tags"), changedConfig);
+                applyTags(result.at("tags"), changedConfig, changedNotes);
             if (result.contains("odometryNoise")) {
-                OdometryNoiseModel model = changedNoise.value_or(OdometryNoiseModel());
+                const OdometryNoiseModel before = changedNoise.value_or(OdometryNoiseModel());
+                OdometryNoiseModel model = before;
                 if (!model.readJson(result.at("odometryNoise"), errorMessage))
                     return false;
+                const nlohmann::json beforeJson = before.toJson();
+                for (const auto &[name, value] : beforeJson.items())
+                    if (!result.at("odometryNoise").contains(name))
+                        changedNotes.push_back("odometryNoise has no " + name + ", so it stays " + value.dump() +
+                                               (changedNoise.has_value() ? " (from an earlier result)" : " (the library's default)"));
                 changedNoise = model;
             }
         } catch (const ResultError &error) {
@@ -107,6 +152,11 @@ namespace gtsamlocalizer::tools {
         }
         config = changedConfig;
         odometryNoise = changedNoise;
+        notes.insert(notes.end(), changedNotes.begin(), changedNotes.end());
         return true;
+    }
+
+    std::string dumpJson(const nlohmann::json &json) {
+        return json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
     }
 }

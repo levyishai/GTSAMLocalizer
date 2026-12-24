@@ -48,6 +48,11 @@ namespace gtsamlocalizer::tools {
     std::optional<OdometryCalibrationResult> calibrateOdometry(const std::vector<LogSegment> &segments,
                                                                const std::vector<LocalizerConfig> &startConfigs, std::string &errorMessage);
 
+    /**
+     * @return the segment's stretches of turning in place, as the odometry calibration takes them
+     */
+    std::vector<SpinStretch> findSpinStretches(const LogSegment &segment);
+
     std::string formatOdometryReport(const OdometryCalibrationResult &result);
 
     /**

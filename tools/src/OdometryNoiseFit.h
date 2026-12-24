@@ -106,11 +106,15 @@ namespace gtsamlocalizer::tools {
      * values come from the maximum likelihood of the windows' errors; each quality signal is tested by the likelihood it adds, and the
      * result is checked on halves of the logs (10 s blocks, in turn) that it was not fitted on.
      *
-     * @param configs the calibrated configs, one per segment: the cameras, the odometry scale and the tags, which must all be where they
-     *                really are (the fixes trust every tag they have)
+     * @param configs   the calibrated configs, one per segment: the cameras, the odometry scale and the tags, which must all be where they
+     *                  really are (the fixes trust every tag they have)
+     * @param settings  the settings, whose odometryNoise (when given) is the start the fit compares with and keeps values at
+     * @param pathNoise the noise formula for the hindsight path the fixes are checked against, when it is not the start's, as in a later
+     *                  pass that has a fitted one
      */
     std::optional<NoiseFitResult> fitOdometryNoise(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &configs,
-                                                   const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage);
+                                                   const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage,
+                                                   const std::optional<OdometryNoiseModel> &pathNoise = std::nullopt);
 
     std::string formatNoiseFitReport(const NoiseFitResult &result);
 

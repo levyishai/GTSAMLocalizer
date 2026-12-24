@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GTSAMOdometryStepBuilderTest {
@@ -253,5 +254,58 @@ class GTSAMOdometryStepBuilderTest {
                 NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
         assertEquals(1, steps.size());
         assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-12);
+    }
+
+    /**
+     * Robot code often keeps one array of module positions and updates it in place; the builder copies a sample, so the next step still
+     * measures from where the wheels were.
+     */
+    @Test
+    void theCallersPositionsMayBeUpdatedInPlace() {
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
+        final SwerveModulePosition[] reusedPositions = createStraightPositions(0);
+        builder.addSamples(new SwerveModulePosition[][]{reusedPositions}, new Rotation2d[]{Rotation2d.kZero}, new double[]{0}, NO_SIGNAL, NO_SIGNAL,
+                NO_SIGNAL);
+        for (final SwerveModulePosition position : reusedPositions)
+            position.distanceMeters = STRAIGHT_STEP_METERS;
+
+        final List<OdometryStep> steps = builder.addSamples(new SwerveModulePosition[][]{reusedPositions}, new Rotation2d[]{Rotation2d.kZero},
+                new double[]{STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+
+        assertEquals(1, steps.size());
+        assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-12);
+    }
+
+    /**
+     * A sample without a time is skipped: kept as the previous one, it would hold back every later sample, none of which comes after it.
+     */
+    @Test
+    void aSampleWithoutATimeIsSkipped() {
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
+        final SwerveModulePosition[][] positions = {createStraightPositions(0), createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS)};
+        final Rotation2d[] gyroRotations = {Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero};
+
+        final List<OdometryStep> steps = builder.addSamples(positions, gyroRotations, new double[]{Double.NaN, 0, STEP_SECONDS}, NO_SIGNAL,
+                NO_SIGNAL, NO_SIGNAL);
+
+        assertEquals(1, steps.size());
+        assertEquals(1, builder.getDroppedSampleCount());
+    }
+
+    /**
+     * A floor of zero would give a robot at rest a standard deviation of zero, which the localizer drops, so such a config is refused when
+     * the builder is made, naming the value.
+     */
+    @Test
+    void aConfigThatCannotBeUsedIsRefused() {
+        final OdometryStepConfig zeroFloor = new OdometryStepConfig();
+        zeroFloor.translationStandardDeviationFloorMetersPerSquareRootSecond = 0;
+        final OdometryStepConfig negativeGain = new OdometryStepConfig();
+        negativeGain.kinematicResidualGain = -1;
+
+        final IllegalArgumentException floorError = assertThrows(IllegalArgumentException.class,
+                () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, zeroFloor));
+        assertTrue(floorError.getMessage().contains("translationStandardDeviationFloorMetersPerSquareRootSecond"), floorError.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, negativeGain));
     }
 }

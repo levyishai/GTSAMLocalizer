@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
 
@@ -47,6 +50,48 @@ TEST(CommandLineTest, wrongValuesAreRefused) {
     EXPECT_FALSE(parse({"tags", "log.batches", "--gauge", "middle"}, errorMessage).has_value());
     EXPECT_FALSE(parse({"tags", "log.batches", "--hold", "planar"}, errorMessage).has_value()) << "--hold needs --gauge reference";
     EXPECT_TRUE(parse({"tags", "log.batches", "--gauge", "reference", "--hold", "full"}, errorMessage).has_value()) << errorMessage;
+}
+
+/**
+ * Mistakes that would otherwise run with a value nobody meant: a number in another notation, an option's value taken from the next option,
+ * an option given twice (only the last would count), and a smoother window too short for the checks, which read each pose 2 s after it.
+ */
+TEST(CommandLineTest, valuesNobodyMeantAreRefused) {
+    std::string errorMessage;
+    EXPECT_FALSE(parse({"cameras", "log.batches", "--tag-height", "0x8"}, errorMessage).has_value());
+    EXPECT_FALSE(parse({"cameras", "log.batches", "--tag-height", "inf"}, errorMessage).has_value());
+    EXPECT_TRUE(parse({"cameras", "log.batches", "--tag-height", "-.5e-1"}, errorMessage).has_value()) << errorMessage;
+    EXPECT_FALSE(parse({"cameras", "log.batches", "--output", "--tag", "8"}, errorMessage).has_value());
+    EXPECT_NE(std::string::npos, errorMessage.find("--output needs a value")) << errorMessage;
+    EXPECT_FALSE(parse({"cameras", "log.batches", "--tag", "8", "--tag", "9"}, errorMessage).has_value());
+    EXPECT_NE(std::string::npos, errorMessage.find("more than once")) << errorMessage;
+    EXPECT_FALSE(parse({"cameras", "log.batches", "--priors", "a.json", "--priors", "b.json"}, errorMessage).has_value());
+    EXPECT_FALSE(parse({"cameras", "log.batches", "--lag", "2"}, errorMessage).has_value());
+    EXPECT_NE(std::string::npos, errorMessage.find("at least 3 s")) << errorMessage;
+
+    const std::optional<Options> benchmark = parse({"benchmark", "log.batches", "--lag", "1", "--priors", "a.json", "--priors", "b.json"},
+                                                   errorMessage);
+    ASSERT_TRUE(benchmark.has_value()) << errorMessage;
+    EXPECT_EQ((std::vector<std::string>{"a.json", "b.json"}), benchmark->priorsFiles) << "each a setting to compare";
+}
+
+/**
+ * Windows' shells pass a pattern on as it is, so the tool expands it: every matching file of the folder, in order.
+ */
+TEST(CommandLineTest, batchFilePatternsAreExpanded) {
+    const std::filesystem::path directory = std::filesystem::path(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) / "patterns";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    for (const char *name : {"b.batches", "a.batches", "notes.txt"})
+        std::ofstream(directory / name) << "x";
+    std::string errorMessage;
+
+    const std::optional<Options> options = parse({"inspect", (directory / "*.batches").string()}, errorMessage);
+
+    ASSERT_TRUE(options.has_value()) << errorMessage;
+    EXPECT_EQ((std::vector<std::string>{(directory / "a.batches").string(), (directory / "b.batches").string()}), options->batchFiles);
+    EXPECT_FALSE(parse({"inspect", (directory / "*.log").string()}, errorMessage).has_value());
+    EXPECT_NE(std::string::npos, errorMessage.find("No file matches")) << errorMessage;
 }
 
 TEST(CommandLineTest, aCommandNeedsBatchFilesAndAKnownName) {

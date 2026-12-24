@@ -31,6 +31,8 @@ import java.util.List;
  * usually does), the step across the jump takes its rotation from the wheels instead, with a larger uncertainty, so the jump never reaches
  * the localizer as motion. A jump is recognized by a large wheel versus gyro mismatch, or a smaller one shortly after
  * {@link #expectGyroJump}.
+ * <p>
+ * It is not thread-safe: call it from one thread (the odometry thread, say), or synchronize the calls.
  */
 public class GTSAMOdometryStepBuilder {
     private final OdometryStepConfig config;
@@ -47,17 +49,20 @@ public class GTSAMOdometryStepBuilder {
 
     /**
      * @param moduleLocations the swerve modules' locations relative to the robot's center, in the order of the wheel positions
-     * @param config          the noise formula and the thresholds, read on every step
+     * @param config          the noise formula and the thresholds, read on every step, so a change to it takes effect on the next step
+     * @throws IllegalArgumentException if a value of the config cannot be used (see {@link OdometryStepConfig#validate})
      */
     public GTSAMOdometryStepBuilder(Translation2d[] moduleLocations, OdometryStepConfig config) {
-        this.moduleLocations = moduleLocations;
-        this.kinematics = new SwerveDriveKinematics(moduleLocations);
+        config.validate();
+        this.moduleLocations = moduleLocations.clone();
+        this.kinematics = new SwerveDriveKinematics(this.moduleLocations);
         this.config = config;
     }
 
     /**
      * Builds the steps between consecutive samples, including the step from the previous call's last sample. All arrays hold one value
-     * per sample, in time order. A sample whose time does not move forward is skipped, so the next step spans it.
+     * per sample, in time order. A sample whose time does not move forward, or is not a number, is skipped, so the next step spans it. The
+     * samples are copied, so the caller may reuse its arrays and positions.
      *
      * @param wheelPositions           the module positions of each sample
      * @param gyroRotations            the gyro's yaw at each sample
@@ -73,6 +78,11 @@ public class GTSAMOdometryStepBuilder {
         final int sampleCount = Math.min(wheelPositions.length, Math.min(gyroRotations.length, timestampsSeconds.length));
         wasCollisionDetected = false;
         for (int i = 0; i < sampleCount; i++) {
+            // A sample without a time would hold every later one back, as none would come after it.
+            if (!Double.isFinite(timestampsSeconds[i])) {
+                droppedSampleCount++;
+                continue;
+            }
             if (isCollision(i, pitchDegrees, rollDegrees, horizontalAccelerationsG))
                 collisionEndTimestampSeconds = timestampsSeconds[i] + config.collisionHoldSeconds;
             if (previousWheelPositions != null) {
@@ -82,7 +92,7 @@ public class GTSAMOdometryStepBuilder {
                 }
                 steps.add(createStep(wheelPositions[i], gyroRotations[i], timestampsSeconds[i]));
             }
-            previousWheelPositions = wheelPositions[i];
+            previousWheelPositions = copy(wheelPositions[i]);
             previousGyroRotation = gyroRotations[i];
             previousTimestampSeconds = timestampsSeconds[i];
         }
@@ -218,5 +228,12 @@ public class GTSAMOdometryStepBuilder {
 
     private boolean isAbove(double[] values, int index, double threshold) {
         return index < values.length && Math.abs(values[index]) > threshold;
+    }
+
+    private static SwerveModulePosition[] copy(SwerveModulePosition[] wheelPositions) {
+        final SwerveModulePosition[] copied = new SwerveModulePosition[wheelPositions.length];
+        for (int i = 0; i < wheelPositions.length; i++)
+            copied[i] = wheelPositions[i].copy();
+        return copied;
     }
 }

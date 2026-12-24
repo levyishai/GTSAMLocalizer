@@ -14,6 +14,9 @@ namespace {
     }
 }
 
+/**
+ * The benchmark compares settings, so it may change how the solve is set up too: the smoother's window and the gauge.
+ */
 TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
     LocalizerConfig config = createConfig();
     const nlohmann::json overrides = nlohmann::json::parse(R"({
@@ -30,7 +33,7 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
     })");
     std::string errorMessage;
 
-    ASSERT_TRUE(applyConfigOverrides(overrides, config, errorMessage)) << errorMessage;
+    ASSERT_TRUE(applyConfigOverrides(overrides, config, errorMessage, OverrideScope::BENCHMARK)) << errorMessage;
 
     EXPECT_DOUBLE_EQ(0.02, config.odometryScalePriorStandardDeviation);
     EXPECT_DOUBLE_EQ(12, config.smootherLagSeconds);
@@ -52,15 +55,27 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
 }
 
 /**
- * A mistake anywhere names the field and changes nothing, so a typo cannot pass as a prior that was set.
+ * A mistake anywhere names the field and changes nothing, so a typo cannot pass as a prior that was set. A calibration's setup is its
+ * command's and its flags', so a --priors file that tries to change it is refused, naming the flag; and an impossible value (a standard
+ * deviation of zero or below, say) is refused before the long run, not reported after it.
  */
 TEST(ConfigOverridesTest, mistakesAreRefusedAndChangeNothing) {
     const std::vector<std::pair<std::string, std::string>> cases = {
             {R"({"smootherLagSecond": 3})", "smootherLagSecond"},
-            {R"({"smootherLagSeconds": "3"})", "smootherLagSeconds must be a number"},
+            {R"({"huberThreshold": "3"})", "huberThreshold must be a number"},
             {R"({"relinearizeSkip": 2.5})", "relinearizeSkip must be an integer"},
+            {R"({"relinearizeSkip": 0})", "relinearizeSkip must be 1 or more"},
             {R"({"tagEstimation": {"mode": "ESTIMATE"}})", "tagEstimation.mode"},
-            {R"({"tagEstimation": {"gauge": "MIDDLE"}})", "AVERAGE, REFERENCE_TAG"},
+            {R"({"smootherLagSeconds": 3})", "use --lag"},
+            {R"({"tagEstimation": {"gauge": "AVERAGE"}})", "use --gauge"},
+            {R"({"tagEstimation": {"referenceTagID": 8}})", "use --tag"},
+            {R"({"tagEstimation": {"referenceTagHold": "FULL_POSE"}})", "use --hold"},
+            {R"({"tagEstimation": {"priorAngleStandardDeviationRadians": 0}})", "must be above zero"},
+            {R"({"cameras": {"all": {"mountPriorStandardDeviations": {"x": -0.01}}}})", "mountPriorStandardDeviations.x must be above zero"},
+            {R"({"cameras": {"0": {"pixelStandardDeviation": 0}}})", "pixelStandardDeviation must be above zero"},
+            {R"({"frameGateProbability": 1.5})", "must be below 1"},
+            {R"({"covarianceIntervalSeconds": -1})", "must be zero or more"},
+            {R"({"degradedAfterSeconds": 20})", "below lostAfterSeconds"},
             {R"({"cameras": {"7": {}}})", "cameras.7 is not a camera"},
             {R"({"cameras": {"front": {}}})", "cameras.front must be"},
             {R"({"cameras": {"all": {"robotToCamera": {}}}})", "cameras.all.robotToCamera"},
@@ -74,13 +89,18 @@ TEST(ConfigOverridesTest, mistakesAreRefusedAndChangeNothing) {
         const nlohmann::json mistake = nlohmann::json::parse(text);
         nlohmann::json withMistake = mistake;
         if (mistake.is_object()) {
-            withMistake = nlohmann::json::parse(R"({"smootherLagSeconds": 99, "huberThreshold": 9})");
+            withMistake = nlohmann::json::parse(R"({"poseKeyRateHertz": 7, "huberThreshold": 9})");
             withMistake.merge_patch(mistake);
         }
 
         EXPECT_FALSE(applyConfigOverrides(withMistake, config, errorMessage)) << text;
         EXPECT_NE(std::string::npos, errorMessage.find(expectedMessage)) << text << ": " << errorMessage;
-        EXPECT_DOUBLE_EQ(LocalizerConfig().smootherLagSeconds, config.smootherLagSeconds) << text;
+        EXPECT_DOUBLE_EQ(LocalizerConfig().poseKeyRateHertz, config.poseKeyRateHertz) << text;
         EXPECT_DOUBLE_EQ(LocalizerConfig().huberThreshold, config.huberThreshold) << text;
     }
+    LocalizerConfig config = createConfig();
+    std::string errorMessage;
+    EXPECT_FALSE(applyConfigOverrides(nlohmann::json::parse(R"({"tagEstimation": {"gauge": "MIDDLE"}})"), config, errorMessage,
+                                      OverrideScope::BENCHMARK));
+    EXPECT_NE(std::string::npos, errorMessage.find("AVERAGE, REFERENCE_TAG")) << errorMessage;
 }

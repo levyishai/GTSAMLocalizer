@@ -8,6 +8,7 @@
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/LinearContainerFactor.h>
 #include <gtsam/nonlinear/Marginals.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
@@ -326,21 +327,38 @@ namespace gtsamlocalizer {
         updateSmoother();
     }
 
-    std::optional<MapState> LocalizerCore::refineMap(int maximumIterations) {
+    std::optional<MapState> LocalizerCore::refineMap(int maximumIterations, RefineSummary *summary) {
         if (!isCoreInitialized || !quantities.hasVariables())
             return std::nullopt;
         updateSmoother();
-        gtsam::NonlinearFactorGraph graph;
-        for (const gtsam::NonlinearFactor::shared_ptr &factor : smoother->getFactors())
-            if (factor != nullptr)
-                graph.push_back(factor);
+        const gtsam::NonlinearFactorGraph graph = withLinearizationPoints(smoother->getFactors(), smoother->getLinearizationPoint());
         gtsam::LevenbergMarquardtParams parameters;
         parameters.maxIterations = maximumIterations;
         // QR for the same reason as the smoother: a very uncertain reset chained by very precise odometry.
         parameters.linearSolverType = gtsam::NonlinearOptimizerParams::MULTIFRONTAL_QR;
-        const gtsam::Values solution = gtsam::LevenbergMarquardtOptimizer(graph, smoother->calculateEstimate(), parameters).optimize();
+        gtsam::LevenbergMarquardtOptimizer optimizer(graph, smoother->calculateEstimate(), parameters);
+        const gtsam::Values solution = optimizer.optimize();
+        if (summary != nullptr) {
+            summary->iterations = static_cast<int>(optimizer.iterations());
+            summary->isConverged = optimizer.iterations() < static_cast<size_t>(maximumIterations);
+        }
         const gtsam::Marginals marginals(graph, solution, gtsam::Marginals::QR);
         return quantities.createMapState(solution, marginals.jointMarginalCovariance(quantities.getKeys()), getCurrentTimeSeconds());
+    }
+
+    gtsam::NonlinearFactorGraph LocalizerCore::withLinearizationPoints(const gtsam::NonlinearFactorGraph &factors,
+                                                                       const gtsam::Values &linearizationPoint) {
+        gtsam::NonlinearFactorGraph graph;
+        for (const gtsam::NonlinearFactor::shared_ptr &factor : factors) {
+            if (factor == nullptr)
+                continue;
+            const auto linear = std::dynamic_pointer_cast<gtsam::LinearContainerFactor>(factor);
+            if (linear != nullptr && !linear->hasLinearizationPoint())
+                graph.emplace_shared<gtsam::LinearContainerFactor>(linear->factor(), linearizationPoint);
+            else
+                graph.push_back(factor);
+        }
+        return graph;
     }
 
     gtsam::Pose3 LocalizerCore::getMotion(double fromTimeSeconds, double toTimeSeconds) const {

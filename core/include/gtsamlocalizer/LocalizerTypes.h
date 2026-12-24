@@ -284,4 +284,11 @@ namespace gtsamlocalizer {
         uint64_t variableCount = 0;
         uint64_t factorCount = 0;
     };
+
+    /** How an offline batch solve of the smoother's window (Localizer::refineMap) went. */
+    struct RefineSummary {
+        int iterations = 0;
+        /** Whether the solve stopped because it converged, not because it reached the most iterations. */
+        bool isConverged = false;
+    };
 }

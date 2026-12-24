@@ -5,6 +5,9 @@
 #include <cmath>
 #include <cstdio>
 #include <ostream>
+#include <set>
+
+#include <Eigen/Eigenvalues>
 
 namespace gtsamlocalizer::tools {
     namespace {
@@ -12,9 +15,12 @@ namespace gtsamlocalizer::tools {
         constexpr double HELD_OUT_RMS_TOLERANCE = 0.02;
 
         /**
+         * @param changedTagIDs    set to the tags the other folds gave values for
+         * @param changedCameraIDs set to the cameras the other folds gave values for
          * @return the config with every quantity fixed at the values the folds other than one give, and at the start values elsewhere
          */
-        LocalizerConfig createHeldOutConfig(LocalizerConfig config, const std::vector<FoldEstimates> &foldEstimates, size_t heldOutFold) {
+        LocalizerConfig createHeldOutConfig(LocalizerConfig config, const std::vector<FoldEstimates> &foldEstimates, size_t heldOutFold,
+                                            std::set<int> &changedTagIDs, std::set<int> &changedCameraIDs) {
             std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> tags, mounts;
             std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
             for (size_t fold = 0; fold < foldEstimates.size(); fold++) {
@@ -29,12 +35,17 @@ namespace gtsamlocalizer::tools {
                 for (const auto &[id, estimate] : foldEstimates[fold].intrinsics)
                     intrinsics[id].push_back(estimate);
             }
-            for (const auto &[id, estimates] : tags)
-                if (config.tags.count(id) > 0)
+            for (const auto &[id, estimates] : tags) {
+                if (config.tags.count(id) > 0) {
                     config.tags.at(id).fieldToTag = combinePoses(estimates).first;
+                    changedTagIDs.insert(id);
+                }
+            }
             for (auto &[id, camera] : config.cameras) {
-                if (mounts.count(id) > 0)
+                if (mounts.count(id) > 0) {
                     camera.robotToCamera = combinePoses(mounts.at(id)).first;
+                    changedCameraIDs.insert(id);
+                }
                 if (timeOffsets.count(id) > 0)
                     camera.timeOffsetSeconds = combineEstimates(timeOffsets.at(id)).value(0);
                 if (intrinsics.count(id) > 0)
@@ -69,42 +80,81 @@ namespace gtsamlocalizer::tools {
             return text;
         }
 
-        Consistency finishConsistency(double chiSquare, size_t estimateCount, int dimension) {
+        Consistency finishConsistency(double chiSquare, size_t estimateCount, int degreesOfFreedom) {
             Consistency consistency;
             consistency.estimateCount = estimateCount;
-            if (estimateCount < 2)
+            if (estimateCount < 2 || degreesOfFreedom < 1)
                 return consistency;
             consistency.isChecked = true;
-            consistency.chiSquare = chiSquare;
-            consistency.degreesOfFreedom = static_cast<int>(estimateCount - 1) * dimension;
-            consistency.pValue = calculateChiSquareUpperTail(chiSquare, consistency.degreesOfFreedom);
+            consistency.chiSquare = std::max(0.0, chiSquare);
+            consistency.degreesOfFreedom = degreesOfFreedom;
+            consistency.pValue = calculateChiSquareUpperTail(consistency.chiSquare, consistency.degreesOfFreedom);
             consistency.isConsistent = consistency.pValue >= MINIMUM_CONSISTENCY_P_VALUE;
             return consistency;
+        }
+
+        /**
+         * @param estimates estimates in common coordinates, with their prior values there
+         */
+        Consistency checkLocalConsistency(const std::vector<Estimate> &estimates) {
+            if (estimates.size() < 2)
+                return finishConsistency(0, estimates.size(), 0);
+            const DataInformation data = findDataInformation(estimates);
+            if (!data.hasPriors) {
+                // Without the priors, the estimates are taken as independent.
+                const Estimate combined = combineEstimates(estimates);
+                double chiSquare = 0;
+                for (const Estimate &estimate : estimates) {
+                    const gtsam::Vector difference = estimate.value - combined.value;
+                    chiSquare += difference.dot(estimate.covariance.ldlt().solve(difference));
+                }
+                return finishConsistency(chiSquare, estimates.size(), static_cast<int>(estimates.size() - 1) * static_cast<int>(combined.value.size()));
+            }
+            // The generalized least squares residual of the data-only estimates: sum of eta_i' D_i^+ eta_i, minus that of their sum.
+            const auto addQuadratic = [](const gtsam::Matrix &information, const gtsam::Vector &informationVector, double &quadratic) {
+                const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver(information);
+                int rank = 0;
+                for (Eigen::Index i = 0; i < information.rows(); i++) {
+                    if (!(solver.eigenvalues()(i) > 0.5))
+                        continue;
+                    const double projection = solver.eigenvectors().col(i).dot(informationVector);
+                    quadratic += projection * projection / solver.eigenvalues()(i);
+                    rank++;
+                }
+                return rank;
+            };
+            const Eigen::Index dimension = estimates.front().value.size();
+            gtsam::Matrix totalInformation = gtsam::Matrix::Zero(dimension, dimension);
+            gtsam::Vector totalInformationVector = gtsam::Vector::Zero(dimension);
+            double estimatesQuadratic = 0, combinationQuadratic = 0;
+            int estimatesRank = 0;
+            for (size_t i = 0; i < estimates.size(); i++) {
+                estimatesRank += addQuadratic(data.information[i], data.informationVectors[i], estimatesQuadratic);
+                totalInformation += data.information[i];
+                totalInformationVector += data.informationVectors[i];
+            }
+            const int combinationRank = addQuadratic(totalInformation, totalInformationVector, combinationQuadratic);
+            return finishConsistency(estimatesQuadratic - combinationQuadratic, estimates.size(), estimatesRank - combinationRank);
         }
     }
 
     Consistency checkConsistency(const std::vector<Estimate> &estimates) {
-        if (estimates.size() < 2)
-            return finishConsistency(0, estimates.size(), 0);
-        const Estimate combined = combineEstimates(estimates);
-        double chiSquare = 0;
-        for (const Estimate &estimate : estimates) {
-            const gtsam::Vector difference = estimate.value - combined.value;
-            chiSquare += difference.dot(estimate.covariance.ldlt().solve(difference));
-        }
-        return finishConsistency(chiSquare, estimates.size(), static_cast<int>(combined.value.size()));
+        return checkLocalConsistency(estimates);
     }
 
     Consistency checkConsistency(const std::vector<std::pair<gtsam::Pose3, Estimate>> &poses) {
         if (poses.size() < 2)
             return finishConsistency(0, poses.size(), 0);
         const gtsam::Pose3 combined = combinePoses(poses).first;
-        double chiSquare = 0;
+        std::vector<Estimate> localEstimates;
         for (const auto &[pose, estimate] : poses) {
-            const gtsam::Vector difference = combined.localCoordinates(pose);
-            chiSquare += difference.dot(estimate.covariance.ldlt().solve(difference));
+            Estimate local = estimate;
+            local.value = combined.localCoordinates(pose);
+            local.priorValue = estimate.priorPose.has_value() ? gtsam::Vector(combined.localCoordinates(estimate.priorPose.value())) : gtsam::Vector();
+            local.priorPose.reset();
+            localEstimates.push_back(local);
         }
-        return finishConsistency(chiSquare, poses.size(), 6);
+        return checkLocalConsistency(localEstimates);
     }
 
     double calculateChiSquareUpperTail(double value, int degreesOfFreedom) {
@@ -152,25 +202,20 @@ namespace gtsamlocalizer::tools {
                              : "its " + std::to_string(folds.segments.size()) + " segments, each held out in turn";
     }
 
-    FoldEstimates collectFoldEstimates(const MapState &map) {
+    FoldEstimates collectFoldEstimates(const MapState &map, const LocalizerConfig &runConfig) {
         FoldEstimates estimates;
         estimates.isUsable = true;
-        for (const auto &[kind, id] : map.estimatedQuantities) {
-            const std::optional<gtsam::Matrix> covariance = findCovariance(map, kind, id);
-            const std::optional<gtsam::Vector> priorStandardDeviations = findPriorStandardDeviations(map, kind, id);
-            if (!covariance.has_value() || !priorStandardDeviations.has_value() ||
-                !isTightened(covariance.value(), priorStandardDeviations.value()))
+        for (const QuantityEstimate &quantity : collectQuantityEstimates(map, runConfig)) {
+            if (!isTightened(quantity.estimate.covariance, quantity.estimate.priorStandardDeviations))
                 continue;
-            if (kind == QuantityKind::TAG_POSE && map.tags.count(id) > 0)
-                estimates.tags[id] = {map.tags.at(id).fieldToTag, Estimate{gtsam::Vector::Zero(6), covariance.value(), priorStandardDeviations.value()}};
-            else if (kind == QuantityKind::CAMERA_MOUNT && map.cameras.count(id) > 0)
-                estimates.mounts[id] = {map.cameras.at(id).robotToCamera,
-                                        Estimate{gtsam::Vector::Zero(6), covariance.value(), priorStandardDeviations.value()}};
-            else if (kind == QuantityKind::CAMERA_TIME_OFFSET && map.cameras.count(id) > 0)
-                estimates.timeOffsets[id] = Estimate{gtsam::Vector1(map.cameras.at(id).timeOffsetSeconds), covariance.value(),
-                                                     priorStandardDeviations.value()};
-            else if (kind == QuantityKind::CAMERA_INTRINSICS && map.cameras.count(id) > 0)
-                estimates.intrinsics[id] = Estimate{map.cameras.at(id).intrinsics, covariance.value(), priorStandardDeviations.value()};
+            if (quantity.kind == QuantityKind::TAG_POSE)
+                estimates.tags[quantity.id] = {quantity.pose, quantity.estimate};
+            else if (quantity.kind == QuantityKind::CAMERA_MOUNT)
+                estimates.mounts[quantity.id] = {quantity.pose, quantity.estimate};
+            else if (quantity.kind == QuantityKind::CAMERA_TIME_OFFSET)
+                estimates.timeOffsets[quantity.id] = quantity.estimate;
+            else if (quantity.kind == QuantityKind::CAMERA_INTRINSICS)
+                estimates.intrinsics[quantity.id] = quantity.estimate;
         }
         for (auto estimate = estimates.timeOffsets.begin(); estimate != estimates.timeOffsets.end();)
             estimate = estimates.mounts.count(estimate->first) > 0 ? std::next(estimate) : estimates.timeOffsets.erase(estimate);
@@ -205,16 +250,30 @@ namespace gtsamlocalizer::tools {
         runOptions.shouldEvaluate = true;
         runOptions.odometryNoise = settings.odometryNoise;
         for (size_t fold = 0; fold < folds.segments.size(); fold++) {
-            if (!foldEstimates[fold].isUsable)
-                continue;
             const LogSegment &segment = folds.segments[fold];
+            if (!foldEstimates[fold].isUsable) {
+                validation.skippedFolds.push_back(segment.name + ": its own solve failed");
+                continue;
+            }
             const LocalizerConfig &startConfig = startConfigs[folds.segmentIndices[fold]];
             const double lagSeconds = getLagSeconds(settings, segment);
             log << "Checking: " << segment.name << " with the values of the others, and with the start values\n";
-            const RunResult heldOut = runSegment(segment, fixEverything(createHeldOutConfig(startConfig, foldEstimates, fold), lagSeconds), runOptions);
+            std::set<int> changedTagIDs, changedCameraIDs;
+            const LocalizerConfig heldOutConfig = createHeldOutConfig(startConfig, foldEstimates, fold, changedTagIDs, changedCameraIDs);
+            const RunResult heldOut = runSegment(segment, fixEverything(heldOutConfig, lagSeconds), runOptions);
             const RunResult start = runSegment(segment, fixEverything(startConfig, lagSeconds), runOptions);
-            heldOutResiduals.insert(heldOutResiduals.end(), heldOut.residuals.begin(), heldOut.residuals.end());
-            startResiduals.insert(startResiduals.end(), start.residuals.begin(), start.residuals.end());
+            if (heldOut.isFaulted || start.isFaulted || !heldOut.hasStarted || !start.hasStarted) {
+                const RunResult &failed = heldOut.isFaulted || !heldOut.hasStarted ? heldOut : start;
+                validation.skippedFolds.push_back(segment.name + (failed.isFaulted ? ": the localizer faulted: " + failed.faultMessage
+                                                                                   : ": the solve never started"));
+                continue;
+            }
+            // Elsewhere both runs have the start values, which would only pull the two RMS values together.
+            const auto isCompared = [&](const TagResidual &residual) {
+                return changedTagIDs.count(residual.tagID) > 0 || changedCameraIDs.count(residual.cameraID) > 0;
+            };
+            std::copy_if(heldOut.residuals.begin(), heldOut.residuals.end(), std::back_inserter(heldOutResiduals), isCompared);
+            std::copy_if(start.residuals.begin(), start.residuals.end(), std::back_inserter(startResiduals), isCompared);
         }
         validation.heldOutRmsPixels = calculateCappedRmsPixels(heldOutResiduals);
         validation.startHeldOutRmsPixels = calculateCappedRmsPixels(startResiduals);
@@ -223,6 +282,8 @@ namespace gtsamlocalizer::tools {
         size_t checkedTagCount = 0, checkedCameraCount = 0;
         for (const auto &[id, consistency] : validation.tagConsistency) {
             checkedTagCount += consistency.isChecked ? 1 : 0;
+            if (!consistency.isChecked)
+                validation.uncheckedTagIDs.push_back(id);
             if (!consistency.isConsistent)
                 inconsistentTags.push_back(id);
         }
@@ -244,6 +305,8 @@ namespace gtsamlocalizer::tools {
                                       (inconsistentTags.empty() || inconsistentCameras.empty() ? "" : " and") +
                                       (inconsistentCameras.empty() ? std::string() : " camera " + joinIDs(inconsistentCameras)) +
                                       ": did something move between the logs?";
+        } else if (std::isnan(validation.heldOutRmsPixels) || std::isnan(validation.startHeldOutRmsPixels)) {
+            validation.confirmation = "not confirmed: no fold could be run with the values the other folds give";
         } else if (!(validation.heldOutRmsPixels <= validation.startHeldOutRmsPixels * (1 + HELD_OUT_RMS_TOLERANCE))) {
             validation.confirmation = std::string("not confirmed: on the folds they were not fitted on, the values fit the tags worse than the "
                                                   "start values (") + comparison + ")";
@@ -254,6 +317,10 @@ namespace gtsamlocalizer::tools {
                                       " estimated on two or more folds agree, and on the folds they were not fitted on, the values fit the tags " +
                                       comparison;
         }
+        if (!validation.uncheckedTagIDs.empty())
+            validation.confirmation += "; not checked, as only one fold estimated them well: tag " + joinIDs(validation.uncheckedTagIDs);
+        for (const std::string &skipped : validation.skippedFolds)
+            validation.confirmation += "; left out of the comparison: " + skipped;
         for (const int id : inconsistentTags)
             log << "Tag " << id << ": the folds disagree (" << describeConsistency(validation.tagConsistency.at(id)) << ")\n";
         return validation;
@@ -270,8 +337,8 @@ namespace gtsamlocalizer::tools {
             cameras.push_back(camera);
         }
         return {{"on", validation.folds}, {"tags", tags}, {"cameras", cameras}, {"heldOutRmsPixels", validation.heldOutRmsPixels},
-                {"startHeldOutRmsPixels", validation.startHeldOutRmsPixels}, {"confirmed", validation.isConfirmed},
-                {"confirmation", validation.confirmation}};
+                {"startHeldOutRmsPixels", validation.startHeldOutRmsPixels}, {"uncheckedTags", validation.uncheckedTagIDs},
+                {"skippedFolds", validation.skippedFolds}, {"confirmed", validation.isConfirmed}, {"confirmation", validation.confirmation}};
     }
 
     nlohmann::json toJson(const Consistency &consistency) {

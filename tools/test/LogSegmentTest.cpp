@@ -113,7 +113,7 @@ TEST(LogSegmentTest, filesThatAreNotBatchFilesAreRefused) {
 
 /**
  * A tag's distance follows from its size in the image and from how far off the camera's axis it is, and tags past the limit are left out,
- * with frames left empty.
+ * with the frames the cutoff left empty and the pose candidates of the frames that lost tags; a frame logged without tags stays.
  */
 TEST(LogSegmentTest, farTagsAreLeftOutByTheirSizeInTheImage) {
     constexpr double focalLengthPixels = 900, tagSizeMeters = 0.1651, PI = 3.14159265358979323846;
@@ -139,15 +139,31 @@ TEST(LogSegmentTest, farTagsAreLeftOutByTheirSizeInTheImage) {
     for (const int tagID : {1, 2})
         segment.config.tags[tagID].sizeMeters = tagSizeMeters;
     CycleBatch batch;
-    TagFrame nearAndFar, onlyFar;
+    TagFrame nearAndFar, onlyFar, loggedEmpty, onlyNear;
+    nearAndFar.captureTimeSeconds = 1;
     nearAndFar.tags = {createTag(1, 3), createTag(2, 5.5, PI / 4), createTag(99, 8)};
+    onlyFar.captureTimeSeconds = 2;
     onlyFar.tags = {createTag(2, 9)};
-    batch.tagFrames = {nearAndFar, onlyFar};
+    loggedEmpty.captureTimeSeconds = 3;
+    onlyNear.captureTimeSeconds = 4;
+    onlyNear.tags = {createTag(1, 2)};
+    batch.tagFrames = {nearAndFar, onlyFar, loggedEmpty, onlyNear};
+    for (const double timeSeconds : {1.0, 4.0}) {
+        PoseCandidate candidate;
+        candidate.timeSeconds = timeSeconds;
+        batch.poseCandidates.push_back(candidate);
+    }
     segment.batches.push_back(batch);
 
     EXPECT_EQ(2, removeFarTags(segment, 7));
-    ASSERT_EQ(1u, segment.batches[0].tagFrames.size());
-    ASSERT_EQ(2u, segment.batches[0].tagFrames[0].tags.size());
-    EXPECT_EQ(1, segment.batches[0].tagFrames[0].tags[0].tagID);
-    EXPECT_EQ(99, segment.batches[0].tagFrames[0].tags[1].tagID) << "a tag the layout lacks is kept, for the localizer to count";
+    const std::vector<TagFrame> &frames = segment.batches[0].tagFrames;
+    ASSERT_EQ(3u, frames.size());
+    ASSERT_EQ(2u, frames[0].tags.size());
+    EXPECT_EQ(1, frames[0].tags[0].tagID);
+    EXPECT_EQ(99, frames[0].tags[1].tagID) << "a tag the layout lacks is kept, for the localizer to count";
+    EXPECT_DOUBLE_EQ(3, frames[1].captureTimeSeconds) << "a frame logged without tags is kept";
+    EXPECT_TRUE(frames[1].tags.empty());
+    EXPECT_DOUBLE_EQ(4, frames[2].captureTimeSeconds);
+    ASSERT_EQ(1u, segment.batches[0].poseCandidates.size()) << "the candidate solved with a far tag goes";
+    EXPECT_DOUBLE_EQ(4, segment.batches[0].poseCandidates[0].timeSeconds);
 }

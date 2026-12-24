@@ -32,7 +32,7 @@ namespace gtsamlocalizer::tools {
         std::vector<LocalizerConfig> moveTagsToTrustedFrame(std::vector<LocalizerConfig> configs, const TagsCalibrationResult &tags,
                                                            int trustedTagID, const gtsam::Pose3 &heldTrustedTagPose) {
             const auto trustedTag = tags.tags.find(trustedTagID);
-            const gtsam::Pose3 correction = trustedTag != tags.tags.end() && trustedTag->second.isSeen
+            const gtsam::Pose3 correction = trustedTag != tags.tags.end() && (trustedTag->second.isSeen || trustedTag->second.isHeld)
                                             ? heldTrustedTagPose * trustedTag->second.value.inverse() : gtsam::Pose3();
             for (LocalizerConfig &config : configs) {
                 for (const auto &[tagID, tag] : tags.tags)
@@ -45,42 +45,6 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * Moves the tags by the planar transform (x, y and yaw) that fits the tightened ones to the layout best, each counting the same, which
-         * is where the average gauge pins a map.
-         */
-        void alignToLayoutAverage(TagsCalibrationResult &tags) {
-            std::vector<const TagCalibration *> tightened;
-            for (const auto &[tagID, tag] : tags.tags)
-                if (tag.isTightened)
-                    tightened.push_back(&tag);
-            if (tightened.size() < 2)
-                return;
-            Eigen::Vector2d center = Eigen::Vector2d::Zero(), layoutCenter = Eigen::Vector2d::Zero();
-            for (const TagCalibration *tag : tightened) {
-                center += tag->value.translation().head<2>() / static_cast<double>(tightened.size());
-                layoutCenter += tag->start.translation().head<2>() / static_cast<double>(tightened.size());
-            }
-            double crossSum = 0, dotSum = 0;
-            for (const TagCalibration *tag : tightened) {
-                const Eigen::Vector2d learned = tag->value.translation().head<2>() - center, layout = tag->start.translation().head<2>() - layoutCenter;
-                crossSum += learned.x() * layout.y() - learned.y() * layout.x();
-                dotSum += learned.dot(layout);
-            }
-            const double yaw = std::atan2(crossSum, dotSum);
-            const Eigen::Vector2d rotatedCenter = Eigen::Rotation2Dd(yaw) * center;
-            const gtsam::Pose3 alignment(gtsam::Rot3::Yaw(yaw), gtsam::Point3(layoutCenter.x() - rotatedCenter.x(), layoutCenter.y() - rotatedCenter.y(), 0));
-            for (auto &[tagID, tag] : tags.tags) {
-                if (!tag.isSeen)
-                    continue;
-                tag.value = alignment * tag.value;
-                const gtsam::Pose3 deviation = tag.start.between(tag.value);
-                tag.deviationMeters = deviation.translation().norm();
-                tag.deviationRadians = gtsam::Rot3::Logmap(deviation.rotation()).norm();
-                tags.map.tags[tagID].fieldToTag = tag.value;
-            }
-        }
-
-        /**
          * Solves the cameras and the tags at once on every segment, with each config as the caller set it up, and fills both results from
          * the combined estimates.
          *
@@ -88,12 +52,14 @@ namespace gtsamlocalizer::tools {
          * @param layoutConfig             the config with the layout, for the tags' start values
          * @param shouldReportTradeOffs    whether the localizer's warnings about quantities that trade off are passed on: not when the
          *                                 trusted tag is held, which removes the trade-off they warn about
+         * @param heldTag                  the tag the solve holds whole, with its pose, if any
          * @param segmentEstimates         set to each segment's own estimates, for the check (unusable for a segment left out)
          */
         bool solveJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &configs, const LocalizerConfig &startCameras,
                           const LocalizerConfig &layoutConfig, const TagsOptions &tagsOptions, const CalibrationSettings &settings,
-                          bool shouldReportTradeOffs, std::ostream &log, CamerasCalibrationResult &cameras, TagsCalibrationResult &tags,
-                          std::vector<FoldEstimates> &segmentEstimates, std::string &errorMessage) {
+                          bool shouldReportTradeOffs, const std::optional<std::pair<int, gtsam::Pose3>> &heldTag, std::ostream &log,
+                          CamerasCalibrationResult &cameras, TagsCalibrationResult &tags, std::vector<FoldEstimates> &segmentEstimates,
+                          std::string &errorMessage) {
             segmentEstimates.assign(segments.size(), FoldEstimates());
             std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> mounts, tagEstimates;
             std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
@@ -110,31 +76,32 @@ namespace gtsamlocalizer::tools {
                     continue;
                 }
                 cameras.usedSegments.push_back(segments[index].name);
-                segmentEstimates[index] = collectFoldEstimates(run.map);
+                if (!describeRefine(run).empty())
+                    cameras.warnings.push_back(describeRefine(run));
+                if (run.reinitCount > 0)
+                    cameras.warnings.push_back(describeReinits(run));
+                segmentEstimates[index] = collectFoldEstimates(run.map, configs[index]);
                 for (const std::string &warning : run.configWarnings)
                     if (shouldReportTradeOffs && std::find(cameras.warnings.begin(), cameras.warnings.end(), warning) == cameras.warnings.end())
                         cameras.warnings.push_back(warning);
-                for (const auto &[kind, id] : run.map.estimatedQuantities) {
-                    const std::optional<gtsam::Matrix> covariance = findCovariance(run.map, kind, id);
-                    const std::optional<gtsam::Vector> prior = findPriorStandardDeviations(run.map, kind, id);
-                    if (!covariance.has_value() || !prior.has_value())
-                        continue;
-                    if (kind == QuantityKind::CAMERA_MOUNT)
-                        mounts[id].emplace_back(run.map.cameras.at(id).robotToCamera, Estimate{gtsam::Vector::Zero(6), covariance.value(), prior.value()});
-                    else if (kind == QuantityKind::CAMERA_TIME_OFFSET)
-                        timeOffsets[id].push_back(Estimate{gtsam::Vector1(run.map.cameras.at(id).timeOffsetSeconds), covariance.value(), prior.value()});
-                    else if (kind == QuantityKind::CAMERA_INTRINSICS)
-                        intrinsics[id].push_back(Estimate{run.map.cameras.at(id).intrinsics, covariance.value(), prior.value()});
-                }
                 for (const auto &[tagID, tagStatistics] : run.report.tagStatistics) {
                     if (statistics[tagID].frameCount == 0)
                         statistics[tagID] = tagStatistics;
                     else
                         statistics[tagID].frameCount += tagStatistics.frameCount;
-                    const std::optional<gtsam::Matrix> covariance = findCovariance(run.map, QuantityKind::TAG_POSE, tagID);
-                    const std::optional<gtsam::Vector> prior = findPriorStandardDeviations(run.map, QuantityKind::TAG_POSE, tagID);
-                    if (tagStatistics.frameCount > 0 && covariance.has_value() && prior.has_value())
-                        tagEstimates[tagID].emplace_back(run.map.tags.at(tagID).fieldToTag, Estimate{gtsam::Vector::Zero(6), covariance.value(), prior.value()});
+                }
+                for (const QuantityEstimate &quantity : collectQuantityEstimates(run.map, configs[index])) {
+                    if (quantity.kind == QuantityKind::CAMERA_MOUNT) {
+                        mounts[quantity.id].emplace_back(quantity.pose, quantity.estimate);
+                    } else if (quantity.kind == QuantityKind::CAMERA_TIME_OFFSET) {
+                        timeOffsets[quantity.id].push_back(quantity.estimate);
+                    } else if (quantity.kind == QuantityKind::CAMERA_INTRINSICS) {
+                        intrinsics[quantity.id].push_back(quantity.estimate);
+                    } else if (quantity.kind == QuantityKind::TAG_POSE) {
+                        const auto tagStatistics = run.report.tagStatistics.find(quantity.id);
+                        if (tagStatistics != run.report.tagStatistics.end() && tagStatistics->second.frameCount > 0)
+                            tagEstimates[quantity.id].emplace_back(quantity.pose, quantity.estimate);
+                    }
                 }
                 lastMap = run.map;
                 tags.tagEstimation = configs[index].tagEstimation;
@@ -183,7 +150,7 @@ namespace gtsamlocalizer::tools {
                 camera.timeOffsetSeconds = cameras.cameras.at(cameraID).timeOffsetSeconds;
                 camera.intrinsics = cameras.cameras.at(cameraID).intrinsics;
             }
-            fillTagsResult(layoutConfig, tagEstimates, statistics, baseMap, tagsOptions, tags);
+            fillTagsResult(layoutConfig, tagEstimates, statistics, baseMap, tagsOptions, heldTag, tags);
             return true;
         }
 
@@ -212,7 +179,7 @@ namespace gtsamlocalizer::tools {
                 RunOptions runOptions;
                 runOptions.odometryNoise = settings.odometryNoise;
                 const RunResult run = runSegment(folds.segments[fold], jointConfigs[index], runOptions);
-                foldEstimates.push_back(!run.isFaulted && run.hasStarted ? collectFoldEstimates(run.map) : FoldEstimates());
+                foldEstimates.push_back(!run.isFaulted && run.hasStarted ? collectFoldEstimates(run.map, jointConfigs[index]) : FoldEstimates());
             }
             return validateMap(folds, foldEstimates, startConfigs, settings, log);
         }
@@ -288,8 +255,10 @@ namespace gtsamlocalizer::tools {
             }
         }
         std::vector<FoldEstimates> segmentEstimates;
-        if (!solveJointly(segments, jointConfigs, stagedCameraConfigs.front(), startConfigs.front(), tagsOptions, settings, false, log,
-                          result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
+        // The trusted tag is held whole, at the pose the cameras were calibrated against, so it is in the map at that pose, not the layout's.
+        const std::optional<std::pair<int, gtsam::Pose3>> heldTrustedTag = std::pair(result.cameras.trustedTagID, result.cameras.trustedTagPose);
+        if (!solveJointly(segments, jointConfigs, stagedCameraConfigs.front(), startConfigs.front(), tagsOptions, settings, false, heldTrustedTag,
+                          log, result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
         result.validation = validateJointly(segments, jointConfigs, startConfigs, segmentEstimates, settings, log);
         // The tags were solved with the trusted tag held; on the average gauge, the map is put back where that gauge pins it.
@@ -342,8 +311,13 @@ namespace gtsamlocalizer::tools {
             }
         }
         std::vector<FoldEstimates> segmentEstimates;
-        if (!solveJointly(segments, configs, startConfigs.front(), startConfigs.front(), tagsOptions, settings, true, log, result.refinedCameras,
-                          result.refinedTags, segmentEstimates, errorMessage))
+        std::optional<std::pair<int, gtsam::Pose3>> heldTag;
+        const int referenceTagID = configs.front().tagEstimation.referenceTagID;
+        if (tagsOptions.gauge == TagGauge::REFERENCE_TAG && tagsOptions.referenceTagHold == ReferenceTagHold::FULL_POSE &&
+            configs.front().tags.count(referenceTagID) > 0)
+            heldTag = std::pair(referenceTagID, configs.front().tags.at(referenceTagID).fieldToTag);
+        if (!solveJointly(segments, configs, startConfigs.front(), startConfigs.front(), tagsOptions, settings, true, heldTag, log,
+                          result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
         result.validation = validateJointly(segments, configs, startConfigs, segmentEstimates, settings, log);
         result.cameras = result.refinedCameras;

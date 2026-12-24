@@ -21,6 +21,8 @@ namespace gtsamlocalizer::tools {
         constexpr double MINIMUM_CONFIRMING_TURNS = 3;
         /** Left and right turns disagree when their scales differ by more than this and by more than three of their standard deviations. */
         constexpr double MINIMUM_REPORTED_DISAGREEMENT = 0.002;
+        /** A result this uncertain is not confirmed: the stretches scatter far more than a wheel radius error can explain. */
+        constexpr double MAXIMUM_CONFIRMING_STANDARD_DEVIATION = 0.005;
 
         struct Combined {
             double scale = NAN;
@@ -151,11 +153,17 @@ namespace gtsamlocalizer::tools {
         if (right.count > 0)
             result.rightScale = right.scale;
 
+        // A side with a single stretch has no spread of its own, so it is judged by the other side's spread per stretch.
         bool doDirectionsDisagree = false;
-        if (left.count >= 2 && right.count >= 2) {
+        if (left.count > 0 && right.count > 0 && left.count + right.count >= 3) {
+            const auto getPerStretchSpread = [](const Combined &side) {
+                return side.standardDeviation * std::sqrt(static_cast<double>(side.count));
+            };
+            const double leftStandardDeviation = left.count >= 2 ? left.standardDeviation : getPerStretchSpread(right);
+            const double rightStandardDeviation = right.count >= 2 ? right.standardDeviation : getPerStretchSpread(left);
             const double difference = std::abs(left.scale - right.scale);
-            const double differenceStandardDeviation = std::hypot(left.standardDeviation, right.standardDeviation);
-            doDirectionsDisagree = difference > MINIMUM_REPORTED_DISAGREEMENT && difference > 3 * differenceStandardDeviation;
+            const double differenceStandardDeviation = std::hypot(leftStandardDeviation, rightStandardDeviation);
+            doDirectionsDisagree = difference > MINIMUM_REPORTED_DISAGREEMENT && !(difference <= 3 * differenceStandardDeviation);
             if (doDirectionsDisagree)
                 result.warnings.push_back("Turning left gives " + formatScale(left.scale) + " and right " + formatScale(right.scale) +
                                           ": a wheel radius error is the same both ways, so check the modules' steering offsets and locations, "
@@ -169,10 +177,20 @@ namespace gtsamlocalizer::tools {
                                   " stretches and 3 turns needed)";
         else if (doDirectionsDisagree)
             result.confirmation = "not confirmed: left and right turns disagree";
+        else if (!(all.standardDeviation <= MAXIMUM_CONFIRMING_STANDARD_DEVIATION))
+            result.confirmation = "not confirmed: the stretches scatter too much (std dev " + formatScale(all.standardDeviation) +
+                                  "): wheel slip, or turning too fast for the carpet";
         else
             result.confirmation = "confirmed by " + std::to_string(all.count) + " stretches, both ways, that agree";
         result.isConfirmed = result.confirmation.rfind("confirmed by", 0) == 0;
         return result;
+    }
+
+    std::vector<SpinStretch> findSpinStretches(const LogSegment &segment) {
+        std::vector<SpinStretch> stretches;
+        bool hasQualitySignals = false;
+        findStretches(segment, stretches, hasQualitySignals);
+        return stretches;
     }
 
     std::string formatOdometryReport(const OdometryCalibrationResult &result) {

@@ -52,8 +52,10 @@ namespace gtsamlocalizer::tools {
     double estimateTagDistanceMeters(const TagObservation &tag, const CameraModel::Intrinsics &intrinsics, double tagSizeMeters);
 
     /**
-     * Leaves out every tag estimated (by estimateTagDistanceMeters) to be farther than the distance from its camera, and the frames left
-     * without tags. Tags and cameras the config does not know are kept, for the localizer to count.
+     * Leaves out every tag estimated (by estimateTagDistanceMeters) to be farther than the distance from its camera, the frames that left
+     * without tags, and the pose candidates of the frames that lost tags (the localizer checks a candidate against its frame, which no longer
+     * has the tags it was solved with). Tags and cameras the config does not know are kept, for the localizer to count, and so are frames
+     * that were logged without tags.
      *
      * @return how many tags were left out
      */

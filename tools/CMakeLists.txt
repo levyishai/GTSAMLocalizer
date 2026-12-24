@@ -35,6 +35,10 @@ endif()
 # The calibrator: one executable whose commands calibrate a robot and a field from batch files.
 add_executable(gtsamcalibrator src/Main.cpp)
 target_link_libraries(gtsamcalibrator PRIVATE gtsamlocalizer_tools)
+if(MSVC)
+    # Its code page is UTF-8, so paths in any language reach it whole.
+    target_sources(gtsamcalibrator PRIVATE src/gtsamcalibrator.manifest)
+endif()
 # The solves recurse through GTSAM's elimination trees, as deep as a log is long, so a long log needs a far larger stack than the usual
 # one. 512 MB is only reserved: it costs nothing until a solve uses it. Elsewhere, Main.cpp runs the command in a thread with that stack.
 if(MSVC)

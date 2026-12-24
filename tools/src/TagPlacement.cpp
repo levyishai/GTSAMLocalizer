@@ -113,7 +113,7 @@ namespace gtsamlocalizer::tools {
     }
 
     std::optional<gtsam::Pose3> placeTag(const std::vector<TagSighting> &sightings, const LocalizerConfig &config, double sizeMeters,
-                                         int minimumCount) {
+                                         int minimumCount, double *agreeingFraction) {
         std::vector<gtsam::Pose3> poses;
         // A tag is placed well from a couple of hundred sightings, spread over the log, which keeps the many small solves fast.
         const size_t stride = std::max<size_t>(1, sightings.size() / MAXIMUM_SIGHTINGS);
@@ -139,6 +139,13 @@ namespace gtsamlocalizer::tools {
                 bestScore = score;
                 bestIndex = i;
             }
+        }
+        if (agreeingFraction != nullptr) {
+            constexpr double AGREEING_ANGLE_RADIANS = 20 * 3.14159265358979323846 / 180;
+            const double agreeingCount = static_cast<double>(std::count_if(poses.begin(), poses.end(), [&](const gtsam::Pose3 &pose) {
+                return gtsam::Rot3::Logmap(poses[bestIndex].rotation().between(pose.rotation())).norm() <= AGREEING_ANGLE_RADIANS;
+            }));
+            *agreeingFraction = agreeingCount / static_cast<double>(poses.size());
         }
         return poses[bestIndex];
     }

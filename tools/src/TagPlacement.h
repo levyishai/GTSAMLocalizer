@@ -14,14 +14,16 @@ namespace gtsamlocalizer::tools {
      * orientations), and the sighting whose pose agrees best with all the others is the result. The solve that uses the tag then refines
      * it with every frame.
      *
-     * @param sightings     the tag's sightings
-     * @param config        the cameras' mounts and lenses
-     * @param sizeMeters    the tag's size
-     * @param minimumCount  how many sightings must fit for a placement
+     * @param sightings         the tag's sightings
+     * @param config            the cameras' mounts and lenses
+     * @param sizeMeters        the tag's size
+     * @param minimumCount      how many sightings must fit for a placement
+     * @param agreeingFraction  when given, set to the fraction of the sightings whose orientation is within 20 degrees of the placement's:
+     *                          a low one means the sightings disagree, as when most of them read the tag flipped
      * @return the tag's pose in the field, or nothing with too few sightings that fit
      */
     std::optional<gtsam::Pose3> placeTag(const std::vector<TagSighting> &sightings, const LocalizerConfig &config, double sizeMeters,
-                                         int minimumCount = 3);
+                                         int minimumCount = 3, double *agreeingFraction = nullptr);
 
     /**
      * @return the tag's pose from one sighting, or nothing if no orientation fits its corners within a few pixels

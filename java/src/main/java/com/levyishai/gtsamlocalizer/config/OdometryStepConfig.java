@@ -6,9 +6,11 @@ package com.levyishai.gtsamlocalizer.config;
  * <p>
  * Each step's translation standard deviation is
  * {@code factor * (floor * sqrt(duration) + perMeter * length + residualGain * kinematicResidual + mismatchGain * yawMismatch)}, and its
- * rotation standard deviation is {@code factor * (floor * sqrt(duration) + perRadian * |rotation|)}, plus the gyro jump's standard
- * deviation on a gyro jump. The factor is the collision factor during a collision, and 1 otherwise. The floors grow with the square root
- * of the duration, so they add up the same at any odometry rate.
+ * rotation standard deviation is {@code factor * (floor * sqrt(duration) + perRadian * |rotation| + gyroJump)}, where {@code gyroJump} is
+ * the gyro jump's standard deviation on a gyro jump and 0 otherwise. The factor, which multiplies everything in the parentheses, is the
+ * collision factor during a collision, and 1 otherwise. The floors grow with the square root of the duration, so they add up the same at
+ * any odometry rate, and they must be above zero: a robot at rest would otherwise get a standard deviation of zero, and the localizer drops
+ * such steps.
  * <p>
  * The defaults are starting points for a typical swerve drive. The offline tools fit the noise formula's values from logs, and their result
  * uses these field names.
@@ -77,6 +79,39 @@ public class OdometryStepConfig {
                         rotationStandardDeviationPerRadian * Math.abs(rotationRadians) +
                         (isGyroJump ? gyroJumpRotationStandardDeviationRadians : 0)
         );
+    }
+
+    /**
+     * Checks that every value can be used: the floors and the collision factor above zero, the other noise values zero or more, and the
+     * thresholds and times above zero.
+     *
+     * @throws IllegalArgumentException naming the first value that cannot
+     */
+    public void validate() {
+        requirePositive("translationStandardDeviationFloorMetersPerSquareRootSecond", translationStandardDeviationFloorMetersPerSquareRootSecond);
+        requirePositive("rotationStandardDeviationFloorRadiansPerSquareRootSecond", rotationStandardDeviationFloorRadiansPerSquareRootSecond);
+        requirePositive("collisionStandardDeviationFactor", collisionStandardDeviationFactor);
+        requireNotNegative("translationStandardDeviationPerMeter", translationStandardDeviationPerMeter);
+        requireNotNegative("kinematicResidualGain", kinematicResidualGain);
+        requireNotNegative("yawMismatchGainMetersPerRadian", yawMismatchGainMetersPerRadian);
+        requireNotNegative("rotationStandardDeviationPerRadian", rotationStandardDeviationPerRadian);
+        requireNotNegative("gyroJumpRotationStandardDeviationRadians", gyroJumpRotationStandardDeviationRadians);
+        requirePositive("unexpectedGyroJumpThresholdRadians", unexpectedGyroJumpThresholdRadians);
+        requirePositive("expectedGyroJumpThresholdRadians", expectedGyroJumpThresholdRadians);
+        requireNotNegative("expectedGyroJumpWindowSeconds", expectedGyroJumpWindowSeconds);
+        requirePositive("collisionHorizontalAccelerationThresholdG", collisionHorizontalAccelerationThresholdG);
+        requirePositive("collisionTiltThresholdDegrees", collisionTiltThresholdDegrees);
+        requireNotNegative("collisionHoldSeconds", collisionHoldSeconds);
+    }
+
+    private static void requirePositive(String name, double value) {
+        if (!(value > 0) || !Double.isFinite(value))
+            throw new IllegalArgumentException("OdometryStepConfig." + name + " must be above zero, not " + value);
+    }
+
+    private static void requireNotNegative(String name, double value) {
+        if (!(value >= 0) || !Double.isFinite(value))
+            throw new IllegalArgumentException("OdometryStepConfig." + name + " must be zero or more, not " + value);
     }
 
     private double getCollisionFactor(boolean isCollision) {

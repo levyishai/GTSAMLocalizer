@@ -78,6 +78,8 @@ namespace gtsamlocalizer::tools {
         size_t validationFoldCount = 0;
         Consistency mountConsistency;
         Consistency timeOffsetConsistency;
+        /** How far the reported mount is from the folds' combination, as a chi-square in the combination's covariance. */
+        double reportedMountChiSquare = 0;
         double heldOutRmsPixels = NAN;
         double startHeldOutRmsPixels = NAN;
         bool isConfirmed = false;
