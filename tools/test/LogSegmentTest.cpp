@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 
@@ -111,28 +112,35 @@ TEST(LogSegmentTest, filesThatAreNotBatchFilesAreRefused) {
 }
 
 /**
- * A tag's distance follows from its size in the image, and tags past the limit are left out, with frames left empty.
+ * A tag's distance follows from its size in the image and from how far off the camera's axis it is, and tags past the limit are left out,
+ * with frames left empty.
  */
 TEST(LogSegmentTest, farTagsAreLeftOutByTheirSizeInTheImage) {
-    constexpr double focalLengthPixels = 900, tagSizeMeters = 0.1651;
-    const auto createTag = [&](int tagID, double distanceMeters) {
-        const double halfEdgePixels = focalLengthPixels * tagSizeMeters / distanceMeters / 2;
+    constexpr double focalLengthPixels = 900, tagSizeMeters = 0.1651, PI = 3.14159265358979323846;
+    CameraModel::Intrinsics intrinsics = CameraModel::Intrinsics::Zero();
+    intrinsics << focalLengthPixels, focalLengthPixels, 800, 600, 0, 0, 0, 0, 0, 0, 0, 0;
+    /** A tag facing the camera at a depth along its axis, its center the given angle off the axis to the right. */
+    const auto createTag = [&](int tagID, double depthMeters, double angleRadians = 0) {
+        const double halfEdgePixels = focalLengthPixels * tagSizeMeters / depthMeters / 2;
+        const double centerXPixels = 800 + focalLengthPixels * std::tan(angleRadians);
         TagObservation tag;
         tag.tagID = tagID;
-        tag.cornersPixels = {800 - halfEdgePixels, 600 + halfEdgePixels, 800 + halfEdgePixels, 600 + halfEdgePixels,
-                             800 + halfEdgePixels, 600 - halfEdgePixels, 800 - halfEdgePixels, 600 - halfEdgePixels};
+        tag.cornersPixels = {centerXPixels - halfEdgePixels, 600 + halfEdgePixels, centerXPixels + halfEdgePixels, 600 + halfEdgePixels,
+                             centerXPixels + halfEdgePixels, 600 - halfEdgePixels, centerXPixels - halfEdgePixels, 600 - halfEdgePixels};
         return tag;
     };
-    EXPECT_NEAR(4.0, estimateTagDistanceMeters(createTag(1, 4), focalLengthPixels, tagSizeMeters), 1e-9);
+    EXPECT_NEAR(4.0, estimateTagDistanceMeters(createTag(1, 4), intrinsics, tagSizeMeters), 0.002);
+    // 45 degrees off the axis, at the edge of a wide camera's image, a tag at a depth of 5 m is 7.07 m away, though its pixels show it
+    // as big as a tag 5 m away on the axis (to 1%: its nearer edge, which spans the widest angle, is a little closer).
+    EXPECT_NEAR(5 * std::sqrt(2.0), estimateTagDistanceMeters(createTag(1, 5, PI / 4), intrinsics, tagSizeMeters), 0.08);
 
     LogSegment segment;
-    segment.config.cameras[0].intrinsics(0) = focalLengthPixels;
-    segment.config.cameras[0].intrinsics(1) = focalLengthPixels;
+    segment.config.cameras[0].intrinsics = intrinsics;
     for (const int tagID : {1, 2})
         segment.config.tags[tagID].sizeMeters = tagSizeMeters;
     CycleBatch batch;
     TagFrame nearAndFar, onlyFar;
-    nearAndFar.tags = {createTag(1, 3), createTag(2, 8), createTag(99, 8)};
+    nearAndFar.tags = {createTag(1, 3), createTag(2, 5.5, PI / 4), createTag(99, 8)};
     onlyFar.tags = {createTag(2, 9)};
     batch.tagFrames = {nearAndFar, onlyFar};
     segment.batches.push_back(batch);

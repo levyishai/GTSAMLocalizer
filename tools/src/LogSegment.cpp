@@ -79,14 +79,15 @@ namespace gtsamlocalizer::tools {
         return loadedFile;
     }
 
-    double estimateTagDistanceMeters(const TagObservation &tag, double focalLengthPixels, double tagSizeMeters) {
-        double longestEdgePixels = 0;
-        for (int corner = 0; corner < 4; corner++) {
-            const int nextCorner = (corner + 1) % 4;
-            longestEdgePixels = std::max(longestEdgePixels, std::hypot(tag.cornersPixels[nextCorner * 2] - tag.cornersPixels[corner * 2],
-                                                                       tag.cornersPixels[nextCorner * 2 + 1] - tag.cornersPixels[corner * 2 + 1]));
-        }
-        return focalLengthPixels * tagSizeMeters / longestEdgePixels;
+    double estimateTagDistanceMeters(const TagObservation &tag, const CameraModel::Intrinsics &intrinsics, double tagSizeMeters) {
+        const auto getRay = [&](int corner) {
+            return Eigen::Vector3d((tag.cornersPixels[corner * 2] - intrinsics(2)) / intrinsics(0),
+                                   (tag.cornersPixels[corner * 2 + 1] - intrinsics(3)) / intrinsics(1), 1).normalized();
+        };
+        double widestEdgeRadians = 0;
+        for (int corner = 0; corner < 4; corner++)
+            widestEdgeRadians = std::max(widestEdgeRadians, std::acos(std::clamp(getRay(corner).dot(getRay((corner + 1) % 4)), -1.0, 1.0)));
+        return tagSizeMeters / (2 * std::tan(widestEdgeRadians / 2));
     }
 
     int removeFarTags(LogSegment &segment, double maximumDistanceMeters) {
@@ -96,11 +97,10 @@ namespace gtsamlocalizer::tools {
                 const auto camera = segment.config.cameras.find(frame.cameraID);
                 if (camera == segment.config.cameras.end())
                     continue;
-                const double focalLengthPixels = (camera->second.intrinsics(0) + camera->second.intrinsics(1)) / 2;
                 const auto isTooFar = [&](const TagObservation &tag) {
                     const auto tagConfig = segment.config.tags.find(tag.tagID);
                     return tagConfig != segment.config.tags.end() &&
-                           estimateTagDistanceMeters(tag, focalLengthPixels, tagConfig->second.sizeMeters) > maximumDistanceMeters;
+                           estimateTagDistanceMeters(tag, camera->second.intrinsics, tagConfig->second.sizeMeters) > maximumDistanceMeters;
                 };
                 const size_t tagCount = frame.tags.size();
                 frame.tags.erase(std::remove_if(frame.tags.begin(), frame.tags.end(), isTooFar), frame.tags.end());

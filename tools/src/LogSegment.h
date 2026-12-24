@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gtsamlocalizer/CameraModel.h"
 #include "gtsamlocalizer/LocalizerConfig.h"
 #include "gtsamlocalizer/LocalizerTypes.h"
 
@@ -38,15 +39,17 @@ namespace gtsamlocalizer::tools {
     std::optional<LoadedFile> loadBatchFile(const std::string &path, std::string &errorMessage);
 
     /**
-     * Estimates a tag's distance from the camera by its size in the image: the focal length times the tag's size over its longest edge
-     * in pixels. The longest edge is the one a turned tag shortens least.
+     * Estimates a tag's distance from the camera by its size as the camera sees it: the angle between the rays to two neighboring corners,
+     * for the edge that spans the widest angle (the one a turned tag shortens least), is the tag's size over its distance. Angles, unlike
+     * pixels, do not grow toward the edge of the image: a wide camera's pixels would show a tag there at about 0.7 of its distance. The lens
+     * distortion is not undone, which is plenty for leaving far tags out.
      *
-     * @param tag               the detected tag
-     * @param focalLengthPixels the camera's focal length, in pixels
-     * @param tagSizeMeters     the tag's size, the edge of its black square
+     * @param tag           the detected tag
+     * @param intrinsics    the camera's intrinsics: the focal lengths and the principal point
+     * @param tagSizeMeters the tag's size, the edge of its black square
      * @return the distance, in meters
      */
-    double estimateTagDistanceMeters(const TagObservation &tag, double focalLengthPixels, double tagSizeMeters);
+    double estimateTagDistanceMeters(const TagObservation &tag, const CameraModel::Intrinsics &intrinsics, double tagSizeMeters);
 
     /**
      * Leaves out every tag estimated (by estimateTagDistanceMeters) to be farther than the distance from its camera, and the frames left
