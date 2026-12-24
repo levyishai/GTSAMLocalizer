@@ -3,14 +3,12 @@
 Every other result on this site comes from simulation. This page is for the tests on a real robot: the setup, how it is measured, the
 runs and what each one tests, and the results. It is written so that any team can run the same tests on its own robot.
 
-!!! info "Status"
-    The setup and the runs are planned. The measurements and the results are not yet available.
+> [!NOTE]
+> **Status:** the setup and the runs are planned. The measurements and the results are not yet available.
 
 ## The setup
 
-<div class="diagram" markdown>
-![The test setup seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, one of them with a wrong calibration](../assets/diagrams/real-robot-setup.svg){ width="720" }
-</div>
+![The test setup seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, one of them with a wrong calibration](../assets/diagrams/real-robot-setup.svg)
 
 - **The space:** two walls meeting at a right angle, with open floor in front of them.
 - **The tags:** three AprilTags, two on one wall and one on the other, so that from most of the floor the cameras see tags at different

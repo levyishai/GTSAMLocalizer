@@ -65,9 +65,9 @@ localizer saw.
 Batch files are what [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) reads. Write them from a replay that solves again, so the
 robot program on the robot is unchanged; `gtsamcalibrator inspect` lists what a file holds. The C++ `BatchFile` reads them too.
 
-!!! note
-    A replay must run with the constants the log was recorded with, such as the camera mounts and the odometry settings, since the batches
-    are rebuilt from the logged inputs by the replaying code.
+> [!NOTE]
+> A replay must run with the constants the log was recorded with, such as the camera mounts and the odometry settings, since the
+> batches are rebuilt from the logged inputs by the replaying code.
 
 ## Exact and close
 

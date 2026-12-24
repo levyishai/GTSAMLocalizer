@@ -5,8 +5,8 @@ consequence. The notation follows Dellaert and Kaess, *Factor Graphs for Robot P
 
 ## The estimation problem
 
-Each factor \(i\) has a residual \(r_i(x)\) on a subset of the unknowns \(x\), zero when they agree with its measurement, and a noise
-covariance \(\Sigma_i\). Under Gaussian noise, the maximum a posteriori estimate is the solution of the nonlinear least-squares problem
+Each factor $i$ has a residual $r_i(x)$ on a subset of the unknowns $x$, zero when they agree with its measurement, and a noise
+covariance $\Sigma_i$. Under Gaussian noise, the maximum a posteriori estimate is the solution of the nonlinear least-squares problem
 
 $$
 \hat{x} = \arg\min_x \sum_i \lVert r_i(x) \rVert^2_{\Sigma_i}, \qquad \lVert r \rVert^2_{\Sigma} = r^\top \Sigma^{-1} r .
@@ -25,23 +25,23 @@ deviation divides its weight by four.
 Poses are elements of SE(3). The error between two poses is expressed in the tangent space through the logarithm map,
 
 $$
-\xi = \operatorname{Log}\left(T_a^{-1} T_b\right) = (\omega_x, \omega_y, \omega_z, t_x, t_y, t_z) \in \mathbb{R}^6,
+\xi = \mathrm{Log}\left(T_a^{-1} T_b\right) = (\omega_x, \omega_y, \omega_z, t_x, t_y, t_z) \in \mathbb{R}^6,
 $$
 
-rotation first, in the frame of \(T_a\), following GTSAM's convention. Pose covariances are defined in the same tangent space: 6×6, in
+rotation first, in the frame of $T_a$, following GTSAM's convention. Pose covariances are defined in the same tangent space: 6×6, in
 the order roll, pitch, yaw, x, y, z, in the body frame.
 
-An odometry step from time \(i\) to time \(j\) measures the motion \(\Delta T_{ij}\), and its factor's residual is
+An odometry step from time $i$ to time $j$ measures the motion $\Delta T_{ij}$, and its factor's residual is
 
 $$
-r_{ij} = \operatorname{Log}\left( \Delta T_{ij}^{-1} \, T_i^{-1} T_j \right).
+r_{ij} = \mathrm{Log}\left( \Delta T_{ij}^{-1} \, T_i^{-1} T_j \right).
 $$
 
 Odometry arrives faster than the 50 Hz pose grid, so the steps between two grid poses are composed into one factor. Composing
-\(\Delta T_{ik} = \Delta T_{ij} \Delta T_{jk}\) propagates the covariance to first order through the adjoint of the later motion:
+$\Delta T_{ik} = \Delta T_{ij} \Delta T_{jk}$ propagates the covariance to first order through the adjoint of the later motion:
 
 $$
-\Sigma_{ik} = \operatorname{Ad}_{\Delta T_{jk}^{-1}} \, \Sigma_{ij} \, \operatorname{Ad}_{\Delta T_{jk}^{-1}}^\top + \Sigma_{jk} .
+\Sigma_{ik} = \mathrm{Ad}_{\Delta T_{jk}^{-1}} \, \Sigma_{ij} \, \mathrm{Ad}_{\Delta T_{jk}^{-1}}^\top + \Sigma_{jk} .
 $$
 
 A step only partly inside the interval contributes its motion and its covariance in proportion to the time it covers.
@@ -50,14 +50,14 @@ A step only partly inside the interval contributes its motion and its covariance
 
 ## Reprojection through the lens model
 
-A corner \(p\) of a tag, given in the tag's frame, is expressed in the camera's frame as
+A corner $p$ of a tag, given in the tag's frame, is expressed in the camera's frame as
 
 $$
 P = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p ,
 $$
 
-in the optical convention (z forward, x right, y down). Its normalized coordinates \((x, y) = (P_x / P_z, P_y / P_z)\) pass through
-OpenCV's rational distortion model, the 8-coefficient model PhotonVision calibrates, with \(\rho^2 = x^2 + y^2\):
+in the optical convention (z forward, x right, y down). Its normalized coordinates $(x, y) = (P_x / P_z, P_y / P_z)$ pass through
+OpenCV's rational distortion model, the 8-coefficient model PhotonVision calibrates, with $\rho^2 = x^2 + y^2$:
 
 $$
 \begin{aligned}
@@ -68,10 +68,10 @@ u &= f_x x' + c_x, \qquad v = f_y y' + c_y
 \end{aligned}
 $$
 
-The residual is the predicted pixel \((u, v)\) minus the detected one, with an isotropic noise of the camera's pixel standard deviation.
+The residual is the predicted pixel $(u, v)$ minus the detected one, with an isotropic noise of the camera's pixel standard deviation.
 Every quantity in the chain (the robot's pose, the mount, the tag's pose, the intrinsics and the camera's time offset) can be a variable
 of the factor, so one factor serves localization, field learning and calibration, with analytic Jacobians for each. The distortion model
-is used only within the radius where the distorted radius still increases with \(\rho\); past it the rational model folds back, and a
+is used only within the radius where the distorted radius still increases with $\rho$; past it the rational model folds back, and a
 frame whose corners the estimate places there, or behind the camera, is rejected as out of view.
 
 **In practice:** the calibration must be the one for the resolution the camera runs at.
@@ -84,7 +84,7 @@ $$
 \rho(e) = \begin{cases} \tfrac{1}{2} e^2 & |e| \le c \\ c\,|e| - \tfrac{1}{2} c^2 & |e| > c \end{cases}, \qquad c = 1.345 ,
 $$
 
-applied to the norm of the corner's 2-vector and solved by iteratively reweighted least squares. Within \(c\) it is least squares;
+applied to the norm of the corner's 2-vector and solved by iteratively reweighted least squares. Within $c$ it is least squares;
 beyond it, a corner's influence stops growing. The value 1.345 keeps 95% asymptotic efficiency relative to least squares under Gaussian
 noise.
 
@@ -92,22 +92,22 @@ noise.
 
 ## The frame gate
 
-Before a frame is added, its stacked corners \(z\) are compared with the corners \(\bar{z}\) predicted from the current estimate. With
-\(H\) the Jacobian of the prediction with respect to the robot's pose and \(P\) the pose's marginal covariance, the predicted
+Before a frame is added, its stacked corners $z$ are compared with the corners $\bar{z}$ predicted from the current estimate. With
+$H$ the Jacobian of the prediction with respect to the robot's pose and $P$ the pose's marginal covariance, the predicted
 innovation covariance is
 
 $$
 S = H P H^\top + \sigma^2 I + \sum_q H_q \Sigma_q H_q^\top ,
 $$
 
-where the sum runs over the frame's estimated quantities \(q\) (an estimated tag, mount, intrinsics or time offset) with their marginal
+where the sum runs over the frame's estimated quantities $q$ (an estimated tag, mount, intrinsics or time offset) with their marginal
 covariances; correlations between them are neglected. The frame is rejected when
 
 $$
 d^2 = (z - \bar{z})^\top S^{-1} (z - \bar{z}) > \chi^2_{k}(0.999), \qquad k = 8 \times \text{the number of tags in the frame} .
 $$
 
-\(P\) is the newest grid pose's marginal covariance, recomputed at most every `covarianceIntervalSeconds`. Because it is part of \(S\),
+$P$ is the newest grid pose's marginal covariance, recomputed at most every `covarianceIntervalSeconds`. Because it is part of $S$,
 the gate widens when the pose is uncertain (after a reset, or a long time without frames) and narrows when it is well determined; an
 uncertain estimated tag likewise widens the gate for its own frames.
 
@@ -116,10 +116,10 @@ uncertain estimated tag likewise widens the gate for its own frames.
 ## The reported uncertainty
 
 At the solution, the covariance of the unknowns is approximated by the inverse of the information matrix,
-\(\Sigma \approx (J^\top W J)^{-1}\), with \(J\) the Jacobian of all residuals and \(W\) their weights (the Laplace approximation).
+$\Sigma \approx (J^\top W J)^{-1}$, with $J$ the Jacobian of all residuals and $W$ their weights (the Laplace approximation).
 The result reports the marginal covariance of the newest pose, moved to the newest odometry time with the composition rule above, and
-the field-frame standard deviations rotate its translation block into the field frame: \(\Sigma_{\text{field}} = R \, \Sigma_t \,
-R^\top\).
+the field-frame standard deviations rotate its translation block into the field frame: $\Sigma_{\text{field}} = R \, \Sigma_t \,
+R^\top$.
 
 When the noise models are right, the true position lies within one standard deviation about 68% of the time per axis, and within two
 about 95%; the library's tests check this in simulation.
@@ -129,14 +129,14 @@ determined.
 
 ## Marginalization
 
-Poses older than the window (`smootherLagSeconds`, 2 s) are marginalized. Eliminating variables \(a\) from a Gaussian with information
-matrix \(\Lambda\) leaves the remaining variables \(b\) with the Schur complement
+Poses older than the window (`smootherLagSeconds`, 2 s) are marginalized. Eliminating variables $a$ from a Gaussian with information
+matrix $\Lambda$ leaves the remaining variables $b$ with the Schur complement
 
 $$
 \Lambda' = \Lambda_{bb} - \Lambda_{ba} \Lambda_{aa}^{-1} \Lambda_{ab},
 $$
 
-which becomes one dense linear factor on the variables adjacent to \(a\). That factor is fixed at its linearization point when it is
+which becomes one dense linear factor on the variables adjacent to $a$. That factor is fixed at its linearization point when it is
 created, the standard approximation of fixed-lag smoothing; in exchange, the problem's size, and so the cost per loop, is bounded.
 
 **In practice:** a longer window lets late information correct more of the past, at the cost of time and memory per loop.
@@ -153,10 +153,10 @@ $$
 \end{aligned}
 $$
 
-with \(\Delta t\) the step's duration, \(L\) its length, \(r\) the kinematic residual of the least-squares chassis fit to the module
-displacements, \(\delta\psi\) the wheels' yaw change minus the gyro's, \(\Delta\theta\) the step's rotation, \(j\) a term applied only
-to a step across a gyro reset, and \(f\) the collision factor while a collision is flagged (1 otherwise). The floor terms grow with
-\(\sqrt{\Delta t}\), as for a random walk, so the variance accumulated over an interval does not depend on the odometry rate.
+with $\Delta t$ the step's duration, $L$ its length, $r$ the kinematic residual of the least-squares chassis fit to the module
+displacements, $\delta\psi$ the wheels' yaw change minus the gyro's, $\Delta\theta$ the step's rotation, $j$ a term applied only
+to a step across a gyro reset, and $f$ the collision factor while a collision is flagged (1 otherwise). The floor terms grow with
+$\sqrt{\Delta t}$, as for a random walk, so the variance accumulated over an interval does not depend on the odometry rate.
 
 **In practice:** the coefficients are fitted from logs by
 [`gtsamcalibrator --fit-noise`](../calibration/calibrating-a-robot.md#the-odometry-noise).
@@ -178,9 +178,9 @@ motion (x, y and yaw). The **gauge** fixes it:
 
 ## Camera time offsets
 
-A frame stamped at \(t\) is taken to have been captured at \(t + \delta\). The pose at that time is the pose at \(t\) advanced by the
-robot's body-frame velocity \(\nu\) for \(\delta\), so the residual's Jacobian with respect to \(\delta\) is its Jacobian with respect to
-the pose multiplied by \(\nu\). The velocity is the odometry's average over the 50 ms on each side of the frame, which keeps a single
+A frame stamped at $t$ is taken to have been captured at $t + \delta$. The pose at that time is the pose at $t$ advanced by the
+robot's body-frame velocity $\nu$ for $\delta$, so the residual's Jacobian with respect to $\delta$ is its Jacobian with respect to
+the pose multiplied by $\nu$. The velocity is the odometry's average over the 50 ms on each side of the frame, which keeps a single
 noisy step out of it.
 
 **In practice:** a time offset is separable from a mount error only while the robot moves, and best while it turns in place in both

@@ -44,17 +44,20 @@ RMS and max are after the first 5 s. With no tag measured, the learned map's pla
 on this field is itself about 2 cm off the real one: most of the difference between the two runs is that (see
 [gauges](../using/learning.md#gauges)).
 
-=== "One tag measured"
+<figure>
+<video autoplay loop muted playsinline src="../../media/comparison-reference-tag.mp4"></video>
+<figcaption>One tag measured, at three times real speed.</figcaption>
+</figure>
 
-    <video autoplay loop muted playsinline src="../../media/comparison-reference-tag.mp4"></video>
+<figure>
+<video autoplay loop muted playsinline src="../../media/comparison-average-gauge.mp4"></video>
+<figcaption>No tag measured.</figcaption>
+</figure>
 
-=== "No tag measured"
-
-    <video autoplay loop muted playsinline src="../../media/comparison-average-gauge.mp4"></video>
-
-=== "One tag measured, in AdvantageScope"
-
-    <video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
+<figure>
+<video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
+<figcaption>One tag measured, replayed in AdvantageScope.</figcaption>
+</figure>
 
 ## Tracking
 

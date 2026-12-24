@@ -84,9 +84,9 @@ The angle, unlike the tag's size in pixels, does not grow toward the edge of the
 image edge at about 0.7 of its distance. When robot code leaves out a far tag, it should also leave out that frame's camera pose solve,
 if it passes pose candidates: the localizer checks a candidate against its frame's tags.
 
-!!! tip
-    A frame report says why each frame was accepted or rejected, and the estimation report gives each tag's pixel error by distance.
-    Look at them before choosing a cutoff.
+> [!TIP]
+> A frame report says why each frame was accepted or rejected, and the estimation report gives each tag's pixel error by distance.
+> Look at them before choosing a cutoff.
 
 ## Pose candidates
 

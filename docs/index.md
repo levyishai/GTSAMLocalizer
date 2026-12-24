@@ -7,10 +7,10 @@ also learn where a field's tags really are, and calibrate the cameras and the wh
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
 Windows.
 
-!!! warning "Status: alpha, not yet verified on a robot"
-    Everything on this site is tested in simulation: a C++ simulator with injected errors, PhotonVision's simulation, and the RoboRIO
-    build under emulation. Nothing has been measured on a real robot yet; the [real-robot validation](results/real-robot.md) page will
-    report it.
+> [!WARNING]
+> **Status: alpha, not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
+> errors, PhotonVision's simulation, and the RoboRIO build under emulation. Nothing has been measured on a real robot yet; the
+> [real-robot validation](results/real-robot.md) page will report it.
 
 ## Why another localizer
 
@@ -30,7 +30,7 @@ GTSAMLocalizer works from the corners themselves, over the last two seconds of t
 | **Learns the field and the robot** | Tag poses, camera mounts, lens calibrations, camera clock offsets and the wheel scale can each be estimated, saved and loaded. |
 | **Deterministic** | The same inputs give the same outputs, bit for bit, so AdvantageKit replay reproduces a match exactly. |
 
-[What is GTSAM?](understanding/what-is-gtsam.md){ .md-button } [How the localizer works](understanding/how-it-works.md){ .md-button }
+Read on: [What is GTSAM?](understanding/what-is-gtsam.md) and [how the localizer works](understanding/how-it-works.md).
 
 ## In simulation
 

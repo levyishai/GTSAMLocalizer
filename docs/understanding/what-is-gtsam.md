@@ -20,6 +20,9 @@ already constrained by the odometry, by the floor (its height, roll and pitch), 
 distant tag contributes what its pixels actually determine, mostly direction, and the directions it cannot determine are supplied by
 the rest of the problem.
 
+**Bottom line:** a far or barely visible tag still improves the pose, instead of handing the estimator a pose that may be well off, and
+there are no standard deviations to tune by tag count or distance.
+
 **2. Hand-measured quantities can be estimated instead of assumed.** Camera mounts, lens calibrations, camera clock offsets, tag poses
 and the wheel scale come from a tape measure, CAD and the field drawings, and are commonly a centimeter or a degree off. A filter takes
 them as given, so an error in any of them becomes a bias that no tuning of its noise removes. In a factor graph they are further
@@ -27,6 +30,9 @@ unknowns, constrained by the same measurements: the localizer can estimate them 
 [`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from logs and checks each result on data it was not fitted on.
 This has limits: a quantity is estimated only as well as the data observes it (a mount needs views from several distances and angles, a
 time offset needs the robot turning), and a quantity held fixed at a wrong value still biases the result.
+
+**Bottom line:** a mount or a tag that is a centimeter or a degree off is found and corrected from a log, once, instead of being an
+error in every pose of every match.
 
 The remaining differences follow from the same formulation:
 
@@ -51,10 +57,9 @@ camera's mount, lens calibration and clock offset, and the wheel scale.
 - a floor factor on every pose, holding its height, roll and pitch near zero;
 - a pose reset, when robot code makes one, and a prior on each estimated quantity, around its configured value.
 
-<figure markdown>
-  ![A factor graph: the robot's poses in a row joined by odometry, camera frames joining poses to tags](../assets/diagrams/factor-graph.svg){ width="720" }
-  <figcaption>The robot's recent poses, joined by odometry, and camera frames that join poses to the tags they saw.</figcaption>
-</figure>
+![A factor graph: the robot's poses in a row joined by odometry, camera frames joining poses to tags](../assets/diagrams/factor-graph.svg)
+
+*The robot's recent poses, joined by odometry, and camera frames that join poses to the tags they saw.*
 
 The estimate is the assignment of the unknowns that minimizes the sum of squared errors over all factors, each weighted by its inverse
 covariance: under Gaussian noise, the most probable one given every measurement. A useful mental model is a network of springs, one per

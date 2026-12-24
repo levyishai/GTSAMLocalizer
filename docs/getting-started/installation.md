@@ -20,23 +20,23 @@ The native library ships for these platforms:
 In VS Code, run **WPILib: Manage Vendor Libraries**, choose **Install new library (online)**, and enter the address of the version you
 want:
 
-=== "Newest full release"
+**The newest full release:**
 
-    ```
-    https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
-    ```
+```
+https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
+```
 
-=== "A specific version, or a pre-release"
+**A specific version, or a pre-release:**
 
-    ```
-    https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json
-    ```
+```
+https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json
+```
 
-    For example `GTSAMLocalizer-26.0.0-alpha-1.json`. Every version is listed on the
-    [releases page](https://github.com/levyishai/GTSAMLocalizer/releases), with its vendordep attached.
+For example `GTSAMLocalizer-26.0.0-alpha-1.json`. Every version is listed on the
+[releases page](https://github.com/levyishai/GTSAMLocalizer/releases), with its vendordep attached.
 
-!!! note
-    Until the first full release, only pre-releases exist: install one by its version's address. The releases page lists them.
+> [!NOTE]
+> Until the first full release, only pre-releases exist: install one by its version's address. The releases page lists them.
 
 Then build the project once with an internet connection, so Gradle downloads the library. To check that the native library loads, log
 `GTSAMLocalizerVersion.VERSION` at startup and run the robot simulation: a localizer that cannot load its native library reports it in
