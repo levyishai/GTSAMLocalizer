@@ -10,6 +10,17 @@ group = 'com.levyishai'
 version = file('../version.txt').text.trim()
 
 def wpilibVersion = '2026.2.1'
+// The version is <year>.<minor>.<patch>, the year being the FRC season's, with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release; the
+// year must be the WPILib release's the library builds against.
+def versionMatch = (project.version.toString() =~ /^(\d+)\.(\d+)\.(\d+)(-(alpha|beta|rc)-(\d+))?$/)
+if (!versionMatch.matches())
+    throw new GradleException("version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (26.0.2, " +
+            "27.0.0-beta-1), not ${project.version}")
+def versionYear = versionMatch.group(1)
+def isPrerelease = versionMatch.group(4) != null
+def frcYear = "20${versionYear}"
+if (!wpilibVersion.startsWith("${frcYear}."))
+    throw new GradleException("The version ${project.version} is for ${frcYear}, but the library builds against WPILib ${wpilibVersion}")
 // WPILib installs to C:\Users\Public\wpilib on Windows and to ~/wpilib elsewhere.
 def wpilibHome = System.getProperty('os.name').startsWith('Windows') ? 'C:/Users/Public/wpilib' : "${System.getProperty('user.home')}/wpilib"
 def wpilibLocalMaven = file("$wpilibHome/2026/maven")
@@ -85,8 +96,11 @@ sourceSets.main.java.srcDir(generateVersion)
 // file. The native folders hold what CMake built (-PwindowsNativeDirectory and -ProborioNativeDirectory override them); a platform whose
 // library is not there is left out of the zips and the vendordep.
 def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
-// Where releases are published: a Maven repository and the newest vendordep, on the repository's GitHub Pages (-PsiteUrl for another).
+// Where releases are published: a Maven repository and the vendordeps, on the repository's GitHub Pages (-PsiteUrl for another). A
+// vendordep checks for updates at its year's newest full release, or a pre-release at its year's newest version of any kind, so a team on
+// a beta is offered the next beta and then the full release, and no team is moved to another year's WPILib (scripts/publish-vendordep.py).
 def siteUrl = (project.findProperty('siteUrl') ?: 'https://levyishai.github.io/GTSAMLocalizer').toString().replaceAll('/+$', '')
+def vendordepJsonUrl = "${siteUrl}/vendordeps/${versionYear}/GTSAMLocalizer${isPrerelease ? '-prerelease' : ''}.json"
 def licenseFiles = files('../LICENSE', '../THIRD-PARTY-NOTICES.md')
 def nativePlatforms = [
         [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',
@@ -131,11 +145,11 @@ def generateVendordep = tasks.register('generateVendordep') {
     "name": "GTSAMLocalizer",
     "version": "${project.version}",
     "uuid": "${vendordepUuid}",
-    "frcYear": "2026",
+    "frcYear": "${frcYear}",
     "mavenUrls": [
         "${siteUrl}/repository/"
     ],
-    "jsonUrl": "${siteUrl}/GTSAMLocalizer.json",
+    "jsonUrl": "${vendordepJsonUrl}",
     "javaDependencies": [
         {
             "groupId": "${project.group}",

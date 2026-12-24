@@ -344,12 +344,12 @@ jobs:
         working-directory: java
         run: bash ./gradlew publishAllPublicationsToBuildRepository "-PrepositoryDirectory=${GITHUB_WORKSPACE}/site/repository" --console=plain
 
+      # Its own file, its year's channels, and the top file while it is the newest full release (see the script).
       - name: Put the vendordep on the site
         run: |
-          cp java/build/vendordep/GTSAMLocalizer.json site/GTSAMLocalizer.json
-          mkdir -p site/vendordeps
-          cp java/build/vendordep/GTSAMLocalizer.json "site/vendordeps/GTSAMLocalizer-${VERSION}.json"
-          touch site/.nojekyll
+          result=$(python3 scripts/publish-vendordep.py site java/build/vendordep/GTSAMLocalizer.json)
+          echo "$result"
+          echo "IS_LATEST=${result#latest=}" >> "$GITHUB_ENV"
 
       - name: Keep the site a dry run would publish
         if: env.IS_RELEASE != 'true'
@@ -381,4 +381,6 @@ jobs:
             cp calibrator/gtsamcalibrator.exe "gtsamcalibrator-${VERSION}-windowsx86-64.exe"
             files+=("gtsamcalibrator-${VERSION}-windowsx86-64.exe")
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "GTSAMLocalizer ${VERSION}" --notes "Install the vendordep from https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json (WPILib: Manage Vendor Libraries, Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's vendordeps folder. Licenses: LICENSE and THIRD-PARTY-NOTICES.md." "${files[@]}"
+          flags=(--latest="${IS_LATEST}")
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "GTSAMLocalizer ${VERSION}" --notes "Install this version's vendordep from https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-${VERSION}.json (WPILib: Manage Vendor Libraries, Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's vendordeps folder. Licenses: LICENSE and THIRD-PARTY-NOTICES.md." "${files[@]}"

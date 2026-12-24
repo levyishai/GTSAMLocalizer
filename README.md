@@ -37,9 +37,15 @@ Install the vendordep in your robot project from this address, in VS Code with *
 https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 ```
 
-That file always names the newest release, and WPILib checks it for updates. Each release's own file is at
-`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json`, and on the release's GitHub page. The vendordep
-holds the Java library and the native library for Windows (simulation and replay) and the RoboRIO.
+That file is the newest full release. The vendordep holds the Java library and the native library for Windows (simulation and replay) and
+the RoboRIO.
+
+Versions are `<year>.<minor>.<patch>`, the year being the FRC season's WPILib (26 for 2026), as in `26.0.2`, and pre-releases add
+`-alpha-<n>`, `-beta-<n>` or `-rc-<n>`, as in `27.0.0-beta-1`. Every version's own file is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json`, and on its GitHub release. A full release checks
+for updates at its year's newest full release (`vendordeps/<year>/GTSAMLocalizer.json`); a pre-release at its year's newest version of any
+kind (`vendordeps/<year>/GTSAMLocalizer-prerelease.json`), so a team on a beta is offered the next beta and then the full release. No
+vendordep offers another year's version, which needs that year's WPILib.
 
 To use a version you built yourself (see [Building and testing](#building-and-testing)), run `scripts/PublishLocal.ps1`, which publishes
 it to your local Maven repository (`~/.m2`); copy `java/build/vendordep/GTSAMLocalizer.json` into the robot project's `vendordeps` folder
@@ -47,10 +53,12 @@ and add `mavenLocal()` to the repositories in its `build.gradle`.
 
 ### Releasing (for maintainers)
 
-Raise the version in `version.txt`, merge to `main`, and push the tag `v<version>` on that commit. CI builds and tests every platform,
-publishes the Maven repository and the vendordep to the `gh-pages` branch (GitHub Pages), and makes a GitHub release. A published version
-never changes: a tag whose version is already published fails. Every pull request runs the same publishing as a dry run and keeps the site
-it would publish as the `site-preview` artifact.
+Raise the version in `version.txt` (a new season starts a new year: `27.0.0-alpha-1`, with WPILib 2027 in `java/build.gradle`), merge
+to `main`, and push the tag `v<version>` on that commit, for example `git tag v26.0.1` and `git push origin v26.0.1`. CI builds and tests
+every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch (GitHub Pages), and makes a GitHub release,
+marked as a pre-release for `-alpha`, `-beta` and `-rc`. A published version never changes: a tag whose version is already published
+fails, and release tags cannot be moved or deleted. Every pull request runs the same publishing as a dry run and keeps the site it would
+publish as the `site-preview` artifact.
 
 ## Using it from robot code (Java)
 

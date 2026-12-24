@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.24)
-# The version lives in version.txt, which the Java side's build reads too.
+# The version lives in version.txt, which the Java side's build reads too: <year>.<minor>.<patch>, the year being the FRC season's (26 for
+# 2026), with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release. CMake's own version takes the numbers only; the library reports all of it.
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" GTSAMLOCALIZER_VERSION LIMIT_COUNT 1)
-project(GTSAMLocalizer VERSION ${GTSAMLOCALIZER_VERSION} LANGUAGES CXX)
+string(STRIP "${GTSAMLOCALIZER_VERSION}" GTSAMLOCALIZER_VERSION)
+if(NOT GTSAMLOCALIZER_VERSION MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-(alpha|beta|rc)-[0-9]+)?$")
+    message(FATAL_ERROR "version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (26.0.2, 27.0.0-beta-1), "
+                        "not ${GTSAMLOCALIZER_VERSION}")
+endif()
+project(GTSAMLocalizer VERSION ${CMAKE_MATCH_1} LANGUAGES CXX)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
 
 set(CMAKE_CXX_STANDARD 17)
