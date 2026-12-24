@@ -50,10 +50,15 @@ public class GTSAMFallbackPolicy {
     }
 
     /**
-     * @return false for faults a restart cannot fix: a native library that cannot be used, and a config that cannot create a localizer
+     * @return false for faults a restart cannot fix: a native library that cannot be used, and a config or map that cannot create a localizer
      */
-    private static boolean canRestartFix(FaultCode faultCode) {
-        return faultCode != FaultCode.NATIVE_LIBRARY_UNAVAILABLE && faultCode != FaultCode.CREATE_FAILED;
+    private static boolean canRestartFix(FaultCode faultCode, GTSAMLocalizerResult result) {
+        if (faultCode == FaultCode.NATIVE_LIBRARY_UNAVAILABLE || faultCode == FaultCode.CREATE_FAILED)
+            return false;
+        if (result != null && result.isFaulted() && result.faultMessage() != null &&
+                (result.faultMessage().startsWith("Invalid config:") || result.faultMessage().startsWith("Invalid map:")))
+            return false;
+        return true;
     }
 
     /**
@@ -88,7 +93,7 @@ public class GTSAMFallbackPolicy {
         final FallbackReason problem = findProblem(isEnabled, status, result, isFaulted);
         if ((result == null && status.faultCode() == FaultCode.NONE) || (result != null && !isFaulted))
             hasRequestedRestart = false;
-        final boolean shouldRestart = isFaulted && !hasRequestedRestart && restartCount < maximumRestarts && canRestartFix(status.faultCode());
+        final boolean shouldRestart = isFaulted && !hasRequestedRestart && restartCount < maximumRestarts && canRestartFix(status.faultCode(), result);
         if (shouldRestart) {
             hasRequestedRestart = true;
             restartCount++;

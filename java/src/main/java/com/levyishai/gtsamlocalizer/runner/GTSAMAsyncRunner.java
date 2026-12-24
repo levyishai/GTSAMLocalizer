@@ -38,7 +38,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     private static final long CLOSE_TIMEOUT_MILLISECONDS = 1000;
 
     private final LocalizerWorker worker = new LocalizerWorker();
-    private final LinkedBlockingQueue<Runnable> jobs = new LinkedBlockingQueue<>();
+    private final LinkedBlockingQueue<Job> jobs = new LinkedBlockingQueue<>();
     /** When each waiting batch was submitted, oldest first. */
     private final ConcurrentLinkedDeque<Long> waitingBatchSubmitNanos = new ConcurrentLinkedDeque<>();
     private final AtomicInteger waitingBatchCount = new AtomicInteger();
@@ -54,6 +54,13 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     private volatile String encodingFaultMessage = "";
     private boolean isClosed = false;
     private boolean isOverloaded = false;
+
+    private record Job(Runnable action, boolean isBatch, Runnable onCancel) {
+        void cancel() {
+            if (onCancel != null)
+                onCancel.run();
+        }
+    }
 
     /**
      * Creates the runner and starts its solver thread, a daemon thread named "GTSAMLocalizer solver". No localizer runs until
@@ -83,7 +90,9 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     }
 
     @Override
-    public void start(GTSAMLocalizerConfig config, String mapText) {
+    public synchronized void start(GTSAMLocalizerConfig config, String mapText) {
+        if (isClosed)
+            return;
         final byte[] configMessage, mapMessage;
         try {
             configMessage = WireFormat.encodeConfig(config);
@@ -92,7 +101,9 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
             encodingFaultMessage = "The config could not be encoded: " + throwable;
             return;
         }
-        if (addJob(() -> worker.start(configMessage, mapMessage)))
+        // Discard stale queued batches from before the restart so they are not solved by the new localizer.
+        dropQueuedBatches();
+        if (addJob(new Job(() -> worker.start(configMessage, mapMessage), false, null)))
             encodingFaultMessage = "";
     }
 
@@ -112,7 +123,9 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         try {
             batchMessage = WireFormat.encodeBatch(shouldDropVision ? batch.createWithoutVision() : batch);
         } catch (Throwable throwable) {
-            encodingFaultMessage = "A batch could not be encoded: " + throwable;
+            final String message = "A batch could not be encoded: " + throwable;
+            encodingFaultMessage = message;
+            addJob(new Job(() -> worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, message), false, null));
             droppedBatchCount.incrementAndGet();
             return new SubmitReport(false, true);
         }
@@ -120,25 +133,31 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
             droppedVisionCycleCount.incrementAndGet();
         waitingBatchCount.incrementAndGet();
         waitingBatchSubmitNanos.addLast(nanosecondClock.getAsLong());
-        addJob(() -> {
+        addJob(new Job(() -> {
             try {
                 worker.process(batchMessage);
             } finally {
                 waitingBatchSubmitNanos.pollFirst();
                 waitingBatchCount.decrementAndGet();
             }
-        });
+        }, true, () -> {
+            waitingBatchSubmitNanos.pollFirst();
+            waitingBatchCount.decrementAndGet();
+        }));
         return new SubmitReport(shouldDropVision, false);
     }
 
     @Override
     public synchronized RunnerStatus getStatus() {
         final LocalizerWorker.Snapshot snapshot = latestSnapshot.get();
+        final int waitingCount = waitingBatchCount.get();
+        if (waitingCount < backlogLimit)
+            isOverloaded = false;
         final Long oldestSubmitNanos = waitingBatchSubmitNanos.peekFirst();
         final boolean isStalled = oldestSubmitNanos != null && nanosecondClock.getAsLong() - oldestSubmitNanos > stallLimitNanos;
         final String encodingFault = encodingFaultMessage;
         final boolean hasEncodingFault = snapshot.faultCode() == FaultCode.NONE && !encodingFault.isEmpty();
-        return new RunnerStatus(snapshot.latestResult(), snapshot.latestResultMessage(), isStalled, isOverloaded, waitingBatchCount.get(),
+        return new RunnerStatus(snapshot.latestResult(), snapshot.latestResultMessage(), isStalled, isOverloaded, waitingCount,
                 snapshot.meanSolveTimeSeconds(), snapshot.p99SolveTimeSeconds(), snapshot.maximumSolveTimeSeconds(), droppedVisionCycleCount.get(),
                 droppedBatchCount.get(), hasEncodingFault ? FaultCode.UNEXPECTED_EXCEPTION : snapshot.faultCode(),
                 hasEncodingFault ? encodingFault : snapshot.faultMessage(), snapshot.batchFileError());
@@ -171,12 +190,12 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
 
     @Override
     public void startWritingBatches(Path path) {
-        addJob(() -> worker.startWritingBatches(path));
+        addJob(new Job(() -> worker.startWritingBatches(path), false, null));
     }
 
     @Override
     public void injectNativeFault() {
-        addJob(worker::injectNativeFault);
+        addJob(new Job(worker::injectNativeFault, false, null));
     }
 
     /**
@@ -198,10 +217,10 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         synchronized (this) {
             if (isClosed)
                 return;
-            jobs.add(() -> {
+            jobs.add(new Job(() -> {
                 isRunning = false;
                 worker.close();
-            });
+            }, false, null));
             isClosed = true;
         }
         try {
@@ -216,13 +235,13 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
      */
     private <T> CompletableFuture<T> callOnSolverThread(Supplier<T> call) {
         final CompletableFuture<T> future = new CompletableFuture<>();
-        final boolean wasAdded = addJob(() -> {
+        final boolean wasAdded = addJob(new Job(() -> {
             try {
                 future.complete(call.get());
             } catch (Throwable throwable) {
                 future.completeExceptionally(throwable);
             }
-        });
+        }, false, () -> future.completeExceptionally(new GTSAMLocalizerException("The runner is closed"))));
         if (!wasAdded)
             future.completeExceptionally(new GTSAMLocalizerException("The runner is closed"));
         return future;
@@ -231,25 +250,50 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     /**
      * @return whether the job was added: after close, no job is
      */
-    private synchronized boolean addJob(Runnable job) {
+    private synchronized boolean addJob(Job job) {
         if (isClosed)
             return false;
         jobs.add(job);
         return true;
     }
 
+    private void dropQueuedBatches() {
+        jobs.removeIf(job -> {
+            if (!job.isBatch())
+                return false;
+            job.cancel();
+            return true;
+        });
+    }
+
     private void runJobs() {
-        while (isRunning) {
-            try {
-                final Runnable job = jobs.take();
-                delayIfInjected();
-                job.run();
-            } catch (InterruptedException exception) {
-                return;
-            } catch (Throwable throwable) {
-                worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
+        try {
+            while (isRunning) {
+                try {
+                    final Job job = jobs.take();
+                    delayIfInjected();
+                    job.action().run();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (Throwable throwable) {
+                    worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
+                }
+                try {
+                    latestSnapshot.set(worker.createSnapshot());
+                } catch (Throwable throwable) {
+                    worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
+                }
             }
-            latestSnapshot.set(worker.createSnapshot());
+        } finally {
+            isRunning = false;
+            synchronized (this) {
+                isClosed = true;
+            }
+            worker.close();
+            Job remaining;
+            while ((remaining = jobs.poll()) != null)
+                remaining.cancel();
         }
     }
 

@@ -3,6 +3,7 @@ package com.levyishai.gtsamlocalizer.runner;
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
+import com.levyishai.gtsamlocalizer.TagObservation;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.TestFiles;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
@@ -275,5 +276,57 @@ class RunnerTest {
             assertNull(runner.getStatus().latestResult());
             assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
         }
+    }
+
+    @Test
+    void invalidConfigDoesNotTriggerFallbackRestarts() {
+        final GTSAMLocalizerConfig badConfig = new GTSAMLocalizerConfig();
+        final CameraConfig camera = new CameraConfig();
+        camera.intrinsics[0] = 0; // invalid fx=0
+        badConfig.cameras.put(0, camera);
+        final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
+        try (GTSAMInlineRunner runner = new GTSAMInlineRunner()) {
+            runner.start(badConfig, "");
+            for (long cycle = 1; cycle <= 5; cycle++) {
+                runner.submit(TestBatches.createDrivingBatch(cycle, 1));
+                final FallbackDecision decision = policy.update(true, runner.getStatus());
+                assertFalse(decision.shouldRestart());
+            }
+            assertEquals(FaultCode.CREATE_FAILED, runner.getStatus().faultCode());
+            assertEquals(0, policy.getRestartCount());
+        }
+    }
+
+    @Test
+    void overloadClearsWithoutExtraSubmitAndClosedInlineRunnerIgnoresBatchWriter(@TempDir Path folder) throws InterruptedException {
+        try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 2, 3, System::nanoTime)) {
+            runner.start(new GTSAMLocalizerConfig(), "");
+            runner.injectSolverDelay(0.2);
+            for (long cycle = 1; cycle <= 6; cycle++)
+                runner.submit(TestBatches.createDrivingBatch(cycle, 1));
+            assertTrue(runner.getStatus().isOverloaded());
+
+            waitUntil(() -> runner.getStatus().queueDepth() == 0);
+            assertFalse(runner.getStatus().isOverloaded());
+        }
+
+        final Path batchPath = folder.resolve("should-not-exist.batches");
+        final GTSAMInlineRunner inlineRunner = new GTSAMInlineRunner();
+        inlineRunner.close();
+        inlineRunner.startWritingBatches(batchPath);
+        inlineRunner.submit(TestBatches.createDrivingBatch(1, 1));
+        assertFalse(java.nio.file.Files.exists(batchPath));
+        assertEquals(1, inlineRunner.getStatus().droppedBatchCount());
+
+        // Value-based equality on TagObservation & defensive copy on RunnerStatus.latestResultMessage().
+        final double[] corners = {1, 2, 3, 4, 5, 6, 7, 8};
+        assertEquals(new TagObservation(8, corners), new TagObservation(8, corners.clone()));
+        final byte[] msg = {1, 2, 3};
+        final RunnerStatus status1 = new RunnerStatus(null, msg, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "");
+        msg[0] = 99;
+        final byte[] readBack = status1.latestResultMessage();
+        assertEquals(1, readBack[0]);
+        readBack[0] = 77;
+        assertEquals(1, status1.latestResultMessage()[0]);
     }
 }

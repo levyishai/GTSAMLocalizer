@@ -25,8 +25,8 @@ public final class NativeLibrary {
      */
     public static synchronized Optional<String> load() {
         if (!HAS_TRIED_LOADING) {
-            HAS_TRIED_LOADING = true;
             LOAD_FAILURE = tryLoading();
+            HAS_TRIED_LOADING = true;
         }
         return Optional.ofNullable(LOAD_FAILURE);
     }
@@ -38,8 +38,8 @@ public final class NativeLibrary {
             if (!GTSAMLocalizerVersion.VERSION.equals(nativeVersion))
                 return "The native library has version " + nativeVersion + ", but the Java library has " + GTSAMLocalizerVersion.VERSION;
             return null;
-        } catch (LinkageError | SecurityException exception) {
-            return "The native library " + LIBRARY_NAME + " could not be loaded: " + exception;
+        } catch (Throwable throwable) {
+            return "The native library " + LIBRARY_NAME + " could not be loaded: " + throwable;
         }
     }
 }

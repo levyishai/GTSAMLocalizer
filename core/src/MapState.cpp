@@ -2,9 +2,24 @@
 
 #include <Eigen/Cholesky>
 
+#include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace gtsamlocalizer {
+    namespace {
+        constexpr double ROTATION_MATRIX_TOLERANCE = 1e-6;
+        constexpr double COVARIANCE_SYMMETRY_TOLERANCE = 1e-6;
+
+        bool isValidPose(const gtsam::Pose3 &pose) {
+            const gtsam::Matrix3 rotation = pose.rotation().matrix();
+            if (!pose.translation().allFinite() || !rotation.allFinite())
+                return false;
+            const double orthonormalityError = (rotation.transpose() * rotation - gtsam::Matrix3::Identity()).cwiseAbs().maxCoeff();
+            return orthonormalityError <= ROTATION_MATRIX_TOLERANCE && rotation.determinant() > 0;
+        }
+    }
+
     int MapState::getDimension(QuantityKind kind) {
         switch (kind) {
             case QuantityKind::TAG_POSE:
@@ -18,14 +33,23 @@ namespace gtsamlocalizer {
     }
 
     std::string MapState::findError() const {
-        for (const auto &[tagID, tag] : tags)
-            if (tagID < 0 || !(tag.sizeMeters > 0))
-                return "tag " + std::to_string(tagID) + " needs a non-negative ID and a size";
-        for (const auto &[cameraID, camera] : cameras)
+        for (const auto &[tagID, tag] : tags) {
+            if (tagID < 0 || !std::isfinite(tag.sizeMeters) || !(tag.sizeMeters > 0))
+                return "tag " + std::to_string(tagID) + " needs a non-negative ID and a finite positive size";
+            if (!isValidPose(tag.fieldToTag))
+                return "tag " + std::to_string(tagID) + " has an invalid pose";
+        }
+        for (const auto &[cameraID, camera] : cameras) {
             if (cameraID < 0)
                 return "camera IDs must not be negative";
-        if (!(odometryScale > 0))
-            return "the odometry scale must be positive";
+            if (!isValidPose(camera.robotToCamera))
+                return "camera " + std::to_string(cameraID) + " has an invalid mount pose";
+            if (!camera.intrinsics.allFinite() || !(camera.intrinsics(0) > 0) || !(camera.intrinsics(1) > 0) ||
+                !std::isfinite(camera.timeOffsetSeconds))
+                return "camera " + std::to_string(cameraID) + " has invalid intrinsics or time offset";
+        }
+        if (!std::isfinite(odometryScale) || !(odometryScale > 0))
+            return "the odometry scale must be finite and positive";
 
         int dimension = 0;
         std::set<std::pair<QuantityKind, int>> seenQuantities;
@@ -43,8 +67,13 @@ namespace gtsamlocalizer {
             return "the covariance and prior standard deviations do not match the estimated quantities";
         if (!covariance.allFinite() || !priorStandardDeviations.allFinite() || (dimension > 0 && !(priorStandardDeviations.minCoeff() > 0)))
             return "a covariance or prior standard deviation is not finite and positive";
-        if (dimension > 0 && Eigen::LLT<gtsam::Matrix>(covariance).info() != Eigen::Success)
-            return "the covariance is not positive definite";
+        if (dimension > 0) {
+            const double scale = std::max(1.0, covariance.cwiseAbs().maxCoeff());
+            if ((covariance - covariance.transpose()).cwiseAbs().maxCoeff() > COVARIANCE_SYMMETRY_TOLERANCE * scale)
+                return "the covariance is not symmetric";
+            if (Eigen::LLT<gtsam::Matrix>(covariance).info() != Eigen::Success)
+                return "the covariance is not positive definite";
+        }
         return "";
     }
 

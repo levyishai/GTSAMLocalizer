@@ -32,7 +32,7 @@ class LocalizerWorker implements AutoCloseable {
     private byte[] latestResultMessage = null;
     private FaultCode faultCode = FaultCode.NONE;
     private String faultMessage = "";
-    private int solveCount = 0;
+    private long solveCount = 0;
 
     /**
      * The worker's state at one moment, to hand to another thread.
@@ -83,6 +83,9 @@ class LocalizerWorker implements AutoCloseable {
             recordSolveTime((System.nanoTime() - startNanos) / 1e9);
             latestResult = WireFormat.decodeResult(resultMessage);
             latestResultMessage = resultMessage;
+            if (latestResult.isFaulted() && (latestResult.faultMessage().startsWith("Invalid config:") ||
+                    latestResult.faultMessage().startsWith("Invalid map:")))
+                setFault(FaultCode.CREATE_FAILED, latestResult.faultMessage());
         } catch (RuntimeException exception) {
             setFault(FaultCode.NATIVE_CALL_FAILED, exception.toString());
         } catch (Throwable throwable) {
@@ -140,7 +143,7 @@ class LocalizerWorker implements AutoCloseable {
     }
 
     Snapshot createSnapshot() {
-        final int count = Math.min(solveCount, SOLVE_TIME_WINDOW);
+        final int count = (int) Math.min(solveCount, SOLVE_TIME_WINDOW);
         final double[] solveTimesSeconds = Arrays.copyOf(recentSolveTimesSeconds, count);
         Arrays.sort(solveTimesSeconds);
         final double meanSolveTimeSeconds = count == 0 ? 0 : Arrays.stream(solveTimesSeconds).sum() / count;
@@ -167,7 +170,7 @@ class LocalizerWorker implements AutoCloseable {
     }
 
     private void recordSolveTime(double seconds) {
-        recentSolveTimesSeconds[solveCount % SOLVE_TIME_WINDOW] = seconds;
+        recentSolveTimesSeconds[(int) (solveCount % SOLVE_TIME_WINDOW)] = seconds;
         solveCount++;
     }
 

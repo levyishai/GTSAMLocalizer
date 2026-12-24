@@ -1,5 +1,7 @@
 package com.levyishai.gtsamlocalizer;
 
+import java.util.Arrays;
+
 /**
  * One detected tag, as PhotonVision reports it.
  *
@@ -29,5 +31,24 @@ public record TagObservation(int tagID, double[] cornersPixels) {
     @Override
     public double[] cornersPixels() {
         return cornersPixels.clone();
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other)
+            return true;
+        if (!(other instanceof TagObservation that))
+            return false;
+        return tagID == that.tagID && Arrays.equals(cornersPixels, that.cornersPixels);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * Integer.hashCode(tagID) + Arrays.hashCode(cornersPixels);
+    }
+
+    @Override
+    public String toString() {
+        return "TagObservation[tagID=" + tagID + ", cornersPixels=" + Arrays.toString(cornersPixels) + "]";
     }
 }

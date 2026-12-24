@@ -790,3 +790,95 @@ TEST(LocalizerTest, newestResetWinsBeforeAnyOdometry) {
     ASSERT_TRUE(result.hasPose);
     EXPECT_NEAR(9, result.fieldToRobot.x(), 1e-3);
 }
+
+TEST(LocalizerTest, invalidConfigsFaultInsteadOfCrashingOrPassing) {
+    const auto expectFault = [](const std::string &name, auto mutate) {
+        LocalizerConfig config = createConfig();
+        mutate(config);
+        Localizer localizer(config);
+        EXPECT_TRUE(localizer.isFaulted()) << name;
+        const CycleResult result = localizer.process(createDrivingBatch(1, 0));
+        EXPECT_TRUE(result.isFaulted) << name;
+    };
+    expectFault("relinearizeSkip=0", [](LocalizerConfig &c) { c.relinearizeSkip = 0; });
+    expectFault("frameGateProbability=0", [](LocalizerConfig &c) { c.frameGateProbability = 0.0; });
+    expectFault("frameGateProbability=1", [](LocalizerConfig &c) { c.frameGateProbability = 1.0; });
+    expectFault("frameGateProbability=NaN", [](LocalizerConfig &c) { c.frameGateProbability = std::numeric_limits<double>::quiet_NaN(); });
+    expectFault("huberThreshold=-1", [](LocalizerConfig &c) { c.huberThreshold = -1.0; });
+    expectFault("planarHeightStd=0", [](LocalizerConfig &c) { c.planarHeightStandardDeviationMeters = 0.0; });
+    expectFault("odometryScale=+Inf", [](LocalizerConfig &c) { c.odometryScale = std::numeric_limits<double>::infinity(); });
+    expectFault("tag.sizeMeters=+Inf", [](LocalizerConfig &c) { c.tags[8].sizeMeters = std::numeric_limits<double>::infinity(); });
+    expectFault("camera.intrinsics[cx]=NaN", [](LocalizerConfig &c) { c.cameras[0].intrinsics(2) = std::numeric_limits<double>::quiet_NaN(); });
+    expectFault("tag.fieldToTag=NaN", [](LocalizerConfig &c) {
+        c.tags[8].fieldToTag = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(std::numeric_limits<double>::quiet_NaN(), 0, 0));
+    });
+    expectFault("tag.fieldToTag=zeroMatrix", [](LocalizerConfig &c) {
+        c.tags[8].fieldToTag = gtsam::Pose3(gtsam::Rot3(gtsam::Matrix3::Zero()), gtsam::Point3(1, 2, 1));
+    });
+}
+
+TEST(LocalizerTest, poseCovariancePropagatesAcrossOdometryGapBeforeCovarianceTick) {
+    LocalizerConfig config = createConfig();
+    config.covarianceIntervalSeconds = 0.1;
+    config.maximumSpeedMetersPerSecond = 6.0;
+    Localizer localizer(config);
+
+    CycleBatch firstBatch = createDrivingBatch(1, 0);
+    firstBatch.resets.push_back(createReset(0.0, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 2, 0))));
+    const CycleResult beforeGap = localizer.process(firstBatch);
+    ASSERT_TRUE(beforeGap.hasPose);
+    ASSERT_LT(beforeGap.fieldXStandardDeviationMeters, 0.02);
+
+    // 60 ms odometry gap inside the 100 ms covariance tick interval (0.020 s -> 0.080 s).
+    CycleBatch gapBatch;
+    gapBatch.cycleID = 2;
+    gapBatch.cycleTimeSeconds = 0.084;
+    OdometryStep afterGapStep = createDrivingBatch(1, 0).odometry.front();
+    afterGapStep.startTimeSeconds = 0.080;
+    afterGapStep.endTimeSeconds = 0.084;
+    gapBatch.odometry.push_back(afterGapStep);
+    const CycleResult afterGap = localizer.process(gapBatch);
+
+    ASSERT_TRUE(afterGap.hasPose);
+    EXPECT_EQ(1, afterGap.inputProblemCounts.odometryGaps);
+    EXPECT_GT(afterGap.fieldXStandardDeviationMeters, 0.30);
+}
+
+TEST(LocalizerTest, twoCameraReinitClusterWinsOverIneligibleSingleCameraTie) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 2, 0)), 0, 10);
+    CycleBatch batch = createDrivingBatch(11, 0);
+    batch.shouldReinit = true;
+    const gtsam::Pose3 singleCamPose(gtsam::Rot3(), gtsam::Point3(9, 4, 0));
+    const gtsam::Pose3 twoCamPose(gtsam::Rot3(), gtsam::Point3(6, 3, 0));
+    // Two candidates from camera 0 (ineligible when minimumAgreeingCandidates == 3) precede two from cameras 1 and 2 (eligible).
+    batch.poseCandidates = {
+            createCandidate(0, 0.210, singleCamPose),
+            createCandidate(0, 0.214, singleCamPose),
+            createCandidate(1, 0.212, twoCamPose),
+            createCandidate(2, 0.216, twoCamPose)
+    };
+
+    const CycleResult result = localizer.process(batch);
+
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    EXPECT_NEAR(6.0, result.fieldToRobot.x(), 0.05);
+    EXPECT_NEAR(3.0, result.fieldToRobot.y(), 0.05);
+}
+
+TEST(LocalizerTest, invalidMapStateValuesAndAsymmetricCovarianceAreRefused) {
+    MapState infScale;
+    infScale.odometryScale = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(infScale.findError().empty());
+
+    MapState nanTag;
+    nanTag.tags[1] = {gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(std::numeric_limits<double>::quiet_NaN(), 0, 0)), 0.1651};
+    EXPECT_FALSE(nanTag.findError().empty());
+
+    MapState asymmetricCovariance;
+    asymmetricCovariance.tags[1] = {gtsam::Pose3(), 0.1651};
+    asymmetricCovariance.estimatedQuantities = {{QuantityKind::TAG_POSE, 1}};
+    asymmetricCovariance.priorStandardDeviations = gtsam::Vector::Constant(6, 0.1);
+    asymmetricCovariance.covariance = gtsam::Matrix::Identity(6, 6);
+    asymmetricCovariance.covariance(0, 5) = 1e9;
+    EXPECT_FALSE(asymmetricCovariance.findError().empty());
+}

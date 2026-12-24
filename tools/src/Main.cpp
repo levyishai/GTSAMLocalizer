@@ -94,8 +94,9 @@ namespace {
      */
     bool isSameBatchFile(const std::string &first, const std::string &second) {
         std::error_code error;
-        if (std::filesystem::equivalent(first, second, error))
+        if (std::filesystem::equivalent(first, second, error) && !error)
             return true;
+        error.clear();
         const auto firstSize = std::filesystem::file_size(first, error);
         if (error)
             return false;
@@ -103,6 +104,8 @@ namespace {
         if (error || firstSize != secondSize)
             return false;
         std::ifstream firstFile(first, std::ios::binary), secondFile(second, std::ios::binary);
+        if (!firstFile || !secondFile)
+            return false;
         return std::equal(std::istreambuf_iterator<char>(firstFile), std::istreambuf_iterator<char>(), std::istreambuf_iterator<char>(secondFile));
     }
 
@@ -371,8 +374,18 @@ namespace {
                 std::string ignoredError;
                 if (overrides.has_value())
                     applyConfigOverrides(overrides.value(), config, ignoredError, OverrideScope::BENCHMARK);
+                if (inputs.odometryNoise.has_value()) {
+                    for (CycleBatch &batch : segments[i].batches) {
+                        for (OdometryStep &step : batch.odometry) {
+                            const std::optional<PoseStandardDeviations> standardDeviations = inputs.odometryNoise->calculateStandardDeviations(step);
+                            if (standardDeviations.has_value())
+                                step.standardDeviations = standardDeviations.value();
+                        }
+                    }
+                }
                 segments[i].config = config;
-                segments[i].mapText.clear();
+                if (!options.applyFiles.empty())
+                    segments[i].mapText.clear();
             }
             if (settings.size() > 1)
                 report << "=== Setting: " << name << " ===\n";

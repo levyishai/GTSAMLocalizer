@@ -111,3 +111,29 @@ TEST(OdometryCalibrationTest, stepsWithoutQualitySignalsAreRefused) {
     EXPECT_FALSE(calibrateOdometry({segment}, {segment.config}, errorMessage).has_value());
     EXPECT_NE(std::string::npos, errorMessage.find("quality signals")) << errorMessage;
 }
+
+TEST(OdometryCalibrationTest, closedLoopTranslationIsNotMistakenForSpinInPlace) {
+    LogSegment segment;
+    segment.name = "circle";
+    CycleBatch batch;
+    double timeSeconds = 0;
+    const int stepCount = 100;
+    const double dt = 0.02;
+    const double stepYaw = 2 * PI / stepCount;
+    // Driving in a circle at 0.14 m/s (above 0.1 m/s max stretch speed, while below single-step 0.15 m/s limit) returns to start.
+    const double stepForwardMeters = 0.14 * dt;
+    for (int i = 0; i < stepCount; i++) {
+        OdometryStep step;
+        step.startTimeSeconds = timeSeconds;
+        step.endTimeSeconds = timeSeconds + dt;
+        step.motion = gtsam::Pose3(gtsam::Rot3::Yaw(stepYaw), gtsam::Point3(stepForwardMeters, 0, 0));
+        step.wheelYawChangeRadians = stepYaw;
+        step.kinematicResidualMeters = 0;
+        step.standardDeviations = {0.001, 0.001, 0.001, 0.001, 0.001, 0.001};
+        batch.odometry.push_back(step);
+        timeSeconds += dt;
+    }
+    segment.batches.push_back(batch);
+
+    EXPECT_TRUE(findSpinStretches(segment).empty());
+}

@@ -2,13 +2,16 @@ package com.levyishai.gtsamlocalizer.runner;
 
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 
+import java.util.Arrays;
+import java.util.Objects;
+
 /**
  * A runner's state at one moment: the newest finished result, and everything {@link GTSAMFallbackPolicy} decides from. With AdvantageKit,
  * log it as an input every cycle; in replay, rebuild {@link #latestResult()} from {@link #latestResultMessage()} with
  * {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat#decodeResult(byte[])}.
  *
  * @param latestResult            the newest finished result, or null before the first one since the localizer started
- * @param latestResultMessage     the same result as bytes of the binary format, or null with it. Do not modify the array
+ * @param latestResultMessage     the same result as bytes of the binary format, or null with it (copied in and out)
  * @param isStalled               whether a batch is waiting and has waited longer than the stall limit
  * @param isOverloaded            whether the solver's queue filled up and whole batches are being dropped; it clears once the queue drains
  *                                below the backlog limit
@@ -26,4 +29,36 @@ public record RunnerStatus(GTSAMLocalizerResult latestResult, byte[] latestResul
                            double meanSolveTimeSeconds, double p99SolveTimeSeconds, double maximumSolveTimeSeconds,
                            long droppedVisionCycleCount, long droppedBatchCount, FaultCode faultCode, String faultMessage,
                            String batchFileError) {
+    public RunnerStatus {
+        latestResultMessage = latestResultMessage == null ? null : latestResultMessage.clone();
+    }
+
+    @Override
+    public byte[] latestResultMessage() {
+        return latestResultMessage == null ? null : latestResultMessage.clone();
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other)
+            return true;
+        if (!(other instanceof RunnerStatus that))
+            return false;
+        return isStalled == that.isStalled && isOverloaded == that.isOverloaded && queueDepth == that.queueDepth &&
+                Double.compare(meanSolveTimeSeconds, that.meanSolveTimeSeconds) == 0 &&
+                Double.compare(p99SolveTimeSeconds, that.p99SolveTimeSeconds) == 0 &&
+                Double.compare(maximumSolveTimeSeconds, that.maximumSolveTimeSeconds) == 0 &&
+                droppedVisionCycleCount == that.droppedVisionCycleCount && droppedBatchCount == that.droppedBatchCount &&
+                Objects.equals(latestResult, that.latestResult) && Arrays.equals(latestResultMessage, that.latestResultMessage) &&
+                faultCode == that.faultCode && Objects.equals(faultMessage, that.faultMessage) &&
+                Objects.equals(batchFileError, that.batchFileError);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Objects.hash(latestResult, isStalled, isOverloaded, queueDepth, meanSolveTimeSeconds, p99SolveTimeSeconds,
+                maximumSolveTimeSeconds, droppedVisionCycleCount, droppedBatchCount, faultCode, faultMessage, batchFileError);
+        result = 31 * result + Arrays.hashCode(latestResultMessage);
+        return result;
+    }
 }

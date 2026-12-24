@@ -83,7 +83,7 @@ namespace gtsamlocalizer::tools {
         };
 
         double getLowerBound(size_t parameter) {
-            return parameter == FLOOR || parameter == ROTATION_FLOOR ? MINIMUM_FLOOR : 0;
+            return parameter == FLOOR || parameter == ROTATION_FLOOR || parameter == FIX_FACTOR ? MINIMUM_FLOOR : 0;
         }
 
         bool isSignal(size_t parameter) {
@@ -204,7 +204,11 @@ namespace gtsamlocalizer::tools {
         std::optional<double> findCommonFactor(const std::vector<double> &values, const std::vector<double> &bases, double fallback) {
             if (values.empty())
                 return fallback;
+            if (!std::isfinite(bases.front()) || bases.front() == 0)
+                return std::nullopt;
             const double factor = values.front() / bases.front();
+            if (!std::isfinite(factor))
+                return std::nullopt;
             for (size_t i = 0; i < values.size(); i++)
                 if (!(std::abs(values[i] - factor * bases[i]) <= 1e-12 + 1e-6 * std::abs(values[i])))
                     return std::nullopt;
@@ -259,7 +263,7 @@ namespace gtsamlocalizer::tools {
                 }
             }
             const std::optional<double> collision = findCommonFactor(collisionValues, collisionBases, fallback[COLLISION_FACTOR]);
-            if (!collision.has_value() || !(collision.value() > 0))
+            if (!collision.has_value() || !std::isfinite(collision.value()) || !(collision.value() > 0))
                 return std::nullopt;
             const std::array<double, 3> rotationValuesWithoutJump = {rotation.value()[0], rotation.value()[1], 0};
             for (const PlanarStep *step : steps) {
@@ -856,7 +860,7 @@ namespace gtsamlocalizer::tools {
                 for (const Window *window : windows)
                     if (calculateSquaredDistance(*window, fit.parameters, source) <= OUTLIER_SQUARED_DISTANCE)
                         kept.push_back(window);
-                if (kept.size() == inliers.size())
+                if (kept.empty() || kept.size() == inliers.size())
                     break;
                 inliers = kept;
                 fit = fitParameters(inliers, fit.parameters, isFree, source);
@@ -1174,8 +1178,8 @@ namespace gtsamlocalizer::tools {
         const Parameters finalStandardDeviations = toStandardDeviations(
                 calculateParameterCovariance(activeWindows, finalFit.parameters, isFinalFree, NoiseSource::FORMULA), isFinalFree);
         result.model = toModel(finalFit.parameters);
-        result.fixNoiseFactor = std::sqrt(finalFit.parameters[FIX_FACTOR]);
-        result.fixNoiseFactorStandardDeviation = finalStandardDeviations[FIX_FACTOR] / (2 * result.fixNoiseFactor);
+        result.fixNoiseFactor = std::sqrt(std::max(0.0, finalFit.parameters[FIX_FACTOR]));
+        result.fixNoiseFactorStandardDeviation = result.fixNoiseFactor > 0 ? finalStandardDeviations[FIX_FACTOR] / (2 * result.fixNoiseFactor) : NAN;
 
         // The start values get their own fixes' factor, so the comparison is of the odometry noise alone.
         ParameterFlags isOnlyFixFree{};
@@ -1246,7 +1250,7 @@ namespace gtsamlocalizer::tools {
         } else if (!isHeldOutPossible) {
             result.confirmation = "not confirmed: too few windows in each half of the logs (10 s blocks, in turn) to check the values on windows "
                                   "they were not fitted on (" + std::to_string(MINIMUM_HELD_OUT_WINDOWS) + " in each are needed)";
-        } else if (result.heldOutLogLikelihoodPerWindow >= result.startHeldOutLogLikelihoodPerWindow) {
+        } else if (result.heldOutLogLikelihoodPerWindow > result.startHeldOutLogLikelihoodPerWindow) {
             result.isConfirmed = true;
             result.confirmation = "confirmed: on the half of the logs each fit did not use, the fitted values predict the odometry's errors better "
                                   "than the start values" + comparison;
