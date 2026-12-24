@@ -728,6 +728,42 @@ namespace gtsamlocalizer::tools {
             return text;
         }
 
+        /**
+         * @return each calibrated camera's values as Java lines for the library's CameraConfig: the mount as the WPILib Transform3d robot
+         * code passes on, and the time offset and the intrinsics only when they were estimated
+         */
+        std::string formatCamerasRobotCode(const CamerasCalibrationResult &result) {
+            std::ostringstream out;
+            bool hasCalibratedCamera = false;
+            for (const auto &[cameraID, camera] : result.cameras) {
+                if (!camera.isCalibrated)
+                    continue;
+                if (!hasCalibratedCamera)
+                    out << "\nFor the robot code, ready to paste (cameraConfig is the camera's CameraConfig; the Transform3d is its robot-to-camera "
+                           "transform wherever the robot code keeps it):\n";
+                hasCalibratedCamera = true;
+                char line[400];
+                std::snprintf(line, sizeof(line),
+                              "    // camera %d\n    cameraConfig.robotToCamera = new Transform3d(new Translation3d(%.6f, %.6f, %.6f), "
+                              "new Rotation3d(%.6f, %.6f, %.6f));\n", cameraID, camera.mount.x(), camera.mount.y(), camera.mount.z(),
+                              camera.mount.rotation().roll(), camera.mount.rotation().pitch(), camera.mount.rotation().yaw());
+                out << line;
+                if (camera.timeOffsetStandardDeviationSeconds.has_value()) {
+                    std::snprintf(line, sizeof(line), "    cameraConfig.timeOffsetSeconds = %.6f;\n", camera.timeOffsetSeconds);
+                    out << line;
+                }
+                if (camera.intrinsicsCovariance.has_value()) {
+                    out << "    cameraConfig.intrinsics = new double[]{";
+                    for (Eigen::Index i = 0; i < camera.intrinsics.size(); i++) {
+                        std::snprintf(line, sizeof(line), "%s%.9g", i == 0 ? "" : ", ", camera.intrinsics(i));
+                        out << line;
+                    }
+                    out << "};\n";
+                }
+            }
+            return out.str();
+        }
+
         nlohmann::json toStandardDeviationsJson(const std::optional<gtsam::Matrix> &covariance) {
             if (!covariance.has_value())
                 return nullptr;
@@ -748,7 +784,7 @@ namespace gtsamlocalizer::tools {
         return CamerasCalibrator(segments, startConfigs, options, settings, log).calibrate(errorMessage);
     }
 
-    std::string formatCamerasReport(const CamerasCalibrationResult &result) {
+    std::string formatCamerasReport(const CamerasCalibrationResult &result, bool shouldPrintRobotCode) {
         std::ostringstream out;
         if (result.heldTagCount > 0)
             out << "Cameras, against the " << result.heldTagCount << " tags of the learned field, held as they are\n";
@@ -792,6 +828,8 @@ namespace gtsamlocalizer::tools {
             if (!result.validation.empty())
                 out << "  check: " << camera.confirmation << "\n";
         }
+        if (shouldPrintRobotCode)
+            out << formatCamerasRobotCode(result);
         if (!result.otherTags.empty()) {
             out << "\nOther tags, placed relative to tag " << result.trustedTagID << ":\n";
             for (const auto &[tagID, pose] : result.otherTags)

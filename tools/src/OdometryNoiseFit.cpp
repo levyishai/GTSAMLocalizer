@@ -1233,6 +1233,12 @@ namespace gtsamlocalizer::tools {
         out << "  Result: " << result.confirmation << "\n";
         for (const std::string &segment : result.excludedSegments)
             out << "  Left out: " << segment << "\n";
+        out << "\n  For the robot code, ready to paste (odometryStepConfig is your OdometryStepConfig):\n";
+        for (const NoiseCoefficient &coefficient : result.coefficients) {
+            char line[200];
+            std::snprintf(line, sizeof(line), "    odometryStepConfig.%s = %.6g;\n", coefficient.name.c_str(), coefficient.value);
+            out << line;
+        }
         for (const std::string &warning : result.warnings)
             out << "warning: " << warning << "\n";
         out << "  Limits: the windows' errors are the odometry against single-frame camera fixes, so a noise far below the fixes' (as the\n"

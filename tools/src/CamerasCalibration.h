@@ -123,9 +123,10 @@ namespace gtsamlocalizer::tools {
                                                              const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage);
 
     /**
+     * @param shouldPrintRobotCode whether the report ends with the calibrated values as Java lines, ready to paste into robot code
      * @return the result as the report's text
      */
-    std::string formatCamerasReport(const CamerasCalibrationResult &result);
+    std::string formatCamerasReport(const CamerasCalibrationResult &result, bool shouldPrintRobotCode = true);
 
     /**
      * @return the result as cameras.json, which --apply reads

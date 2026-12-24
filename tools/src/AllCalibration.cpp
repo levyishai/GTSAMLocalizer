@@ -356,7 +356,7 @@ namespace gtsamlocalizer::tools {
         out << (result.odometry.has_value() ? formatOdometryReport(result.odometry.value())
                                             : "warning: the odometry scale was not calibrated, so the batch files' own is used: " +
                                               result.odometryErrorMessage + "\n");
-        out << "\n=== Stage 1: the cameras against the trusted tag ===\n" << formatCamerasReport(result.cameras);
+        out << "\n=== Stage 1: the cameras against the trusted tag ===\n" << formatCamerasReport(result.cameras, false);
         out << "\n=== Stage 2: the tags with those cameras ===\n" << formatTagsReport(result.tags);
         out << "\n=== The result: the cameras and the tags solved together ===\n" << formatCamerasReport(result.refinedCameras);
         out << "\n" << formatTagsReport(result.refinedTags);
