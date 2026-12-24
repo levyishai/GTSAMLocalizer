@@ -181,9 +181,16 @@ the wheel radius in the drivetrain's constants by it (or set the localizer's odo
 Limits: the gyro's own scale error is in the result, and so is any error in the module locations, which a spin cannot tell from the wheel
 radius.
 
-  --fit-noise   Also fits the odometry noise formula (OdometryStepConfig's values) by comparing the odometry with the path the cameras
-                give, so it needs logs with tags and calibrated cameras (from --apply, or the batch file's own values). The result
-                reports which quality signals helped, and the fitted values with their standard deviations.
+  --fit-noise   Also fits the odometry noise formula (OdometryStepConfig's values). Each camera frame gives a fix: the robot's pose
+                from that frame's corners alone. Pairs of fixes 0.5, 1 and 2 s apart show how far the odometry really drifted between
+                them, which the formula should predict. The logs need driving with tags in view, at different speeds and with the
+                slips, bumps and collisions the robot meets; calibrated cameras (--apply a cameras or robot result); and tags where
+                the configs say they are: a field with its layout, or a learned map (--apply a tags or all result). At home, use
+                robot --fit-noise instead, which uses the trusted tag and the tags the cameras' solve placed. Without spins in the
+                logs, the scale stays as the configs (or the applied results) have it.
+                The report gives each value with its standard deviation, which quality signals helped (by the likelihood each adds)
+                and which to drop, the predicted against the actual error, and a check on each half of the logs by values fitted on
+                the other. The result's odometryNoise has every value: the fitted ones, and the kept ones as they were.
 )";
 
         const char *const CAMERAS_HELP = R"(gtsamcalibrator cameras [options] <batch files...>
@@ -223,8 +230,10 @@ The logs need both: spins in place (the odometry part, which can be in view of t
 Result (robot.json): both results, which --apply takes as one file.
 
   --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics, --keep-time-offsets, --ignore-other-tags   As for cameras.
-  --fit-noise   After the cameras, fits the odometry noise formula against the calibrated cameras' path, then runs the cameras once more
-                with the fitted noise and reports how much they changed.
+  --fit-noise   After the cameras, fits the odometry noise formula (see odometry --help) against the calibrated cameras, the trusted
+                tag and the other tags as the cameras' solve placed them. Then calibrates the cameras again with the fitted noise; while
+                that changes them meaningfully (by more than half a standard deviation), fits the noise again against the new cameras,
+                up to three cameras passes in all. The report shows each pass's change.
 )";
 
         const char *const TAGS_HELP = R"(gtsamcalibrator tags [options] <batch files...>

@@ -6,6 +6,7 @@
 #include "Inspect.h"
 #include "LogSegment.h"
 #include "OdometryCalibration.h"
+#include "OdometryNoiseFit.h"
 #include "ResultFiles.h"
 #include "RobotCalibration.h"
 #include "TagsCalibration.h"
@@ -16,6 +17,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+
+#if !defined(_WIN32)
+#include <pthread.h>
+#endif
 
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
@@ -143,11 +148,37 @@ namespace {
     int runOdometry(const Options &options, const Inputs &inputs) {
         std::string errorMessage;
         const std::optional<OdometryCalibrationResult> result = calibrateOdometry(inputs.segments, inputs.startConfigs, errorMessage);
-        if (!result.has_value()) {
-            std::cerr << "error: " << errorMessage << "\n";
+        if (!options.shouldFitNoise) {
+            if (!result.has_value()) {
+                std::cerr << "error: " << errorMessage << "\n";
+                return 1;
+            }
+            return finish(options, "odometry", toJson(result.value()), formatOdometryReport(result.value()));
+        }
+
+        // The noise fit, with the scale just calibrated, if it was.
+        std::vector<LocalizerConfig> configs = inputs.startConfigs;
+        if (result.has_value())
+            for (LocalizerConfig &config : configs)
+                config.odometryScale = result->odometryScale;
+        std::string noiseErrorMessage;
+        const std::optional<NoiseFitResult> noiseFit = fitOdometryNoise(inputs.segments, configs, createSettings(options, inputs), std::cout,
+                                                                        noiseErrorMessage);
+        if (!noiseFit.has_value()) {
+            if (!result.has_value())
+                std::cerr << "error: " << errorMessage << "\n";
+            std::cerr << "error: " << noiseErrorMessage << "\n";
             return 1;
         }
-        return finish(options, "odometry", toJson(result.value()), formatOdometryReport(result.value()));
+        nlohmann::json json = result.has_value() ? toJson(result.value()) : nlohmann::json::object();
+        json["odometryNoise"] = toNoiseValuesJson(noiseFit.value());
+        json["noiseFit"] = toJson(noiseFit.value());
+        const std::string odometryReport = result.has_value() ? formatOdometryReport(result.value())
+                                                              : "warning: the odometry scale was not calibrated: " + errorMessage + "\n";
+        const std::string check = "\nThe cameras were calibrated with the earlier odometry noise. To check that the fitted noise does not change "
+                                  "them, calibrate them again with --apply of this result as well, and compare (robot --fit-noise does this "
+                                  "itself).\n";
+        return finish(options, "odometry", json, odometryReport + "\n" + formatNoiseFitReport(noiseFit.value()) + check);
     }
 
     CamerasOptions createCamerasOptions(const Options &options) {
@@ -178,7 +209,8 @@ namespace {
     int runRobot(const Options &options, const Inputs &inputs) {
         std::string errorMessage;
         const std::optional<RobotCalibrationResult> result = calibrateRobot(inputs.segments, inputs.startConfigs, createCamerasOptions(options),
-                                                                            createSettings(options, inputs), std::cout, errorMessage);
+                                                                            createSettings(options, inputs), options.shouldFitNoise, std::cout,
+                                                                            errorMessage);
         if (!result.has_value()) {
             std::cerr << "error: " << errorMessage << "\n";
             return 1;
@@ -307,5 +339,30 @@ int main(int argumentCount, char **argumentValues) {
         std::cout << getHelpText(options->command);
         return 0;
     }
+#if defined(_WIN32)
+    // The linker gives the main thread the large stack the solves of long logs need (tools/CMakeLists.txt).
     return run(options.value());
+#else
+    // The main thread's stack is the shell's limit, often 8 MB, so the command runs in a thread with the large stack the solves of long
+    // logs need (tools/CMakeLists.txt): it is only reserved, and costs nothing until a solve uses it.
+    constexpr size_t STACK_BYTES = 512 * 1024 * 1024;
+    struct Call {
+        const Options *options;
+        int exitCode;
+    } call{&options.value(), 1};
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, STACK_BYTES);
+    pthread_t thread;
+    const int createError = pthread_create(&thread, &attributes, [](void *argument) -> void * {
+        Call *runningCall = static_cast<Call *>(argument);
+        runningCall->exitCode = run(*runningCall->options);
+        return nullptr;
+    }, &call);
+    pthread_attr_destroy(&attributes);
+    if (createError != 0)
+        return run(options.value());
+    pthread_join(thread, nullptr);
+    return call.exitCode;
+#endif
 }

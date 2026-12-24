@@ -50,6 +50,36 @@ namespace gtsamlocalizer::simulator {
         /** The standard deviations reported to the localizer, as a multiple of the real noise. */
         double reportedOdometryNoiseMultiplier = 1.5;
 
+        /**
+         * An odometry whose real noise follows the step builder's noise formula (GTSAMOdometryStepBuilder's), with known values, from each
+         * step's own quality signals, instead of the fixed noise above: for testing a fit of the formula. While the wheels slip, the
+         * kinematic residual and the wheel-yaw mismatch grow, and the noise with them; while a collision is flagged, the noise is multiplied.
+         * Off by default.
+         */
+        struct NoiseFormula {
+            bool isEnabled = false;
+            double translationFloorMetersPerSquareRootSecond = 0.003;
+            double translationPerMeter = 0.02;
+            double kinematicResidualGain = 1;
+            double yawMismatchGainMetersPerRadian = 0.1;
+            double rotationFloorRadiansPerSquareRootSecond = 0.0015;
+            double rotationPerRadian = 0.01;
+            double collisionFactor = 10;
+            /** Slips start at random at this rate, and each lasts a random time in this range. */
+            double slipsPerSecond = 0.25;
+            double minimumSlipSeconds = 0.3;
+            double maximumSlipSeconds = 1.0;
+            /** The kinematic residual of a step is the size of a normal number with this standard deviation per second of the step. */
+            double kinematicResidualMetersPerSecond = 0.005;
+            double slipKinematicResidualMetersPerSecond = 0.15;
+            /** In a slip, the wheels' yaw change also gets a normal error with this standard deviation per second of the step. */
+            double slipYawMismatchRadiansPerSecond = 0.3;
+            /** Collisions start at random at this rate, each flagged for this long. */
+            double collisionsPerSecond = 0;
+            double collisionSeconds = 0.25;
+        };
+        NoiseFormula odometryNoiseFormula;
+
         struct Reset {
             double timeSeconds = 0;
             /** Applied to the true pose, to give the localizer a wrong reset pose. */

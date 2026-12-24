@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <iostream>
 #include <sstream>
 
 using namespace gtsamlocalizer;
@@ -30,7 +31,7 @@ TEST(RobotCalibrationTest, oneCommandCalibratesTheWheelsThenTheCameras) {
     std::ostringstream log;
     std::string errorMessage;
 
-    const std::optional<RobotCalibrationResult> result = calibrateRobot(segments, configs, CamerasOptions(), CalibrationSettings(), log,
+    const std::optional<RobotCalibrationResult> result = calibrateRobot(segments, configs, CamerasOptions(), CalibrationSettings(), false, log,
                                                                         errorMessage);
 
     ASSERT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
@@ -46,4 +47,42 @@ TEST(RobotCalibrationTest, oneCommandCalibratesTheWheelsThenTheCameras) {
     }
     const nlohmann::json json = toJson(result.value());
     EXPECT_TRUE(json.contains("odometryScale") && json.contains("cameras")) << "--apply reads both from one file";
+}
+
+/**
+ * The home calibration with the noise fit: an odometry whose real noise follows the formula, fitted against the calibrated cameras, then the
+ * cameras again with the fitted noise, which must leave them where they were.
+ */
+TEST(RobotCalibrationTest, theNoiseFitLeavesTheCamerasWhereTheyWere) {
+    simulator::ScenarioConfig scenario = createHomeScenario(90);
+    simulator::ScenarioConfig::NoiseFormula &formula = scenario.odometryNoiseFormula;
+    formula.isEnabled = true;
+    formula.translationFloorMetersPerSquareRootSecond = 0.004;
+    formula.translationPerMeter = 0.05;
+    formula.kinematicResidualGain = 1;
+    formula.yawMismatchGainMetersPerRadian = 0.1;
+    LocalizerConfig config = createHomeRobotConfig(scenario);
+    for (auto &[cameraID, camera] : config.cameras)
+        camera.robotToCamera = camera.robotToCamera * gtsam::Pose3(gtsam::Rot3::Ypr((cameraID % 2 == 0 ? 1.5 : -1.5) * DEGREES, -DEGREES, 0),
+                                                                   gtsam::Point3(0.015, -0.01, 0.01));
+    const std::vector<LogSegment> segments = {createSegment(simulator::Simulation::run(scenario, config), config, "home")};
+    std::ostringstream log;
+    std::string errorMessage;
+
+    const std::optional<RobotCalibrationResult> result = calibrateRobot(segments, {config}, CamerasOptions(), CalibrationSettings(), true, log,
+                                                                        errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
+    std::cout << formatRobotReport(result.value());
+    ASSERT_TRUE(result->noiseFit.has_value()) << result->noiseFitErrorMessage;
+    ASSERT_FALSE(result->noiseChecks.empty());
+    EXPECT_FALSE(result->noiseChecks.back().isMeaningful);
+    for (const simulator::SimulatedCamera::Config &trueCamera : scenario.cameras) {
+        const CameraCalibration &camera = result->cameras.cameras.at(trueCamera.cameraID);
+        const gtsam::Pose3 error = trueCamera.robotToCamera.between(camera.mount);
+        EXPECT_LT(error.translation().norm(), 0.002);
+        EXPECT_LT(gtsam::Rot3::Logmap(error.rotation()).norm(), 0.1 * DEGREES);
+    }
+    const nlohmann::json json = toJson(result.value());
+    EXPECT_TRUE(json.contains("odometryNoise") && json.contains("noiseFit") && json.contains("cameras"));
 }

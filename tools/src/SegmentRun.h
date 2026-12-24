@@ -42,6 +42,8 @@ namespace gtsamlocalizer::tools {
         bool shouldRefine = true;
         /** Evaluation runs: tags, not in the config, whose sightings are kept with the hindsight pose of the robot, to place them. */
         std::set<int> sightingTagIDs;
+        /** Evaluation runs: whether every frame is kept with the hindsight pose of the robot at its real capture time. */
+        bool shouldRecordFrames = false;
     };
 
     struct PathSample {
@@ -72,6 +74,15 @@ namespace gtsamlocalizer::tools {
         TagObservation tag;
     };
 
+    /** A frame of an evaluation run, with the hindsight pose of the robot at its real capture time. */
+    struct FrameSample {
+        TagFrame frame;
+        /** The real capture time: the reported one plus the camera's time offset. */
+        double captureTimeSeconds = 0;
+        gtsam::Pose3 fieldToRobot;
+        bool wasAccepted = false;
+    };
+
     struct RunResult {
         std::string segmentName;
         bool isFaulted = false;
@@ -94,6 +105,8 @@ namespace gtsamlocalizer::tools {
         std::vector<PathSample> path;
         std::vector<TagResidual> residuals;
         std::vector<TagSighting> sightings;
+        /** Evaluation runs that record frames only. */
+        std::vector<FrameSample> frames;
     };
 
     /**

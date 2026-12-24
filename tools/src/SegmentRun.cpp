@@ -145,9 +145,12 @@ namespace gtsamlocalizer::tools {
                 const auto camera = config.cameras.find(pending.frame.cameraID);
                 if (camera == config.cameras.end())
                     return;
-                const std::optional<gtsam::Pose3> pose = localizer.getPoseAt(pending.frame.captureTimeSeconds + camera->second.timeOffsetSeconds);
+                const double captureTimeSeconds = pending.frame.captureTimeSeconds + camera->second.timeOffsetSeconds;
+                const std::optional<gtsam::Pose3> pose = localizer.getPoseAt(captureTimeSeconds);
                 if (!pose.has_value())
                     return;
+                if (options.shouldRecordFrames)
+                    result.frames.push_back(FrameSample{pending.frame, captureTimeSeconds, pose.value(), pending.isAccepted});
                 for (const TagObservation &tag : pending.frame.tags) {
                     if (options.sightingTagIDs.count(tag.tagID) > 0) {
                         result.sightings.push_back(TagSighting{pending.frame.cameraID, pending.frame.captureTimeSeconds, pose.value(),

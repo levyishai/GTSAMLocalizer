@@ -38,6 +38,80 @@ namespace gtsamlocalizer::simulator {
 
         /** The quality signals' random numbers are their own, seeded from the scenario's seed and this. */
         constexpr std::uint64_t QUALITY_SIGNAL_SEED_OFFSET = 0x9E3779B97F4A7C15ULL;
+        /** So are the noise formula's slips and collisions. */
+        constexpr std::uint64_t SLIP_SEED_OFFSET = 0xD1B54A32D192ED03ULL;
+
+        /** The noise formula's slip and collision in progress. */
+        struct SlipState {
+            double slipEndSeconds = -1;
+            double collisionEndSeconds = -1;
+        };
+
+        /**
+         * A step whose real noise follows the scenario's noise formula, from the step's own quality signals.
+         */
+        OdometryStep createFormulaOdometryStep(const ScenarioConfig &scenario, const gtsam::Pose3 &trueMotion, double startTimeSeconds,
+                                               double endTimeSeconds, Random &random, Random &qualitySignalRandom, Random &slipRandom,
+                                               SlipState &slipState) {
+            const ScenarioConfig::NoiseFormula &formula = scenario.odometryNoiseFormula;
+            const double durationSeconds = endTimeSeconds - startTimeSeconds;
+            if (startTimeSeconds >= slipState.slipEndSeconds && slipRandom.chance(formula.slipsPerSecond * durationSeconds))
+                slipState.slipEndSeconds = startTimeSeconds + slipRandom.uniform(formula.minimumSlipSeconds, formula.maximumSlipSeconds);
+            if (startTimeSeconds >= slipState.collisionEndSeconds && slipRandom.chance(formula.collisionsPerSecond * durationSeconds))
+                slipState.collisionEndSeconds = startTimeSeconds + formula.collisionSeconds;
+            const bool isSlipping = startTimeSeconds < slipState.slipEndSeconds;
+            const bool isColliding = startTimeSeconds < slipState.collisionEndSeconds;
+            const double factor = isColliding ? formula.collisionFactor : 1;
+
+            const double trueYawChangeRadians = trueMotion.rotation().yaw();
+            const double rotationNoise = factor * (formula.rotationFloorRadiansPerSquareRootSecond * std::sqrt(durationSeconds) +
+                                                   formula.rotationPerRadian * std::abs(trueYawChangeRadians));
+            const double yawErrorRadians = random.normal(rotationNoise);
+            const double rollErrorRadians = random.normal(scenario.odometryOffPlaneNoise);
+            const double pitchErrorRadians = random.normal(scenario.odometryOffPlaneNoise);
+            const gtsam::Rot3 measuredRotation = trueMotion.rotation() * gtsam::Rot3::Ypr(yawErrorRadians, pitchErrorRadians, rollErrorRadians);
+
+            OdometryStep step;
+            step.startTimeSeconds = startTimeSeconds;
+            step.endTimeSeconds = endTimeSeconds;
+            step.wheelYawChangeRadians = trueYawChangeRadians * (1 + scenario.odometryScaleError) +
+                                         qualitySignalRandom.normal(scenario.wheelYawNoiseFloorRadians +
+                                                                    scenario.wheelYawNoiseFraction * std::abs(trueYawChangeRadians));
+            if (isSlipping)
+                step.wheelYawChangeRadians += slipRandom.normal(formula.slipYawMismatchRadiansPerSecond * durationSeconds);
+            step.kinematicResidualMeters = std::abs(slipRandom.normal(
+                    (isSlipping ? formula.slipKinematicResidualMetersPerSecond : formula.kinematicResidualMetersPerSecond) * durationSeconds));
+            step.isCollisionDetected = isColliding;
+
+            const gtsam::Point3 trueTranslation = trueMotion.translation() * (1 + scenario.odometryScaleError);
+            const double yawMismatchRadians = std::abs(std::remainder(step.wheelYawChangeRadians - measuredRotation.yaw(), 2 * PI));
+            const double translationNoise = factor * (formula.translationFloorMetersPerSquareRootSecond * std::sqrt(durationSeconds) +
+                                                      formula.translationPerMeter * trueTranslation.head<2>().norm() +
+                                                      formula.kinematicResidualGain * step.kinematicResidualMeters +
+                                                      formula.yawMismatchGainMetersPerRadian * yawMismatchRadians);
+            const double xErrorMeters = random.normal(translationNoise);
+            const double yErrorMeters = random.normal(translationNoise);
+            const double zErrorMeters = random.normal(scenario.odometryOffPlaneNoise);
+            step.motion = gtsam::Pose3(measuredRotation, trueTranslation + gtsam::Point3(xErrorMeters, yErrorMeters, zErrorMeters));
+
+            // The reported noise is the formula's from what the step measured, as a step builder computes it, times the multiplier.
+            const double measuredYawRadians = std::abs(measuredRotation.yaw());
+            const double reportedTranslationNoise = factor * (
+                    formula.translationFloorMetersPerSquareRootSecond * std::sqrt(durationSeconds) +
+                    formula.translationPerMeter * step.motion.translation().head<2>().norm() +
+                    formula.kinematicResidualGain * step.kinematicResidualMeters + formula.yawMismatchGainMetersPerRadian * yawMismatchRadians);
+            const double reportedRotationNoise = factor * (formula.rotationFloorRadiansPerSquareRootSecond * std::sqrt(durationSeconds) +
+                                                           formula.rotationPerRadian * measuredYawRadians);
+            step.standardDeviations.x = scenario.reportedOdometryNoiseMultiplier * reportedTranslationNoise;
+            step.standardDeviations.y = scenario.reportedOdometryNoiseMultiplier * reportedTranslationNoise;
+            step.standardDeviations.yaw = scenario.reportedOdometryNoiseMultiplier * reportedRotationNoise;
+            const double offPlaneStandardDeviation = std::max(REPORTED_OFF_PLANE_STANDARD_DEVIATION,
+                                                              scenario.reportedOdometryNoiseMultiplier * scenario.odometryOffPlaneNoise);
+            step.standardDeviations.z = offPlaneStandardDeviation;
+            step.standardDeviations.roll = offPlaneStandardDeviation;
+            step.standardDeviations.pitch = offPlaneStandardDeviation;
+            return step;
+        }
 
         OdometryStep createNoisyOdometryStep(const ScenarioConfig &scenario, const gtsam::Pose3 &trueMotion, double startTimeSeconds,
                                              double endTimeSeconds, Random &random, Random &qualitySignalRandom) {
@@ -214,6 +288,8 @@ namespace gtsamlocalizer::simulator {
         SimulationResult result;
         Random random(scenario.seed);
         Random qualitySignalRandom(scenario.seed ^ QUALITY_SIGNAL_SEED_OFFSET);
+        Random slipRandom(scenario.seed ^ SLIP_SEED_OFFSET);
+        SlipState slipState;
         const Trajectory trajectory(scenario.trajectory, scenario.shifts);
         Localizer localizer(localizerConfig, map);
 
@@ -237,7 +313,10 @@ namespace gtsamlocalizer::simulator {
                 const double startSeconds = odometrySampleIndex * odometryPeriodSeconds;
                 const double endSeconds = (odometrySampleIndex + 1) * odometryPeriodSeconds;
                 const gtsam::Pose3 trueMotion = trajectory.getSmoothPose(startSeconds).between(trajectory.getSmoothPose(endSeconds));
-                const OdometryStep step = createNoisyOdometryStep(scenario, trueMotion, startSeconds, endSeconds, random, qualitySignalRandom);
+                const OdometryStep step = scenario.odometryNoiseFormula.isEnabled
+                                          ? createFormulaOdometryStep(scenario, trueMotion, startSeconds, endSeconds, random, qualitySignalRandom,
+                                                                      slipRandom, slipState)
+                                          : createNoisyOdometryStep(scenario, trueMotion, startSeconds, endSeconds, random, qualitySignalRandom);
                 odometryOnlyPose = odometryOnlyPose * step.motion;
                 batch.odometry.push_back(step);
                 odometrySampleIndex++;
