@@ -30,11 +30,39 @@ This library works from the corners themselves:
 
 ## Installation
 
-The library is not on a public Maven repository yet. Build it (see [Building and testing](#building-and-testing)) and run
-`scripts/PublishLocal.ps1`, which publishes it to your local Maven repository (`~/.m2`). Then, in your robot project:
+Install the vendordep in your robot project from this address, in VS Code with **WPILib: Manage Vendor Libraries**, then
+**Install new library (online)**:
 
-1. copy `java/build/vendordep/GTSAMLocalizer.json` into the `vendordeps` folder;
-2. add `mavenLocal()` to the repositories in `build.gradle`.
+```
+https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
+```
+
+That file is the newest full release. The vendordep holds the Java library and the native library for Windows (simulation and replay) and
+the RoboRIO.
+
+Versions are `<year>.<minor>.<patch>`, the year being the FRC season's WPILib (26 for 2026), as in `26.0.2`, and pre-releases add
+`-alpha-<n>`, `-beta-<n>` or `-rc-<n>`, as in `27.0.0-beta-1`. Every version's own file is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json`, and on its GitHub release. A full release checks
+for updates at its year's newest full release (`vendordeps/<year>/GTSAMLocalizer.json`); a pre-release at its year's newest version of any
+kind (`vendordeps/<year>/GTSAMLocalizer-prerelease.json`), so a team on a beta is offered the next beta and then the full release. No
+vendordep offers another year's version, which needs that year's WPILib.
+
+To use a version you built yourself (see [Building and testing](#building-and-testing)), run `scripts/PublishLocal.ps1`, which publishes
+it to your local Maven repository (`~/.m2`); copy `java/build/vendordep/GTSAMLocalizer.json` into the robot project's `vendordeps` folder
+and add `mavenLocal()` to the repositories in its `build.gradle`.
+
+### Releasing (for maintainers)
+
+Raise the version in `version.txt` (a new season starts a new year: `27.0.0-alpha-1`, with WPILib 2027 in `java/build.gradle`), merge
+to `main`, and push the tag `v<version>` on that commit, for example `git tag v26.0.1` and `git push origin v26.0.1`. CI builds and tests
+every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch (GitHub Pages), and makes a GitHub release,
+marked as a pre-release for `-alpha`, `-beta` and `-rc`. A published version never changes: a tag whose version is already published
+fails, and release tags cannot be moved or deleted. Every pull request runs the same publishing as a dry run and keeps the site it would
+publish as the `site-preview` artifact.
+
+Each release lists the SHA-256 sums of its files, and GitHub attests that this repository's workflow built them, the jar and the native
+zips: `gh attestation verify <file> -R levyishai/GTSAMLocalizer` checks a downloaded file. The calibrator is not code-signed, so Windows
+may warn before running it the first time.
 
 ## Using it from robot code (Java)
 
@@ -264,3 +292,10 @@ binaries, since each keeps its own compiled copy of inline functions. Through JN
 | JUnit 5.10 | EPL 2.0 | Java tests only |
 
 `simulator/data/2026-rebuilt-welded.csv` is converted from WPILib's 2026 field layout (BSD license, FIRST and WPILib contributors).
+The notices of everything the shipped native library has compiled in are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which ships
+in the jar and in every native zip.
+
+## License
+
+GTSAMLocalizer is under the BSD 3-Clause License: see [LICENSE](LICENSE). It is the license of WPILib and of GTSAM, so a robot project
+that uses them can use this library on the same terms.
