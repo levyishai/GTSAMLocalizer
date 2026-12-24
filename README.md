@@ -44,7 +44,7 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
 | `jni/` | The JNI glue, with no logic: bytes in and out. |
 | `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
-| `tools/` | `gtsamcalibrator`, the offline calibration tool. |
+| `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
 | `scripts/` | Local publishing, the release's vendordep channels, and the check of the Linux JNI library. |

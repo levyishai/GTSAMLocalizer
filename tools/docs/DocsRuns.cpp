@@ -1,12 +1,17 @@
-// Runs the simulated scenarios the documentation's animations show, and writes what each animation draws as CSV files. It is not
-// shipped; docs/media/scripts/ renders the files (see its README).
+// Runs the simulated scenarios the documentation shows. It is not shipped.
 //
-// gtsamlocalizer_media_export <recovery|robustness|uncertainty|calibration> <output folder>
+// gtsamlocalizer_docs_runs <recovery|robustness|uncertainty|calibration> <output folder>
+//     writes what an animation draws as CSV files, which docs/media/scripts/ renders (see its README)
+// gtsamlocalizer_docs_runs benchmark <output folder>
+//     writes the batch files docs/results/performance.md benchmarks with gtsamcalibrator
 
 #include "CamerasCalibration.h"
 #include "SegmentRun.h"
 #include "ToolScenarios.h"
 
+#include "gtsamlocalizer/BatchFile.h"
+#include "gtsamlocalizer/Version.h"
+#include "gtsamlocalizer/WireFormat.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <algorithm>
@@ -177,11 +182,55 @@ namespace {
             }
         }
     }
+
+    /** Writes a run's batches as a batch file, as robot code's batch writer would. */
+    void writeBenchmarkLog(const std::filesystem::path &path, const LocalizerConfig &config, const std::vector<CycleBatch> &batches) {
+        std::vector<uint8_t> bytes = BatchFile::encodeHeader(LIBRARY_VERSION);
+        const auto append = [&](const std::vector<uint8_t> &message) {
+            const std::vector<uint8_t> entry = BatchFile::encodeEntry(message);
+            bytes.insert(bytes.end(), entry.begin(), entry.end());
+        };
+        append(WireFormat::encodeConfig(config));
+        append(WireFormat::encodeMap(""));
+        for (const CycleBatch &batch : batches)
+            append(WireFormat::encodeBatch(batch));
+        std::ofstream file(path, std::ios::binary);
+        file.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!file)
+            throw std::runtime_error("cannot write " + path.string());
+    }
+
+    /**
+     * Two minutes on the default field with the default four cameras, as batch files for gtsamcalibrator benchmark: a match (tags fixed)
+     * with the cameras at 30 and at 60 frames a second, one camera's mount and time offset estimated, and the whole field learned
+     * (createLearnFull).
+     */
+    void exportBenchmark(const std::filesystem::path &folder) {
+        simulator::ScenarioConfig scenario = simulator::Simulation::createDefaultScenario();
+        scenario.durationSeconds = 120;
+        scenario.shouldRecordBatches = true;
+        simulator::ScenarioConfig fastScenario = scenario;
+        for (simulator::SimulatedCamera::Config &camera : fastScenario.cameras)
+            camera.framesPerSecond = 60;
+        const LocalizerConfig matchConfig = simulator::Simulation::createLocalizerConfig(scenario);
+        LocalizerConfig mountConfig = matchConfig;
+        mountConfig.cameras.at(0).mountMode = EstimationMode::ESTIMATE;
+        mountConfig.cameras.at(0).timeOffsetMode = EstimationMode::ESTIMATE;
+        LocalizerConfig learnConfig = matchConfig;
+        learnConfig.tagEstimation = TagEstimationConfig::createLearnFull();
+        const auto write = [&](const std::string &name, const simulator::ScenarioConfig &runScenario, const LocalizerConfig &config) {
+            writeBenchmarkLog(folder / (name + ".batches"), config, simulator::Simulation::run(runScenario, config).batches);
+        };
+        write("match-30fps", scenario, matchConfig);
+        write("match-60fps", fastScenario, simulator::Simulation::createLocalizerConfig(fastScenario));
+        write("one-camera-mount-and-time-offset", scenario, mountConfig);
+        write("learn-full", scenario, learnConfig);
+    }
 }
 
 int main(int argumentCount, char **argumentValues) {
     if (argumentCount != 3) {
-        std::cerr << "usage: gtsamlocalizer_media_export <recovery|robustness|uncertainty|calibration> <output folder>\n";
+        std::cerr << "usage: gtsamlocalizer_docs_runs <recovery|robustness|uncertainty|calibration|benchmark> <output folder>\n";
         return 2;
     }
     const std::string scenario = argumentValues[1];
@@ -196,6 +245,8 @@ int main(int argumentCount, char **argumentValues) {
             exportUncertainty(folder);
         else if (scenario == "calibration")
             exportCalibration(folder);
+        else if (scenario == "benchmark")
+            exportBenchmark(folder);
         else {
             std::cerr << "unknown scenario " << scenario << "\n";
             return 2;

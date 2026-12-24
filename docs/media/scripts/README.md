@@ -8,20 +8,20 @@ checked against its run.
 - Python 3.10 or newer, with `pip install matplotlib numpy` (and `robotpy-wpiutil` to extract a new run from an AdvantageKit log).
 - ffmpeg, on the `PATH`.
 - For the C++ simulator's runs, the library built with its tests (see the repository's README), which builds
-  `gtsamlocalizer_media_export`.
+  `gtsamlocalizer_docs_runs`.
 
 Run the scripts from this folder. Each prints the numbers its animation shows, and takes `--preview <time>` to write a single still as a
 PNG instead of the video.
 
 ## From the C++ simulator
 
-`tools/media/MediaExport.cpp` runs each scenario and writes what its animation draws as CSV files. The runs are deterministic, so the
+`tools/docs/DocsRuns.cpp` runs each scenario and writes what its animation draws as CSV files. The runs are deterministic, so the
 same build gives the same files.
 
 With the program from the `msvc` preset's build, and the runs written into the (ignored) build folder:
 
 ```
-set EXPORT=..\..\..\build\msvc\tools\media\RelWithDebInfo\gtsamlocalizer_media_export.exe
+set EXPORT=..\..\..\build\msvc\tools\docs\RelWithDebInfo\gtsamlocalizer_docs_runs.exe
 set RUNS=..\..\..\build\media-runs
 %EXPORT% recovery %RUNS%\recovery
 %EXPORT% robustness %RUNS%\robustness
@@ -62,5 +62,5 @@ To extract a new run from a log, name the entries that hold each series (see `py
 | File | What it is |
 | --- | --- |
 | `style.py` | The shared look: colors, the figure, titles and legends, the encoder. |
-| `simulation.py` | Reads the media export's CSV files, and draws health, frame decisions and timelines. |
+| `simulation.py` | Reads the docs-runs program's CSV files, and draws health, frame decisions and timelines. |
 | `wpilog.py` | Reads AdvantageKit logs, for `extract_run.py`. |

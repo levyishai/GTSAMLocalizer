@@ -1,3 +1,160 @@
 # Simulation results
 
-This page is being written.
+Everything on this page is measured in simulation, where the truth is known exactly. Each number names the test or the run it comes
+from: the tests run in CI on every change, with limits set from requirements, and print the numbers below
+(`ctest --preset msvc-release --output-on-failure -V` shows them). What simulation cannot show is listed [at the end](#what-simulation-does-not-model);
+the [real-robot validation](real-robot.md) is for that.
+
+## How it is measured
+
+- **Position error:** the distance between the estimated and the true position, on the floor. **RMS** is over every loop from a settle
+  time on (each result names it), and **max** is the largest over the same loops.
+- **Heading error:** the largest difference between the estimated and the true heading, over the same loops.
+- The C++ simulator's results are from the code of release 26.0.0-alpha-1.
+
+## The two simulators
+
+**The C++ simulator** (`simulator/`) drives a synthetic robot on the 2026 field and injects errors on purpose: tags off the layout, wrong
+camera mounts and lenses, camera clock offsets, a wheel radius error, wheel slips and collisions, mirrored detections, outlier corners,
+wrong resets. Its camera model is written separately from the localizer's and checked against OpenCV, so a convention mistake cannot
+hide in both. Unless a test says otherwise:
+
+| | |
+| --- | --- |
+| Robot path | A sweeping figure across the field at up to about 3 m/s, turning and spinning all the while. |
+| Cameras | Four, one near each corner of the robot, facing outward and tilted 20° up; 1280×800, 30 frames a second, 35 ms latency with 10 ms of jitter, 0.5 px corner noise, tags up to 6 m. The localizer is told 1 px. |
+| Odometry | 250 Hz; noise of 2% of each step's length; reported to the localizer as 1.5 times the real noise. |
+| Pose candidates | One per frame, with 3 cm and 0.6° of noise. |
+
+**PhotonVision's simulation** runs a WPILib robot project with GTSAMLocalizer beside WPILib's `SwerveDrivePoseEstimator`, which gets
+PhotonVision's own pose solves, the usual way to use them.
+
+## Against WPILib's estimator
+
+In PhotonVision's simulation, for 90 s, on a field whose every tag is moved about 4 cm and 1 to 1.5° from the official layout (7.0 cm RMS
+over the tags the robot saw), with wheels that read 2% long and slip. Both estimators are given the official layout; GTSAMLocalizer
+learns the field as it drives (`createLearnFull()`). The runs were recorded during development, before the first release.
+
+| Gauge | GTSAMLocalizer, RMS (max) | WPILib's estimator, RMS (max) | Learned map, RMS |
+| --- | --- | --- | --- |
+| One tag measured (`REFERENCE_TAG`) | **0.91 cm** (3.7 cm) | 16.8 cm (45.3 cm) | 2.5 cm, from 7.0 cm (17 tags) |
+| No tag measured (`AVERAGE`) | **4.4 cm** (6.8 cm) | 17.8 cm (43.2 cm) | 3.2 cm, from 7.0 cm (18 tags) |
+
+RMS and max are after the first 5 s. With no tag measured, the learned map's place as a whole follows the official layout's average, which
+on this field is itself about 2 cm off the real one: most of the difference between the two runs is that (see
+[gauges](../using/learning.md#gauges)).
+
+=== "One tag measured"
+
+    <video autoplay loop muted playsinline src="../../media/comparison-reference-tag.mp4"></video>
+
+=== "No tag measured"
+
+    <video autoplay loop muted playsinline src="../../media/comparison-average-gauge.mp4"></video>
+
+## Tracking
+
+From `simulator/test/ScenarioTest.cpp`, on the default scenario:
+
+| Test | Setup | Result |
+| --- | --- | --- |
+| `tracksTheRobotWhileOdometryAloneDrifts` | 30 s, wheels 2% long. | **0.50 cm** RMS, 2.2 cm max, heading within 0.21°, from 1 s. Odometry alone drifts 35 cm. |
+| `lateFramesCorrectThePastWithoutLosingAccuracy` | 150 ms of camera latency, against 35 ms. | 0.37 cm RMS, against 0.25 cm. |
+| `smallSlipIsCorrectedWithoutAReinit` | A 5 cm slip odometry cannot see. | Corrected without a reinit: 0.75 cm max from 1.5 s after it. |
+| `convergesFromAWrongButUncertainReset` | A reset 64 cm and 15° off, with standard deviations that say so. | 0.97 cm max from 3 s. |
+| `poseStaysOnTheFloor` | Odometry that reports noisy height, roll and pitch. | Every pose within 5 mm of the floor and 0.3° of level. |
+| `sameInputsGiveIdenticalResults` | The same run twice, with a reinit in it. | Bit-identical poses, covariances and frame decisions. |
+
+## Uncertainty
+
+| Test or run | Setup | Result |
+| --- | --- | --- |
+| `reportedUncertaintyMatchesTheRealError` | 2 minutes, every noise reported exactly. | 71.1% of the position errors within one standard deviation, 96.5% within two (of 11,902; 68% and 95% expected). |
+| The [uncertainty animation](../using/health-and-fallback.md#uncertainty)'s run | No frames for 8 s. | The error grew to 6.1 cm, and the truth stayed inside the 95% ellipse throughout. |
+| `recoversAfterABlackoutWithDrift` | No frames for 8 s, wheels 5% long. | 1.9 cm RMS and 5.3 cm max from 5 s after the frames return. |
+
+## Bad detections
+
+| Test or run | Setup | Result |
+| --- | --- | --- |
+| `flippedDetectionsAreRejected` | One frame in five mirrored. | 309 frames rejected (the test requires 90% of the mirrored ones); 0.26 cm RMS. |
+| `outlierCornersDoNotDragThePose` | One frame in three with a corner 8 px off. | 0.25 cm RMS, 0.87 cm max. |
+| `robustLossLimitsOutliersThatPassTheGate` | Half the frames with a corner 4 px off, small enough to pass the gate. | The robust loss removes about 80% of the extra error the outliers cause. |
+| The [robustness animation](../understanding/how-it-works.md#4-the-gate)'s run | One frame in ten mirrored, one in three with a corner 40 px off. | 870 of 2,296 frames rejected; 0.25 cm RMS, 0.89 cm max. |
+
+## Recovery
+
+From `simulator/test/ScenarioTest.cpp`. Each test requires the error to stay under 8 cm after the recovery; the max errors below are
+over the same time.
+
+| Test | Setup | Result |
+| --- | --- | --- |
+| `kidnappedStartInitializesFromCandidates` | No reset at all. | A pose from the first agreeing candidates; 0.97 cm max from 3 s. |
+| `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | LOST after 5 s of rejected frames, then recovered; 0.80 cm max from 8 s after the collision. |
+| `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
+| `wrongConfidentResetIsFixedOnceLost` | The same reset, no request. | Recovered once LOST; 0.52 cm max from 8 s. |
+| `wrongHeadingResetIsCorrectedByAReinit` | A reset 30°, 90° or 180° off in heading. | The heading corrected by the reinit; 0.54 cm max from 9 s, in all three. |
+| `flippedSingleTagCandidatesAreRejectedByTheGyroHeading` | Single-tag candidates only, 95% of them the tag's flipped solution. | Recovered with the true ones; 0.54 cm max from 9 s. |
+| `oneWrongCandidateDoesNotTriggerAReinit` | One wrong candidate 3 m away, during a blackout. | No reinit. |
+| `singleTagCandidatesAloneCannotStartAKidnappedRobot` | No reset, single-tag candidates only. | Stays LOST, rather than lock onto a flipped solution. |
+| `candidatesThatDisagreeWithTheirOwnCornersAreNotTrusted` | Candidates that agree with each other but are 8° off. | Not trusted; stays LOST. |
+
+## Learning the field
+
+From `simulator/test/EstimationScenarioTest.cpp`. Learned maps are compared with the true field after removing the whole map's x, y and
+yaw, which a map learned against the layout's average cannot know (see [gauges](../using/learning.md#gauges)).
+
+| Test | Setup | Result |
+| --- | --- | --- |
+| `learnRecoversOneMisplacedTag` | `createLearn()`; one tag 5 cm and 2° off. | That tag learned to 2.5 mm and 0.13°. |
+| `learnFullRecoversAShiftedAndTiltedField` | `createLearnFull()`; every tag moved up to 8 cm and 3° (about 7 cm RMS). | 32 tags to 2.8 mm RMS (5.9 mm max), heights to 1.0 mm, yaw within 0.27°. The robot: 0.69 cm RMS, against 10.9 cm with the official layout. |
+| `oneBadlyPlacedTagIsLearnedWithoutMovingTheOthers` | One tag 25 cm and 5° off. | Learned to 3.9 mm; the other 31 moved at most 8.7 mm. |
+| `referenceTagWithAWrongHeightStillGivesTrueHeights` | A reference tag whose layout height is 5 cm wrong. | Every height right to 0.1 mm RMS. |
+| `misplacedReferenceTagMovesTheWholeMap` | A reference tag 10 cm from where the layout has it. | The whole map moves with it, 9.9 cm: measure a reference tag, or use the average gauge. |
+| `learnedMapLoadedAsFixedGivesAccurateMatches` | Learn, save, load with the tags fixed. | 0.60 cm RMS, against 0.25 cm with the true layout and 10.4 cm with the official one. |
+| `freezingKeepsTheLearnedMapAndThePose` | Freeze the map mid-run. | Tags within 1.1 mm of their last learned values; 1.1 cm max after the freeze. |
+| `learningGraphStaysBounded` | 2 minutes of `createLearnFull()`. | 133 variables early and late; 0.54 cm RMS. |
+
+## Learning a robot
+
+The localizer can also estimate its own cameras and wheels live (from `EstimationScenarioTest.cpp`); the offline calibration below is the
+better tool for them.
+
+| Test | Started from | Result |
+| --- | --- | --- |
+| `mountErrorIsRecovered` | A wrong camera mount. | Learned to 0.6 mm and 0.005°. |
+| `mountAndTimeOffsetAreRecoveredTogether` | A wrong mount and a 15 ms clock offset. | 0.5 mm and 0.006°; 15.0 ms. |
+| `timeOffsetIsRecovered` | A 15 ms clock offset. | 14.9 ms. |
+| `intrinsicsErrorIsRecovered` | A focal length 1% off. | 0.017% off. |
+| `odometryScaleIsRecovered` | Wheels 3% long. | A scale of 0.97047, against 0.97087. |
+
+## Offline calibration
+
+`gtsamcalibrator`'s own code, from `tools/test/`. The home logs are 60 s in front of one trusted tag, with two more tags no layout places;
+the start mounts are 2.2 cm and 1.9° off.
+
+| Test | Setup | Result |
+| --- | --- | --- |
+| `mountsAreRecoveredAgainstOneTrustedTag` | `cameras`, one home log. | Every mount to 0.3 to 1.4 mm and 0.006 to 0.023°; confirmed on the log's two halves. |
+| `timeOffsetsAreRecoveredAgainstOneTrustedTag` | The same, with one camera 12 ms late and one 8 ms early. | Every time offset to 0.34 ms; every mount to 1.2 mm and 0.007°. |
+| `aCameraThatMovedBetweenLogsIsNotConfirmed` | Two logs, with one camera knocked 1 cm and 1° between them. | That camera is not confirmed; the others are. |
+| `theWheelScaleComesFromTurningInPlace` | `odometry`, spins in place, wheels 2% long. | A scale of 0.97973, against 0.98039: 0.07% off. |
+| `oneCommandCalibratesTheWheelsThenTheCameras` | `robot`: a log of spins and a home log, wheels 2% long. | The scale within 0.1%; every mount to 1.2 mm and 0.019°. |
+| `theFieldIsLearnedWithTheAverageGauge` | `tags`, on a field 3.4 cm RMS off its layout. | 0.5 mm RMS, once the whole map is moved onto the real field. |
+| `theFieldIsLearnedWithAReferenceTag` | The same, with a reference tag. | 2.8 mm RMS, as it is. |
+| `everythingIsCalibratedFromFieldLogs` | `all`, on field logs: the tags a few centimeters off, every mount off, one camera 8 ms late, wheels 2% long. | 31 tags to 2.7 mm RMS; every mount to 0.6 mm and 0.027°; every time offset to 0.53 ms; confirmed. |
+| `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | Every fitted value within 1.3 of its standard deviations of the true one; the useless gain dropped. |
+
+The [calibration animation](../calibration/calibrating-a-robot.md#at-home-the-cameras-and-the-wheels) shows the first test's camera 0:
+its predicted corners miss by 25 px RMS with the start mount and by 0.48 px with the calibrated one.
+
+## What simulation does not model
+
+- **Lenses:** the simulated cameras follow their lens model exactly. A real calibration has its own error, which the localizer can only
+  absorb as noise or [estimate](../using/learning.md).
+- **Detection:** corner noise is Gaussian. Motion blur, rolling shutter, exposure, glare and partly hidden tags are not simulated.
+- **Timing:** latencies vary from frame to frame, but a camera's clock offset is a constant; real clocks can drift.
+- **The robot and the floor:** the floor is flat, odometry's errors follow simple models, and the slips and collisions are injected
+  ones. Real wheels scrub, skid and bounce in ways no test here reproduces.
+- **The field:** the tags are rigid and flat, and nothing blocks the view except the field's own walls in PhotonVision's simulation.
+- **Compute:** a simulated run is not slowed by the robot controller; see [performance](performance.md).

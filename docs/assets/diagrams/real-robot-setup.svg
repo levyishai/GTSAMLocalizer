@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" font-family="Roboto, Helvetica, Arial, sans-serif" font-size="15">
+  <title>The real-robot test setup, seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, one of them configured with a wrong calibration</title>
+  <!-- Colors read on light and dark pages alike. -->
+  <style>
+    .wall { stroke: #8a8f98; stroke-width: 10; stroke-linecap: square; fill: none; }
+    .tag { fill: #43a047; }
+    .measure { stroke: #8a8f98; stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+    .robot { fill: #5c6bc0; fill-opacity: 0.14; stroke: #5c6bc0; stroke-width: 3; }
+    .front { stroke: #5c6bc0; stroke-width: 3; fill: none; }
+    .camera { fill: #ffffff; stroke: #5f636b; stroke-width: 2; }
+    .wrong { fill: #e53935; }
+    .label { fill: #8a8f98; font-size: 15px; }
+    .center { text-anchor: middle; }
+  </style>
+
+  <!-- The two walls of the corner. -->
+  <polyline class="wall" points="660,50 60,50 60,390"/>
+  <text class="label" x="360" y="30" text-anchor="middle">wall</text>
+  <text class="label" x="30" y="230" text-anchor="middle" transform="rotate(-90 30 230)">wall</text>
+
+  <!-- Two tags on the long wall, one on the other. -->
+  <rect class="tag" x="230" y="56" width="44" height="9"/>
+  <text class="label center" x="252" y="86">tag 1</text>
+  <rect class="tag" x="470" y="56" width="44" height="9"/>
+  <text class="label center" x="492" y="86">tag 2</text>
+  <rect class="tag" x="66" y="240" width="9" height="44"/>
+  <text class="label" x="84" y="267">tag 3</text>
+
+  <!-- Measured: the distances between the tags. -->
+  <line class="measure" x1="252" y1="108" x2="492" y2="108"/>
+  <line class="measure" x1="252" y1="98" x2="252" y2="118"/>
+  <line class="measure" x1="492" y1="98" x2="492" y2="118"/>
+  <text class="label center" x="372" y="128">measured</text>
+  <line class="measure" x1="98" y1="250" x2="240" y2="96"/>
+  <text class="label" x="132" y="160">measured</text>
+
+  <!-- The robot, its front marked, with three cameras. -->
+  <g transform="rotate(-18 430 280)">
+    <rect class="robot" x="370" y="220" width="120" height="120" rx="10"/>
+    <polyline class="front" points="415,235 430,222 445,235"/>
+    <circle class="camera" cx="380" cy="230" r="8"/>
+    <circle class="camera" cx="480" cy="230" r="8"/>
+    <circle class="camera" cx="380" cy="330" r="8"/>
+    <circle class="wrong" cx="366" cy="344" r="5"/>
+  </g>
+  <text class="label center" x="440" y="385">robot (front up)</text>
+
+  <!-- Legend. -->
+  <rect class="tag" x="560" y="300" width="22" height="8"/><text class="label" x="592" y="309">AprilTag</text>
+  <circle class="camera" cx="571" cy="334" r="7"/><text class="label" x="592" y="339">camera</text>
+  <circle class="camera" cx="571" cy="364" r="7"/><circle class="wrong" cx="580" cy="373" r="4"/>
+  <text class="label" x="592" y="362">camera with a</text>
+  <text class="label" x="592" y="380">wrong calibration</text>
+  <text class="label" x="60" y="425">Seen from above. Schematic: not to scale.</text>
+</svg>

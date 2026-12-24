@@ -1,4 +1,4 @@
-"""Animates the media export's robustness run: one frame in ten is a mirrored detection and one in three has a corner 40 px off, the
+"""Animates the docs-runs program's robustness run: one frame in ten is a mirrored detection and one in three has a corner 40 px off, the
 frame gate rejects them, and the pose stays where the robot is.
 
 python render_robustness.py <run folder> <out.mp4>

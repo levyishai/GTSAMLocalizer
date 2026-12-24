@@ -1,4 +1,4 @@
-"""Reads the CSV files the media export program writes (tools/media/MediaExport.cpp), and draws what its animations share: a run's
+"""Reads the CSV files the docs-runs program writes (tools/docs/DocsRuns.cpp), and draws what its animations share: a run's
 health, its frame decisions, and the curtain that hides what has not happened yet.
 """
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Animates the media export's uncertainty run: no camera delivers frames for a while, the pose rides on odometry and its uncertainty
+"""Animates the docs-runs program's uncertainty run: no camera delivers frames for a while, the pose rides on odometry and its uncertainty
 grows, and the first frames after it bring both back. A close-up follows the robot with the 95% ellipse of the position.
 
 python render_uncertainty.py <run folder> <out.mp4>

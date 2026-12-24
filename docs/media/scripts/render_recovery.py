@@ -1,4 +1,4 @@
-"""Animates the media export's recovery run: a robot that starts without a reset finds itself from the pose candidates; then a collision
+"""Animates the docs-runs program's recovery run: a robot that starts without a reset finds itself from the pose candidates; then a collision
 moves it, its frames disagree with the pose and are rejected, the health drops to LOST, and the candidates bring the estimate back.
 
 python render_recovery.py <run folder> <out.mp4>

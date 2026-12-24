@@ -1,4 +1,4 @@
-"""Animates the media export's calibration run: a camera whose configured mount is off, its detected tag corners against the corners the
+"""Animates the docs-runs program's calibration run: a camera whose configured mount is off, its detected tag corners against the corners the
 localizer predicts with the configured mount and with the mount gtsamcalibrator found, frame by frame.
 
 python render_calibration.py <run folder> <out.mp4>
