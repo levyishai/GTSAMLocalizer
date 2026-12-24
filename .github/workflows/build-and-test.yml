@@ -368,7 +368,9 @@ jobs:
           name: site-preview
           retention-days: 7
           include-hidden-files: true
-          path: site
+          path: |
+            site
+            !site/.git
           if-no-files-found: error
 
       - name: Push the site
