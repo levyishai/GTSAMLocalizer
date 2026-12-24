@@ -84,6 +84,7 @@ exclude_docs: |
   media/scripts/
   media/runs/
   media/comparison.gif
+  media/comparison-far-tags.gif
 
 nav:
   - Home: index.md

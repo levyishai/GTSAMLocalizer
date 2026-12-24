@@ -1,6 +1,6 @@
-"""Animates the field being learned during a simulated run, from its extract (see extract_run.py): each tag's error against where it
-really is, in the official layout and in the learned map, drawn magnified on the field; close-ups of the six tags the official layout
-puts farthest from where they are, with each learned position moving there; and the learned map's error over time.
+"""Animates the field being learned during a simulated run, from its extract (see extract_run.py): the field with the robot and its
+tags; close-ups, at their true scale, of the six tags the official layout puts farthest from where they are, each learned position
+moving from the official one toward the real one; and the learned map's error over time.
 
 python render_learning.py <run.npz> <out.mp4> --title "..." [--speed 3] [--preview <time>]
 """
@@ -13,7 +13,6 @@ from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
 import style
 import wpilog
 
-MAGNIFICATION = 25
 SEEN_SHIFT_METERS = 0.001
 CLOSE_UP_COUNT = 6
 
@@ -66,14 +65,11 @@ def main():
     field.set_ylim(-1.5, style.FIELD_WIDTH_METERS + 1.5)
     field.scatter(real[~seen, 0], real[~seen, 1], marker="s", s=14, color=style.GRID, zorder=2)
     field.scatter(real[seen, 0], real[seen, 1], marker="s", s=22, color=style.TRUTH, zorder=4)
-    for index in np.flatnonzero(seen):
-        end = real[index] + MAGNIFICATION * (official[index] - real[index])
-        field.plot([real[index, 0], end[0]], [real[index, 1], end[1]], color=style.LAYOUT, linewidth=1.6, zorder=3)
     for index in close_ups:
         field.annotate(str(ids[index]), real[index, :2], xytext=(5, 5), textcoords="offset points", fontsize=10, color=style.TEXT, zorder=6)
-    learned_lines = [field.plot([], [], color=style.GTSAM, linewidth=2.2, zorder=5)[0] for _ in np.flatnonzero(seen)]
     robot_fill = field.fill([], [], color=style.TRUTH, alpha=0.3, linewidth=0, zorder=1)[0]
-    field.text(0.01, 0.01, f"errors drawn {MAGNIFICATION}× larger", transform=field.transAxes, fontsize=11, color=style.MUTED)
+    field.text(0.01, 0.01, "the tags the robot saw in green; the six labeled ones close up, at their true scale", transform=field.transAxes,
+               fontsize=11, color=style.MUTED)
 
     right = GridSpecFromSubplotSpec(3, 3, subplot_spec=grid[0, 1], height_ratios=[1, 1, 0.95], hspace=0.55, wspace=0.28)
     panels = []
@@ -118,9 +114,6 @@ def main():
     def draw(frame):
         now = min(start + frame * arguments.speed / 30, end_time)
         current = learned_at(now)
-        for line, index in zip(learned_lines, np.flatnonzero(seen)):
-            end = real[index] + MAGNIFICATION * (current[index] - real[index])
-            line.set_data([real[index, 0], end[0]], [real[index, 1], end[1]])
         pose = wpilog.sample(truth_times, truth, np.array([now]))[0]
         robot_fill.set_xy(np.column_stack(style.robot_outline(pose[0], pose[1], pose[2]))[:5])
         shown = map_times <= now
@@ -132,7 +125,7 @@ def main():
             readout.set_text(f"{np.linalg.norm(path[-1]) * 100:.1f} cm off")
         learned_curve.set_data(map_times[shown] - start, learned_rms[shown] * 100)
         summary.set_text(f"learned map: {np.sqrt(np.mean(np.sum((current[seen] - real[seen]) ** 2, axis=1))) * 100:.1f} cm")
-        return learned_lines + [robot_fill, learned_curve, summary]
+        return [robot_fill, learned_curve, summary]
 
     if arguments.preview is not None:
         draw(int((arguments.preview - start) / arguments.speed * 30))

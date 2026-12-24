@@ -53,6 +53,15 @@ development, before the first release.
 <figcaption>The first run, at three times real speed: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red.</figcaption>
 </figure>
 
+Far from the tags, on a field built exactly to its layout, with every camera calibrated and the wheels slipping: the robot's two
+cameras see only two tags, 6 to 7 m away. Over two 90-second runs, GTSAMLocalizer's position error was **4.7 and 4.5 cm** RMS. WPILib's
+estimator, fed the far pose solves, was at 17.8 and 17.0 cm, worse than the wheels alone (13.7 and 8.9 cm).
+
+<figure>
+<video autoplay loop muted playsinline src="media/comparison-far-tags.mp4"></video>
+<figcaption>Far from the tags, at 1.5 times real speed; the grey robot is the wheels' own pose.</figcaption>
+</figure>
+
 Offline, from a 90-second drive and a minute of spinning, the other 31 tags of a 32-tag field are placed to 2.7 mm RMS, and camera
 mounts are calibrated to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not model, is on the
 [simulation results](results/simulation.md) page.

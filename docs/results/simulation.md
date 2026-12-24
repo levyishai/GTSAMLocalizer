@@ -50,7 +50,8 @@ on this field is itself about 2 cm off the real one: most of the difference betw
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/comparison-reference-tag.mp4"></video>
-<figcaption>One tag measured, at three times real speed.</figcaption>
+<figcaption>One tag measured, at three times real speed. Each tag is a square where it really is, a cross where the official layout
+puts it, and a dot where the learned map puts it, at their true scale.</figcaption>
 </figure>
 
 <figure>
@@ -61,6 +62,50 @@ on this field is itself about 2 cm off the real one: most of the difference betw
 <figure>
 <video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
 <figcaption>One tag measured, replayed in AdvantageScope, with the learned tag poses drawn as axes.</figcaption>
+</figure>
+
+## Far from the tags
+
+The same PhotonVision simulation, on a field built exactly to its layout, with every camera's mount and lens right: nothing to learn,
+so the tags are fixed. PhotonVision renders only two tags, the blue alliance wall's corner tags 29 and 30 (43 cm apart, 0.55 m up),
+and the robot drives 5.8 to 6.8 m from them, facing them, with two cameras at its front corners that both see both tags. Both estimators
+keep the whole official layout.
+
+| | |
+| --- | --- |
+| Cameras | Two, 0.3 m forward, 0.15 m to each side and 0.5 m up, tilted 11.5° up and turned 12° outward; 1600×1200 with a 96.6° diagonal field of view. |
+| Driving | 90 s: toward the tags and back at 0.5 m/s, across at 0.5 m/s, the heading swinging 17° each way, each motion reversing at full speed every 2 to 4 s. |
+| Corner noise | 0.6 px on average, with a standard deviation of 0.2 px (0.25 px in the other PhotonVision runs): closer to what small, far tags show. |
+| Wheels | No radius error. A wheel slips whenever it accelerates or brakes harder than 2 m/s², each time by its own random amount, up to 40% extra travel and 20% on average, and every wheel step has 3% noise. |
+| Start | Both estimators are reset to the true pose before the robot moves. No pose solve here is within the 5 m the localizer requires to start on its own. |
+
+| Run | GTSAMLocalizer, RMS (max) | WPILib's estimator, RMS (max) | The wheels alone, RMS (max; at the end) |
+| --- | --- | --- | --- |
+| First | **4.7 cm** (18.6 cm) | 17.8 cm (34.0 cm) | 13.7 cm (23.7 cm; 15.1 cm) |
+| Repeated | **4.5 cm** (19.1 cm) | 17.0 cm (32.7 cm) | 8.9 cm (18.7 cm; 8.0 cm) |
+
+RMS and max are after the first 5 s. The simulation runs in real time, so the two runs, with the same settings, are not identical.
+Two tags 43 cm apart, 6 m away, make a weak pose solve, and WPILib's estimator, fed every solve, ends up worse than the wheels alone.
+GTSAMLocalizer fits the same corners against the last two seconds of motion.
+
+Two more runs with the same wheels and noise, from the middle of the field facing a side wall, where only the front camera sees two
+tags, the trench tags on the far side, 6 to 7 m away and 7 m apart: GTSAMLocalizer 1.9 and
+1.7 cm RMS (7.6 and 6.3 cm max), WPILib's estimator 3.9 and 4.7 cm (11.2 and 15.6 cm), the wheels alone 13.4 and 7.7 cm.
+
+Closer to the tags and with gentler wheels, the two tie: with the nearest tags 3 to 5 m away, PhotonVision's default noise, and wheels
+slipping a fixed 15% on hard accelerations with 1% noise, GTSAMLocalizer scored 3.8 cm RMS and WPILib's estimator 3.5 cm. In that run
+the simulation's frames lagged its own true pose in proportion to the robot's speed, a known artifact of PhotonVision's simulation, and
+GTSAMLocalizer's gate rejected about a quarter of them.
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/comparison-far-tags.mp4"></video>
+<figcaption>The first two-tag run, at 1.5 times real speed. The grey robot is the wheels' own pose.</figcaption>
+</figure>
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/advantagescope-far-tags.mp4"></video>
+<figcaption>The same run in AdvantageScope, at 1.5 times real speed, with only the two tags drawn. The lines run from the robot to the
+tags each camera sees; the table is each pose's error now and its RMS so far.</figcaption>
 </figure>
 
 ## Tracking

@@ -61,6 +61,23 @@ python render_learning.py ../runs/photonvision-reference-tag.npz ../learning-the
 
 To extract a new run from a log, name the entries that hold each series (see `python extract_run.py --help`).
 
+`photonvision-far-two-tags*.npz` (two tags, two cameras) and `photonvision-far-tags*.npz` (the far trench tags, one camera) are runs of
+the same robot project far from the tags, on a field built exactly to its layout, with the settings on the
+[simulation results](../../results/simulation.md#far-from-the-tags) page. They also hold the wheels' own pose, and their tags come from a
+layout file: for the two-tag runs, the 2026 layout with only tags 29 and 30 kept.
+
+```
+python extract_run.py <log.wpilog> ../runs/photonvision-far-two-tags.npz --truth-key /RealOutputs/Stage5/TruthPose --estimate-key /RealOutputs/Stage5/GTSAMPose --other-key /RealOutputs/Stage5/WPILibEstimatorPose --wheels-key /RealOutputs/Stage5/WheelOdometryPose --tags-layout two-tags.json
+python render_comparison.py ../runs/photonvision-far-two-tags.npz ../comparison-far-tags.mp4 --title "Two tags, 6 to 7 m away; everything calibrated; wheels that slip" --view -0.5 8.0 -0.4 4.4 --speed 1.5 --gif ../comparison-far-tags.gif
+```
+
+`../advantagescope-far-tags.mp4` is AdvantageScope 26 replaying the first two-tag run's log on the Evergreen field: the true pose as the
+2026 KitBot, GTSAMLocalizer's, WPILib's estimator's and the wheels' poses as blue, red and grey ghosts, the two tags
+(`/RealOutputs/Stage5/RealTagPoses`) as AprilTags, and each camera's used tags (`/RealOutputs/UsedTags/<camera>`) as the robot's vision
+targets, cyan and yellow. It is seen from a fixed camera at (10.6, 2.6, 3.4) m looking at (3.4, 1.3, 0) m, recorded at real speed,
+cropped to the 3D view and played 1.5 times faster. The table of errors is drawn by ffmpeg from the run's extract, matched to the
+recording by the moment the robot starts moving.
+
 `../advantagescope-comparison.mp4` is AdvantageScope 26 itself, replaying the one-tag-measured run's log: its 3D Field tab on the 2026
 field, with the true pose as the 2026 KitBot, GTSAMLocalizer's pose as a blue ghost, WPILib's estimator's as a red ghost, the real
 tags as AprilTags and the learned map (`/RealOutputs/GTSAMPoseEstimator/Map/TagPoses`) as axes, seen from a fixed camera at (3.4, 2.3, 2.9) m looking at (1.3, 5.0, 0.1) m in field coordinates. It was recorded at

@@ -12,7 +12,13 @@ Windows.
 ![A simulated drive: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red](docs/media/comparison.gif)
 
 *In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (blue) against WPILib's estimator fed
-with PhotonVision's pose solves (red). [More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
+with PhotonVision's pose solves (red).*
+
+![A simulated drive far from the tags: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red, the wheels' own in grey](docs/media/comparison-far-tags.gif)
+
+*On a field built to its layout, everything calibrated, with only two tags, 6 to 7 m away, and wheels that slip: 4.7 cm RMS for
+GTSAMLocalizer, 17.8 cm for WPILib's estimator, 13.7 cm for the wheels alone.
+[More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
 
 > [!WARNING]
 > **Status: alpha, not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
