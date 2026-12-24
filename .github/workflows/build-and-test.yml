@@ -1,5 +1,5 @@
 # Builds the library and runs its tests for every platform it ships for:
-# - Windows: robot simulation and log replay on a computer, and the offline calibration tools.
+# - Windows: robot simulation and log replay on a computer, and the offline calibrator (gtsamcalibrator).
 # - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
 # - Linux ARM64: for an ARM64 coprocessor, and the same kind of build SystemCore needs. Cross-compiled the same way, then tested on a real
 #   ARM64 runner.
@@ -83,12 +83,12 @@ jobs:
           retention-days: 7
           path: build/msvc/jni/RelWithDebInfo/gtsamlocalizerjni.dll
 
-      - name: Keep the calibration tools
+      - name: Keep the calibrator
         uses: actions/upload-artifact@v4
         with:
-          name: gtsamlocalizer-tools-windowsx86-64
+          name: gtsamcalibrator-windowsx86-64
           retention-days: 7
-          path: build/msvc/tools/RelWithDebInfo/gtsamlocalizer.exe
+          path: build/msvc/tools/RelWithDebInfo/gtsamcalibrator.exe
 
   roborio:
     runs-on: ubuntu-24.04

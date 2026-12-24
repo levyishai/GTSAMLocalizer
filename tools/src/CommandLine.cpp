@@ -119,10 +119,10 @@ namespace gtsamlocalizer::tools {
             return specifications;
         }
 
-        const char *const OVERVIEW_HELP = R"(gtsamlocalizer: offline calibration for the GTSAM localizer
+        const char *const OVERVIEW_HELP = R"(gtsamcalibrator: offline calibration for the GTSAM localizer
 
-Usage: gtsamlocalizer <command> [options] <batch files...>
-       gtsamlocalizer <command> --help
+Usage: gtsamcalibrator <command> [options] <batch files...>
+       gtsamcalibrator <command> --help
 
 The commands read batch files, which the library's runners write (usually while replaying a log), so they need no robot code and change
 nothing in it. A calibration command prints a report and writes its result as JSON; a person reviews the values and puts them into the
@@ -141,7 +141,7 @@ Other commands:
   benchmark  Runs the batch files through the localizer at full speed and reports the time per cycle and the memory.
   inspect    Lists what a batch file holds: its localizers, cameras, tags, rates, and which inputs a calibration needs are missing.
 
-Run gtsamlocalizer <command> --help for a command's options, the logs it needs and what it writes.
+Run gtsamcalibrator <command> --help for a command's options, the logs it needs and what it writes.
 )";
 
         const char *const SHARED_OPTIONS_HELP = R"(
@@ -164,7 +164,7 @@ Every result is checked on logs it was not fitted on when there are several (or 
 confirmed or not confirmed, with the reason. Each value comes with its standard deviation and whether the data tightened it.
 )";
 
-        const char *const ODOMETRY_HELP = R"(gtsamlocalizer odometry [options] <batch files...>
+        const char *const ODOMETRY_HELP = R"(gtsamcalibrator odometry [options] <batch files...>
 
 Calibrates the wheel scale: how much farther the robot really moves than its wheels report, which a wheel radius error causes. Spinning
 in place turns the wheels along known circles, so the yaw the wheels report against the gyro's gives the scale. No camera or tag is
@@ -186,7 +186,7 @@ radius.
                 reports which quality signals helped, and the fitted values with their standard deviations.
 )";
 
-        const char *const CAMERAS_HELP = R"(gtsamlocalizer cameras [options] <batch files...>
+        const char *const CAMERAS_HELP = R"(gtsamcalibrator cameras [options] <batch files...>
 
 Calibrates each camera's mount (its pose on the robot) and its time offset (how much later than its timestamps it really captures),
 against one trusted tag whose height, roll and pitch are known precisely. Its x, y and yaw can be anything: they define where the
@@ -214,11 +214,11 @@ and whether each was kept, and the coverage; and the other tags as the solve pla
   --ignore-other-tags     Uses the trusted tag only.
 )";
 
-        const char *const ROBOT_HELP = R"(gtsamlocalizer robot [options] <batch files...>
+        const char *const ROBOT_HELP = R"(gtsamcalibrator robot [options] <batch files...>
 
 The usual calibration of a robot at home: odometry, then cameras with the odometry result applied, on the same batch files, in one run.
 The logs need both: spins in place (the odometry part, which can be in view of the tag or not) and the trusted tag seen from many places
-(the cameras part). See gtsamlocalizer odometry --help and gtsamlocalizer cameras --help for what each part needs.
+(the cameras part). See gtsamcalibrator odometry --help and gtsamcalibrator cameras --help for what each part needs.
 
 Result (robot.json): both results, which --apply takes as one file.
 
@@ -227,7 +227,7 @@ Result (robot.json): both results, which --apply takes as one file.
                 with the fitted noise and reports how much they changed.
 )";
 
-        const char *const TAGS_HELP = R"(gtsamlocalizer tags [options] <batch files...>
+        const char *const TAGS_HELP = R"(gtsamcalibrator tags [options] <batch files...>
 
 Learns the field's tag map, for a robot whose cameras are calibrated (apply the robot result with --apply). Every tag's full pose is
 estimated, starting from the batch file's layout. Something must pin the whole map, which the data alone cannot:
@@ -247,7 +247,7 @@ map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib A
   --hold <planar|full>          What the reference tag holds (default planar).
 )";
 
-        const char *const ALL_HELP = R"(gtsamlocalizer all [options] <batch files...>
+        const char *const ALL_HELP = R"(gtsamcalibrator all [options] <batch files...>
 
 Calibrates everything from logs with a full field of tags and one tag whose height, roll and pitch are trusted, each stage starting
 from the previous results: the odometry (when the logs turn in place), the cameras against the trusted tag, the tags with those
@@ -263,7 +263,7 @@ is then moved in x, y and yaw to where that gauge pins it.
 Result (all.json, map.txt, layout.json): everything, as the other commands write it.
 )";
 
-        const char *const BENCHMARK_HELP = R"(gtsamlocalizer benchmark [options] <batch files...>
+        const char *const BENCHMARK_HELP = R"(gtsamcalibrator benchmark [options] <batch files...>
 
 Runs the batch files through the localizer at full speed, with the config they hold (changed by --priors, --apply and --lag when given),
 and reports the time per cycle (mean, 99th percentile and maximum), the slowest cycles with what happened in them, and the process's peak
@@ -273,7 +273,7 @@ memory. Times are this computer's; a robot's processor is slower.
   --priors, --apply, --lag, --maximum-tag-distance   As for the calibration commands, to compare settings.
 )";
 
-        const char *const INSPECT_HELP = R"(gtsamlocalizer inspect [options] <batch files...>
+        const char *const INSPECT_HELP = R"(gtsamcalibrator inspect [options] <batch files...>
 
 Lists what each batch file holds: its localizers (a file has one per localizer the robot code created), their cameras and layout, the
 estimation switches, the time span, the odometry rate, the frames per camera and the tags in them, the resets and pose candidates, the
@@ -293,7 +293,7 @@ turns in place, and whether the steps carry the quality signals. Use it to check
         }
         const auto command = COMMAND_NAMES.find(arguments.front());
         if (command == COMMAND_NAMES.end()) {
-            errorMessage = "Unknown command " + arguments.front() + "; run gtsamlocalizer --help for the commands";
+            errorMessage = "Unknown command " + arguments.front() + "; run gtsamcalibrator --help for the commands";
             return std::nullopt;
         }
         options.command = command->second;
@@ -314,7 +314,7 @@ turns in place, and whether the steps carry the quality signals. Use it to check
             if (specification == getOptionSpecifications().end() ||
                 std::find(specification->second.commands.begin(), specification->second.commands.end(), options.command.value()) ==
                 specification->second.commands.end()) {
-                errorMessage = getCommandName(options.command.value()) + " has no option --" + name + "; run gtsamlocalizer " +
+                errorMessage = getCommandName(options.command.value()) + " has no option --" + name + "; run gtsamcalibrator " +
                                getCommandName(options.command.value()) + " --help for its options";
                 return std::nullopt;
             }

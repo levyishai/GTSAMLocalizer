@@ -119,7 +119,7 @@ namespace {
     }
 
     nlohmann::json createToolJson(const Options &options) {
-        return {{"tool", "gtsamlocalizer"}, {"version", LIBRARY_VERSION}, {"command", getCommandName(options.command.value())},
+        return {{"tool", "gtsamcalibrator"}, {"version", LIBRARY_VERSION}, {"command", getCommandName(options.command.value())},
                 {"batchFiles", options.batchFiles}, {"applied", options.applyFiles}};
     }
 

@@ -30,5 +30,6 @@ if(WIN32)
     target_link_libraries(gtsamlocalizer_tools PRIVATE psapi)
 endif()
 
-add_executable(gtsamlocalizer src/Main.cpp)
-target_link_libraries(gtsamlocalizer PRIVATE gtsamlocalizer_tools)
+# The calibrator: one executable whose commands calibrate a robot and a field from batch files.
+add_executable(gtsamcalibrator src/Main.cpp)
+target_link_libraries(gtsamcalibrator PRIVATE gtsamlocalizer_tools)
