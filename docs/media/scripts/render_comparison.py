@@ -28,6 +28,7 @@ def main():
                         help="the part of the field to show, in meters (by default, around the true path)")
     parser.add_argument("--gif", help="also write a short GIF of the first seconds, for a README")
     parser.add_argument("--preview", type=float, help="write only the still at this log time, as a PNG at the output path")
+    parser.add_argument("--hide-wheels", action="store_true", help="leave the wheels' own pose out of the drawing (its numbers are still printed)")
     arguments = parser.parse_args()
 
     run = np.load(arguments.run)
@@ -35,6 +36,7 @@ def main():
     gtsam_times, gtsam = run["estimate_times"], run["estimate"]
     other_times, other = run["other_times"], run["other"]
     has_wheels = "wheels" in run.files
+    shows_wheels = has_wheels and not arguments.hide_wheels
     has_map = "maps" in run.files
     tags = run["tags"]
 
@@ -58,7 +60,7 @@ def main():
     grid = GridSpec(2, 2, figure=figure, width_ratios=[2.15, 1], height_ratios=[0.11, 1], left=0.05, right=0.98, bottom=0.08, top=0.97,
                     wspace=0.12, hspace=0.05)
     legend = [(style.TRUTH, "truth"), (style.GTSAM, "GTSAMLocalizer"), (style.OTHER, arguments.other_name)]
-    if has_wheels:
+    if shows_wheels:
         legend.append((style.MUTED, "wheels alone"))
     style.draw_title(figure, arguments.title, legend)
 
@@ -92,7 +94,7 @@ def main():
 
     lines = {}
     poses_to_draw = [("truth", style.TRUTH), ("gtsam", style.GTSAM), ("other", style.OTHER)]
-    if has_wheels:
+    if shows_wheels:
         poses_to_draw.append(("wheels", style.MUTED))
     for name, color in poses_to_draw:
         lines[name + "_trail"], = field.plot([], [], color=color, linewidth=2.2, alpha=0.9, zorder=3)
@@ -106,11 +108,11 @@ def main():
     for spine in errors.spines.values():
         spine.set_visible(False)
     errors.set_xlim(0, end - start)
-    largest = max(other_errors[settled].max(), wheels_errors[settled].max() if has_wheels else 0)
+    largest = max(other_errors[settled].max(), wheels_errors[settled].max() if shows_wheels else 0)
     errors.set_ylim(0, max(0.3, min(0.6, largest * 1.1)) * 100)
     errors.set_xlabel("time (s)")
     errors.set_ylabel("position error (cm)")
-    if has_wheels:
+    if shows_wheels:
         wheels_line, = errors.plot([], [], color=style.MUTED, linewidth=1.2)
     other_line, = errors.plot([], [], color=style.OTHER, linewidth=1.4)
     gtsam_line, = errors.plot([], [], color=style.GTSAM, linewidth=1.6)
@@ -121,7 +123,7 @@ def main():
     def draw(frame):
         now = start + frame * arguments.speed / 30
         drawn = [("truth", truth_times, truth), ("gtsam", gtsam_times, gtsam), ("other", other_times, other)]
-        if has_wheels:
+        if shows_wheels:
             drawn.append(("wheels", wheels_times, wheels))
         for name, times, poses in drawn:
             trail = poses[(times >= now - TRAIL_SECONDS) & (times <= now)]
@@ -138,13 +140,13 @@ def main():
         shown = evaluated <= now
         gtsam_line.set_data(evaluated[shown] - start, gtsam_errors[shown] * 100)
         other_line.set_data(evaluated[shown] - start, other_errors[shown] * 100)
-        if has_wheels:
+        if shows_wheels:
             wheels_line.set_data(evaluated[shown] - start, wheels_errors[shown] * 100)
         so_far = shown & settled
         if so_far.any():
             text = (f"RMS so far\nGTSAMLocalizer  {np.sqrt(np.mean(gtsam_errors[so_far] ** 2)) * 100:.1f} cm\n"
                     f"{arguments.other_name}  {np.sqrt(np.mean(other_errors[so_far] ** 2)) * 100:.1f} cm")
-            if has_wheels:
+            if shows_wheels:
                 text += f"\nwheels alone  {np.sqrt(np.mean(wheels_errors[so_far] ** 2)) * 100:.1f} cm"
             summary.set_text(text)
         return list(lines.values()) + [gtsam_line, other_line, summary]

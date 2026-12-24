@@ -14,10 +14,10 @@ Windows.
 *In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (blue) against WPILib's estimator fed
 with PhotonVision's pose solves (red).*
 
-![A simulated drive far from the tags: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red, the wheels' own in grey](docs/media/comparison-far-tags.gif)
+![AdvantageScope replaying a simulated drive far from the tags: the true pose as a solid robot, GTSAMLocalizer's in green, WPILib's estimator's in red](docs/media/advantagescope-far-tags.gif)
 
-*On a field built to its layout, everything calibrated, with only two tags, 6 to 7 m away, and wheels that slip: 4.7 cm RMS for
-GTSAMLocalizer, 17.8 cm for WPILib's estimator, 13.7 cm for the wheels alone.
+*In AdvantageScope, on a field built to its layout, everything calibrated, with only two tags, 6 to 7 m away, and wheels that slip:
+3.8 cm RMS for GTSAMLocalizer (green), 17.4 cm for WPILib's estimator (red).
 [More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
 
 > [!WARNING]

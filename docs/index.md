@@ -54,12 +54,18 @@ development, before the first release.
 </figure>
 
 Far from the tags, on a field built exactly to its layout, with every camera calibrated and the wheels slipping: the robot's two
-cameras see only two tags, 6 to 7 m away. Over two 90-second runs, GTSAMLocalizer's position error was **4.7 and 4.5 cm** RMS. WPILib's
-estimator, fed the far pose solves, was at 17.8 and 17.0 cm, worse than the wheels alone (13.7 and 8.9 cm).
+cameras see only two tags, 6 to 7 m away. Over two 90-second runs, GTSAMLocalizer's position error was **3.8 and 4.4 cm** RMS, and
+WPILib's estimator's, fed the far pose solves, 17.4 and 15.9 cm.
 
 <figure>
 <video autoplay loop muted playsinline src="media/comparison-far-tags.mp4"></video>
-<figcaption>Far from the tags, at 1.5 times real speed; the grey robot is the wheels' own pose.</figcaption>
+<figcaption>Far from the tags, at 1.5 times real speed.</figcaption>
+</figure>
+
+<figure>
+<video autoplay loop muted playsinline src="media/advantagescope-far-tags.mp4"></video>
+<figcaption>The same run in AdvantageScope: GTSAMLocalizer in green, WPILib's estimator in red, lines from the robot to the tags each
+camera sees, and each pose's error now and its RMS so far.</figcaption>
 </figure>
 
 Offline, from a 90-second drive and a minute of spinning, the other 31 tags of a 32-tag field are placed to 2.7 mm RMS, and camera

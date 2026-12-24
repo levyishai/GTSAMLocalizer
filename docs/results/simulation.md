@@ -78,13 +78,18 @@ keep the whole official layout.
 | Corner noise | 0.6 px on average, with a standard deviation of 0.2 px (0.25 px in the other PhotonVision runs): closer to what small, far tags show. |
 | Wheels | No radius error. A wheel slips whenever it accelerates or brakes harder than 2 m/s², each time by its own random amount, up to 40% extra travel and 20% on average, and every wheel step has 3% noise. |
 | Start | Both estimators are reset to the true pose before the robot moves. No pose solve here is within the 5 m the localizer requires to start on its own. |
+| GTSAMLocalizer | A corner standard deviation of 2 px (1 px by default) and half the default gyro noise (`rotationStandardDeviationFloorRadiansPerSquareRootSecond` 0.00075, `rotationStandardDeviationPerRadian` 0.005). |
 
 | Run | GTSAMLocalizer, RMS (max) | WPILib's estimator, RMS (max) | The wheels alone, RMS (max; at the end) |
 | --- | --- | --- | --- |
-| First | **4.7 cm** (18.6 cm) | 17.8 cm (34.0 cm) | 13.7 cm (23.7 cm; 15.1 cm) |
-| Repeated | **4.5 cm** (19.1 cm) | 17.0 cm (32.7 cm) | 8.9 cm (18.7 cm; 8.0 cm) |
+| First | **3.8 cm** (17.4 cm) | 17.4 cm (37.2 cm) | 24.9 cm (33.9 cm; 27.2 cm) |
+| Repeated | **4.4 cm** (17.2 cm) | 15.9 cm (33.3 cm) | 11.4 cm (20.6 cm; 7.3 cm) |
 
 RMS and max are after the first 5 s. The simulation runs in real time, so the two runs, with the same settings, are not identical.
+With the library's defaults, two earlier runs of the same scenario gave 4.7 and 4.5 cm RMS, with larger jumps from one cycle to the
+next. Most of the error is sideways to the tags: two tags 43 cm apart, 6 m away, show a robot 4 cm to the side almost as they show one
+turned 0.4°, so how far the localizer trusts the gyro decides much of it. The jumps come at the full-speed reversals, where the four
+wheels slip by different amounts; the localizer then trusts them less, and for a few cycles the far frames carry the pose.
 Two tags 43 cm apart, 6 m away, make a weak pose solve, and WPILib's estimator, fed every solve, ends up worse than the wheels alone.
 GTSAMLocalizer fits the same corners against the last two seconds of motion.
 
@@ -99,13 +104,14 @@ GTSAMLocalizer's gate rejected about a quarter of them.
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/comparison-far-tags.mp4"></video>
-<figcaption>The first two-tag run, at 1.5 times real speed. The grey robot is the wheels' own pose.</figcaption>
+<figcaption>The first two-tag run, at 1.5 times real speed.</figcaption>
 </figure>
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/advantagescope-far-tags.mp4"></video>
-<figcaption>The same run in AdvantageScope, at 1.5 times real speed, with only the two tags drawn. The lines run from the robot to the
-tags each camera sees; the table is each pose's error now and its RMS so far.</figcaption>
+<figcaption>The same run in AdvantageScope, at 1.5 times real speed, with only the two tags drawn: GTSAMLocalizer's pose in green,
+WPILib's estimator's in red. The lines run from the robot to the tags each camera sees; the table is each pose's error now and its RMS
+so far.</figcaption>
 </figure>
 
 ## Tracking
