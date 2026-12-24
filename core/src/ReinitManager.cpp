@@ -149,9 +149,17 @@ namespace gtsamlocalizer {
                 cosSum += std::cos(other.fieldToRobot.rotation().yaw());
             }
 
-            if (set.candidateCount <= largestSet.candidateCount)
-                continue;
             set.cameraCount = static_cast<int>(cameras.size());
+            const auto isEligible = [&](const AgreeingSet &candidateSet) {
+                return candidateSet.candidateCount >= config.minimumAgreeingCandidates ||
+                       (candidateSet.cameraCount >= 2 && candidateSet.candidateCount >= 2);
+            };
+            const bool isBetter = isEligible(set) != isEligible(largestSet)
+                                          ? isEligible(set)
+                                          : (set.candidateCount != largestSet.candidateCount ? set.candidateCount > largestSet.candidateCount
+                                                                                             : set.cameraCount > largestSet.cameraCount);
+            if (!isBetter)
+                continue;
             set.meanX /= set.candidateCount;
             set.meanY /= set.candidateCount;
             set.meanYawRadians = std::atan2(sinSum, cosSum);
@@ -211,6 +219,6 @@ namespace gtsamlocalizer {
         for (int row = 0; row < 3; row++)
             for (int column = 0; column < 3; column++)
                 planarCovariance(row, column) = covariance(indices[row], indices[column]);
-        return std::sqrt(planarDifference.dot(planarCovariance.ldlt().solve(planarDifference)));
+        return std::sqrt(std::max(0.0, planarDifference.dot(planarCovariance.ldlt().solve(planarDifference))));
     }
 }

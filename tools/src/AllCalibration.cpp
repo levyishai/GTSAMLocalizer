@@ -44,6 +44,57 @@ namespace gtsamlocalizer::tools {
             return configs;
         }
 
+        void mergeTagStatistics(const TagObservationStatistics &statistics, TagObservationStatistics &merged) {
+            if (statistics.frameCount == 0)
+                return;
+            if (merged.frameCount == 0) {
+                merged = statistics;
+                return;
+            }
+            const double squaredErrorSum = merged.rmsPixelError * merged.rmsPixelError * merged.frameCount +
+                                           statistics.rmsPixelError * statistics.rmsPixelError * statistics.frameCount;
+            merged.frameCount += statistics.frameCount;
+            merged.rmsPixelError = std::sqrt(squaredErrorSum / merged.frameCount);
+            merged.minimumDistanceMeters = std::min(merged.minimumDistanceMeters, statistics.minimumDistanceMeters);
+            merged.maximumDistanceMeters = std::max(merged.maximumDistanceMeters, statistics.maximumDistanceMeters);
+            merged.minimumViewAngleRadians = std::min(merged.minimumViewAngleRadians, statistics.minimumViewAngleRadians);
+            merged.maximumViewAngleRadians = std::max(merged.maximumViewAngleRadians, statistics.maximumViewAngleRadians);
+        }
+
+        void setCamerasFree(LocalizerConfig &config, const CamerasOptions &camerasOptions) {
+            for (auto &[cameraID, camera] : config.cameras) {
+                camera.mountMode = EstimationMode::ESTIMATE;
+                camera.timeOffsetMode = camerasOptions.shouldEstimateTimeOffsets ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
+                camera.intrinsicsMode = camerasOptions.shouldRefineIntrinsics ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
+                camera.mountPriorStandardDeviations = camerasOptions.mountPriorStandardDeviations;
+                camera.timeOffsetPriorStandardDeviationSeconds = camerasOptions.timeOffsetPriorStandardDeviationSeconds;
+            }
+        }
+
+        std::vector<LocalizerConfig> createStagedJointConfigs(const std::vector<LogSegment> &segments,
+                                                              const std::vector<LocalizerConfig> &stagedCameraConfigs,
+                                                              const CamerasCalibrationResult &cameras, const TagsCalibrationResult &tags,
+                                                              const CamerasOptions &camerasOptions, const CalibrationSettings &settings) {
+            std::vector<LocalizerConfig> jointConfigs = moveTagsToTrustedFrame(stagedCameraConfigs, tags, cameras.trustedTagID, cameras.trustedTagPose);
+            for (size_t index = 0; index < jointConfigs.size(); index++) {
+                LocalizerConfig &config = jointConfigs[index];
+                config.smootherLagSeconds = getLagSeconds(settings, segments[index]);
+                config.odometryScaleMode = EstimationMode::FIXED;
+                config.tagEstimation.mode = EstimationMode::ESTIMATE;
+                config.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
+                config.tagEstimation.referenceTagID = cameras.trustedTagID;
+                config.tagEstimation.referenceTagHold = ReferenceTagHold::FULL_POSE;
+                config.tagEstimation.priorPositionStandardDeviationMeters = REFINEMENT_TAG_PRIOR_POSITION_METERS;
+                config.tagEstimation.priorAngleStandardDeviationRadians = REFINEMENT_TAG_PRIOR_ANGLE_RADIANS;
+                setCamerasFree(config, camerasOptions);
+                if (settings.priorOverrides.has_value()) {
+                    std::string ignoredError;
+                    applyConfigOverrides(settings.priorOverrides.value(), config, ignoredError);
+                }
+            }
+            return jointConfigs;
+        }
+
         /**
          * Solves the cameras and the tags at once on every segment, with each config as the caller set it up, and fills both results from
          * the combined estimates.
@@ -84,12 +135,8 @@ namespace gtsamlocalizer::tools {
                 for (const std::string &warning : run.configWarnings)
                     if (shouldReportTradeOffs && std::find(cameras.warnings.begin(), cameras.warnings.end(), warning) == cameras.warnings.end())
                         cameras.warnings.push_back(warning);
-                for (const auto &[tagID, tagStatistics] : run.report.tagStatistics) {
-                    if (statistics[tagID].frameCount == 0)
-                        statistics[tagID] = tagStatistics;
-                    else
-                        statistics[tagID].frameCount += tagStatistics.frameCount;
-                }
+                for (const auto &[tagID, tagStatistics] : run.report.tagStatistics)
+                    mergeTagStatistics(tagStatistics, statistics[tagID]);
                 for (const QuantityEstimate &quantity : collectQuantityEstimates(run.map, configs[index])) {
                     if (quantity.kind == QuantityKind::CAMERA_MOUNT) {
                         mounts[quantity.id].emplace_back(quantity.pose, quantity.estimate);
@@ -130,7 +177,7 @@ namespace gtsamlocalizer::tools {
                 if (timeOffsets.count(cameraID) > 0) {
                     const Estimate estimate = combineEstimates(timeOffsets.at(cameraID));
                     calibration.timeOffsetSeconds = estimate.value(0);
-                    calibration.timeOffsetStandardDeviationSeconds = std::sqrt(estimate.covariance(0, 0));
+                    calibration.timeOffsetStandardDeviationSeconds = std::sqrt(std::max(0.0, estimate.covariance(0, 0)));
                     calibration.isTimeOffsetTightened = isTightened(estimate.covariance, estimate.priorStandardDeviations);
                 }
                 if (intrinsics.count(cameraID) > 0) {
@@ -184,14 +231,48 @@ namespace gtsamlocalizer::tools {
             return validateMap(folds, foldEstimates, startConfigs, settings, log);
         }
 
-        void setCamerasFree(LocalizerConfig &config, const CamerasOptions &camerasOptions) {
-            for (auto &[cameraID, camera] : config.cameras) {
-                camera.mountMode = EstimationMode::ESTIMATE;
-                camera.timeOffsetMode = camerasOptions.shouldEstimateTimeOffsets ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
-                camera.intrinsicsMode = camerasOptions.shouldRefineIntrinsics ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
-                camera.mountPriorStandardDeviations = camerasOptions.mountPriorStandardDeviations;
-                camera.timeOffsetPriorStandardDeviationSeconds = camerasOptions.timeOffsetPriorStandardDeviationSeconds;
+        /**
+         * Checks a staged joint result on logs it was not fitted on: each fold runs Stage 1, Stage 2 and Stage 3 independently from its own
+         * start config, so no held-out fold leaks into the priors of another fold.
+         */
+        MapValidation validateStagedJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &startConfigs,
+                                            const std::vector<FoldEstimates> &segmentEstimates, const CamerasOptions &trustedTagOptions,
+                                            const TagsOptions &stagedTagsOptions, const CamerasOptions &camerasOptions,
+                                            const CalibrationSettings &settings, std::ostream &log) {
+            std::vector<size_t> usedIndices;
+            for (size_t index = 0; index < segments.size(); index++)
+                if (segmentEstimates[index].isUsable)
+                    usedIndices.push_back(index);
+            const ValidationFolds folds = createValidationFolds(segments, usedIndices);
+            std::vector<FoldEstimates> foldEstimates;
+            for (size_t fold = 0; fold < folds.segments.size(); fold++) {
+                const size_t index = folds.segmentIndices[fold];
+                log << "Checking: calibrating " << folds.segments[fold].name << " alone from start values\n";
+                const std::vector<LogSegment> foldSegments = {folds.segments[fold]};
+                const std::vector<LocalizerConfig> foldStartConfigs = {startConfigs[index]};
+                std::ostringstream foldLog;
+                std::string foldError;
+                const std::optional<CamerasCalibrationResult> foldCameras = calibrateCameras(
+                        foldSegments, foldStartConfigs, trustedTagOptions, settings, foldLog, foldError);
+                if (!foldCameras.has_value()) {
+                    foldEstimates.emplace_back();
+                    continue;
+                }
+                const std::vector<LocalizerConfig> foldCameraConfigs = applyCameras(foldStartConfigs, foldCameras.value());
+                const std::optional<TagsCalibrationResult> foldTags = calibrateTags(
+                        foldSegments, foldCameraConfigs, stagedTagsOptions, settings, foldLog, foldError);
+                if (!foldTags.has_value()) {
+                    foldEstimates.emplace_back();
+                    continue;
+                }
+                const std::vector<LocalizerConfig> foldJointConfigs = createStagedJointConfigs(
+                        foldSegments, foldCameraConfigs, foldCameras.value(), foldTags.value(), camerasOptions, settings);
+                RunOptions runOptions;
+                runOptions.odometryNoise = settings.odometryNoise;
+                const RunResult run = runSegment(folds.segments[fold], foldJointConfigs.front(), runOptions);
+                foldEstimates.push_back(!run.isFaulted && run.hasStarted ? collectFoldEstimates(run.map, foldJointConfigs.front()) : FoldEstimates());
             }
+            return validateMap(folds, foldEstimates, startConfigs, settings, log);
         }
     }
 
@@ -212,6 +293,10 @@ namespace gtsamlocalizer::tools {
     std::optional<AllCalibrationResult> calibrateAll(const std::vector<LogSegment> &segments, std::vector<LocalizerConfig> startConfigs,
                                                      const CamerasOptions &camerasOptions, const TagsOptions &tagsOptions,
                                                      const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage) {
+        if (segments.empty() || segments.size() != startConfigs.size()) {
+            errorMessage = "No segments to calibrate";
+            return std::nullopt;
+        }
         AllCalibrationResult result;
         result.odometry = calibrateOdometryIfPossible(segments, startConfigs, result.odometryErrorMessage, log);
 
@@ -236,36 +321,21 @@ namespace gtsamlocalizer::tools {
         result.tags = tags.value();
 
         log << "Stage 3: the cameras and the tags together, the trusted tag held\n";
-        std::vector<LocalizerConfig> jointConfigs = moveTagsToTrustedFrame(stagedCameraConfigs, result.tags, result.cameras.trustedTagID,
-                                                                           result.cameras.trustedTagPose);
-        for (size_t index = 0; index < jointConfigs.size(); index++) {
-            LocalizerConfig &config = jointConfigs[index];
-            config.smootherLagSeconds = getLagSeconds(settings, segments[index]);
-            config.odometryScaleMode = EstimationMode::FIXED;
-            config.tagEstimation.mode = EstimationMode::ESTIMATE;
-            config.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
-            config.tagEstimation.referenceTagID = result.cameras.trustedTagID;
-            config.tagEstimation.referenceTagHold = ReferenceTagHold::FULL_POSE;
-            config.tagEstimation.priorPositionStandardDeviationMeters = REFINEMENT_TAG_PRIOR_POSITION_METERS;
-            config.tagEstimation.priorAngleStandardDeviationRadians = REFINEMENT_TAG_PRIOR_ANGLE_RADIANS;
-            setCamerasFree(config, camerasOptions);
-            if (settings.priorOverrides.has_value()) {
-                std::string ignoredError;
-                applyConfigOverrides(settings.priorOverrides.value(), config, ignoredError);
-            }
-        }
+        const std::vector<LocalizerConfig> jointConfigs = createStagedJointConfigs(
+                segments, stagedCameraConfigs, result.cameras, result.tags, camerasOptions, settings);
         std::vector<FoldEstimates> segmentEstimates;
         // The trusted tag is held whole, at the pose the cameras were calibrated against, so it is in the map at that pose, not the layout's.
         const std::optional<std::pair<int, gtsam::Pose3>> heldTrustedTag = std::pair(result.cameras.trustedTagID, result.cameras.trustedTagPose);
         if (!solveJointly(segments, jointConfigs, stagedCameraConfigs.front(), startConfigs.front(), tagsOptions, settings, false, heldTrustedTag,
                           log, result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
-        result.validation = validateJointly(segments, jointConfigs, startConfigs, segmentEstimates, settings, log);
+        result.validation = validateStagedJointly(segments, startConfigs, segmentEstimates, trustedTagOptions, stagedTagsOptions, camerasOptions,
+                                                  settings, log);
         // The tags were solved with the trusted tag held; on the average gauge, the map is put back where that gauge pins it.
         result.refinedTags.tagEstimation = result.tags.tagEstimation;
         result.refinedTags.map.tagEstimation = result.tags.tagEstimation;
         if (tagsOptions.gauge == TagGauge::AVERAGE)
-            alignToLayoutAverage(result.refinedTags);
+            alignToLayoutAverage(result.refinedTags, tagsOptions.flagDistanceMeters, tagsOptions.flagAngleRadians);
         for (auto &[cameraID, camera] : result.refinedCameras.cameras) {
             const CameraCalibration &staged = result.cameras.cameras.at(cameraID);
             camera.startMount = startConfigs.front().cameras.at(cameraID).robotToCamera;
@@ -291,6 +361,10 @@ namespace gtsamlocalizer::tools {
                                                                 std::vector<LocalizerConfig> startConfigs, const CamerasOptions &camerasOptions,
                                                                 const TagsOptions &tagsOptions, const CalibrationSettings &settings,
                                                                 std::ostream &log, std::string &errorMessage) {
+        if (segments.empty() || segments.size() != startConfigs.size()) {
+            errorMessage = "No segments to calibrate";
+            return std::nullopt;
+        }
         AllCalibrationResult result;
         result.odometry = calibrateOdometryIfPossible(segments, startConfigs, result.odometryErrorMessage, log);
         std::vector<LocalizerConfig> configs = startConfigs;

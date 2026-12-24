@@ -24,8 +24,8 @@ import java.util.Optional;
  * it the same odometry steps and resets that go into the batches, from the robot loop's thread. It is not thread-safe.
  */
 public class GTSAMSmartPoseProvider {
-    /** Steps overlapping by less than this are treated as following each other. */
-    private static final double TIME_TOLERANCE_SECONDS = 1e-9;
+    /** Steps overlapping by less than this are treated as following each other, matching C++ OdometryChain. */
+    private static final double TIME_TOLERANCE_SECONDS = 1e-4;
 
     private final ArrayDeque<OdometryStep> steps = new ArrayDeque<>();
     private final double historySeconds;
@@ -49,6 +49,8 @@ public class GTSAMSmartPoseProvider {
      *                       the oldest result in use, and any earlier time asked for
      */
     public GTSAMSmartPoseProvider(double historySeconds) {
+        if (!Double.isFinite(historySeconds) || historySeconds < 0)
+            throw new IllegalArgumentException("historySeconds must be finite and not negative, not " + historySeconds);
         this.historySeconds = historySeconds;
     }
 
@@ -60,24 +62,26 @@ public class GTSAMSmartPoseProvider {
      * @param step the step
      */
     public void addOdometry(OdometryStep step) {
-        if (!isValid(step))
+        if (step == null || !isValid(step))
             return;
         if (!steps.isEmpty() && step.startTimeSeconds() < steps.peekLast().endTimeSeconds() - TIME_TOLERANCE_SECONDS)
             steps.clear();
         steps.addLast(step);
-        while (steps.peekFirst().endTimeSeconds() < step.endTimeSeconds() - historySeconds)
+        while (!steps.isEmpty() && steps.peekFirst().endTimeSeconds() < step.endTimeSeconds() - historySeconds)
             steps.removeFirst();
     }
 
     /**
      * Records a reset added to a batch: until a result of that batch's cycle or later arrives, poses start from the reset. A reset whose
-     * time or pose is not finite is ignored.
+     * time or pose is not finite, or that is older than the newest recorded reset, is ignored.
      *
      * @param cycleID the ID of the batch the reset was added to
      * @param reset   the reset
      */
     public void addReset(long cycleID, PoseReset reset) {
-        if (!Double.isFinite(reset.timeSeconds()) || !isFinite(reset.fieldToRobot()))
+        if (reset == null || !Double.isFinite(reset.timeSeconds()) || !isFinite(reset.fieldToRobot()))
+            return;
+        if (newestReset != null && (cycleID < newestResetCycleID || (cycleID == newestResetCycleID && reset.timeSeconds() < newestReset.timeSeconds())))
             return;
         newestReset = reset;
         newestResetCycleID = cycleID;
@@ -106,6 +110,8 @@ public class GTSAMSmartPoseProvider {
      * without odometry covering the time between the pose and the requested time
      */
     public Optional<Pose3d> getPoseAt(GTSAMLocalizerResult result, double timeSeconds) {
+        if (!Double.isFinite(timeSeconds))
+            return Optional.empty();
         if (newestReset != null && (result == null || result.cycleID() < newestResetCycleID))
             return movePose(newestReset.fieldToRobot(), newestReset.timeSeconds(), timeSeconds);
         if (result == null || !result.hasPose())
@@ -114,6 +120,8 @@ public class GTSAMSmartPoseProvider {
     }
 
     private Optional<Pose3d> movePose(Pose3d pose, double fromSeconds, double toSeconds) {
+        if (!Double.isFinite(fromSeconds) || !Double.isFinite(toSeconds) || !isFinite(pose))
+            return Optional.empty();
         final Optional<Transform3d> motion = toSeconds >= fromSeconds ? calculateMotion(fromSeconds, toSeconds)
                 : calculateMotion(toSeconds, fromSeconds).map(Transform3d::inverse);
         return motion.map(pose::transformBy);

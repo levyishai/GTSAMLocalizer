@@ -112,10 +112,12 @@ namespace gtsamlocalizer::tools {
             }
             // The generalized least squares residual of the data-only estimates: sum of eta_i' D_i^+ eta_i, minus that of their sum.
             const auto addQuadratic = [](const gtsam::Matrix &information, const gtsam::Vector &informationVector, double &quadratic) {
-                const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver(information);
+                const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver((information + information.transpose()) / 2);
+                const double maxEigenvalue = solver.eigenvalues().size() > 0 ? solver.eigenvalues().maxCoeff() : 0.0;
+                const double threshold = std::max(1e-9, 1e-9 * maxEigenvalue);
                 int rank = 0;
                 for (Eigen::Index i = 0; i < information.rows(); i++) {
-                    if (!(solver.eigenvalues()(i) > 0.5))
+                    if (!(solver.eigenvalues()(i) > threshold))
                         continue;
                     const double projection = solver.eigenvectors().col(i).dot(informationVector);
                     quadratic += projection * projection / solver.eigenvalues()(i);
@@ -175,9 +177,25 @@ namespace gtsamlocalizer::tools {
         second.batches.clear();
         if (segment.batches.empty())
             return {first, second};
-        const double middleSeconds = (segment.batches.front().cycleTimeSeconds + segment.batches.back().cycleTimeSeconds) / 2;
-        for (const CycleBatch &batch : segment.batches)
-            (batch.cycleTimeSeconds < middleSeconds ? first : second).batches.push_back(batch);
+        const auto getBatchTimeSeconds = [](const CycleBatch &batch) {
+            if (batch.cycleTimeSeconds > 0)
+                return batch.cycleTimeSeconds;
+            double latestOdometrySeconds = 0;
+            for (const OdometryStep &step : batch.odometry)
+                latestOdometrySeconds = std::max(latestOdometrySeconds, step.endTimeSeconds);
+            return latestOdometrySeconds;
+        };
+        const double startSeconds = getBatchTimeSeconds(segment.batches.front());
+        const double endSeconds = getBatchTimeSeconds(segment.batches.back());
+        if (endSeconds > startSeconds) {
+            const double middleSeconds = (startSeconds + endSeconds) / 2;
+            for (const CycleBatch &batch : segment.batches)
+                (getBatchTimeSeconds(batch) < middleSeconds ? first : second).batches.push_back(batch);
+        } else {
+            const size_t midpoint = segment.batches.size() / 2;
+            for (size_t i = 0; i < segment.batches.size(); i++)
+                (i < midpoint ? first : second).batches.push_back(segment.batches[i]);
+        }
         return {first, second};
     }
 

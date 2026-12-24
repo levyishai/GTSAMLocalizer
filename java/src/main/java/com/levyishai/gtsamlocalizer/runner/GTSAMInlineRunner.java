@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     private final LocalizerWorker worker = new LocalizerWorker();
     private boolean isClosed = false;
+    private long droppedBatchCount = 0;
 
     @Override
     public void start(GTSAMLocalizerConfig config, String mapText) {
@@ -31,12 +32,15 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
 
     @Override
     public SubmitReport submit(GTSAMCycleBatch batch) {
-        if (isClosed)
+        if (isClosed) {
+            droppedBatchCount++;
             return new SubmitReport(false, true);
+        }
         try {
             worker.process(WireFormat.encodeBatch(batch));
         } catch (Throwable throwable) {
             worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, "A batch could not be encoded: " + throwable);
+            droppedBatchCount++;
             return new SubmitReport(false, true);
         }
         return new SubmitReport(false, false);
@@ -46,7 +50,7 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     public RunnerStatus getStatus() {
         final LocalizerWorker.Snapshot snapshot = worker.createSnapshot();
         return new RunnerStatus(snapshot.latestResult(), snapshot.latestResultMessage(), false, false, 0, snapshot.meanSolveTimeSeconds(),
-                snapshot.p99SolveTimeSeconds(), snapshot.maximumSolveTimeSeconds(), 0, 0, snapshot.faultCode(), snapshot.faultMessage(),
+                snapshot.p99SolveTimeSeconds(), snapshot.maximumSolveTimeSeconds(), 0, droppedBatchCount, snapshot.faultCode(), snapshot.faultMessage(),
                 snapshot.batchFileError());
     }
 
@@ -77,6 +81,8 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
 
     @Override
     public void startWritingBatches(Path path) {
+        if (isClosed)
+            return;
         worker.startWritingBatches(path);
     }
 

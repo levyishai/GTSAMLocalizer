@@ -105,4 +105,17 @@ class WireFormatTest {
         final byte[] trailing = Arrays.copyOf(message, message.length + 1);
         assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(trailing));
     }
+
+    @Test
+    void emptyRecordAndMidPoseTruncationAreRefused() {
+        final byte[] emptyResult = new byte[]{4, 1, 0, 0, 0, 0, 0};
+        assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(emptyResult));
+
+        // Truncate result.bin mid-Pose3 (cycleID:8 + hasPose:1 + poseTime:8 + x:8 + y:8 = 33 bytes).
+        final byte[] full = TestFiles.readGoldenFile("result.bin");
+        final byte[] midPose = Arrays.copyOf(full, 7 + 33);
+        for (int i = 0; i < 4; i++)
+            midPose[3 + i] = (byte) (33 >>> (8 * i));
+        assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(midPose));
+    }
 }

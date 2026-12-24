@@ -7,12 +7,14 @@ import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 
+import java.lang.ref.Cleaner;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The localizer: it fuses odometry with the corners of detected AprilTags in a GTSAM fixed-lag smoother, and can also estimate tag poses,
@@ -27,7 +29,25 @@ import java.util.List;
  * native library that cannot be loaded or a call after {@link #close()}, throw a {@link GTSAMLocalizerException}.
  */
 public class GTSAMLocalizer implements AutoCloseable {
+    private static final Cleaner CLEANER = Cleaner.create();
+
+    private static final class NativeHandleCleanup implements Runnable {
+        private final long handle;
+        private final AtomicBoolean destroyed = new AtomicBoolean(false);
+
+        private NativeHandleCleanup(long handle) {
+            this.handle = handle;
+        }
+
+        @Override
+        public void run() {
+            if (destroyed.compareAndSet(false, true))
+                GTSAMLocalizerJNI.destroy(handle);
+        }
+    }
+
     private final long handle;
+    private final Cleaner.Cleanable cleanable;
     private boolean isClosed = false;
 
     /**
@@ -82,6 +102,7 @@ public class GTSAMLocalizer implements AutoCloseable {
         handle = GTSAMLocalizerJNI.create(configMessage, mapMessage);
         if (handle == 0)
             throw new GTSAMLocalizerException("The native localizer could not be created from the config message");
+        cleanable = CLEANER.register(this, new NativeHandleCleanup(handle));
     }
 
     /**
@@ -103,7 +124,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      * @return the encoded result
      * @throws GTSAMLocalizerException if the localizer is closed, or the native call fails
      */
-    public byte[] processMessage(byte[] batchMessage) {
+    public synchronized byte[] processMessage(byte[] batchMessage) {
         return requireResult(GTSAMLocalizerJNI.process(getOpenHandle(), batchMessage), "process");
     }
 
@@ -114,7 +135,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      * @return the map's text, to save and pass to a later localizer, or an empty text when faulted
      * @throws GTSAMLocalizerException if the localizer is closed
      */
-    public String exportMap() {
+    public synchronized String exportMap() {
         return toText(GTSAMLocalizerJNI.exportMap(getOpenHandle()), "exportMap");
     }
 
@@ -122,7 +143,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      * @return the map's tag poses as WPILib AprilTagFieldLayout JSON, or an empty text when faulted
      * @throws GTSAMLocalizerException if the localizer is closed
      */
-    public String exportLayoutJson() {
+    public synchronized String exportLayoutJson() {
         return toText(GTSAMLocalizerJNI.exportLayoutJson(getOpenHandle()), "exportLayoutJson");
     }
 
@@ -131,7 +152,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      * into robot code, or an empty text when faulted
      * @throws GTSAMLocalizerException if the localizer is closed
      */
-    public String exportCalibrationJson() {
+    public synchronized String exportCalibrationJson() {
         return toText(GTSAMLocalizerJNI.exportCalibrationJson(getOpenHandle()), "exportCalibrationJson");
     }
 
@@ -139,7 +160,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      * @return the estimation report now, regardless of the config's report interval
      * @throws GTSAMLocalizerException if the localizer is closed, or the native call fails
      */
-    public EstimationReport createEstimationReport() {
+    public synchronized EstimationReport createEstimationReport() {
         final byte[] message = requireResult(GTSAMLocalizerJNI.createEstimationReport(getOpenHandle()), "createEstimationReport");
         return WireFormat.decodeResult(message).estimationReport()
                 .orElseThrow(() -> new GTSAMLocalizerException("The native estimation report is missing"));
@@ -150,9 +171,9 @@ public class GTSAMLocalizer implements AutoCloseable {
      * not be read; empty when there are none
      * @throws GTSAMLocalizerException if the localizer is closed
      */
-    public List<String> getWarnings() {
+    public synchronized List<String> getWarnings() {
         final String text = toText(GTSAMLocalizerJNI.getWarnings(getOpenHandle()), "getWarnings");
-        return text.isEmpty() ? List.of() : Arrays.asList(text.split("\n"));
+        return text.isEmpty() ? List.of() : List.copyOf(Arrays.asList(text.split("\n")));
     }
 
     /**
@@ -161,7 +182,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      *
      * @throws GTSAMLocalizerException if the localizer is closed
      */
-    public void injectNativeFault() {
+    public synchronized void injectNativeFault() {
         GTSAMLocalizerJNI.injectNativeFault(getOpenHandle());
     }
 
@@ -169,11 +190,11 @@ public class GTSAMLocalizer implements AutoCloseable {
      * Frees the native localizer. Later calls throw a {@link GTSAMLocalizerException}; closing again does nothing.
      */
     @Override
-    public void close() {
+    public synchronized void close() {
         if (isClosed)
             return;
         isClosed = true;
-        GTSAMLocalizerJNI.destroy(handle);
+        cleanable.clean();
     }
 
     private long getOpenHandle() {

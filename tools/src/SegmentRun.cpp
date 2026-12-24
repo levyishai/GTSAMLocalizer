@@ -123,9 +123,13 @@ namespace gtsamlocalizer::tools {
              * Evaluates every frame and path sample up to the time.
              */
             void evaluateUpTo(const Localizer &localizer, double timeSeconds) {
-                while (!pendingFrames.empty() && pendingFrames.front().frame.captureTimeSeconds <= timeSeconds) {
-                    evaluateFrame(localizer, pendingFrames.front());
-                    pendingFrames.pop_front();
+                for (auto frame = pendingFrames.begin(); frame != pendingFrames.end();) {
+                    if (frame->frame.captureTimeSeconds <= timeSeconds) {
+                        evaluateFrame(localizer, *frame);
+                        frame = pendingFrames.erase(frame);
+                    } else {
+                        ++frame;
+                    }
                 }
                 if (!nextSampleTimeSeconds.has_value())
                     return;

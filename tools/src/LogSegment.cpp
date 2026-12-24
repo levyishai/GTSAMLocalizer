@@ -90,18 +90,17 @@ namespace gtsamlocalizer::tools {
         return tagSizeMeters / (2 * std::tan(widestEdgeRadians / 2));
     }
 
-    namespace {
-        /** Marks a frame the cutoff emptied, to remove: no camera has a negative ID. */
-        constexpr int REMOVED_FRAME_CAMERA_ID = -1;
-    }
-
     int removeFarTags(LogSegment &segment, double maximumDistanceMeters) {
         int removedTagCount = 0;
         for (CycleBatch &batch : segment.batches) {
+            std::vector<TagFrame> keptFrames;
+            keptFrames.reserve(batch.tagFrames.size());
             for (TagFrame &frame : batch.tagFrames) {
                 const auto camera = segment.config.cameras.find(frame.cameraID);
-                if (camera == segment.config.cameras.end())
+                if (camera == segment.config.cameras.end()) {
+                    keptFrames.push_back(std::move(frame));
                     continue;
+                }
                 const auto isTooFar = [&](const TagObservation &tag) {
                     const auto tagConfig = segment.config.tags.find(tag.tagID);
                     return tagConfig != segment.config.tags.end() &&
@@ -109,21 +108,21 @@ namespace gtsamlocalizer::tools {
                 };
                 const size_t tagCount = frame.tags.size();
                 frame.tags.erase(std::remove_if(frame.tags.begin(), frame.tags.end(), isTooFar), frame.tags.end());
-                if (frame.tags.size() == tagCount)
+                if (frame.tags.size() == tagCount) {
+                    keptFrames.push_back(std::move(frame));
                     continue;
+                }
                 removedTagCount += static_cast<int>(tagCount - frame.tags.size());
                 // The frame's pose candidate was solved with the far tags, and the localizer checks a candidate against its frame, so it
                 // goes too: with the far tags gone from the frame, it would be trusted unchecked.
                 batch.poseCandidates.erase(std::remove_if(batch.poseCandidates.begin(), batch.poseCandidates.end(), [&](const PoseCandidate &candidate) {
                     return candidate.cameraID == frame.cameraID && std::abs(candidate.timeSeconds - frame.captureTimeSeconds) < 1e-6;
                 }), batch.poseCandidates.end());
-                if (frame.tags.empty())
-                    frame.cameraID = REMOVED_FRAME_CAMERA_ID;
+                // Only keep frames not emptied by the cutoff (a frame originally logged without tags stayed above via tagCount == 0).
+                if (!frame.tags.empty())
+                    keptFrames.push_back(std::move(frame));
             }
-            // Only the frames the cutoff emptied: a frame logged without tags is what the robot code passed on.
-            batch.tagFrames.erase(std::remove_if(batch.tagFrames.begin(), batch.tagFrames.end(), [](const TagFrame &frame) {
-                return frame.cameraID == REMOVED_FRAME_CAMERA_ID;
-            }), batch.tagFrames.end());
+            batch.tagFrames = std::move(keptFrames);
         }
         return removedTagCount;
     }

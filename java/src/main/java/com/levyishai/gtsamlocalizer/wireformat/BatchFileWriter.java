@@ -40,8 +40,13 @@ public class BatchFileWriter implements Closeable {
             final byte[] version = GTSAMLocalizerVersion.VERSION.getBytes(StandardCharsets.UTF_8);
             writeLittleEndian(version.length, 4);
             stream.write(version);
-        } catch (IOException exception) {
-            stream.close();
+            stream.flush();
+        } catch (IOException | RuntimeException exception) {
+            try {
+                stream.close();
+            } catch (IOException closeException) {
+                exception.addSuppressed(closeException);
+            }
             throw exception;
         }
     }

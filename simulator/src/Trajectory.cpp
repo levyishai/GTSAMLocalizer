@@ -22,18 +22,18 @@ namespace gtsamlocalizer::simulator {
      * which is exactly what odometry reports.
      */
     gtsam::Pose3 Trajectory::getTruePose(double timeSeconds) const {
-        gtsam::Pose3 truePose = getSmoothPose(timeSeconds);
+        gtsam::Pose3 cumulativeShift;
 
         for (const Shift &shift : shifts) {
             if (timeSeconds < shift.timeSeconds)
                 continue;
-            const gtsam::Point3 pivot = getSmoothPose(shift.timeSeconds).translation();
+            const gtsam::Point3 pivot = (cumulativeShift * getSmoothPose(shift.timeSeconds)).translation();
             const gtsam::Pose3 turnAboutPivot = gtsam::Pose3(gtsam::Rot3(), pivot) * gtsam::Pose3(gtsam::Rot3::Yaw(shift.yawRadians), gtsam::Point3::Zero()) *
                                                 gtsam::Pose3(gtsam::Rot3(), -pivot);
             const gtsam::Pose3 move(gtsam::Rot3(), gtsam::Point3(shift.offsetXMeters, shift.offsetYMeters, 0));
-            truePose = move * turnAboutPivot * truePose;
+            cumulativeShift = move * turnAboutPivot * cumulativeShift;
         }
 
-        return truePose;
+        return cumulativeShift * getSmoothPose(timeSeconds);
     }
 }

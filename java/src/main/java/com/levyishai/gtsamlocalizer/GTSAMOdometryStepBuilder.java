@@ -42,6 +42,7 @@ public class GTSAMOdometryStepBuilder {
     private Rotation2d previousGyroRotation = null;
     private double previousTimestampSeconds = 0;
     private double collisionEndTimestampSeconds = Double.NEGATIVE_INFINITY;
+    private double expectedGyroJumpStartTimestampSeconds = Double.POSITIVE_INFINITY;
     private double expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
     private double latestKinematicResidualMeters = 0, latestYawMismatchRadians = 0;
     private boolean wasCollisionDetected = false;
@@ -78,20 +79,19 @@ public class GTSAMOdometryStepBuilder {
         final int sampleCount = Math.min(wheelPositions.length, Math.min(gyroRotations.length, timestampsSeconds.length));
         wasCollisionDetected = false;
         for (int i = 0; i < sampleCount; i++) {
-            // A sample without a time would hold every later one back, as none would come after it.
-            if (!Double.isFinite(timestampsSeconds[i])) {
+            // Reject invalid or out-of-order samples before mutating collision hold or previous-sample state.
+            if (!Double.isFinite(timestampsSeconds[i]) || !isValidSample(wheelPositions[i], gyroRotations[i])) {
+                droppedSampleCount++;
+                continue;
+            }
+            if (previousWheelPositions != null && !(timestampsSeconds[i] > previousTimestampSeconds)) {
                 droppedSampleCount++;
                 continue;
             }
             if (isCollision(i, pitchDegrees, rollDegrees, horizontalAccelerationsG))
-                collisionEndTimestampSeconds = timestampsSeconds[i] + config.collisionHoldSeconds;
-            if (previousWheelPositions != null) {
-                if (!(timestampsSeconds[i] > previousTimestampSeconds)) {
-                    droppedSampleCount++;
-                    continue;
-                }
+                collisionEndTimestampSeconds = Math.max(collisionEndTimestampSeconds, timestampsSeconds[i] + config.collisionHoldSeconds);
+            if (previousWheelPositions != null)
                 steps.add(createStep(wheelPositions[i], gyroRotations[i], timestampsSeconds[i]));
-            }
             previousWheelPositions = copy(wheelPositions[i]);
             previousGyroRotation = gyroRotations[i];
             previousTimestampSeconds = timestampsSeconds[i];
@@ -106,6 +106,9 @@ public class GTSAMOdometryStepBuilder {
      * @param timestampSeconds the time the gyro is set, on the robot clock
      */
     public void expectGyroJump(double timestampSeconds) {
+        if (!Double.isFinite(timestampSeconds))
+            return;
+        expectedGyroJumpStartTimestampSeconds = timestampSeconds;
         expectedGyroJumpEndTimestampSeconds = timestampSeconds + config.expectedGyroJumpWindowSeconds;
     }
 
@@ -153,6 +156,7 @@ public class GTSAMOdometryStepBuilder {
         final boolean isGyroJump = isGyroJump(yawMismatchRadians, timestampSeconds);
         if (isGyroJump) {
             gyroJumpCount++;
+            expectedGyroJumpStartTimestampSeconds = Double.POSITIVE_INFINITY;
             expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
         }
 
@@ -183,7 +187,21 @@ public class GTSAMOdometryStepBuilder {
     private boolean isGyroJump(double yawMismatchRadians, double timestampSeconds) {
         if (yawMismatchRadians > config.unexpectedGyroJumpThresholdRadians)
             return true;
-        return timestampSeconds <= expectedGyroJumpEndTimestampSeconds && yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
+        return timestampSeconds >= expectedGyroJumpStartTimestampSeconds && timestampSeconds <= expectedGyroJumpEndTimestampSeconds &&
+                yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
+    }
+
+    private boolean isValidSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation) {
+        if (wheelPositions == null || wheelPositions.length != moduleLocations.length || gyroRotation == null)
+            return false;
+        if (!Double.isFinite(gyroRotation.getCos()) || !Double.isFinite(gyroRotation.getSin()))
+            return false;
+        for (SwerveModulePosition position : wheelPositions) {
+            if (position == null || position.angle == null || !Double.isFinite(position.distanceMeters) ||
+                    !Double.isFinite(position.angle.getCos()) || !Double.isFinite(position.angle.getSin()))
+                return false;
+        }
+        return true;
     }
 
     /**
@@ -227,7 +245,7 @@ public class GTSAMOdometryStepBuilder {
     }
 
     private boolean isAbove(double[] values, int index, double threshold) {
-        return index < values.length && Math.abs(values[index]) > threshold;
+        return values != null && index < values.length && Double.isFinite(values[index]) && Math.abs(values[index]) > threshold;
     }
 
     private static SwerveModulePosition[] copy(SwerveModulePosition[] wheelPositions) {

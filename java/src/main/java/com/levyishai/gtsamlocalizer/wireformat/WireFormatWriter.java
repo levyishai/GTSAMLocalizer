@@ -46,6 +46,8 @@ class WireFormatWriter {
     }
 
     void writeCount(int count) {
+        if (count < 0)
+            throw new IllegalArgumentException("Count cannot be negative: " + count);
         writeLittleEndian(count, 4);
     }
 
@@ -100,7 +102,12 @@ class WireFormatWriter {
     }
 
     private void ensureCapacity(int extraBytes) {
-        if (size + extraBytes > bytes.length)
-            bytes = Arrays.copyOf(bytes, Math.max(bytes.length * 2, size + extraBytes));
+        if (extraBytes < 0 || size > Integer.MAX_VALUE - extraBytes)
+            throw new IllegalArgumentException("WireFormat message exceeds maximum byte array size");
+        final int required = size + extraBytes;
+        if (required > bytes.length) {
+            final int doubled = bytes.length > Integer.MAX_VALUE / 2 ? Integer.MAX_VALUE : bytes.length * 2;
+            bytes = Arrays.copyOf(bytes, Math.max(doubled, required));
+        }
     }
 }

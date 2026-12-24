@@ -2,6 +2,8 @@
 
 #include <cstring>
 #include <exception>
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
 namespace gtsamlocalizer {
@@ -33,6 +35,42 @@ namespace gtsamlocalizer {
         constexpr size_t REINIT_EVENT_SIZE = RECORD_LENGTH_SIZE + 3 * DOUBLE_SIZE + 3 + 2 * POSE_SIZE + 4 * INT32_SIZE + COUNT_SIZE;
         constexpr size_t QUANTITY_SIZE = RECORD_LENGTH_SIZE + 1 + INT32_SIZE + 4 * COUNT_SIZE + 1;
         constexpr size_t TAG_STATISTICS_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 5 * DOUBLE_SIZE;
+
+        bool isValidUtf8(const uint8_t *data, size_t size) {
+            size_t i = 0;
+            while (i < size) {
+                const uint8_t byte = data[i];
+                if (byte <= 0x7F) {
+                    i += 1;
+                } else if (byte >= 0xC2 && byte <= 0xDF) {
+                    if (i + 1 >= size || (data[i + 1] & 0xC0) != 0x80)
+                        return false;
+                    i += 2;
+                } else if (byte >= 0xE0 && byte <= 0xEF) {
+                    if (i + 2 >= size || (data[i + 1] & 0xC0) != 0x80 || (data[i + 2] & 0xC0) != 0x80)
+                        return false;
+                    const uint32_t codePoint = ((static_cast<uint32_t>(byte & 0x0F) << 12) |
+                                                (static_cast<uint32_t>(data[i + 1] & 0x3F) << 6) |
+                                                static_cast<uint32_t>(data[i + 2] & 0x3F));
+                    if (codePoint < 0x800 || (codePoint >= 0xD800 && codePoint <= 0xDFFF))
+                        return false;
+                    i += 3;
+                } else if (byte >= 0xF0 && byte <= 0xF4) {
+                    if (i + 3 >= size || (data[i + 1] & 0xC0) != 0x80 || (data[i + 2] & 0xC0) != 0x80 || (data[i + 3] & 0xC0) != 0x80)
+                        return false;
+                    const uint32_t codePoint = ((static_cast<uint32_t>(byte & 0x07) << 18) |
+                                                (static_cast<uint32_t>(data[i + 1] & 0x3F) << 12) |
+                                                (static_cast<uint32_t>(data[i + 2] & 0x3F) << 6) |
+                                                static_cast<uint32_t>(data[i + 3] & 0x3F));
+                    if (codePoint < 0x10000 || codePoint > 0x10FFFF)
+                        return false;
+                    i += 4;
+                } else {
+                    return false;
+                }
+            }
+            return true;
+        }
 
         class Writer {
         public:
@@ -68,6 +106,8 @@ namespace gtsamlocalizer {
             }
 
             void writeCount(size_t count) {
+                if (count > std::numeric_limits<uint32_t>::max())
+                    throw std::length_error("WireFormat count exceeds 32-bit unsigned limit");
                 writeLittleEndian(static_cast<uint32_t>(count), 4);
             }
 
@@ -85,6 +125,8 @@ namespace gtsamlocalizer {
                 writeCount(0);
                 writeFields();
                 const uint64_t length = bytes.size() - lengthPosition - RECORD_LENGTH_SIZE;
+                if (length > std::numeric_limits<uint32_t>::max())
+                    throw std::length_error("WireFormat record length exceeds 32-bit unsigned limit");
                 for (size_t i = 0; i < RECORD_LENGTH_SIZE; i++)
                     bytes[lengthPosition + i] = static_cast<uint8_t>(length >> (8 * i));
             }
@@ -183,6 +225,10 @@ namespace gtsamlocalizer {
                 const uint32_t size = readCount(1);
                 if (hasFailed())
                     return defaultValue;
+                if (!isValidUtf8(position, size)) {
+                    fail("A string is not valid UTF-8");
+                    return defaultValue;
+                }
                 std::string value(reinterpret_cast<const char *>(position), size);
                 position += size;
                 return value;
@@ -201,6 +247,10 @@ namespace gtsamlocalizer {
                     return Reader(end, 0, state);
                 }
                 const auto length = static_cast<uint32_t>(readLittleEndian(4, 0));
+                if (isRequired && length == 0) {
+                    fail("A required record is empty");
+                    return Reader(end, 0, state);
+                }
                 if (length > getRemainingSize()) {
                     fail("A record is longer than the bytes left");
                     return Reader(end, 0, state);
@@ -266,7 +316,16 @@ namespace gtsamlocalizer {
          * rotation scaled by the squared norm otherwise, so a quaternion that is not a unit quaternion (including zero) gives a matrix that
          * is not orthonormal, which the core rejects. GTSAM's quaternion constructor would normalize it, and turn zero into the identity.
          */
-        gtsam::Pose3 readPose(Reader &reader) {
+        gtsam::Pose3 readPose(Reader &reader, bool isRequired = false) {
+            if (reader.getRemainingSize() == 0) {
+                if (isRequired)
+                    reader.fail("A pose is missing");
+                return gtsam::Pose3();
+            }
+            if (reader.getRemainingSize() < POSE_SIZE) {
+                reader.fail("A pose is cut off");
+                return gtsam::Pose3();
+            }
             const double x = reader.readDouble(0), y = reader.readDouble(0), z = reader.readDouble(0);
             const double w = reader.readDouble(1), qx = reader.readDouble(0), qy = reader.readDouble(0), qz = reader.readDouble(0);
             gtsam::Matrix3 rotation;
@@ -283,6 +342,12 @@ namespace gtsamlocalizer {
         }
 
         PoseStandardDeviations readStandardDeviations(Reader &reader, const PoseStandardDeviations &defaultValue) {
+            if (reader.getRemainingSize() == 0)
+                return defaultValue;
+            if (reader.getRemainingSize() < STANDARD_DEVIATIONS_SIZE) {
+                reader.fail("Standard deviations are cut off");
+                return defaultValue;
+            }
             PoseStandardDeviations standardDeviations;
             standardDeviations.x = reader.readDouble(defaultValue.x);
             standardDeviations.y = reader.readDouble(defaultValue.y);
@@ -299,6 +364,12 @@ namespace gtsamlocalizer {
         }
 
         CameraModel::Intrinsics readIntrinsics(Reader &reader, const CameraModel::Intrinsics &defaultValue) {
+            if (reader.getRemainingSize() == 0)
+                return defaultValue;
+            if (reader.getRemainingSize() < INTRINSICS_SIZE) {
+                reader.fail("Camera intrinsics are cut off");
+                return defaultValue;
+            }
             CameraModel::Intrinsics intrinsics;
             for (int i = 0; i < intrinsics.size(); i++)
                 intrinsics(i) = reader.readDouble(defaultValue(i));
@@ -472,12 +543,14 @@ namespace gtsamlocalizer {
                 Reader tagReader = reader.readRecord(true);
                 TagObservation tag;
                 tag.tagID = tagReader.readInt32(tag.tagID);
+                if (tagReader.getRemainingSize() > 0 && tagReader.getRemainingSize() < 8 * DOUBLE_SIZE)
+                    tagReader.fail("Tag corners are cut off");
                 for (double &corner : tag.cornersPixels)
                     corner = tagReader.readDouble(0);
                 frame.tags.push_back(tag);
             }
             if (reader.readBool(false))
-                frame.robotToCamera = readPose(reader);
+                frame.robotToCamera = readPose(reader, true);
             return frame;
         }
 
@@ -862,9 +935,14 @@ namespace gtsamlocalizer {
             CycleResult result;
             result.cycleID = reader.readInt64(result.cycleID);
             result.hasPose = reader.readBool(result.hasPose);
+            if (result.hasPose && reader.getRemainingSize() < DOUBLE_SIZE + POSE_SIZE)
+                reader.fail("Pose fields are cut off");
             result.poseTimeSeconds = reader.readDouble(result.poseTimeSeconds);
-            result.fieldToRobot = readPose(reader);
+            result.fieldToRobot = readPose(reader, result.hasPose);
             result.hasCovariance = reader.readBool(result.hasCovariance);
+            if ((result.hasCovariance && reader.getRemainingSize() < 36 * DOUBLE_SIZE) ||
+                (reader.getRemainingSize() > 0 && reader.getRemainingSize() < 36 * DOUBLE_SIZE))
+                reader.fail("Covariance is cut off");
             for (int row = 0; row < 6; row++)
                 for (int column = 0; column < 6; column++)
                     result.covariance(row, column) = reader.readDouble(0);

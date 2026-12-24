@@ -11,4 +11,12 @@ public class WireFormatException extends RuntimeException {
     public WireFormatException(String message) {
         super(message);
     }
+
+    /**
+     * @param message what is wrong with the bytes
+     * @param cause   the underlying cause
+     */
+    public WireFormatException(String message, Throwable cause) {
+        super(message, cause);
+    }
 }

@@ -308,4 +308,31 @@ class GTSAMOdometryStepBuilderTest {
         assertTrue(floorError.getMessage().contains("translationStandardDeviationFloorMetersPerSquareRootSecond"), floorError.getMessage());
         assertThrows(IllegalArgumentException.class, () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, negativeGain));
     }
+
+    @Test
+    void droppedOutOfOrderAndNonFiniteSamplesDoNotCorruptCollisionHoldOrState() {
+        final OdometryStepConfig cfg = new OdometryStepConfig();
+        cfg.collisionHoldSeconds = 0.5;
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, cfg);
+
+        // Collision at t=1.0 holds until 1.5; stale out-of-order sample at t=0.2 must not shorten hold; NaN wheel sample must be dropped cleanly.
+        final List<OdometryStep> steps = builder.addSamples(
+                new SwerveModulePosition[][]{
+                        createStraightPositions(0),
+                        createStraightPositions(0),
+                        createStraightPositions(Double.NaN),
+                        createStraightPositions(STRAIGHT_STEP_METERS)
+                },
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero},
+                new double[]{1.0, 0.2, 1.05, 1.1},
+                NO_SIGNAL,
+                NO_SIGNAL,
+                new double[]{5.0, 5.0, 0.0, 0.0}
+        );
+
+        assertEquals(2, builder.getDroppedSampleCount());
+        assertEquals(1, steps.size());
+        assertTrue(steps.get(0).isCollisionDetected());
+        assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-12);
+    }
 }

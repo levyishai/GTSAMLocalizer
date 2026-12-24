@@ -611,3 +611,26 @@ TEST(BatchFileTest, otherFilesAndOtherVersionsAreRefused) {
     EXPECT_FALSE(BatchFile::decode(file.data(), file.size(), errorMessage).has_value());
     EXPECT_FALSE(BatchFile::decode(file.data(), 5, errorMessage).has_value());
 }
+
+TEST(WireFormatTest, emptyRootRecordMidCompositeTruncationAndInvalidUtf8AreRefused) {
+    std::string errorMessage;
+    const uint8_t emptyResult[] = {4, 1, 0, 0, 0, 0, 0};
+    EXPECT_FALSE(WireFormat::decodeResult(emptyResult, sizeof(emptyResult), errorMessage).has_value());
+    const uint8_t emptyConfig[] = {1, 1, 0, 0, 0, 0, 0};
+    EXPECT_FALSE(WireFormat::decodeConfig(emptyConfig, sizeof(emptyConfig), errorMessage).has_value());
+
+    // Truncate RESULT mid-Pose3 (cycleID:8 + hasPose:1 + poseTime:8 + x:8 + y:8 = 33 bytes).
+    CycleResult result;
+    result.cycleID = 42;
+    result.hasPose = true;
+    result.poseTimeSeconds = 1.5;
+    result.fieldToRobot = gtsam::Pose3(gtsam::Rot3::Yaw(1.0), gtsam::Point3(3.0, 4.0, 0.5));
+    const std::vector<uint8_t> fullResult = WireFormat::encodeResult(result);
+    std::vector<uint8_t> midPose(fullResult.begin(), fullResult.begin() + 7 + 33);
+    writeUint32(midPose, ROOT_RECORD_OFFSET, 33);
+    EXPECT_FALSE(WireFormat::decodeResult(midPose.data(), midPose.size(), errorMessage).has_value());
+
+    // Invalid UTF-8 inside a MAP message is refused.
+    const std::vector<uint8_t> badUtf8Map = WireFormat::encodeMap(std::string("\xFF\xFE", 2));
+    EXPECT_FALSE(WireFormat::decodeMap(badUtf8Map.data(), badUtf8Map.size(), errorMessage).has_value());
+}

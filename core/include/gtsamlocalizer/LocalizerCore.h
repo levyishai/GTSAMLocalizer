@@ -162,12 +162,19 @@ namespace gtsamlocalizer {
         /**
          * @return the covariance of a frame's predicted pixels, which the chi-square gate measures the residuals against
          */
-        Eigen::MatrixXd calculateInnovationCovariance(int cameraID, const std::vector<const TagObservation *> &tags,
+        Eigen::MatrixXd calculateInnovationCovariance(int cameraID, double keyTimeSeconds, const std::vector<const TagObservation *> &tags,
                                                       const Eigen::MatrixXd &residualsByPose, const Eigen::MatrixXd &residualsByTag,
                                                       const FactorSlot<gtsam::Pose3> &mountSlot, const Eigen::MatrixXd &residualsByMount,
                                                       const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
                                                       const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
-                                                      const Eigen::MatrixXd &residualsByTimeOffset);
+                                                      const Eigen::MatrixXd &residualsByTimeOffset) const;
+
+        /**
+         * @return the cached pose covariance propagated forward through odometry to the target time
+         */
+        gtsam::Matrix6 getPoseCovarianceAt(double timeSeconds) const;
+
+        void updateCameraMaximumNormalizedRadii();
 
         void recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals, const gtsam::Pose3 &fieldToCamera,
                                    double timeSeconds);
@@ -219,6 +226,7 @@ namespace gtsamlocalizer {
         gtsam::Pose3 lastKeyEstimate;
         gtsam::Matrix6 initialCovariance = gtsam::Matrix6::Identity();
         bool hasKeyCovariance = false;
+        bool isKeyCovarianceStale = false;
         gtsam::Matrix6 keyCovariance = gtsam::Matrix6::Zero();
         double keyCovarianceTimeSeconds = 0;
         double lastAcceptedFrameTimeSeconds = 0;

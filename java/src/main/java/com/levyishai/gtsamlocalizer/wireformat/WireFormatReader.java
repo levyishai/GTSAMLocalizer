@@ -5,6 +5,9 @@ import edu.wpi.first.math.geometry.Quaternion;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Translation3d;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -13,6 +16,7 @@ import java.nio.charset.StandardCharsets;
  */
 class WireFormatReader {
     private static final int RECORD_LENGTH_SIZE = 4;
+    private static final int POSE_SIZE = 7 * 8;
 
     private final byte[] bytes;
     private final int end;
@@ -65,12 +69,32 @@ class WireFormatReader {
         if (getRemainingSize() == 0)
             return defaultValue;
         final int size = readCount(1);
-        final String value = new String(bytes, position, size, StandardCharsets.UTF_8);
+        final String value;
+        try {
+            value = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes, position, size))
+                    .toString();
+        } catch (CharacterCodingException exception) {
+            throw new WireFormatException("A string is not valid UTF-8", exception);
+        }
         position += size;
         return value;
     }
 
     Pose3d readPose() {
+        return readPose(false);
+    }
+
+    Pose3d readPose(boolean isRequired) {
+        if (getRemainingSize() == 0) {
+            if (isRequired)
+                throw new WireFormatException("A pose is missing");
+            return new Pose3d();
+        }
+        if (getRemainingSize() < POSE_SIZE)
+            throw new WireFormatException("A pose is cut off");
         final double x = readDouble(0), y = readDouble(0), z = readDouble(0);
         final double w = readDouble(1), quaternionX = readDouble(0), quaternionY = readDouble(0), quaternionZ = readDouble(0);
         return new Pose3d(new Translation3d(x, y, z), new Rotation3d(new Quaternion(w, quaternionX, quaternionY, quaternionZ)));
@@ -87,6 +111,8 @@ class WireFormatReader {
         if (getRemainingSize() < RECORD_LENGTH_SIZE)
             throw new WireFormatException("A record is cut off");
         final long length = readLittleEndian(4, 0);
+        if (isRequired && length == 0)
+            throw new WireFormatException("A required record is empty");
         if (length > getRemainingSize())
             throw new WireFormatException("A record is longer than the bytes left");
         final WireFormatReader record = new WireFormatReader(bytes, position, position + (int) length);
