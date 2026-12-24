@@ -6,6 +6,7 @@
 #include "gtsamlocalizer/ReprojectionFactor.h"
 
 #include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
+#include <gtsam/nonlinear/Marginals.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
 
@@ -138,6 +139,14 @@ namespace gtsamlocalizer {
         MapState createMapState(const gtsam::IncrementalFixedLagSmoother *smoother, double timeSeconds) const;
 
         /**
+         * @param solution    the variables' values from a solve apart from the smoother, which must hold every variable
+         * @param marginal    the variables' joint marginal covariance from that solve
+         * @param timeSeconds the robot time now, the end of the map's time span
+         * @return every quantity's value from the solve, with the joint covariance of the estimated ones
+         */
+        MapState createMapState(const gtsam::Values &solution, const gtsam::JointMarginal &marginal, double timeSeconds) const;
+
+        /**
          * @return the current estimates, with the covariances from the last {@link updateCovariances}
          */
         EstimationReport createReport(double timeSeconds) const;
@@ -161,6 +170,11 @@ namespace gtsamlocalizer {
          * @return the joint covariance of all the variables, in the order of their keys, each in its own tangent space
          */
         gtsam::Matrix calculateJointCovariance(const gtsam::IncrementalFixedLagSmoother &smoother) const;
+
+        /**
+         * @return the joint marginal as one matrix, in the order of the keys, each in its own tangent space
+         */
+        gtsam::Matrix assembleJointCovariance(const gtsam::JointMarginal &marginal) const;
 
         /**
          * @return a Gaussian prior on the keys together, from their joint covariance, held at the given values

@@ -755,6 +755,10 @@ namespace gtsamlocalizer {
                     writer.writeDouble(step.endTimeSeconds);
                     writePose(writer, step.motion);
                     writeStandardDeviations(writer, step.standardDeviations);
+                    writer.writeDouble(step.wheelYawChangeRadians);
+                    writer.writeDouble(step.kinematicResidualMeters);
+                    writer.writeBool(step.isCollisionDetected);
+                    writer.writeBool(step.isGyroJump);
                 });
             }
             writer.writeCount(batch.resets.size());
@@ -790,6 +794,10 @@ namespace gtsamlocalizer {
                 step.endTimeSeconds = stepReader.readDouble(step.endTimeSeconds);
                 step.motion = readPose(stepReader);
                 step.standardDeviations = readStandardDeviations(stepReader, step.standardDeviations);
+                step.wheelYawChangeRadians = stepReader.readDouble(step.wheelYawChangeRadians);
+                step.kinematicResidualMeters = stepReader.readDouble(step.kinematicResidualMeters);
+                step.isCollisionDetected = stepReader.readBool(step.isCollisionDetected);
+                step.isGyroJump = stepReader.readBool(step.isGyroJump);
                 batch.odometry.push_back(step);
             }
             const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);

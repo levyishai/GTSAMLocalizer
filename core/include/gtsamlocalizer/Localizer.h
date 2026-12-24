@@ -67,6 +67,19 @@ namespace gtsamlocalizer {
          */
         MapState exportMap() const;
 
+        /**
+         * For offline tools: solves the whole graph in the smoother's window again, as one batch, to convergence, and returns the quantities
+         * from that solve, as {@link exportMap} returns them. With a window that holds a whole log, this is the hindsight solve of every
+         * estimated quantity. The localizer's own estimates are left as they are, except that what was pending is solved first, so a replay
+         * that calls it can differ from one that does not.
+         *
+         * @param maximumIterations the most solver iterations
+         * @param summary           when given, set to how the solve went
+         * @return the map, or nothing when nothing is estimated, the graph has not started, the localizer is faulted or the solve fails; when
+         * solving what was pending fails, the localizer faults, as a cycle that failed would
+         */
+        std::optional<MapState> refineMap(int maximumIterations = 20, RefineSummary *summary = nullptr);
+
     private:
         /**
          * @return an empty string if the config is valid, or the reason it is not

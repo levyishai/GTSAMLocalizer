@@ -127,8 +127,10 @@ class DistinctValues {
         for (int i = 0; i < 2; i++) {
             final double startTimeSeconds = values.nextDouble(), endTimeSeconds = values.nextDouble();
             final Pose3d motion = values.nextPose();
+            final PoseStandardDeviations standardDeviations = values.nextStandardDeviations();
+            final double wheelYawChangeRadians = values.nextDouble(), kinematicResidualMeters = values.nextDouble();
             batch.addOdometry(new OdometryStep(startTimeSeconds, endTimeSeconds, new Transform3d(motion.getTranslation(), motion.getRotation()),
-                    values.nextStandardDeviations()));
+                    standardDeviations, wheelYawChangeRadians, kinematicResidualMeters, i == 0, i == 1));
         }
         final double resetTimeSeconds = values.nextDouble();
         final Pose3d resetPose = values.nextPose();

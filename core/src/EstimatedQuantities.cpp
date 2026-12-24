@@ -326,8 +326,20 @@ namespace gtsamlocalizer {
         return smoother != nullptr && !keys.empty() && smoother->getLinearizationPoint().exists(keys.front());
     }
 
+    MapState EstimatedQuantities::createMapState(const gtsam::Values &solution, const gtsam::JointMarginal &marginal, double timeSeconds) const {
+        EstimatedQuantities solved = *this;
+        for (const gtsam::Key key : keys)
+            solved.estimates.update(key, solution.at(key));
+        MapState map = solved.createMapState(nullptr, timeSeconds);
+        map.covariance = assembleJointCovariance(marginal);
+        return map;
+    }
+
     gtsam::Matrix EstimatedQuantities::calculateJointCovariance(const gtsam::IncrementalFixedLagSmoother &smoother) const {
-        const gtsam::JointMarginal jointMarginal = smoother.getISAM2().jointMarginalCovariance(keys);
+        return assembleJointCovariance(smoother.getISAM2().jointMarginalCovariance(keys));
+    }
+
+    gtsam::Matrix EstimatedQuantities::assembleJointCovariance(const gtsam::JointMarginal &jointMarginal) const {
         std::vector<size_t> offsets;
         size_t dimension = 0;
         for (const gtsam::Key key : keys) {

@@ -1,0 +1,197 @@
+#include "CamerasCalibration.h"
+#include "ToolScenarios.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <iostream>
+#include <sstream>
+
+using namespace gtsamlocalizer;
+using namespace gtsamlocalizer::tools;
+using namespace gtsamlocalizer::tools::test;
+
+namespace {
+    /** The mount errors the robot code starts with, different for each camera, as CAD and a hand-built robot give. */
+    gtsam::Pose3 createMountError(int cameraID) {
+        const double sign = cameraID % 2 == 0 ? 1 : -1;
+        return gtsam::Pose3(gtsam::Rot3::Ypr(sign * 1.5 * DEGREES, -1.0 * DEGREES, sign * 0.7 * DEGREES),
+                            gtsam::Point3(0.015 * sign, -0.012, 0.01 * sign));
+    }
+
+    double getAngleDegrees(const gtsam::Pose3 &error) {
+        return gtsam::Rot3::Logmap(error.rotation()).norm() / DEGREES;
+    }
+
+    struct HomeCalibration {
+        simulator::ScenarioConfig scenario;
+        CamerasCalibrationResult result;
+    };
+
+    /**
+     * Records a minute at home with every camera mount off by a centimeter or two and a degree or two, and calibrates the cameras.
+     */
+    HomeCalibration calibrateAtHome(double camera0ClockOffsetSeconds, const CamerasOptions &options, double camera2ClockOffsetSeconds = 0) {
+        HomeCalibration calibration;
+        calibration.scenario = createHomeScenario(60);
+        calibration.scenario.cameras[0].clockOffsetSeconds = camera0ClockOffsetSeconds;
+        calibration.scenario.cameras[2].clockOffsetSeconds = camera2ClockOffsetSeconds;
+        LocalizerConfig robotConfig = createHomeRobotConfig(calibration.scenario);
+        for (auto &[cameraID, camera] : robotConfig.cameras)
+            camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+        const simulator::SimulationResult run = simulator::Simulation::run(calibration.scenario, robotConfig);
+        // The log, for running the executable on it by hand.
+        writeBatchFile(createSegment(run, robotConfig, "home"), "home-calibration.batches");
+        std::ostringstream log;
+        std::string errorMessage;
+        const std::optional<CamerasCalibrationResult> result = calibrateCameras({createSegment(run, robotConfig, "home")}, {robotConfig},
+                                                                                options, CalibrationSettings(), log, errorMessage);
+        EXPECT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
+        if (result.has_value())
+            calibration.result = result.value();
+        return calibration;
+    }
+
+    bool hasWarningAbout(const CamerasCalibrationResult &result, const std::string &text) {
+        for (const std::string &warning : result.warnings)
+            if (warning.find(text) != std::string::npos)
+                return true;
+        return false;
+    }
+}
+
+/**
+ * The home calibration: every camera's mount starts a centimeter or two and a degree or two off. Against one trusted tag, with two other
+ * tags in view that no layout places, the mounts come back to 2 mm and 0.1 degrees, which a camera needs for centimeter localization at
+ * field distances, and the other tags are placed to a centimeter.
+ */
+TEST(CamerasCalibrationTest, mountsAreRecoveredAgainstOneTrustedTag) {
+    const HomeCalibration calibration = calibrateAtHome(0, CamerasOptions());
+    std::cout << formatCamerasReport(calibration.result);
+
+    // One log: checked on its two halves, each calibrated alone and held out in turn.
+    EXPECT_TRUE(calibration.result.isConfirmed) << calibration.result.confirmation;
+    for (const auto &[cameraID, camera] : calibration.result.cameras) {
+        EXPECT_EQ(camera.validationFoldCount, 2u) << cameraID;
+        EXPECT_LT(camera.heldOutRmsPixels, camera.startHeldOutRmsPixels) << cameraID;
+    }
+    ASSERT_EQ(calibration.scenario.cameras.size(), calibration.result.cameras.size());
+    for (const simulator::SimulatedCamera::Config &trueCamera : calibration.scenario.cameras) {
+        const CameraCalibration &camera = calibration.result.cameras.at(trueCamera.cameraID);
+        const gtsam::Pose3 startError = trueCamera.robotToCamera.between(camera.startMount);
+        const gtsam::Pose3 error = trueCamera.robotToCamera.between(camera.mount);
+        std::printf("[cameras] camera %d: mount %.2f mm, %.3f deg (from %.1f mm, %.2f deg)\n", trueCamera.cameraID,
+                    error.translation().norm() * 1000, getAngleDegrees(error), startError.translation().norm() * 1000, getAngleDegrees(startError));
+
+        ASSERT_GT(startError.translation().norm(), 3 * 0.002) << "premise: the mount starts off";
+        ASSERT_GT(getAngleDegrees(startError), 3 * 0.1) << "premise: the mount starts off";
+        EXPECT_TRUE(camera.isCalibrated) << camera.notCalibratedReason;
+        EXPECT_LT(error.translation().norm(), 0.002);
+        EXPECT_LT(getAngleDegrees(error), 0.1);
+        EXPECT_LT(camera.finalRmsPixels, camera.startRmsPixels);
+        EXPECT_GT(camera.inPlaceTurnLeftRadians, 10 * DEGREES);
+        EXPECT_GT(camera.inPlaceTurnRightRadians, 10 * DEGREES);
+    }
+    EXPECT_EQ(2u, calibration.result.otherTags.size()) << "both other tags are placed from their sightings";
+    for (const auto &[tagID, pose] : calibration.result.otherTags)
+        EXPECT_LT((pose.translation() - calibration.scenario.trueLayout.tags.at(tagID).fieldToTag.translation()).norm(), 0.01) << tagID;
+    EXPECT_FALSE(hasWarningAbout(calibration.result, "look about")) << "no camera is late here";
+}
+
+/**
+ * With the time offsets kept, a camera whose frames come 12 ms later than their timestamps say is still reported.
+ */
+TEST(CamerasCalibrationTest, aClearlyLateCameraIsReportedWhenTheTimeOffsetsAreKept) {
+    CamerasOptions options;
+    options.shouldEstimateTimeOffsets = false;
+    const HomeCalibration calibration = calibrateAtHome(0.012, options);
+
+    EXPECT_TRUE(hasWarningAbout(calibration.result, "Camera 0's frames look about")) << formatCamerasReport(calibration.result);
+    EXPECT_TRUE(hasWarningAbout(calibration.result, "later"));
+    EXPECT_FALSE(hasWarningAbout(calibration.result, "Camera 1's frames look about")) << formatCamerasReport(calibration.result);
+    EXPECT_DOUBLE_EQ(0, calibration.result.cameras.at(0).timeOffsetSeconds);
+}
+
+/**
+ * Two cameras whose frames come 12 ms late and 8 ms early come back to 1 ms, and every mount still to 2 mm and 0.1 degrees, against one
+ * trusted tag.
+ */
+TEST(CamerasCalibrationTest, timeOffsetsAreRecoveredAgainstOneTrustedTag) {
+    const HomeCalibration calibration = calibrateAtHome(0.012, CamerasOptions(), -0.008);
+    std::cout << formatCamerasReport(calibration.result);
+
+    for (const simulator::SimulatedCamera::Config &trueCamera : calibration.scenario.cameras) {
+        const CameraCalibration &camera = calibration.result.cameras.at(trueCamera.cameraID);
+        const gtsam::Pose3 error = trueCamera.robotToCamera.between(camera.mount);
+        std::printf("[cameras] camera %d: mount %.2f mm, %.3f deg; time offset %.2f ms (true %.1f ms)\n", trueCamera.cameraID,
+                    error.translation().norm() * 1000, getAngleDegrees(error), camera.timeOffsetSeconds * 1000, trueCamera.clockOffsetSeconds * 1000);
+        EXPECT_LT(error.translation().norm(), 0.002);
+        EXPECT_LT(getAngleDegrees(error), 0.1);
+        EXPECT_LT(std::abs(camera.timeOffsetSeconds - trueCamera.clockOffsetSeconds), 0.001);
+    }
+}
+
+/**
+ * Two logs, with camera 0 knocked a centimeter and a degree between them: each log calibrates it alone, the two disagree far beyond their
+ * uncertainties, and camera 0 is not confirmed, while the cameras that stayed put are.
+ */
+TEST(CamerasCalibrationTest, aCameraThatMovedBetweenLogsIsNotConfirmed) {
+    std::vector<LogSegment> segments;
+    std::vector<LocalizerConfig> configs;
+    for (int log = 0; log < 2; log++) {
+        simulator::ScenarioConfig scenario = createHomeScenario(40);
+        scenario.seed = 10 + log;
+        if (log == 1)
+            scenario.cameras[0].robotToCamera = scenario.cameras[0].robotToCamera *
+                                                gtsam::Pose3(gtsam::Rot3::Yaw(1.0 * DEGREES), gtsam::Point3(0.01, 0, 0));
+        LocalizerConfig robotConfig = createHomeRobotConfig(createHomeScenario(40));
+        for (auto &[cameraID, camera] : robotConfig.cameras)
+            camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+        segments.push_back(createSegment(simulator::Simulation::run(scenario, robotConfig), robotConfig, "home " + std::to_string(log)));
+        configs.push_back(robotConfig);
+    }
+    std::ostringstream log;
+    std::string errorMessage;
+    const std::optional<CamerasCalibrationResult> result = calibrateCameras(segments, configs, CamerasOptions(), CalibrationSettings(), log,
+                                                                            errorMessage);
+    ASSERT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
+    std::cout << formatCamerasReport(result.value());
+
+    EXPECT_FALSE(result->isConfirmed);
+    const CameraCalibration &moved = result->cameras.at(0);
+    EXPECT_EQ(moved.validationFoldCount, 2u);
+    EXPECT_FALSE(moved.mountConsistency.isConsistent) << moved.confirmation;
+    EXPECT_FALSE(moved.isConfirmed);
+    for (const int cameraID : {1, 2, 3})
+        EXPECT_TRUE(result->cameras.at(cameraID).isConfirmed) << cameraID << ": " << result->cameras.at(cameraID).confirmation;
+}
+
+/**
+ * A camera with too few frames of the trusted tag is not calibrated, so its result keeps the start values: applied to later commands, it
+ * must not move the camera on so little; and no stage is kept for it, so it does not move the other cameras' later stages either.
+ */
+TEST(CamerasCalibrationTest, aCameraWithTooFewFramesKeepsItsStartValues) {
+    const simulator::ScenarioConfig scenario = createHomeScenario(20);
+    LocalizerConfig robotConfig = createHomeRobotConfig(scenario);
+    for (auto &[cameraID, camera] : robotConfig.cameras)
+        camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+    CamerasOptions options;
+    options.minimumFrameCount = 1000000;
+    options.shouldValidate = false;
+    std::ostringstream log;
+    std::string errorMessage;
+
+    const std::optional<CamerasCalibrationResult> result = calibrateCameras({createSegment(simulator::Simulation::run(scenario, robotConfig),
+                                                                                           robotConfig, "home")}, {robotConfig}, options,
+                                                                            CalibrationSettings(), log, errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
+    for (const auto &[cameraID, camera] : result->cameras) {
+        EXPECT_FALSE(camera.isCalibrated) << cameraID;
+        EXPECT_TRUE(camera.mount.equals(robotConfig.cameras.at(cameraID).robotToCamera, 1e-12)) << cameraID;
+        EXPECT_FALSE(camera.mountCovariance.has_value()) << cameraID;
+        for (const StageDecision &stage : camera.stages)
+            EXPECT_FALSE(stage.isKept) << cameraID << " " << stage.stage;
+    }
+    EXPECT_NE(std::string::npos, formatCamerasReport(result.value()).find("its values stay at the start"));
+}

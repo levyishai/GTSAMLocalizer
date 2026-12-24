@@ -48,9 +48,10 @@ namespace gtsamlocalizer {
         gtsam::Matrix6 getMotionCovariance(double fromTimeSeconds, double toTimeSeconds) const;
 
         /**
-         * @return the robot's velocity at the given time, in its own frame, in GTSAM's tangent order {angular, linear}, per second
+         * @return the robot's average velocity over the window around the given time (as far as the odometry covers it), in its own frame,
+         * in GTSAM's tangent order {angular, linear}, per second. Averaging over several steps keeps one step's noise out of it.
          */
-        gtsam::Vector6 getVelocity(double timeSeconds) const;
+        gtsam::Vector6 getVelocity(double timeSeconds, double halfWindowSeconds) const;
 
         /**
          * Removes the steps that end before the given time.

@@ -1,6 +1,7 @@
 #include "gtsamlocalizer/ChiSquare.h"
 #include "gtsamlocalizer/EstimatedQuantities.h"
 #include "gtsamlocalizer/FieldPlanarPriorFactor.h"
+#include "gtsamlocalizer/LocalizerCore.h"
 #include "gtsamlocalizer/OdometryChain.h"
 #include "gtsamlocalizer/PlanarFactor.h"
 #include "gtsamlocalizer/ScaledOdometryFactor.h"
@@ -8,6 +9,8 @@
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/nonlinear/LinearContainerFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtest/gtest.h>
 
@@ -65,6 +68,52 @@ TEST(OdometryChainTest, covarianceGrowsWithTimeAndHalvesForHalfAStep) {
     EXPECT_NEAR(1e-4, chain.getMotionCovariance(0.0, 0.1)(3, 3), 1e-12);
     EXPECT_NEAR(0.5e-4, chain.getMotionCovariance(0.0, 0.05)(3, 3), 1e-12);
     EXPECT_NEAR(2e-4, chain.getMotionCovariance(0.0, 0.2)(3, 3), 1e-12);
+}
+
+/**
+ * The velocity is averaged over the window around the time, as far as the odometry covers it, so one step's noise stays out of it; with no
+ * window, it is the step's own.
+ */
+TEST(OdometryChainTest, velocityIsAveragedOverTheWindowItCovers) {
+    OdometryChain chain;
+    for (int step = 0; step < 10; step++) {
+        const double forwardMeters = step == 5 ? 0.04 : 0.02;
+        ASSERT_TRUE(chain.add(createStep(0.02 * step, 0.02 * (step + 1), gtsam::Pose3(gtsam::Rot3::Yaw(0.01), gtsam::Point3(forwardMeters, 0, 0)),
+                                         0.01)));
+    }
+
+    const gtsam::Vector6 averaged = chain.getVelocity(0.11, 0.05);
+    EXPECT_NEAR(0.5, averaged(2), 1e-9) << "the yaw rate, from steps that all turn 0.5 rad/s";
+    EXPECT_NEAR(1.2, averaged(3), 0.05) << "one fast step among five: (4 x 1 + 2) / 5 m/s";
+    EXPECT_NEAR(2.0, chain.getVelocity(0.11, 0)(3), 1e-3) << "no window: the fast step's own";
+    const gtsam::Vector6 atTheEnd = chain.getVelocity(0.2, 0.05);
+    EXPECT_NEAR(1.0, atTheEnd(3), 0.05) << "cut to what the odometry covers";
+}
+
+/**
+ * The smoother's marginal factors are linear and hold no linearization point, so a batch solve would see them as zero error and the same
+ * system wherever it is; with the smoother's linearization point, they keep their error and follow the solve.
+ */
+TEST(LocalizerCoreTest, marginalFactorsGetTheLinearizationPointTheyAreReadAt) {
+    const gtsam::Key key = gtsam::Symbol('x', 0);
+    const gtsam::JacobianFactor jacobian(key, gtsam::Matrix11::Identity(), gtsam::Vector1(1.0), gtsam::noiseModel::Unit::Create(1));
+    gtsam::NonlinearFactorGraph smootherFactors;
+    smootherFactors.emplace_shared<gtsam::LinearContainerFactor>(jacobian);
+    smootherFactors.emplace_shared<gtsam::BetweenFactor<double>>(key, gtsam::Symbol('x', 1), 0.0, gtsam::noiseModel::Unit::Create(1));
+    gtsam::Values linearizationPoint;
+    linearizationPoint.insert(key, 0.0);
+    linearizationPoint.insert(gtsam::Symbol('x', 1), 0.0);
+    gtsam::Values atTheMinimum = linearizationPoint;
+    atTheMinimum.update(key, 1.0);
+    atTheMinimum.update(gtsam::Symbol('x', 1), 1.0);
+
+    EXPECT_DOUBLE_EQ(0, smootherFactors.at(0)->error(linearizationPoint)) << "the premise: without its point, a marginal factor has no error";
+    const gtsam::NonlinearFactorGraph graph = gtsamlocalizer::LocalizerCore::withLinearizationPoints(smootherFactors, linearizationPoint);
+
+    ASSERT_EQ(2u, graph.size());
+    EXPECT_NEAR(0.5, graph.at(0)->error(linearizationPoint), 1e-12) << "A dx - b at dx = 0";
+    EXPECT_NEAR(0, graph.at(0)->error(atTheMinimum), 1e-12) << "A dx - b at dx = 1";
+    EXPECT_EQ(smootherFactors.at(1), graph.at(1)) << "a nonlinear factor stays as it is";
 }
 
 TEST(OdometryChainTest, stepsMustNotGoBackInTime) {

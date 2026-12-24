@@ -7,6 +7,9 @@
 
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/NoiseModel.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/LinearContainerFactor.h>
+#include <gtsam/nonlinear/Marginals.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
 
@@ -20,6 +23,12 @@ namespace gtsamlocalizer {
         constexpr int WINDOW_MARGIN_KEYS = 2;
         /** Odometry is kept this much longer than the smoother's window. */
         constexpr double ODOMETRY_HISTORY_MARGIN_SECONDS = 1.0;
+        /**
+         * A frame's velocity, which carries its time offset, is the odometry's average over this long either side of its capture. One
+         * step's velocity is noisy, and its noise is also in the motion to the capture, so with it the time offset absorbs odometry noise:
+         * in the simulator, cameras with exact clocks came out 1.6 ms early (11 standard deviations), and 0.5 ms (1.2) with this window.
+         */
+        constexpr double CAPTURE_VELOCITY_HALF_WINDOW_SECONDS = 0.05;
 
         gtsam::Key getPoseKey(int64_t keyIndex) {
             return gtsam::symbol_shorthand::X(static_cast<std::uint64_t>(keyIndex));
@@ -318,6 +327,40 @@ namespace gtsamlocalizer {
         updateSmoother();
     }
 
+    std::optional<MapState> LocalizerCore::refineMap(int maximumIterations, RefineSummary *summary) {
+        if (!isCoreInitialized || !quantities.hasVariables())
+            return std::nullopt;
+        updateSmoother();
+        const gtsam::NonlinearFactorGraph graph = withLinearizationPoints(smoother->getFactors(), smoother->getLinearizationPoint());
+        gtsam::LevenbergMarquardtParams parameters;
+        parameters.maxIterations = maximumIterations;
+        // QR for the same reason as the smoother: a very uncertain reset chained by very precise odometry.
+        parameters.linearSolverType = gtsam::NonlinearOptimizerParams::MULTIFRONTAL_QR;
+        gtsam::LevenbergMarquardtOptimizer optimizer(graph, smoother->calculateEstimate(), parameters);
+        const gtsam::Values solution = optimizer.optimize();
+        if (summary != nullptr) {
+            summary->iterations = static_cast<int>(optimizer.iterations());
+            summary->isConverged = optimizer.iterations() < static_cast<size_t>(maximumIterations);
+        }
+        const gtsam::Marginals marginals(graph, solution, gtsam::Marginals::QR);
+        return quantities.createMapState(solution, marginals.jointMarginalCovariance(quantities.getKeys()), getCurrentTimeSeconds());
+    }
+
+    gtsam::NonlinearFactorGraph LocalizerCore::withLinearizationPoints(const gtsam::NonlinearFactorGraph &factors,
+                                                                       const gtsam::Values &linearizationPoint) {
+        gtsam::NonlinearFactorGraph graph;
+        for (const gtsam::NonlinearFactor::shared_ptr &factor : factors) {
+            if (factor == nullptr)
+                continue;
+            const auto linear = std::dynamic_pointer_cast<gtsam::LinearContainerFactor>(factor);
+            if (linear != nullptr && !linear->hasLinearizationPoint())
+                graph.emplace_shared<gtsam::LinearContainerFactor>(linear->factor(), linearizationPoint);
+            else
+                graph.push_back(factor);
+        }
+        return graph;
+    }
+
     gtsam::Pose3 LocalizerCore::getMotion(double fromTimeSeconds, double toTimeSeconds) const {
         return scaleMotion(odometryChain.getMotion(fromTimeSeconds, toTimeSeconds));
     }
@@ -409,7 +452,8 @@ namespace gtsamlocalizer {
 
         ReprojectionFactor::Measurement measurementTemplate;
         measurementTemplate.keyToCapture = scaleMotion(odometryChain.getMotion(getKeyTimeSeconds(keyIndex), captureTimeSeconds));
-        measurementTemplate.captureVelocity = odometryChain.getVelocity(captureTimeSeconds);
+        measurementTemplate.captureVelocity = odometryChain.getVelocity(captureTimeSeconds, CAPTURE_VELOCITY_HALF_WINDOW_SECONDS);
+        measurementTemplate.captureVelocity.tail<3>() *= quantities.getOdometryScale();
         measurementTemplate.maximumNormalizedRadius = cameraMaximumNormalizedRadii.at(frame.cameraID);
 
         const int pixelValueCount = static_cast<int>(knownTags.size()) * 8;

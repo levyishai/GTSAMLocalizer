@@ -164,6 +164,10 @@ namespace {
             step.endTimeSeconds = values.nextDouble();
             step.motion = values.nextPose();
             step.standardDeviations = values.nextStandardDeviations();
+            step.wheelYawChangeRadians = values.nextDouble();
+            step.kinematicResidualMeters = values.nextDouble();
+            step.isCollisionDetected = i == 0;
+            step.isGyroJump = i == 1;
             batch.odometry.push_back(step);
         }
         PoseReset reset;
@@ -511,6 +515,39 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     LocalizerConfig expected = config;
     expected.reinit = LocalizerConfig::Reinit();
     EXPECT_EQ(WireFormat::encodeConfig(expected), WireFormat::encodeConfig(decoded.value()));
+}
+
+/**
+ * Odometry steps from a writer before the quality signals, as in older batch files, read with the signals unknown.
+ */
+TEST(WireFormatTest, odometryStepsWithoutQualitySignalsReadAsUnknown) {
+    CycleBatch batch;
+    OdometryStep step;
+    step.wheelYawChangeRadians = 0.5;
+    step.kinematicResidualMeters = 0.25;
+    step.isCollisionDetected = true;
+    step.isGyroJump = true;
+    batch.odometry.push_back(step);
+    const std::vector<uint8_t> original = WireFormat::encodeBatch(batch);
+    // The step's record length follows the root record's length, the cycle ID, the cycle time and the odometry count. The quality signals
+    // are the record's last two doubles and two booleans.
+    const size_t stepRecordOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4;
+    const size_t qualitySignalsSize = 2 * 8 + 2;
+    const size_t stepEnd = stepRecordOffset + 4 + readUint32(original, stepRecordOffset);
+    std::vector<uint8_t> older(original.begin(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd - qualitySignalsSize));
+    older.insert(older.end(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd), original.end());
+    writeUint32(older, stepRecordOffset, readUint32(original, stepRecordOffset) - static_cast<uint32_t>(qualitySignalsSize));
+    writeUint32(older, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - static_cast<uint32_t>(qualitySignalsSize));
+    std::string errorMessage;
+
+    const std::optional<CycleBatch> decoded = WireFormat::decodeBatch(older.data(), older.size(), errorMessage);
+
+    ASSERT_TRUE(decoded.has_value()) << errorMessage;
+    ASSERT_EQ(1u, decoded->odometry.size());
+    EXPECT_TRUE(std::isnan(decoded->odometry.front().wheelYawChangeRadians));
+    EXPECT_TRUE(std::isnan(decoded->odometry.front().kinematicResidualMeters));
+    EXPECT_FALSE(decoded->odometry.front().isCollisionDetected);
+    EXPECT_FALSE(decoded->odometry.front().isGyroJump);
 }
 
 /**

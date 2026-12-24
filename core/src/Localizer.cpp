@@ -224,6 +224,27 @@ namespace gtsamlocalizer {
         }
     }
 
+    std::optional<MapState> Localizer::refineMap(int maximumIterations, RefineSummary *summary) {
+        if (isLocalizerFaulted || frozenMap.has_value())
+            return std::nullopt;
+        // What is pending changes the smoother, and a failure there can leave it half updated, so it faults as a cycle would; the batch solve
+        // after it works on a copy, and its failure leaves the localizer as it was.
+        try {
+            core->solvePending();
+        } catch (const std::exception &exception) {
+            enterFault(exception.what());
+            return std::nullopt;
+        } catch (...) {
+            enterFault("Unknown exception while solving what was pending");
+            return std::nullopt;
+        }
+        try {
+            return core->refineMap(maximumIterations, summary);
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+
     /**
      * Fixes every estimated quantity at its current estimate, in a graph that takes over the robot's odometry history and pose, so nothing
      * jumps and later reinits still work. With nothing estimated, as when the flag is held for several cycles, it does nothing.

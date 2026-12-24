@@ -2,6 +2,7 @@ package com.levyishai.gtsamlocalizer;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,6 +19,15 @@ public final class TestFiles {
 
     public static byte[] readGoldenFile(String fileName) {
         return readFile(Path.of(System.getProperty("gtsamlocalizer.coreTestDataDirectory"), "wireformat", fileName));
+    }
+
+    /**
+     * @return the lines of a table in the core's test data that the Java and C++ tests share, without its comment lines
+     */
+    public static List<String> readSharedTable(String fileName) {
+        final String text = new String(readFile(Path.of(System.getProperty("gtsamlocalizer.coreTestDataDirectory"), fileName)),
+                StandardCharsets.UTF_8);
+        return text.lines().filter(line -> !line.isBlank() && !line.startsWith("#")).toList();
     }
 
     /**

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -33,6 +34,19 @@ namespace gtsamlocalizer {
         double endTimeSeconds = 0;
         gtsam::Pose3 motion;
         PoseStandardDeviations standardDeviations;
+
+        /*
+         * Quality signals, all optional. The localizer does not use them: they ride along in batch files, so the offline tools can calibrate
+         * the wheel scale from in-place spins and fit the odometry noise. Unknown values are NaN and false.
+         */
+        /** The yaw change the wheels alone imply over the step, in radians, which differs from the motion's when the rotation is the gyro's. */
+        double wheelYawChangeRadians = std::numeric_limits<double>::quiet_NaN();
+        /** What the wheels measured that no rigid chassis motion explains, in meters (the kinematic residual of a swerve fit). */
+        double kinematicResidualMeters = std::numeric_limits<double>::quiet_NaN();
+        /** Whether a collision or airtime was detected during the step or shortly before it. */
+        bool isCollisionDetected = false;
+        /** Whether the gyro was set during the step, so its rotation came from the wheels instead of the gyro. */
+        bool isGyroJump = false;
     };
 
     /**
@@ -269,5 +283,12 @@ namespace gtsamlocalizer {
         InputProblemCounts inputProblemCounts;
         uint64_t variableCount = 0;
         uint64_t factorCount = 0;
+    };
+
+    /** How an offline batch solve of the smoother's window (Localizer::refineMap) went. */
+    struct RefineSummary {
+        int iterations = 0;
+        /** Whether the solve stopped because it converged, not because it reached the most iterations. */
+        bool isConverged = false;
     };
 }

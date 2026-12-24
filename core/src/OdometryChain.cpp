@@ -66,9 +66,14 @@ namespace gtsamlocalizer {
         return covariance;
     }
 
-    gtsam::Vector6 OdometryChain::getVelocity(double timeSeconds) const {
-        const Step &step = steps[findStepIndex(timeSeconds)];
-        return step.twist / (step.endTimeSeconds - step.startTimeSeconds);
+    gtsam::Vector6 OdometryChain::getVelocity(double timeSeconds, double halfWindowSeconds) const {
+        const double fromTimeSeconds = std::max(getStartTimeSeconds(), timeSeconds - halfWindowSeconds);
+        const double toTimeSeconds = std::min(getLatestTimeSeconds(), timeSeconds + halfWindowSeconds);
+        if (!(toTimeSeconds - fromTimeSeconds > CONTINUITY_TOLERANCE_SECONDS)) {
+            const Step &step = steps[findStepIndex(timeSeconds)];
+            return step.twist / (step.endTimeSeconds - step.startTimeSeconds);
+        }
+        return gtsam::Pose3::Logmap(getMotion(fromTimeSeconds, toTimeSeconds)) / (toTimeSeconds - fromTimeSeconds);
     }
 
     void OdometryChain::removeStepsBefore(double timeSeconds) {
