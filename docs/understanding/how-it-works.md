@@ -79,7 +79,7 @@ They are used only to recover, when the localizer is LOST or robot code asks for
 
 - A candidate must be believable on its own: a multi-tag solve, or a single tag's with a low ambiguity whose heading agrees with the
   gyro; its tags must be close enough (5 m), and its own frame's corners must fit it.
-- Three candidates within one second must agree with each other, to 10 cm and 2°.
+- Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°.
 - Then the estimate is rebuilt from their time, and the last five seconds of inputs are replayed into it, so nothing since is lost.
 
 The gyro's heading is kept through a recovery unless the candidates consistently disagree with it by more than 15° for half a second, as

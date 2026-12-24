@@ -1,3 +1,59 @@
 # Logging and replay
 
-This page is being written.
+The localizer is deterministic: it reads no clock, file or random number, so the same inputs give the same outputs, bit for bit, on
+the same build. With AdvantageKit, that makes a match replayable exactly, and lets a log be solved again with other settings.
+
+## What to log
+
+At startup, log what ties a log to the library and map it ran with:
+
+```java
+Logger.recordMetadata("GTSAMLocalizerVersion", GTSAMLocalizerVersion.VERSION);
+Logger.recordMetadata("GTSAMLocalizerMapHash", GTSAMLocalizer.calculateMapHash(mapText));
+```
+
+Then, every loop:
+
+- **The inputs the batch is built from**, as AdvantageKit inputs: the module positions and gyro samples, each camera's frames and
+  calibration. Robot code rebuilds the batch from them, in a real run and in a replay alike.
+- **The runner's status**, as an input too, with the newest result's bytes, `status.latestResultMessage()`. Which result is ready in a given
+  loop depends on the solver's timing, so in a replay it is read from the log, not recomputed:
+
+```java
+GTSAMLocalizerResult result = WireFormat.decodeResult(loggedResultMessage);
+```
+
+`GTSAMFallbackPolicy` and `GTSAMSmartPoseProvider` decide only from the values they are given, so a replay that feeds them the logged
+status makes the same decisions and gives the same poses on the same loops.
+
+The usual shape is an AdvantageKit IO layer: the real IO submits the batch and reads the status, the replay IO does nothing, and the
+code above it sees the logged status either way. The [AdvantageKit example](../getting-started/examples.md#advantagekit) is a complete one.
+
+## Two ways to replay
+
+**Replaying the logged results.** The default: the logged status is used as it is, and the robot code around the localizer replays
+exactly as it ran. Use it to debug robot code.
+
+**Solving again.** In a replay, a `GTSAMInlineRunner` can solve the logged batches again, with the same or other settings, next to the
+logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
+calibration on a real match before deploying it.
+
+## Batch files
+
+`runner.startWritingBatches(path)`, called right after `start`, writes every batch the localizer receives to a file, in order and before
+solving it, so a crash still leaves the file complete up to it. The file starts with the config and the map, so it holds everything the
+localizer saw.
+
+Batch files are what [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) reads. Write them from a replay that solves again, so the
+robot program on the robot is unchanged; `gtsamcalibrator inspect` lists what a file holds. The C++ `BatchFile` reads them too.
+
+!!! note
+    A replay must run with the constants the log was recorded with, such as the camera mounts and the odometry settings, since the batches
+    are rebuilt from the logged inputs by the replaying code.
+
+## Exact and close
+
+Replaying the logged results is exact. Solving again is close, not identical: a computer's build of the library differs from the
+robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
+asynchronous runner on a loaded robot may have dropped frames from a late batch that a replay solves. In simulation, solving a log again
+moved the pose by under a millimeter in the median.

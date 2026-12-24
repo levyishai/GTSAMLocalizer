@@ -1,3 +1,84 @@
 # Learning the field and the cameras
 
-This page is being written.
+Real fields are not built exactly to their layout: a tag mounted by hand is often a few centimeters and a degree or two off, and a degree
+of a tag's yaw moves the robot's estimate by about 7 cm at 4 m. The localizer can learn where the tags really are, and how the cameras
+are mounted, from ordinary driving: the same springs that pull the robot's pose also pull anything you mark as unknown.
+
+Every quantity has its own switch, `FIXED` (a known constant, the default) or `ESTIMATE` (an unknown with a prior around its configured
+value):
+
+| Quantity | Switch |
+| --- | --- |
+| Every tag's pose | `config.tagEstimation.mode` |
+| A camera's mount, lens calibration and time offset | `cameraConfig.mountMode`, `intrinsicsMode`, `timeOffsetMode` |
+| The wheel scale | `config.odometryScaleMode` |
+
+For the cameras and the wheels, the offline [calibration](../calibration/calibrating-a-robot.md) is the better tool: it solves a whole log
+at once and checks the result on data it was not fitted on. Live learning is for the field, at an event.
+
+## Learning a field
+
+| Mode | Setting | When |
+| --- | --- | --- |
+| Match | Tags `FIXED`, with a learned map loaded | Matches: nothing moves the map. |
+| Learn | `TagEstimationConfig.createLearn()`: priors of 2 cm and 1.5° | A field whose layout is close to right. |
+| Learn everything | `TagEstimationConfig.createLearnFull()`: priors of 10 cm and 5°, wide enough for a badly placed tag to move; a reference tag holds only its x, y and yaw | A field whose tags may be far off. The cameras must be calibrated and `FIXED`. |
+
+```java
+config.tagEstimation = TagEstimationConfig.createLearn();
+runner.start(config, "");
+```
+
+Drive past every tag from several distances and angles, slowly; a tag seen only from far away or from one side keeps most of its prior.
+Learning costs solver time (see [performance](../results/performance.md)), so it is meant for practice and calibration time, not for
+matches.
+
+### Gauges
+
+Moving every tag and the robot together changes nothing the cameras see, so something must pin the learned map in place. That is the
+**gauge**:
+
+- **`AVERAGE`** (the default): every tag keeps a prior at its layout pose, so the map sits where the layout is on average. One badly
+  mounted tag barely moves anything. The map's shape is learned; its place as a whole follows the layout's average, which on a real
+  field can itself be a centimeter or two off.
+- **`REFERENCE_TAG`**: one tag (`referenceTagID`) is held at its pose, all of it or only its x, y and yaw (`referenceTagHold`), and the
+  rest of the map is placed relative to it. Use a tag whose pose you measured: half a degree of error in that one tag turns the whole map,
+  about 7 cm at 8 m.
+
+## Saving and loading a map
+
+A learned map carries over from practice into matches:
+
+```java
+// After practice: save what was learned.
+String mapText = runner.exportMap().get();
+Files.writeString(Filesystem.getDeployDirectory().toPath().resolve("map.txt"), mapText);   // or anywhere robot code keeps it
+
+// Before a match: load it, with the tags FIXED.
+config.tagEstimation = new TagEstimationConfig();
+runner.start(config, mapText);
+```
+
+`exportMap` returns a `CompletableFuture`, since the solver's thread produces the map. The library never reads or writes files itself:
+robot code does, and should log the map text it loaded, so a replay loads the same map. `GTSAMLocalizer.calculateMapHash(mapText)` gives
+a short hash to log.
+
+Two more exports are for people:
+
+- `runner.exportLayoutJson()`: the learned tags as a WPILib `AprilTagFieldLayout` JSON, which robot code and PhotonVision load.
+- `runner.exportCalibrationJson()`: every estimated quantity with its start value, its estimate, its standard deviation, and whether the
+  data actually pinned it down.
+
+`batch.freezeMap()` stops learning mid-run and keeps the pose: everything learned so far becomes fixed.
+
+## Watching it learn
+
+When anything is estimated, a result carries an **estimation report** once a second (`result.estimationReport()`), and
+`runner.createEstimationReport()` makes one on demand. For each quantity it gives the value, its standard deviations next to its
+prior's, and whether the data **tightened** it (some standard deviation fell below half its prior's). For each tag it also says how it
+was seen: how many frames, from what distances and angles, with what pixel error.
+
+A quantity that is not tightened is mostly its prior: the data did not see enough of it to say.
+
+`runner.getWarnings()` lists settings that work against each other, such as a camera's mount and lens calibration estimated together,
+which trade off (the principal point against the mount's rotation).

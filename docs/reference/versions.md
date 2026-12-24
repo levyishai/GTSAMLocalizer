@@ -1,3 +1,46 @@
 # Versions and releases
 
-This page is being written.
+## Version numbers
+
+Versions follow the FRC season, like WPILib's vendor libraries: `<year>.<minor>.<patch>`, where the year is the WPILib season the
+release is built for (`26` for 2026), as in `26.0.2`.
+
+| Kind | Form | Example |
+| --- | --- | --- |
+| Full release | `<year>.<minor>.<patch>` | `26.1.0` |
+| Pre-release | `-alpha-<n>`, `-beta-<n>` or `-rc-<n>` added | `26.0.0-alpha-1`, `27.0.0-beta-2` |
+
+Within a year, `minor` grows with new features and `patch` with fixes. A new season starts a new year, built for that season's WPILib.
+
+## Update channels
+
+Each release is on the library's site, at its own address, and in its season's channels:
+
+| File | Holds | Checked by |
+| --- | --- | --- |
+| `GTSAMLocalizer.json` | The newest full release | the install address |
+| `vendordeps/<year>/GTSAMLocalizer.json` | The season's newest full release | full releases of that season |
+| `vendordeps/<year>/GTSAMLocalizer-prerelease.json` | The season's newest version of any kind | pre-releases of that season |
+| `vendordeps/GTSAMLocalizer-<version>.json` | That version | |
+
+All under `https://levyishai.github.io/GTSAMLocalizer/`. A vendordep's `jsonUrl` names its channel, so WPILib's **Check for updates
+(online)** offers a team on a full release the next full release of its season, and a team on a beta the next beta and then the full
+release. No vendordep is offered another season's version.
+
+## What a release holds
+
+Each release is built and tested on every platform by CI, from a tag on the main branch:
+
+- the Maven artifacts (the Java library and the native library for each platform), on the site's Maven repository;
+- the vendordep, on the site and attached to the [GitHub release](https://github.com/levyishai/GTSAMLocalizer/releases);
+- `gtsamcalibrator` for Windows, attached to the release;
+- `SHA256SUMS.txt`, and GitHub's build attestations for every file, which `gh attestation verify <file> -R levyishai/GTSAMLocalizer`
+  checks.
+
+A published version never changes: CI refuses to publish a version twice, and release tags cannot be moved.
+
+## Releases
+
+| Version | Date | Changes |
+| --- | --- | --- |
+| 26.0.0-alpha-1 | 2026-12-24 | The first public pre-release: the localizer, the Java API and its runners, the fallback policy, the step builder, live learning, batch files, and `gtsamcalibrator`. Tested in simulation only. |

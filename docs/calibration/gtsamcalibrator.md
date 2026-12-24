@@ -1,3 +1,129 @@
 # gtsamcalibrator reference
 
-This page is being written.
+```
+gtsamcalibrator <command> [options] <batch files...>
+gtsamcalibrator <command> --help
+```
+
+It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs, and prints a
+report. A calibration command also writes its result as JSON, which a person reviews and `--apply` reads. Options and batch files come
+in any order; an option's value follows it or is joined with `=` (`--tag=8`). A batch file may be a pattern, such as `logs/*.batches`.
+
+| Command | What it does |
+| --- | --- |
+| [`odometry`](#odometry) | The wheel scale, from turning in place, with the gyro as the reference. No camera needed. |
+| [`cameras`](#cameras) | The cameras' mounts and time offsets (and lens calibrations), against one trusted tag. |
+| [`robot`](#robot) | `odometry`, then `cameras` with its result: the usual calibration at home. |
+| [`tags`](#tags) | A field's tag map, for a calibrated robot. |
+| [`all`](#all) | `odometry`, `cameras` and `tags`, then one joint solve of the cameras and the tags. |
+| [`benchmark`](#benchmark) | The solver's time per loop and its memory, on a log. |
+| [`inspect`](#inspect) | What a batch file holds. |
+
+## Options of every calibration command
+
+| Option | What it does |
+| --- | --- |
+| `--output <folder>` | Where the result and the report go. The default is `gtsamcalibrator-output` in the current folder; files of the same command there are replaced. |
+| `--apply <result.json>` | Applies an earlier command's result to the batches before solving, such as the `odometry` result to `cameras`, or a `robot` result to `tags`. May be given more than once; later files win. A camera the result did not calibrate is skipped, with a note. |
+| `--priors <file>` | Changes priors and solver settings, by the Java config's field names, such as `{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}`. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused. |
+| `--lag <seconds>` | The smoother's window during the solves, at least 3 s. The default holds each whole log, so the batch solve at the end of each run uses all of it; a shorter window uses less memory on very long logs. |
+| `--maximum-tag-distance <m>` | Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has. |
+
+Every value comes with its standard deviation and whether the data tightened it, and every result is checked on data it was not fitted on
+(see [reading "confirmed"](calibrating-a-robot.md#reading-confirmed)). The reports print the priors the estimates used.
+
+## odometry
+
+The wheel scale: how much farther the robot really moves than its wheels report. Each stretch of turning in place (at least a quarter
+turn, moving less than 0.1 m/s) gives its own scale, from the gyro's yaw against the wheels'; steps that drive, collide or set the gyro
+are left out. It needs three or more turns in all, both ways; it is confirmed when the turns both ways agree.
+
+| Option | What it does |
+| --- | --- |
+| `--fit-noise` | Also fits the odometry noise formula. The logs need driving with tags in view, calibrated cameras (`--apply` a `cameras` or `robot` result) and tags where the config says they are. At home, use `robot --fit-noise` instead. |
+
+Result: `odometry.json`, with the odometry scale, its standard deviation, the turns behind it, and the wheel radius factor.
+
+## cameras
+
+Each camera's mount and time offset, against one trusted tag whose height, roll and pitch are known; its x, y and yaw define the solve's
+field. In stages: the mounts, then the time offsets with the mounts fixed, then a short joint solve. Each stage is kept, per camera,
+only if the trusted tag's residuals did not get worse and the data tightened the values. Other tags in view are estimated as free tags.
+
+| Option | What it does |
+| --- | --- |
+| `--tag <id>` | The trusted tag (default: the config's reference tag). |
+| `--tag-height <m>` | The height of its center above the floor (default: the batch file's layout). |
+| `--tag-roll <deg>`, `--tag-pitch <deg>` | Its roll and pitch, as in a WPILib layout (default: the layout's, 0 for an upright tag). |
+| `--refine-intrinsics` | Also estimates the lens calibration, in the joint solve, around PhotonVision's. |
+| `--keep-time-offsets` | Keeps the time offsets as they are; a camera that looks more than 5 ms late or early is still reported. |
+| `--ignore-other-tags` | Uses the trusted tag only. |
+
+Result: `cameras.json`, per camera its mount (x, y, z in meters; roll, pitch, yaw in radians), time offset and intrinsics, each with the
+start value, the estimate and its standard deviations, the stages and whether each was kept, the coverage, and the check.
+
+## robot
+
+`odometry`, then `cameras` with the odometry result, on the same batch files. Takes the `cameras` options, and:
+
+| Option | What it does |
+| --- | --- |
+| `--fit-noise` | After the cameras, fits the odometry noise formula against them, then calibrates the cameras again with the fitted noise, while that changes them by more than half a standard deviation (at most three passes). |
+
+Result: `robot.json`, with both results; `--apply` takes it as one file.
+
+## tags
+
+A field's tag map, for a robot whose cameras are calibrated. Every tag's whole pose is estimated, from the batch file's layout.
+
+| Option | What it does |
+| --- | --- |
+| `--gauge <average\|reference>` | What pins the map: the layout's average (the default), or one reference tag. |
+| `--tag <id>` | The reference tag (default: the config's). |
+| `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default), or its whole pose. |
+
+Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
+(a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
+
+## all
+
+The staged run on field logs with one tag whose height, roll and pitch are trusted: the odometry (when the logs turn in place), the
+cameras against that tag, the tags with those cameras, then one joint solve of the cameras and the tags. The joint solve holds the
+trusted tag's whole pose; on the average gauge, the map is then moved to where that gauge pins it. Takes the `cameras` and `tags`
+options, and:
+
+| Option | What it does |
+| --- | --- |
+| `--from-scratch` | Frees everything at once instead, from the batch file's values. Quantities that trade off (a camera's pitch against a tag's height) are warned about; prefer the staged run. |
+
+Results: `all.json`, `map.txt` and `layout.json`.
+
+## benchmark
+
+Runs the batch files through the localizer at full speed, with the config they hold, and reports the time per loop (mean, 99th
+percentile and maximum), the loops over twice the median by what happened in them (a recovery, a covariance, an estimation report,
+many frames), the slowest loops, and the peak memory. Times are the computer's; a robot controller is slower.
+
+| Option | What it does |
+| --- | --- |
+| `--priors <file>` | A setting to compare: the config changed by the file, which here may also set `smootherLagSeconds` and the gauge. May be given more than once; each is run after the batch files' own config, and the report ends with a table of them. |
+| `--output <folder>` | Also writes the report there. |
+| `--apply`, `--lag`, `--maximum-tag-distance` | As for the calibration commands. |
+
+It exits with an error when a localizer faults, since its times are then not those of a working localizer.
+
+## inspect
+
+Lists what each batch file holds: its localizers (one per localizer the robot code created), cameras and layout, estimation switches,
+time span, odometry rate, frames per camera and the tags in them, resets and pose candidates, the turning in place the odometry
+calibration can use, and which inputs a calibration needs are missing. `--maximum-tag-distance` counts the tags as a calibration with that
+option would see them.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Done. |
+| 1 | The command failed; the message says why (a file that cannot be read, no usable data, a value that cannot be used). |
+| 2 | The command line is wrong. |
+| 3 | The command stopped on an unexpected problem; please report it with the message. |
