@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer.runner;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.TestBatches;
@@ -192,7 +192,7 @@ class RunnerTest {
         final CameraConfig camera = new CameraConfig();
         camera.intrinsics = new double[8];
         badConfig.cameras.put(0, camera);
-        final CycleBatch badBatch = new CycleBatch(1, 0.02);
+        final GTSAMCycleBatch badBatch = new GTSAMCycleBatch(1, 0.02);
         badBatch.addPoseCandidate(new PoseCandidate(0, 0, null, 0, 1));
         try (GTSAMAsyncRunner asyncRunner = new GTSAMAsyncRunner(); GTSAMInlineRunner inlineRunner = new GTSAMInlineRunner()) {
             for (GTSAMLocalizerRunner runner : List.of(asyncRunner, inlineRunner)) {

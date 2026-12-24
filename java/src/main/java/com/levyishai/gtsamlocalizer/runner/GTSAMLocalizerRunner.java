@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer.runner;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 
@@ -37,7 +37,7 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
      * @param batch the cycle's batch, read during this call, so the caller may reuse it afterwards
      * @return what happened to the batch, which with a solver thread depends on timing, so it belongs in the log next to the status
      */
-    SubmitReport submit(CycleBatch batch);
+    SubmitReport submit(GTSAMCycleBatch batch);
 
     /**
      * @return the runner's state now, with the newest finished result, for robot code to use and log every cycle

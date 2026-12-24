@@ -25,10 +25,10 @@ public final class TestBatches {
      * @param metersPerSecond the robot's speed
      * @param shouldAddFrame  whether to add a frame from a camera the config does not know, which the localizer rejects
      */
-    public static CycleBatch createDrivingBatch(long cycle, double metersPerSecond, boolean shouldAddFrame) {
+    public static GTSAMCycleBatch createDrivingBatch(long cycle, double metersPerSecond, boolean shouldAddFrame) {
         final double cycleStartSeconds = (cycle - 1) * LOOP_PERIOD_SECONDS;
         final double stepSeconds = LOOP_PERIOD_SECONDS / STEPS_PER_CYCLE;
-        final CycleBatch batch = new CycleBatch(cycle, cycle * LOOP_PERIOD_SECONDS);
+        final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycle, cycle * LOOP_PERIOD_SECONDS);
         for (int i = 0; i < STEPS_PER_CYCLE; i++) {
             final double startSeconds = cycleStartSeconds + i * stepSeconds;
             batch.addOdometry(new OdometryStep(startSeconds, startSeconds + stepSeconds,
@@ -42,7 +42,7 @@ public final class TestBatches {
         return batch;
     }
 
-    public static CycleBatch createDrivingBatch(long cycle, double metersPerSecond) {
+    public static GTSAMCycleBatch createDrivingBatch(long cycle, double metersPerSecond) {
         return createDrivingBatch(cycle, metersPerSecond, false);
     }
 }

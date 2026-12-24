@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer.runner;
 
-import com.levyishai.gtsamlocalizer.CycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
@@ -30,7 +30,7 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     }
 
     @Override
-    public SubmitReport submit(CycleBatch batch) {
+    public SubmitReport submit(GTSAMCycleBatch batch) {
         if (isClosed)
             return new SubmitReport(false, true);
         try {
