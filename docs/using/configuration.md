@@ -22,7 +22,7 @@ The C++ `LocalizerConfig` has the same fields with the same names.
 | `fieldLengthMeters`, `fieldWidthMeters` | 16.541, 8.069 | The field's size; pose candidates outside it are not trusted. The defaults are the 2026 field's. |
 | `poseKeyRateHertz` | 50 | The rate of the time grid of robot poses the smoother estimates. Odometry connects them. |
 | `smootherLagSeconds` | 2.0 | How far back the smoother keeps poses. A frame captured before that is rejected. |
-| `relinearizeSkip` | 10 | How many smoother updates pass between relinearizations. |
+| `relinearizeSkip` | 10 | How many smoother updates pass between checks for variables to relinearize. |
 | `covarianceIntervalSeconds` | 0.1 | The shortest time between recalculations of the pose covariance, which costs solver time. |
 | `huberThreshold` | 1.345 | The corner error, in standard deviations, beyond which the robust loss grows linearly. |
 | `frameGateProbability` | 0.999 | A frame is rejected when its chi-square value is above this quantile. |

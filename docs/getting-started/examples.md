@@ -43,8 +43,8 @@ Everything in the basic example, and:
 - **The pose now:** `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
 - **Maps:** the localizer starts from a map in the deploy folder when there is one, and a dashboard button saves what it learned.
 
-Its test drives the simulated robot for eight seconds, with no pose reset for the localizer: the localizer must find the robot from the
-cameras' pose solves, and then follow it to within 5 cm while the wheels alone drift.
+Its test drives the simulated robot 3 m sideways, with no pose reset for the localizer: the localizer must find the robot from the
+cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.
 
 ## AdvantageKit
 

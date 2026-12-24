@@ -7,6 +7,7 @@
 
 package frc.robot;
 
+import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import org.littletonrobotics.junction.LogFileUtil;
@@ -33,6 +34,8 @@ public class Robot extends LoggedRobot {
     Logger.recordMetadata("GitSHA", BuildConstants.GIT_SHA);
     Logger.recordMetadata("GitDate", BuildConstants.GIT_DATE);
     Logger.recordMetadata("GitBranch", BuildConstants.GIT_BRANCH);
+    // GTSAMLocalizer: which version of the library a log ran with
+    Logger.recordMetadata("GTSAMLocalizerVersion", GTSAMLocalizerVersion.VERSION);
     Logger.recordMetadata(
         "GitDirty",
         switch (BuildConstants.DIRTY) {

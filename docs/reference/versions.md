@@ -34,6 +34,7 @@ Each release is built and tested on every platform by CI, from a tag on the main
 - the Maven artifacts (the Java library and the native library for each platform), on the site's Maven repository;
 - the vendordep, on the site and attached to the [GitHub release](https://github.com/levyishai/GTSAMLocalizer/releases);
 - `gtsamcalibrator` for Windows, attached to the release;
+- the [example projects](../getting-started/examples.md), each a zip with the release's vendordep, attached to the release;
 - `SHA256SUMS.txt`, and GitHub's build attestations for every file, which `gh attestation verify <file> -R levyishai/GTSAMLocalizer`
   checks.
 

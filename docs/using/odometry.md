@@ -11,8 +11,9 @@ OdometryStep step = new OdometryStep(startTimeSeconds, endTimeSeconds, motion, s
 
 - `motion` is a `Transform3d` from the robot's pose at the start to its pose at the end, in the robot's frame at the start: x forward,
   y left. The difference between two consecutive odometry poses works: `new Transform3d(previousPose, currentPose)`.
-- `standardDeviations` are six `PoseStandardDeviations` (x, y, z, roll, pitch, yaw) for the step's motion. The z, roll and pitch the
-  localizer replaces with its flat-floor values.
+- `standardDeviations` are six `PoseStandardDeviations` (x, y, z, roll, pitch, yaw) for the step's motion, and all six must be above
+  zero: a step with a value that is not is dropped and counted. The floor factor holds every pose's z, roll and pitch, so their values
+  matter little; the step builder gives them the translation's and the rotation's.
 - Each step starts where the previous one ended. A small gap is bridged (see `maximumOdometryGapSeconds` in the
   [configuration reference](configuration.md#odometry)); a step that overlaps the previous one is dropped and counted.
 

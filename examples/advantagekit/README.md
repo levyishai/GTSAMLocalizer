@@ -12,6 +12,8 @@ layer. The template's own files keep their headers; the changes for the localize
   those results under `Localizer/Resolved`, next to the logged ones: a way to try new settings on a real log. With
   `RESOLVE_BATCH_FILE_PATH` set, it also writes a batch file for `gtsamcalibrator`.
 - `Drive.getPose()` is the localizer's pose while `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise.
+- `Drive.periodic` runs before `Vision.periodic`, so each batch carries the frames read in the previous cycle. A frame still attaches at
+  its own capture time: this costs one cycle of correction latency, not accuracy, and a replay runs in the same order.
 
 In simulation (`Constants.simMode = SIM`), the cameras render from the wheels' own odometry, which is where the simulated robot really is.
 To replay a log, set `simMode` to `REPLAY`.

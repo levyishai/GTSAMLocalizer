@@ -279,7 +279,8 @@ jobs:
             java/build/vendordep/GTSAMLocalizer.json
 
   # The example robot projects, built as a team would build them, against this run's own Maven repository, so they never fall behind the
-  # library. The advanced example's test drives the simulated robot, on Windows, where the simulation's native libraries run.
+  # library. The advanced example's test drives the simulated robot, on Windows, where the simulation's native libraries run. The job
+  # downloads from the vendors' Maven servers, and publish needs it: when it fails on a vendor's outage, re-run it; do not move the tag.
   examples:
     needs: package
     runs-on: windows-2022

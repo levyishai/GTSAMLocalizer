@@ -73,5 +73,4 @@ robot program on the robot is unchanged; `gtsamcalibrator inspect` lists what a 
 
 Replaying the logged results is exact. Solving again is close, not identical: a computer's build of the library differs from the
 robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
-asynchronous runner on a loaded robot may have dropped frames from a late batch that a replay solves. In simulation, solving a log again
-moved the pose by under a millimeter in the median.
+asynchronous runner on a loaded robot may have dropped frames from a late batch that a replay solves.

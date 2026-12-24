@@ -42,7 +42,7 @@ Keep another pose estimator running, such as WPILib's `SwerveDrivePoseEstimator`
 ```java
 GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
 
-// Every loop, after submitting the batch:
+// Every loop, before submitting the batch, so a restart's reset can go into it:
 RunnerStatus status = runner.getStatus();
 FallbackDecision decision = fallbackPolicy.update(isLocalizerEnabled, status);
 if (decision.shouldRestart()) {
@@ -106,6 +106,6 @@ agree to 10 cm and 2° rebuild the estimate from their time, and the last five s
 candidate counts only with a low ambiguity and a heading that agrees with the gyro, which rejects the flipped one of a tag's two
 solutions.
 
-This also gives a first pose to a localizer that starts without a reset: a robot placed anywhere on the field finds itself once it sees
-tags. To recover on demand, for example from a button, call `batch.requestReinit()`. Each recovery is in the result's `reinitEvents`, with
+This also gives a first pose to a localizer that starts without a reset: a robot placed anywhere on the field finds itself once a camera
+sees two or more tags within 5 m (a single tag's solve cannot start it). To recover on demand, for example from a button, call `batch.requestReinit()`. Each recovery is in the result's `reinitEvents`, with
 the candidates that agreed.

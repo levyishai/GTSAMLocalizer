@@ -18,7 +18,8 @@ the release it was last updated to; `scripts/update-example-vendordeps.py` sets 
   TalonFX swerve template ships it (BSD, see each example's `AdvantageKit-License.md`). In `basic/` and `advanced/` it is changed only to
   create the example's drivetrain. Replace it with your robot's.
 - The AdvantageKit example is AdvantageKit's TalonFX swerve template with the vision subsystem of AdvantageKit's vision template; its
-  files keep their copyright headers, and the changes for the localizer are marked in them.
-- The Gradle build, the wrapper and `Main.java` follow WPILib's templates (BSD, see `WPILib-License.md`).
+  files, the Gradle build and `Main.java` included, keep their copyright headers, and the changes for the localizer are marked in them.
+- In `basic/` and `advanced/`, the Gradle build and `Main.java` follow WPILib's templates (BSD, see `WPILib-License.md`).
+- The Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`) is Gradle's, under the Apache License 2.0.
 
-Everything else is under this repository's license.
+Everything else is under this repository's license, which each example includes as `GTSAMLocalizer-License.md`.

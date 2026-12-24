@@ -2,7 +2,7 @@
 
 Real fields are not built exactly to their layout: a tag mounted by hand is often a few centimeters and a degree or two off, and a degree
 of a tag's yaw moves the robot's estimate by about 7 cm at 4 m. The localizer can learn where the tags really are, and how the cameras
-are mounted, from ordinary driving: the same springs that pull the robot's pose also pull anything you mark as unknown.
+are mounted, from ordinary driving: the same measurements that constrain the robot's pose also constrain anything marked as unknown.
 
 Every quantity has its own switch, `FIXED` (a known constant, the default) or `ESTIMATE` (an unknown with a prior around its configured
 value):
@@ -44,29 +44,37 @@ tag's error against where it really is, drawn 25 times larger: grey for the offi
 Moving every tag and the robot together changes nothing the cameras see, so something must pin the learned map in place. That is the
 **gauge**:
 
-- **`AVERAGE`** (the default): every tag keeps a prior at its layout pose, so the map sits where the layout is on average. One badly
-  mounted tag barely moves anything. The map's shape is learned; its place as a whole follows the layout's average, which on a real
-  field can itself be a centimeter or two off.
-- **`REFERENCE_TAG`**: one tag (`referenceTagID`) is held at its pose, all of it or only its x, y and yaw (`referenceTagHold`), and the
-  rest of the map is placed relative to it. Use a tag whose pose you measured: half a degree of error in that one tag turns the whole map,
-  about 7 cm at 8 m.
+In both gauges, every estimated tag keeps a prior at its layout pose.
+
+- **`AVERAGE`** (the default): nothing else holds the map, so it sits where the layout is on average. One badly mounted tag barely
+  moves anything. The map's shape is learned; its place as a whole follows the layout's average, which on a real field can itself be a
+  centimeter or two off.
+- **`REFERENCE_TAG`**: one tag (`referenceTagID`) is also held tightly at its layout pose, all of it or only its x, y and yaw
+  (`referenceTagHold`), and the rest of the map is placed relative to it. Use a tag whose pose you measured: half a degree of error in
+  that one tag turns the whole map, about 7 cm at 8 m.
 
 ## Saving and loading a map
 
 A learned map carries over from practice into matches:
 
 ```java
-// After practice: save what was learned.
-String mapText = runner.exportMap().get();
-Files.writeString(Filesystem.getDeployDirectory().toPath().resolve("map.txt"), mapText);   // or anywhere robot code keeps it
+// After practice: save what was learned, without blocking the robot loop.
+runner.exportMap().thenAccept(mapText -> {
+    try {
+        Files.writeString(Filesystem.getOperatingDirectory().toPath().resolve("learned-map.txt"), mapText);
+    } catch (IOException exception) {
+        DriverStation.reportWarning("The map cannot be saved: " + exception, false);
+    }
+});
 
-// Before a match: load it, with the tags FIXED.
+// Before a match: load it (from a copy in src/main/deploy, say), with the tags FIXED.
 config.tagEstimation = new TagEstimationConfig();
-runner.start(config, mapText);
+runner.start(config, Files.readString(Filesystem.getDeployDirectory().toPath().resolve("map.txt")));
 ```
 
-`exportMap` returns a `CompletableFuture`, since the solver's thread produces the map. The library never reads or writes files itself:
-robot code does, and should log the map text it loaded, so a replay loads the same map. `GTSAMLocalizer.calculateMapHash(mapText)` gives
+`exportMap` returns a `CompletableFuture`, since the solver's thread produces the map. The library never reads or writes a map file
+itself: robot code does, and should log the map text it loaded, so a replay loads the same map. The
+[advanced example](../getting-started/examples.md#advanced) does both. `GTSAMLocalizer.calculateMapHash(mapText)` gives
 a short hash to log.
 
 Two more exports are for people:

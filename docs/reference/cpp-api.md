@@ -45,7 +45,7 @@ No exception ever leaves the library: an internal failure puts it in a fault sta
 | Header | What it has |
 | --- | --- |
 | `Localizer.h` | `Localizer`: `process`, `exportMap`, `createEstimationReport`, `getConfigWarnings`, and for offline tools `refineMap` (a batch solve of the smoother's whole window, to convergence). |
-| `LocalizerConfig.h` | `LocalizerConfig`, `CameraConfig`, `TagConfig`, `TagEstimationConfig`, `ReinitConfig`: the same fields as the Java config. |
+| `LocalizerConfig.h` | `LocalizerConfig`, `CameraConfig`, `TagConfig`, `TagEstimationConfig`, `LocalizerConfig::Reinit`: the same fields as the Java config. |
 | `LocalizerTypes.h` | The inputs (`CycleBatch`, `OdometryStep`, `TagFrame`, `PoseReset`, `PoseCandidate`) and outputs (`CycleResult`, `FrameReport`, `EstimationReport`). |
 | `MapState.h`, `MapFile.h` | A learned map in memory; `MapFile::serialize` and `parse` for its text, `exportLayoutJson` for a WPILib layout, `exportCalibrationJson` for review. |
 | `CameraModel.h` | The lens model: `createIntrinsics`, projection with its derivatives. |

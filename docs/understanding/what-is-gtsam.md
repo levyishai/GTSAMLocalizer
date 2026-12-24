@@ -9,19 +9,20 @@ the formulation, because it determines how the localizer behaves.
 
 The common FRC pipeline has each camera solve its own 6-DOF robot pose from every frame (a PnP solve on the tag corners, single-tag or
 multi-tag), and a Kalman-style estimator, such as WPILib's `SwerveDrivePoseEstimator`, fuses those poses with odometry, with standard
-deviations tuned by hand by tag count and distance. GTSAMLocalizer differs from it in two ways that matter most on a real field.
+deviations tuned by hand by tag count and distance. GTSAMLocalizer differs from it in two main ways.
 
 **1. A frame constrains the pose; it does not have to determine it.** A PnP solve must recover all six degrees of freedom from one
 frame, often from the four corners of a single tag a few meters away, a few dozen pixels across. That problem is poorly conditioned:
 depth is weakly determined, a small rotation and a small translation explain nearly the same pixels, and a single tag has two plausible
 solutions. The resulting pose error is neither Gaussian nor independent from frame to frame, which is what a filter assumes of its
-measurements. GTSAMLocalizer never solves a pose from a frame. Each detected corner is a reprojection factor on a robot pose that is
+measurements. GTSAMLocalizer never solves a pose from a frame to track the robot. Each detected corner is a reprojection factor on a robot pose that is
 already constrained by the odometry, by the floor (its height, roll and pitch), by the other cameras and by the frames before it. A
 distant tag contributes what its pixels actually determine, mostly direction, and the directions it cannot determine are supplied by
 the rest of the problem.
 
-**Bottom line:** a far or barely visible tag still improves the pose, instead of handing the estimator a pose that may be well off, and
-there are no standard deviations to tune by tag count or distance.
+**Bottom line:** every tag detection, near or far, refines a pose that the rest of the data already constrains, instead of becoming a
+pose of its own with its own errors. Each measurement makes the estimate more accurate, and there are no standard deviations to tune
+by tag count or distance.
 
 **2. Hand-measured quantities can be estimated instead of assumed.** Camera mounts, lens calibrations, camera clock offsets, tag poses
 and the wheel scale come from a tape measure, CAD and the field drawings, and are commonly a centimeter or a degree off. A filter takes

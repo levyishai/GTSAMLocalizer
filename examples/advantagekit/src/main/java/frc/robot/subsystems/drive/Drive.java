@@ -105,9 +105,8 @@ public class Drive extends SubsystemBase {
       new SwerveDrivePoseEstimator(kinematics, rawGyroRotation, lastModulePositions, Pose2d.kZero);
 
   // GTSAMLocalizer: the localizer, whose pose the robot uses while it is usable, with the estimator
-  // above as its fallback; and the pose from the wheels and gyro alone, which in simulation, with
-  // no
-  // wheel slip, is where the robot really is
+  // above as its fallback; and the pose from the wheels and gyro alone, which in simulation (no
+  // wheel slip) is where the robot really is
   private final Localizer localizer;
   private final SwerveDriveOdometry wheelOdometry =
       new SwerveDriveOdometry(kinematics, rawGyroRotation, lastModulePositions);
@@ -230,7 +229,12 @@ public class Drive extends SubsystemBase {
       sampleRotations[i] = rawGyroRotation;
     }
 
-    // GTSAMLocalizer: this cycle's odometry samples, with the cameras' inputs from the vision
+    // GTSAMLocalizer: this cycle's odometry samples. The cameras' inputs it adds are the previous
+    // cycle's, since Drive.periodic runs before Vision.periodic: a frame still attaches at its own
+    // capture time, so this costs one cycle of latency, not accuracy, and a replay runs in the same
+    // order. (After a gyro disconnects and reconnects, rawGyroRotation jumps; a jump under
+    // maximumOdometryStepRadians reaches the localizer as rotation.) With the cameras' inputs from
+    // the vision
     // subsystem
     localizer.update(
         samplePositions, sampleRotations, sampleTimestamps, poseEstimator.getEstimatedPosition());

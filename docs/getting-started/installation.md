@@ -38,9 +38,9 @@ For example `GTSAMLocalizer-26.0.0-alpha-1.json`. Every version is listed on the
 > [!NOTE]
 > Until the first full release, only pre-releases exist: install one by its version's address. The releases page lists them.
 
-Then build the project once with an internet connection, so Gradle downloads the library. To check that the native library loads, log
-`GTSAMLocalizerVersion.VERSION` at startup and run the robot simulation: a localizer that cannot load its native library reports it in
-its status instead of throwing.
+Then build the project once with an internet connection, so Gradle downloads the library. To check that the native library loads, run the robot simulation
+and read `runner.getStatus().faultCode()` after `start`: a localizer that cannot load its native library reports `NATIVE_LIBRARY_UNAVAILABLE`
+there instead of throwing. Log `GTSAMLocalizerVersion.VERSION` too, so every log says which version ran.
 
 ## Versions and updates
 

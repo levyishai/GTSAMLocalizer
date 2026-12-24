@@ -13,5 +13,5 @@ Everything in the [basic example](../basic/), and what a competition robot needs
 - **Maps**: the localizer starts from `src/main/deploy/gtsam/map.txt` when it exists, and the dashboard's `Localization/Save Map` button
   saves what it learned (with `LocalizationConstants.SHOULD_LEARN_FIELD` set).
 
-`./gradlew test` runs `LocalizationSimulationTest`: the simulated robot drives for eight seconds in real time, and the localizer must
-find it from the cameras' pose solves and follow it to a few centimeters.
+`./gradlew test` runs `LocalizationSimulationTest`: the simulated robot drives 3 m sideways in real time, and the localizer must find it
+from the cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.

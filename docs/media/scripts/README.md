@@ -10,8 +10,8 @@ checked against its run.
 - For the C++ simulator's runs, the library built with its tests (see the repository's README), which builds
   `gtsamlocalizer_docs_runs`.
 
-Run the scripts from this folder. Each prints the numbers its animation shows, and takes `--preview <time>` to write a single still as a
-PNG instead of the video.
+Run the scripts from this folder. Each prints the numbers its animation shows; the ones for the C++ simulator's runs also take
+`--preview <time>`, which writes a single still as a PNG instead of the video.
 
 ## From the C++ simulator
 
@@ -39,18 +39,19 @@ python render_calibration.py %RUNS%\calibration ..\calibrating-a-camera.mp4
 | `recovering-from-a-collision.mp4` | The default field and cameras, no start reset, and a 0.58 m shift of the robot at 6 s that odometry does not see. |
 | `rejecting-bad-detections.mp4` | One frame in ten mirrored (each tag's left and right corners swapped), one in three with a corner 40 px off. |
 | `pose-uncertainty.mp4` | No frames from 5 s to 13 s. |
-| `calibrating-a-camera.mp4` | A 60 s home log (one trusted tag), camera 0's configured mount 1.5 cm and 1.5° off; the cameras calibrated, then the log evaluated with the configured and the calibrated mounts against the trusted tag alone. |
+| `calibrating-a-camera.mp4` | A 60 s home log (one trusted tag), camera 0's configured mount 2.2 cm and 1.9° off; the cameras calibrated, then the log evaluated with the configured and the calibrated mounts against the trusted tag alone. |
 
 ## From PhotonVision's simulation
 
 These come from a robot project running GTSAMLocalizer beside WPILib's `SwerveDrivePoseEstimator` (fed with PhotonVision's pose solves)
-in PhotonVision's simulation, for 90 s, on a field whose every tag is moved about 4 cm and 1 to 1.5° from the official layout, with
-wheels that read 2% long and slip. Both estimators are given the official layout; GTSAMLocalizer learns the field as it drives
-(`createLearnFull()`), with the average gauge in one run and one tag measured in the other. The logs are 10 MB each, so `../runs/` keeps
+in PhotonVision's simulation, for 90 s, on a field whose every tag is moved from the official layout by 5.8 cm and 1.4° on average
+(6.5 cm RMS, up to 14 cm and 3.2°), with wheels that read 2% long and slip. Both estimators are given the official layout;
+GTSAMLocalizer learns the field as it drives (`createLearnFull()`), with the average gauge in one run and one tag measured in the other,
+where that tag sits exactly at its layout's x, y and yaw (the only difference between the two fields). The logs are 10 MB each, so `../runs/` keeps
 the series the animations draw, extracted with `extract_run.py`:
 
 ```
-python render_comparison.py ../runs/photonvision-reference-tag.npz ../comparison-reference-tag.mp4 --title "A field whose tags are about 4 cm and 1.5° off the layout; one tag measured" --gif ../comparison.gif
+python render_comparison.py ../runs/photonvision-reference-tag.npz ../comparison-reference-tag.mp4 --title "A field whose tags are off the layout by 6 cm and 1.4° on average; one tag measured" --gif ../comparison.gif
 python render_comparison.py ../runs/photonvision-average-gauge.npz ../comparison-average-gauge.mp4 --title "The same field, no tag measured: the learned map is pinned by the layout's average"
 python render_learning.py ../runs/photonvision-reference-tag.npz ../learning-the-field.mp4 --title "Learning the field while driving, with one tag measured"
 ```

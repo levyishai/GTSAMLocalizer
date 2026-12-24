@@ -89,8 +89,8 @@ Results: `tags.json` (every tag's start, estimate, standard deviations and devia
 
 The staged run on field logs with one tag whose height, roll and pitch are trusted: the odometry (when the logs turn in place), the
 cameras against that tag, the tags with those cameras, then one joint solve of the cameras and the tags. The joint solve holds the
-trusted tag's whole pose; on the average gauge, the map is then moved to where that gauge pins it. Takes the `cameras` and `tags`
-options, and:
+trusted tag's whole pose; on the average gauge, the map is then moved to where that gauge pins it. Takes the `cameras` options (but
+not `--ignore-other-tags`) and the `tags` options, and:
 
 | Option | What it does |
 | --- | --- |

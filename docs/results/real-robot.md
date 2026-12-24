@@ -8,12 +8,12 @@ runs and what each one tests, and the results. It is written so that any team ca
 
 ## The setup
 
-![The test setup seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, one of them with a wrong calibration](../assets/diagrams/real-robot-setup.svg)
+![The test setup seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, the front-left one with a wrong calibration](../assets/diagrams/real-robot-setup.svg)
 
 - **The space:** two walls meeting at a right angle, with open floor in front of them.
 - **The tags:** three AprilTags, two on one wall and one on the other, so that from most of the floor the cameras see tags at different
   distances and from different directions.
-- **The robot:** a swerve robot with three cameras. One of them is configured with a wrong calibration on purpose.
+- **The robot:** a swerve robot with three cameras. The front-left camera is configured with a wrong calibration on purpose.
 
 | Detail | Value |
 | --- | --- |
@@ -24,7 +24,7 @@ runs and what each one tests, and the results. It is written so that any team ca
 
 ### The camera with a wrong calibration
 
-One camera runs with a wrong calibration in every run. On a real robot, one camera with a stale calibration, or a mount that moved
+The front-left camera runs with a wrong calibration in every run. On a real robot, one camera with a stale calibration, or a mount that moved
 after a hit, is common; this camera shows what it does. It tests:
 
 - whether the frame gate and the robust loss keep one miscalibrated camera from pulling the pose that the other two agree on;

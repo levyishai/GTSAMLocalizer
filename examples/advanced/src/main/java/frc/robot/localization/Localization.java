@@ -11,6 +11,7 @@ import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
+import com.levyishai.gtsamlocalizer.config.EstimationMode;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
@@ -68,6 +69,11 @@ public class Localization {
     private final StructPublisher<Pose2d> localizerPosePublisher = createPosePublisher("LocalizerPose");
     private final StructPublisher<Pose2d> drivetrainPosePublisher = createPosePublisher("DrivetrainPose");
     private final double creationTimeSeconds = Timer.getFPGATimestamp();
+    /**
+     * The FPGA clock minus Phoenix's clock, which the drivetrain's timestamps use. It is read once per loop on the main thread, so a
+     * thread switch between the two clock reads can never move one odometry sample's time alone.
+     */
+    private volatile double fpgaMinusPhoenixSeconds = Timer.getFPGATimestamp() - Utils.getCurrentTimeSeconds();
     private GTSAMLocalizerConfig config = null;
     private String mapText = "";
     private PoseReset resetForNextBatch = null;
@@ -83,13 +89,17 @@ public class Localization {
     public Localization(Drivetrain drivetrain) {
         this.drivetrain = drivetrain;
         this.odometryStepBuilder = new GTSAMOdometryStepBuilder(drivetrain.getModuleLocations(), LocalizationConstants.ODOMETRY_STEP_CONFIG);
-        this.pitch = drivetrain.getPigeon2().getPitch();
-        this.roll = drivetrain.getPigeon2().getRoll();
-        this.accelerationX = drivetrain.getPigeon2().getAccelerationX();
-        this.accelerationY = drivetrain.getPigeon2().getAccelerationY();
+        // Copies of the Pigeon's signals, since they are refreshed on the odometry thread, and sent at the odometry rate, so a short
+        // collision is not missed between updates.
+        this.pitch = drivetrain.getPigeon2().getPitch().clone();
+        this.roll = drivetrain.getPigeon2().getRoll().clone();
+        this.accelerationX = drivetrain.getPigeon2().getAccelerationX().clone();
+        this.accelerationY = drivetrain.getPigeon2().getAccelerationY().clone();
+        BaseStatusSignal.setUpdateFrequencyForAll(drivetrain.getOdometryFrequency(), pitch, roll, accelerationX, accelerationY);
         drivetrain.registerTelemetry(this::addOdometrySample);
         SmartDashboard.putData("Localization/Field", field);
         SmartDashboard.putData("Localization/Save Map", Commands.runOnce(this::saveMap).ignoringDisable(true));
+        SmartDashboard.putData("Localization/Save Calibration", Commands.runOnce(this::saveCalibration).ignoringDisable(true));
     }
 
     /**
@@ -97,6 +107,7 @@ public class Localization {
      * robot loop.
      */
     public void update() {
+        fpgaMinusPhoenixSeconds = Timer.getFPGATimestamp() - Utils.getCurrentTimeSeconds();
         takeOdometrySteps();
         if (config == null)
             tryStart();
@@ -117,8 +128,9 @@ public class Localization {
             final FallbackDecision decision = fallbackPolicy.update(true, status);
             if (decision.shouldRestart()) {
                 runner.start(config, mapText);
-                batch.addReset(createReset(drivetrain.getState().Pose));
-                poseProvider.addReset(cycleID, batch.getResets().get(batch.getResets().size() - 1));
+                final PoseReset reset = createResetFromDrivetrain();
+                batch.addReset(reset);
+                poseProvider.addReset(cycleID, reset);
             }
             runner.submit(batch);
             latestResult = status.latestResult();
@@ -174,7 +186,7 @@ public class Localization {
      */
     private void addOdometrySample(SwerveDriveState state) {
         BaseStatusSignal.refreshAll(pitch, roll, accelerationX, accelerationY);
-        final double timestampSeconds = Utils.currentTimeToFPGATime(state.Timestamp);
+        final double timestampSeconds = state.Timestamp + fpgaMinusPhoenixSeconds;
         odometrySteps.addAll(odometryStepBuilder.addSamples(
                 new SwerveModulePosition[][]{state.ModulePositions},
                 new Rotation2d[]{state.RawHeading},
@@ -199,6 +211,14 @@ public class Localization {
             final Optional<CameraConfig> cameraConfig = camera.createConfig();
             cameraConfig.ifPresent(value -> newConfig.cameras.put(camera.getCameraID(), value));
         }
+        if (LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS) {
+            for (CameraConfig cameraConfig : newConfig.cameras.values()) {
+                // Each mount starts from the configured one, with a prior of 1 cm and 1 degree around it; the time offset with it, since
+                // a late camera otherwise looks like a turned one.
+                cameraConfig.mountMode = EstimationMode.ESTIMATE;
+                cameraConfig.timeOffsetMode = EstimationMode.ESTIMATE;
+            }
+        }
         final boolean hasEveryCamera = newConfig.cameras.size() == LocalizationConstants.CAMERAS.length;
         final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
         if (newConfig.cameras.isEmpty() || (!hasEveryCamera && !hasTimedOut))
@@ -207,8 +227,10 @@ public class Localization {
         config = newConfig;
         mapText = readMap();
         runner.start(config, mapText);
-        if (wasResetBeforeStart)
-            setReset(drivetrain.getState().Pose);
+        if (wasResetBeforeStart) {
+            resetForNextBatch = createResetFromDrivetrain();
+            poseProvider.addReset(cycleID, resetForNextBatch);
+        }
     }
 
     /**
@@ -216,13 +238,17 @@ public class Localization {
      */
     private void setReset(Pose2d robotPose) {
         takeOdometrySteps();
-        resetForNextBatch = createReset(robotPose);
+        final double timeSeconds = poseProvider.getNewestOdometryTimeSeconds().orElse(Timer.getFPGATimestamp());
+        resetForNextBatch = new PoseReset(timeSeconds, new Pose3d(robotPose), LocalizationConstants.RESET_STANDARD_DEVIATIONS);
         poseProvider.addReset(cycleID, resetForNextBatch);
     }
 
-    private PoseReset createReset(Pose2d robotPose) {
-        final double timeSeconds = poseProvider.getNewestOdometryTimeSeconds().orElse(Timer.getFPGATimestamp());
-        return new PoseReset(timeSeconds, new Pose3d(robotPose), LocalizationConstants.RESET_STANDARD_DEVIATIONS);
+    /**
+     * @return a reset to the drivetrain's own pose, at the time of the drivetrain's state it comes from
+     */
+    private PoseReset createResetFromDrivetrain() {
+        final SwerveDriveState state = drivetrain.getState();
+        return new PoseReset(state.Timestamp + fpgaMinusPhoenixSeconds, new Pose3d(state.Pose), LocalizationConstants.RESET_STANDARD_DEVIATIONS);
     }
 
     /**
@@ -267,6 +293,24 @@ public class Localization {
                 Files.writeString(LocalizationConstants.SAVED_MAP_PATH, text);
             } catch (IOException exception) {
                 DriverStation.reportWarning("The map cannot be saved to " + LocalizationConstants.SAVED_MAP_PATH + ": " + exception, false);
+            }
+        });
+    }
+
+    /**
+     * Saves every estimated quantity's start value, estimate and standard deviations, such as the learned camera mounts, to review before
+     * copying the values into the constants.
+     */
+    private void saveCalibration() {
+        runner.exportCalibrationJson().thenAccept(json -> {
+            if (json.isEmpty())
+                return;
+            try {
+                Files.createDirectories(LocalizationConstants.SAVED_CALIBRATION_PATH.getParent());
+                Files.writeString(LocalizationConstants.SAVED_CALIBRATION_PATH, json);
+            } catch (IOException exception) {
+                DriverStation.reportWarning("The calibration cannot be saved to " + LocalizationConstants.SAVED_CALIBRATION_PATH + ": " + exception,
+                        false);
             }
         });
     }

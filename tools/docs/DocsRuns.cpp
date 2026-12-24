@@ -117,7 +117,7 @@ namespace {
     }
 
     /**
-     * A home log with camera 0 mounted 1.5 cm and 1.5 degrees off its configured mount: calibrates the cameras, then evaluates the log with
+     * A home log with camera 0's configured mount 2.2 cm and 1.9 degrees off the true one: calibrates the cameras, then evaluates the log with
      * the configured mounts and with the calibrated ones, and writes camera 0's detected corners and each evaluation's errors.
      */
     void exportCalibration(const std::filesystem::path &folder) {

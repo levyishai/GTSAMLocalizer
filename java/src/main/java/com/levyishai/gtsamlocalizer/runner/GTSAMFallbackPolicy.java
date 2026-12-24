@@ -73,9 +73,10 @@ public class GTSAMFallbackPolicy {
     }
 
     /**
-     * Decides for one cycle. Call it once per cycle, after submitting the cycle's batch. When the decision asks for a restart, restart the
-     * localizer with {@link GTSAMLocalizerRunner#start} and then submit a reset to the other pose source's pose. A fault that a restart
-     * cannot fix (a missing native library, or a config that cannot create a localizer) never asks for one.
+     * Decides for one cycle. Call it once per cycle, with the status read before submitting the cycle's batch, so that when the decision
+     * asks for a restart, robot code can restart the localizer with {@link GTSAMLocalizerRunner#start} and put a reset to the other pose
+     * source's pose into that batch. A fault that a restart cannot fix (a missing native library, or a config that cannot create a
+     * localizer) never asks for one.
      *
      * @param isEnabled whether the localizer's pose may be used at all; when false, the decision is always to use the other pose source,
      *                  though a fault still asks for a restart

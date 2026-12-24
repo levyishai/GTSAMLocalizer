@@ -27,13 +27,17 @@ hide in both. Unless a test says otherwise:
 | Pose candidates | One per frame, with 3 cm and 0.6° of noise. |
 
 **PhotonVision's simulation** runs a WPILib robot project with GTSAMLocalizer beside WPILib's `SwerveDrivePoseEstimator`, which gets
-PhotonVision's own pose solves, the usual way to use them.
+each camera's PhotonVision pose solve in the usual way: standard deviations that grow with the distance to the tags and shrink with
+their number, and solves with an ambiguity over 0.4, tags beyond 7 m, or an implausible jump from the current estimate rejected.
 
 ## Against WPILib's estimator
 
-In PhotonVision's simulation, for 90 s, on a field whose every tag is moved about 4 cm and 1 to 1.5° from the official layout (7.0 cm RMS
-over the tags the robot saw), with wheels that read 2% long and slip. Both estimators are given the official layout; GTSAMLocalizer
-learns the field as it drives (`createLearnFull()`). The runs were recorded during development, before the first release.
+In PhotonVision's simulation, for 90 s, on a field whose every tag is moved from the official layout by 5.8 cm and 1.4° on average (6.5 cm
+RMS, up to 14 cm and 3.2°), with wheels that read 2% long and slip. Both estimators are given the official layout. GTSAMLocalizer learns
+the field as it drives (`createLearnFull()`); WPILib's estimator cannot, so the layout's error stays in every pose solve it gets. The two
+runs share the field, except that in the first the measured tag sits exactly at its layout's x, y and yaw. They were recorded during
+development, before the first release, with a robot project that is not in this repository; the series the animations draw are kept
+in `docs/media/runs/`.
 
 | Gauge | GTSAMLocalizer, RMS (max) | WPILib's estimator, RMS (max) | Learned map, RMS |
 | --- | --- | --- | --- |
@@ -85,7 +89,7 @@ From `simulator/test/ScenarioTest.cpp`, on the default scenario:
 | Test or run | Setup | Result |
 | --- | --- | --- |
 | `flippedDetectionsAreRejected` | One frame in five mirrored. | 309 frames rejected (the test requires 90% of the mirrored ones); 0.26 cm RMS. |
-| `outlierCornersDoNotDragThePose` | One frame in three with a corner 8 px off. | 0.25 cm RMS, 0.87 cm max. |
+| `outlierCornersDoNotDragThePose` | One frame in three with a corner 8 px off. | 470 of 1,550 frames rejected; 0.25 cm RMS, 0.87 cm max. |
 | `robustLossLimitsOutliersThatPassTheGate` | Half the frames with a corner 4 px off, small enough to pass the gate. | The robust loss removes about 80% of the extra error the outliers cause. |
 | The [robustness animation](../understanding/how-it-works.md#4-the-gate)'s run | One frame in ten mirrored, one in three with a corner 40 px off. | 870 of 2,296 frames rejected; 0.25 cm RMS, 0.89 cm max. |
 
@@ -101,8 +105,8 @@ over the same time.
 | `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
 | `wrongConfidentResetIsFixedOnceLost` | The same reset, no request. | Recovered once LOST; 0.52 cm max from 8 s. |
 | `wrongHeadingResetIsCorrectedByAReinit` | A reset 30°, 90° or 180° off in heading. | The heading corrected by the reinit; 0.54 cm max from 9 s, in all three. |
-| `flippedSingleTagCandidatesAreRejectedByTheGyroHeading` | Single-tag candidates only, 95% of them the tag's flipped solution. | Recovered with the true ones; 0.54 cm max from 9 s. |
-| `oneWrongCandidateDoesNotTriggerAReinit` | One wrong candidate 3 m away, during a blackout. | No reinit. |
+| `flippedSingleTagCandidatesAreRejectedByTheGyroHeading` | A confident reset 2.2 m off; single-tag candidates only, 95% of them the tag's flipped solution. | Recovered with the true ones; 0.54 cm max from 9 s. |
+| `oneWrongCandidateDoesNotTriggerAReinit` | One wrong candidate, at (3, 3) on the field, during a blackout. | No reinit. |
 | `singleTagCandidatesAloneCannotStartAKidnappedRobot` | No reset, single-tag candidates only. | Stays LOST, rather than lock onto a flipped solution. |
 | `candidatesThatDisagreeWithTheirOwnCornersAreNotTrusted` | Candidates that agree with each other but are 8° off. | Not trusted; stays LOST. |
 
@@ -149,8 +153,8 @@ the start mounts are 2.2 cm and 1.9° off.
 | `oneCommandCalibratesTheWheelsThenTheCameras` | `robot`: a log of spins and a home log, wheels 2% long. | The scale within 0.1%; every mount to 1.2 mm and 0.019°. |
 | `theFieldIsLearnedWithTheAverageGauge` | `tags`, on a field 3.4 cm RMS off its layout. | 0.5 mm RMS, once the whole map is moved onto the real field. |
 | `theFieldIsLearnedWithAReferenceTag` | The same, with a reference tag. | 2.8 mm RMS, as it is. |
-| `everythingIsCalibratedFromFieldLogs` | `all`, on field logs: the tags a few centimeters off, every mount off, one camera 8 ms late, wheels 2% long. | 31 tags to 2.7 mm RMS; every mount to 0.6 mm and 0.027°; every time offset to 0.53 ms; confirmed. |
-| `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | Every fitted value within 1.3 of its standard deviations of the true one; the useless gain dropped. |
+| `everythingIsCalibratedFromFieldLogs` | `all`, on field logs: the tags a few centimeters off, every mount off, one camera 8 ms late, wheels 2% long. | 31 tags to 2.7 mm RMS; every mount to 0.6 mm and 0.027°; every time offset to 0.53 ms. The 4 cameras and 7 tags estimated on both halves confirmed; the other 24 tags not checked, as only one half estimated them well. |
+| `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | The translation floor, the per-meter value, the residual gain and the collision factor within 0.3 of their standard deviations (15%); the rotation floor 25% high (1.2 standard deviations); the per-radian value not determined by this log (0.00003, against 0.01, with a standard deviation of 0.008); the useless gain dropped. |
 
 The [calibration animation](../calibration/calibrating-a-robot.md#at-home-the-cameras-and-the-wheels) shows the first test's camera 0:
 its predicted corners miss by 25 px RMS with the start mount and by 0.48 px with the calibrated one.

@@ -18,7 +18,8 @@ import edu.wpi.first.math.geometry.Transform3d;
  * @param endTimeSeconds          the robot clock time the motion ends, in seconds
  * @param motion                  the motion in the robot's frame at the start time: the start pose transformed by it is the end pose. For
  *                                odometry poses {@code start} and {@code end}, it is {@code new Transform3d(start, end)}
- * @param standardDeviations      the motion's uncertainty, in the robot's frame at the start time; every value must be above zero
+ * @param standardDeviations      the motion's uncertainty, in the robot's frame at the end time (for a step of a few milliseconds, the
+ *                                same as at the start time); every value must be above zero
  * @param wheelYawChangeRadians   the yaw change the wheels alone imply over the step, in radians, or NaN when unknown. It differs from the
  *                                motion's yaw when the motion's rotation comes from a gyro
  * @param kinematicResidualMeters what the wheels measured that no rigid motion of the chassis explains, in meters, or NaN when unknown
@@ -33,7 +34,7 @@ public record OdometryStep(double startTimeSeconds, double endTimeSeconds, Trans
      * @param startTimeSeconds   the robot clock time the motion starts, in seconds
      * @param endTimeSeconds     the robot clock time the motion ends, in seconds
      * @param motion             the motion in the robot's frame at the start time
-     * @param standardDeviations the motion's uncertainty, in the robot's frame at the start time; every value must be above zero
+     * @param standardDeviations the motion's uncertainty, in the robot's frame at the end time; every value must be above zero
      */
     public OdometryStep(double startTimeSeconds, double endTimeSeconds, Transform3d motion, PoseStandardDeviations standardDeviations) {
         this(startTimeSeconds, endTimeSeconds, motion, standardDeviations, Double.NaN, Double.NaN, false, false);

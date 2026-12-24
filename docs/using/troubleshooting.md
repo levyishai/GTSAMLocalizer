@@ -7,7 +7,7 @@ frame whether it was accepted and, if not, why. Log both.
 
 **The status has `NATIVE_LIBRARY_UNAVAILABLE`.** The native library is missing, cannot load on this platform, or has another version
 than the Java library; the fault message says which. A version mismatch means stale native files: run a clean build
-(`gradlew clean build`) and check that the vendordep's version is the one in `build.gradle`'s dependencies. The native library ships for
+(`gradlew clean build`) and check that `vendordeps/GTSAMLocalizer.json` has the version you expect. The native library ships for
 the RoboRIO and for Windows x64 only.
 
 **The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration, or a standard deviation
@@ -30,7 +30,6 @@ multi-tag solves as candidates.
 | `REJECTED_UNKNOWN_CAMERA` | The frame's camera ID is not in `config.cameras`. | Use the same ID in both. |
 | `REJECTED_NO_KNOWN_TAGS` | None of the frame's tags is in the layout. | Check the field layout and the tag family. |
 | `REJECTED_OUT_OF_VIEW` | The estimate puts a corner behind the camera or beyond what its lens model describes: usually a mount pointing the wrong way. | Check `robotToCamera`'s rotation. |
-| `REJECTED_INVALID` | A corner is not a finite number, or the frame repeats a tag. | Check the code that builds the frame. |
 
 ## The pose is off
 
@@ -57,4 +56,5 @@ cause: estimated tags make every update far more expensive. Keep the tags `FIXED
 
 `result.inputProblemCounts()` counts every input the localizer dropped, by kind: odometry steps that overlap or go back in time, resets
 and candidates that are not real poses, frames with invalid corners, tags not in the layout, odometry gaps it bridged, and clock jumps.
-A steady count points at the code that builds that input.
+A steady count points at the code that builds that input. A frame with a corner that is not a finite number, or one that repeats a
+tag, is dropped before the gate and has no frame report; `inputProblemCounts().tagFrames()` counts it.

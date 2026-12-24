@@ -31,7 +31,7 @@ public class LocalizerConstants {
 
   /**
    * The odometry noise formula and its thresholds. These are the library's starting values;
-   * gtsamcalibrator --fit-noise fits them from logs.
+   * gtsamcalibrator odometry --fit-noise (or robot --fit-noise, at home) fits them from logs.
    */
   static final OdometryStepConfig ODOMETRY_STEP_CONFIG = new OdometryStepConfig();
 

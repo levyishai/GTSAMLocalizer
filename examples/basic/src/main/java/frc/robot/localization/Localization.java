@@ -45,6 +45,11 @@ public class Localization {
     private final List<OdometryStep> stepsForNextBatch = new ArrayList<>();
     private final Field2d field = new Field2d();
     private final double creationTimeSeconds = Timer.getFPGATimestamp();
+    /**
+     * The FPGA clock minus Phoenix's clock, which the drivetrain's timestamps use. It is read once per loop on the main thread, so a
+     * thread switch between the two clock reads can never move one odometry sample's time alone.
+     */
+    private volatile double fpgaMinusPhoenixSeconds = Timer.getFPGATimestamp() - Utils.getCurrentTimeSeconds();
     private PoseReset resetForNextBatch = null;
     private long cycleID = 0;
     private double newestOdometryTimeSeconds = Double.NaN;
@@ -66,6 +71,7 @@ public class Localization {
      * Runs one loop: closes the loop's batch, hands it to the localizer, and reads the newest result. Call it once per robot loop.
      */
     public void update() {
+        fpgaMinusPhoenixSeconds = Timer.getFPGATimestamp() - Utils.getCurrentTimeSeconds();
         takeOdometrySteps();
         if (!isStarted)
             tryStart();
@@ -97,11 +103,13 @@ public class Localization {
             wasResetBeforeStart = true;
             return;
         }
-        setReset(robotPose);
+        takeOdometrySteps();
+        setReset(robotPose, Double.isNaN(newestOdometryTimeSeconds) ? Timer.getFPGATimestamp() : newestOdometryTimeSeconds);
     }
 
     /**
-     * @return the localizer's newest pose, or nothing before it has one
+     * @return the newest result's pose, or nothing before there is one. With the asynchronous runner it is a loop or more old when it is
+     * read, about 6 cm at 3 m/s; GTSAMSmartPoseProvider (see the advanced example) brings it forward to the newest odometry.
      */
     public Optional<Pose2d> getPose() {
         return pose;
@@ -112,7 +120,7 @@ public class Localization {
      * takes every time on the FPGA clock, which PhotonVision's capture times use.
      */
     private void addOdometrySample(SwerveDriveState state) {
-        final double timestampSeconds = Utils.currentTimeToFPGATime(state.Timestamp);
+        final double timestampSeconds = state.Timestamp + fpgaMinusPhoenixSeconds;
         odometrySteps.addAll(odometryStepBuilder.addSamples(
                 new SwerveModulePosition[][]{state.ModulePositions}, new Rotation2d[]{state.RawHeading}, new double[]{timestampSeconds},
                 NO_QUALITY_SIGNALS, NO_QUALITY_SIGNALS, NO_QUALITY_SIGNALS
@@ -122,7 +130,6 @@ public class Localization {
     /**
      * Starts the localizer once every camera has reported its calibration, or after the timeout with the cameras that have. A reset made
      * before the start is replaced by the drivetrain's own pose, which has followed the robot since that reset.
-     *
      */
     private void tryStart() {
         final GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD_LAYOUT);
@@ -137,16 +144,17 @@ public class Localization {
 
         runner.start(config, "");
         isStarted = true;
-        if (wasResetBeforeStart)
-            setReset(drivetrain.getState().Pose);
+        if (wasResetBeforeStart) {
+            final SwerveDriveState state = drivetrain.getState();
+            setReset(state.Pose, state.Timestamp + fpgaMinusPhoenixSeconds);
+        }
     }
 
     /**
-     * Sets the next batch's reset, at the newest odometry time: the pose it sets is the robot's pose at the newest odometry sample.
+     * Sets the next batch's reset: the robot's pose at a time, such as a robot code reset at the newest odometry sample, or the drivetrain's
+     * own pose at the time of its state.
      */
-    private void setReset(Pose2d robotPose) {
-        takeOdometrySteps();
-        final double timeSeconds = Double.isNaN(newestOdometryTimeSeconds) ? Timer.getFPGATimestamp() : newestOdometryTimeSeconds;
+    private void setReset(Pose2d robotPose, double timeSeconds) {
         resetForNextBatch = new PoseReset(timeSeconds, new Pose3d(robotPose), LocalizationConstants.RESET_STANDARD_DEVIATIONS);
     }
 

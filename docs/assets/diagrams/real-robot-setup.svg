@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" font-family="Roboto, Helvetica, Arial, sans-serif" font-size="15">
-  <title>The real-robot test setup, seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, one of them configured with a wrong calibration</title>
+  <title>The real-robot test setup, seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, the front-left one configured with a wrong calibration</title>
   <!-- Colors read on light and dark pages alike. -->
   <style>
     .wall { stroke: #8a8f98; stroke-width: 10; stroke-linecap: square; fill: none; }
@@ -41,7 +41,7 @@
     <circle class="camera" cx="380" cy="230" r="8"/>
     <circle class="camera" cx="480" cy="230" r="8"/>
     <circle class="camera" cx="380" cy="330" r="8"/>
-    <circle class="wrong" cx="366" cy="344" r="5"/>
+    <circle class="wrong" cx="366" cy="216" r="5"/>
   </g>
   <text class="label center" x="440" y="385">robot (front up)</text>
 

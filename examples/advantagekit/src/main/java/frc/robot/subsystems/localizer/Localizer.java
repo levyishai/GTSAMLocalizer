@@ -16,6 +16,7 @@ import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
+import com.levyishai.gtsamlocalizer.wireformat.WireFormatException;
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
@@ -259,7 +260,14 @@ public class Localizer {
       return latestResult;
     }
     decodedResultMessage = resultMessage;
-    return WireFormat.decodeResult(resultMessage);
+    try {
+      return WireFormat.decodeResult(resultMessage);
+    } catch (WireFormatException exception) {
+      // A log from another version of the library: the replay goes on without the localizer's
+      // results.
+      Logger.recordOutput("Localizer/ResultDecodingError", exception.toString());
+      return null;
+    }
   }
 
   private RunnerStatus createRunnerStatus() {

@@ -46,7 +46,8 @@ $$
 
 A step only partly inside the interval contributes its motion and its covariance in proportion to the time it covers.
 
-**In practice:** a step's standard deviations are in the robot's frame at the start of the step: x forward, y left.
+**In practice:** a step's standard deviations are in the robot's frame at the end of the step (for a step of a few milliseconds, the
+same as at its start): x forward, y left.
 
 ## Reprojection through the lens model
 
@@ -159,7 +160,8 @@ to a step across a gyro reset, and $f$ the collision factor while a collision is
 $\sqrt{\Delta t}$, as for a random walk, so the variance accumulated over an interval does not depend on the odometry rate.
 
 **In practice:** the coefficients are fitted from logs by
-[`gtsamcalibrator --fit-noise`](../calibration/calibrating-a-robot.md#the-odometry-noise).
+`gtsamcalibrator odometry --fit-noise` or `robot --fit-noise` (see
+[the odometry noise](../calibration/calibrating-a-robot.md#the-odometry-noise)).
 
 ## Estimated quantities, priors and the gauge
 
@@ -170,8 +172,11 @@ Without further constraints, a map of tags is not observable as a whole: a commo
 every reprojection residual unchanged. The floor factor removes the out-of-plane part of that freedom, which leaves a common planar
 motion (x, y and yaw). The **gauge** fixes it:
 
-- **AVERAGE:** every tag keeps a prior at its layout pose, so the map's placement is that of the layout on average.
-- **REFERENCE_TAG:** one tag is held at its pose, entirely or in x, y and yaw only, and the map is placed relative to it.
+Every estimated tag has a prior at its layout pose, in both gauges.
+
+- **AVERAGE:** nothing else, so the map's placement is that of the layout on average.
+- **REFERENCE_TAG:** one tag is also held at its layout pose, entirely or in x, y and yaw only, to 0.1 mm and 0.1 mrad
+  (`referenceTagHoldStandardDeviation`), which dominates the other tags' priors: the map is placed relative to that tag.
 
 **In practice:** a learned map is accurate relative to its own tags; where it sits as a whole is set by the gauge. See
 [learning the field](../using/learning.md#gauges).

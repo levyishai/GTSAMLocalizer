@@ -1,7 +1,7 @@
 # GTSAMLocalizer
 
 A robot localizer for FRC, built on [GTSAM](https://gtsam.org). It takes the raw AprilTag corners your cameras detect, swerve odometry
-and the pose resets robot code already makes, and estimates where the robot is on the field, with an uncertainty you can trust. It can
+and the pose resets robot code already makes, and estimates where the robot is on the field, with its uncertainty. It can
 also learn where a field's tags really are, and calibrate the cameras and the wheels.
 
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
@@ -11,13 +11,17 @@ Windows.
 > **Status: alpha, not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
 > errors, PhotonVision's simulation, and the RoboRIO build under emulation. Nothing has been measured on a real robot yet; the
 > [real-robot validation](results/real-robot.md) page will report it.
+>
+> **Disclaimer:** large parts of this library's code are AI-assisted or AI-generated. It has been partly reviewed and heavily tested
+> in simulation, but **use it at your own risk.** I lack the time, and to some degree the skills, to have written all of it myself:
+> this is a library I developed for my team, and saw fit to publish.
 
 ## Why another localizer
 
 The usual approach feeds each camera's own pose solve into a Kalman-style estimator, with standard deviations tuned by hand per tag
-and per distance. A pose solve has already thrown information away, and the filter fights you: tags near the edge of the image are
-biased by lens distortion, a frame that arrives late is applied at the wrong time, one flipped detection drags the pose, and a field
-whose tags are a few centimeters off its layout cannot be fixed by any tuning.
+and per distance. A pose solve has already thrown information away, and the filter has limits no tuning removes: tags near the edge of
+the image are biased by lens distortion, a frame that arrives late is applied at the wrong time, one flipped detection drags the pose,
+and a field whose tags are a few centimeters off its layout stays wrong.
 
 GTSAMLocalizer works from the corners themselves, over the last two seconds of the robot's motion:
 
@@ -25,18 +29,19 @@ GTSAMLocalizer works from the corners themselves, over the last two seconds of t
 | --- | --- |
 | **Raw corners, the lens inside** | Each corner is projected through the camera's full lens model (the 8-coefficient model PhotonVision calibrates), so a tag at the edge of the image counts as much as one in the middle. No per-tag tuning. |
 | **Late frames correct the past** | A frame attaches to the robot's pose at its own capture time, and the correction carries forward to now. |
-| **Bad detections cannot drag the pose** | Every frame passes a statistical gate that knows how sure the pose is, and every corner has a robust loss. |
-| **Recovers when lost** | Pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself. |
+| **Bad detections are rejected or bounded** | Every frame passes a statistical gate that knows how sure the pose is, and every corner has a robust loss. |
+| **Recovers when lost** | Pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags. |
 | **Learns the field and the robot** | Tag poses, camera mounts, lens calibrations, camera clock offsets and the wheel scale can each be estimated, saved and loaded. |
-| **Deterministic** | The same inputs give the same outputs, bit for bit, so AdvantageKit replay reproduces a match exactly. |
+| **Deterministic** | The same inputs give the same outputs, bit for bit, on the same build, so AdvantageKit replay reproduces a match exactly. |
 
 Read on: [What is GTSAM?](understanding/what-is-gtsam.md) and [how the localizer works](understanding/how-it-works.md).
 
 ## In simulation
 
-A 90-second drive in PhotonVision's simulation, on a field whose tags are about 4 cm and 1.5° off the official layout, with wheels that
-read 2% long and slip. Both estimators are given the official layout; the comparison is WPILib's `SwerveDrivePoseEstimator` fed with
-PhotonVision's pose solves.
+A 90-second drive in PhotonVision's simulation, on a field whose tags are off the official layout by 5.8 cm and 1.4° on average (up to
+14 cm and 3.2°), with wheels that read 2% long and slip. Both estimators are given the official layout: GTSAMLocalizer learns the field
+as it drives; WPILib's `SwerveDrivePoseEstimator`, fed with PhotonVision's pose solves, cannot. The runs were recorded during
+development, before the first release.
 
 | | GTSAMLocalizer | WPILib's estimator |
 | --- | --- | --- |
@@ -48,8 +53,8 @@ PhotonVision's pose solves.
 <figcaption>The first run, at three times real speed: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red.</figcaption>
 </figure>
 
-The tags of a 32-tag field are learned to 2.7 mm RMS from a 90-second drive and a minute of spinning, and camera mounts are calibrated
-to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not model, is on the
+Offline, from a 90-second drive and a minute of spinning, the other 31 tags of a 32-tag field are placed to 2.7 mm RMS, and camera
+mounts are calibrated to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not model, is on the
 [simulation results](results/simulation.md) page.
 
 ## Get started

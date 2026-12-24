@@ -30,11 +30,11 @@ uncertainty; a longer jump in its clock starts the estimate over, from the next 
 
 The robot's pose is an unknown every 20 ms (a time grid at `poseKeyRateHertz`, 50 Hz), whatever rate the odometry arrives at. The
 odometry steps between two grid poses are composed into one motion, with its uncertainty growing step by step, and that motion is the
-fact between them. Height, roll and pitch get a tight fact that holds them near zero (1 mm and 0.06°), because a robot on the floor does
+factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the floor does
 not move that way and the sensors see those directions poorly.
 
-The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Older poses are folded into a single fact about the oldest
-pose in the window.
+The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Older poses are folded into a single factor on what remains
+(the oldest pose in the window, and any estimated quantity they saw).
 
 ## 3. A frame meets the pose at its capture time
 
@@ -59,14 +59,14 @@ disagree, the robust loss limits the rest, and the position error stays under a 
 
 ## 5. Corners become factors
 
-Each accepted corner becomes a fact: "this point of this tag, projected through this camera's lens from this pose, lands at this pixel,
+Each accepted corner becomes a factor: "this point of this tag, projected through this camera's lens from this pose, lands at this pixel,
 give or take the camera's pixel noise" (1 px by default). The projection uses the camera's full calibration, so lens distortion is
 modeled, not ignored. A robust loss (Huber) limits how hard any one corner can pull, so a corner that slips past the gate still cannot
 drag the pose.
 
 ## 6. The smoother update
 
-The new facts go to GTSAM's incremental smoother, which updates only the part of the window they touch. The result's pose is at the
+The new factors go to GTSAM's incremental smoother, which updates only the part of the window they touch. The result's pose is at the
 newest odometry time: the newest grid pose, moved by the odometry since. Its covariance is computed every 0.1 s
 (`covarianceIntervalSeconds`), and the field-frame standard deviations in x, y and heading come from it.
 
@@ -89,7 +89,8 @@ They are used only to recover, when the localizer is LOST or robot code asks for
 - Then the estimate is rebuilt from their time, and the last five seconds of inputs are replayed into it, so nothing since is lost.
 
 The gyro's heading is kept through a recovery unless the candidates consistently disagree with it by more than 15° for half a second, as
-after a wrong heading reset. A robot placed anywhere on the field finds itself this way.
+after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once a camera sees two or more tags within
+5 m: single-tag solves cannot start it, since there is no heading yet to reject a flipped one.
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>
@@ -104,5 +105,5 @@ recovery events with their evidence, and counts of dropped inputs. With an async
 read, and `GTSAMSmartPoseProvider` moves it forward by the odometry since. When anything is being learned, the result also carries an
 estimation report once a second.
 
-Nothing in the library reads a clock, a file or a random number, so the same inputs give the same outputs, bit for bit. That is what
+The solver reads no clock, file or random number, so the same inputs give the same outputs, bit for bit, on the same build. That is what
 lets AdvantageKit replay a match exactly; see [logging and replay](../using/logging-and-replay.md).

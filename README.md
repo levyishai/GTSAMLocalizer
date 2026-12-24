@@ -1,7 +1,7 @@
 # GTSAMLocalizer
 
 A robot localizer for FRC, built on [GTSAM](https://gtsam.org). It takes the raw AprilTag corners your cameras detect, swerve odometry
-and pose resets, and estimates where the robot is, with an uncertainty you can trust. It can also learn where a field's tags really are,
+and pose resets, and estimates where the robot is, with its uncertainty. It can also learn where a field's tags really are,
 and calibrate the cameras and the wheels.
 
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and replay on
@@ -14,8 +14,13 @@ Windows.
 *In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (blue) against WPILib's estimator fed
 with PhotonVision's pose solves (red). [More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
 
+> [!WARNING]
 > **Status: alpha, not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
 > simulation, and the RoboRIO build under emulation.
+>
+> **Disclaimer:** large parts of this library's code are AI-assisted or AI-generated. It has been partly reviewed and heavily tested
+> in simulation, but **use it at your own risk.** I lack the time, and to some degree the skills, to have written all of it myself:
+> this is a library I developed for my team, and saw fit to publish.
 
 ## Install
 
@@ -84,7 +89,7 @@ git push origin v26.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
-release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, their SHA-256 sums and build
+release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the example projects, their SHA-256 sums and build
 attestations. A published version never changes: a tag whose version is already published fails, and release tags cannot be moved or
 deleted. Every push to `main` also publishes the documentation, and every pull request runs all of it as a dry run, keeping the site it
 would publish as the `site-preview` artifact.
