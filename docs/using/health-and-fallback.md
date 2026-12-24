@@ -28,6 +28,12 @@ If the noise settings are right, the true position is within one standard deviat
 Typical uses: weigh the pose in another estimator, or hold a shot until the pose is sure enough. The covariance is recalculated every
 0.1 s (`covarianceIntervalSeconds`); `result.covarianceAgeSeconds()` says how old it is.
 
+<figure>
+<video autoplay loop muted playsinline src="../../media/pose-uncertainty.mp4"></video>
+<figcaption>Simulated: no camera sees a tag for 8 seconds. The pose rides on odometry and its 95% ellipse grows with the distance driven;
+the first frame after it pulls the pose back in. In this run the true position stayed inside the ellipse throughout.</figcaption>
+</figure>
+
 ## Fallback
 
 Keep another pose estimator running, such as WPILib's `SwerveDrivePoseEstimator` or the drivetrain's own, so falling back is instant.

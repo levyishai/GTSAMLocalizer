@@ -40,8 +40,13 @@ PhotonVision's pose solves.
 
 | | GTSAMLocalizer | WPILib's estimator |
 | --- | --- | --- |
-| One tag's pose measured, the others learned while driving | **0.9 cm** RMS position error | 17.0 cm |
-| No tag measured: the layout's average pins the learned map | **4.5 cm** | 17.5 cm |
+| One tag's pose measured, the others learned while driving | **0.9 cm** RMS position error | 16.8 cm |
+| No tag measured: the layout's average pins the learned map | **4.4 cm** | 17.8 cm |
+
+<figure>
+<video autoplay loop muted playsinline src="media/comparison-reference-tag.mp4"></video>
+<figcaption>The first run, at three times real speed: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red.</figcaption>
+</figure>
 
 The tags of a 32-tag field are learned to 2.7 mm RMS from a 90-second drive and a minute of spinning, and camera mounts are calibrated
 to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not model, is on the

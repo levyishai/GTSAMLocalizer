@@ -51,6 +51,12 @@ one time in a thousand is rejected, and its report says so. Each frame's report 
 
 This is what stops a flipped detection, a misread tag ID or a reflection from moving the pose.
 
+<figure>
+<video autoplay loop muted playsinline src="../../media/rejecting-bad-detections.mp4"></video>
+<figcaption>Simulated: one frame in ten is a mirrored detection and one in three has a corner 40 px off. The gate rejects the frames that
+disagree, the robust loss limits the rest, and the position error stays under a centimeter.</figcaption>
+</figure>
+
 ## 5. Corners become factors
 
 Each accepted corner becomes a fact: "this point of this tag, projected through this camera's lens from this pose, lands at this pixel,
@@ -84,6 +90,12 @@ They are used only to recover, when the localizer is LOST or robot code asks for
 
 The gyro's heading is kept through a recovery unless the candidates consistently disagree with it by more than 15° for half a second, as
 after a wrong heading reset. A robot placed anywhere on the field finds itself this way.
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>
+<figcaption>Simulated: a collision moves the robot 58 cm, which odometry cannot see. The frames now disagree with the pose, so the gate
+rejects them; five seconds later the health is LOST, and the candidates rebuild the estimate.</figcaption>
+</figure>
 
 ## 9. What robot code reads
 

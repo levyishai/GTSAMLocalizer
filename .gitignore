@@ -16,3 +16,6 @@ simulator/data/local/
 
 # Logs
 *.wpilog
+
+# Python
+__pycache__/

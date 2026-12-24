@@ -9,6 +9,11 @@ Windows.
 
 **Documentation: [levyishai.github.io/GTSAMLocalizer](https://levyishai.github.io/GTSAMLocalizer/)**
 
+![A simulated drive: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red](docs/media/comparison.gif)
+
+*In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (blue) against WPILib's estimator fed
+with PhotonVision's pose solves (red). [More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
+
 > **Status: alpha, not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
 > simulation, and the RoboRIO build under emulation.
 

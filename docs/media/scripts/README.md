@@ -1,0 +1,66 @@
+# The documentation's animations
+
+Every animation on the documentation site is drawn from a simulated run by a script in this folder, so each one can be made again, and
+checked against its run.
+
+## Requirements
+
+- Python 3.10 or newer, with `pip install matplotlib numpy` (and `robotpy-wpiutil` to extract a new run from an AdvantageKit log).
+- ffmpeg, on the `PATH`.
+- For the C++ simulator's runs, the library built with its tests (see the repository's README), which builds
+  `gtsamlocalizer_media_export`.
+
+Run the scripts from this folder. Each prints the numbers its animation shows, and takes `--preview <time>` to write a single still as a
+PNG instead of the video.
+
+## From the C++ simulator
+
+`tools/media/MediaExport.cpp` runs each scenario and writes what its animation draws as CSV files. The runs are deterministic, so the
+same build gives the same files.
+
+With the program from the `msvc` preset's build, and the runs written into the (ignored) build folder:
+
+```
+set EXPORT=..\..\..\build\msvc\tools\media\RelWithDebInfo\gtsamlocalizer_media_export.exe
+set RUNS=..\..\..\build\media-runs
+%EXPORT% recovery %RUNS%\recovery
+%EXPORT% robustness %RUNS%\robustness
+%EXPORT% uncertainty %RUNS%\uncertainty
+%EXPORT% calibration %RUNS%\calibration
+
+python render_recovery.py %RUNS%\recovery ..\recovering-from-a-collision.mp4
+python render_robustness.py %RUNS%\robustness ..\rejecting-bad-detections.mp4
+python render_uncertainty.py %RUNS%\uncertainty ..\pose-uncertainty.mp4
+python render_calibration.py %RUNS%\calibration ..\calibrating-a-camera.mp4
+```
+
+| Animation | Scenario |
+| --- | --- |
+| `recovering-from-a-collision.mp4` | The default field and cameras, no start reset, and a 0.58 m shift of the robot at 6 s that odometry does not see. |
+| `rejecting-bad-detections.mp4` | One frame in ten mirrored (each tag's left and right corners swapped), one in three with a corner 40 px off. |
+| `pose-uncertainty.mp4` | No frames from 5 s to 13 s. |
+| `calibrating-a-camera.mp4` | A 60 s home log (one trusted tag), camera 0's configured mount 1.5 cm and 1.5° off; the cameras calibrated, then the log evaluated with the configured and the calibrated mounts against the trusted tag alone. |
+
+## From PhotonVision's simulation
+
+These come from a robot project running GTSAMLocalizer beside WPILib's `SwerveDrivePoseEstimator` (fed with PhotonVision's pose solves)
+in PhotonVision's simulation, for 90 s, on a field whose every tag is moved about 4 cm and 1 to 1.5° from the official layout, with
+wheels that read 2% long and slip. Both estimators are given the official layout; GTSAMLocalizer learns the field as it drives
+(`createLearnFull()`), with the average gauge in one run and one tag measured in the other. The logs are 10 MB each, so `../runs/` keeps
+the series the animations draw, extracted with `extract_run.py`:
+
+```
+python render_comparison.py ../runs/photonvision-reference-tag.npz ../comparison-reference-tag.mp4 --title "A field whose tags are about 4 cm and 1.5° off the layout; one tag measured" --gif ../comparison.gif
+python render_comparison.py ../runs/photonvision-average-gauge.npz ../comparison-average-gauge.mp4 --title "The same field, no tag measured: the learned map is pinned by the layout's average"
+python render_learning.py ../runs/photonvision-reference-tag.npz ../learning-the-field.mp4 --title "Learning the field while driving, with one tag measured"
+```
+
+To extract a new run from a log, name the entries that hold each series (see `python extract_run.py --help`).
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `style.py` | The shared look: colors, the figure, titles and legends, the encoder. |
+| `simulation.py` | Reads the media export's CSV files, and draws health, frame decisions and timelines. |
+| `wpilog.py` | Reads AdvantageKit logs, for `extract_run.py`. |

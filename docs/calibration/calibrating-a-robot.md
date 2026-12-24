@@ -56,6 +56,12 @@ the other half's values as with the old ones). It ends with Java lines to paste,
 
 A camera that is not calibrated keeps its old values, and the report says why: usually too few frames of the tag.
 
+<figure>
+<video autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
+<figcaption>A simulated home log, with one camera's configured mount 2.2 cm and 1.9° off. Every frame in which that camera saw the trusted
+tag: the corners predicted with the configured mount miss by 25 px RMS; with the calibrated mount, by 0.5 px, the detection noise.</figcaption>
+</figure>
+
 ## The wheel scale
 
 Spinning in place turns the wheels along known circles, so the yaw the wheels report against the gyro's gives the wheel scale, with no

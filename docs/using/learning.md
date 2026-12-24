@@ -33,6 +33,12 @@ Drive past every tag from several distances and angles, slowly; a tag seen only 
 Learning costs solver time (see [performance](../results/performance.md)), so it is meant for practice and calibration time, not for
 matches.
 
+<figure>
+<video autoplay loop muted playsinline src="../../media/learning-the-field.mp4"></video>
+<figcaption>A simulated drive on a field whose tags are off the official layout, with one tag measured (a reference-tag gauge). Each line is a
+tag's error against where it really is, drawn 25 times larger: grey for the official layout, blue for the learned map.</figcaption>
+</figure>
+
 ### Gauges
 
 Moving every tag and the robot together changes nothing the cameras see, so something must pin the learned map in place. That is the

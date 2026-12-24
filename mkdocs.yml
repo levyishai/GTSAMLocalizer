@@ -79,6 +79,8 @@ validation:
 exclude_docs: |
   requirements.txt
   media/scripts/
+  media/runs/
+  media/comparison.gif
 
 nav:
   - Home: index.md
