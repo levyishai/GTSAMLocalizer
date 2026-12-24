@@ -7,7 +7,9 @@
 #include "OdometryCalibration.h"
 #include "ResultFiles.h"
 #include "RobotCalibration.h"
+#include "TagsCalibration.h"
 
+#include "gtsamlocalizer/MapFile.h"
 #include "gtsamlocalizer/Version.h"
 
 #include <filesystem>
@@ -183,6 +185,43 @@ namespace {
         return finish(options, "robot", toJson(result.value()), "\n" + formatRobotReport(result.value()));
     }
 
+    TagsOptions createTagsOptions(const Options &options) {
+        TagsOptions tagsOptions;
+        tagsOptions.gauge = options.gauge.value_or(TagGauge::AVERAGE);
+        tagsOptions.referenceTagID = options.tagID;
+        tagsOptions.referenceTagHold = options.referenceTagHold.value_or(ReferenceTagHold::PLANAR_POSE);
+        return tagsOptions;
+    }
+
+    /**
+     * Writes the learned map as the localizer loads it, and as a WPILib field layout.
+     */
+    bool writeMapFiles(const Options &options, const MapState &map, double fieldLengthMeters, double fieldWidthMeters) {
+        const std::filesystem::path directory = options.outputDirectory.value_or(".");
+        std::string errorMessage;
+        if (!writeTextFile(directory / "map.txt", MapFile::serialize(map), errorMessage) ||
+            !writeTextFile(directory / "layout.json", MapFile::exportLayoutJson(map, fieldLengthMeters, fieldWidthMeters), errorMessage)) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return false;
+        }
+        std::cout << "Wrote " << (directory / "map.txt").string() << " and " << (directory / "layout.json").string() << "\n";
+        return true;
+    }
+
+    int runTags(const Options &options, const Inputs &inputs) {
+        std::string errorMessage;
+        const std::optional<TagsCalibrationResult> result = calibrateTags(inputs.segments, inputs.startConfigs, createTagsOptions(options),
+                                                                          createSettings(options, inputs), std::cout, errorMessage);
+        if (!result.has_value()) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        const int exitCode = finish(options, "tags", toJson(result.value()), "\n" + formatTagsReport(result.value()));
+        if (exitCode != 0 || !writeMapFiles(options, result->map, result->fieldLengthMeters, result->fieldWidthMeters))
+            return 1;
+        return 0;
+    }
+
     int runBenchmark(const Options &options, Inputs &inputs) {
         for (size_t i = 0; i < inputs.segments.size(); i++) {
             LocalizerConfig config = inputs.startConfigs[i];
@@ -225,6 +264,8 @@ namespace {
                 return runCameras(options, inputs);
             case Command::ROBOT:
                 return runRobot(options, inputs);
+            case Command::TAGS:
+                return runTags(options, inputs);
             default:
                 std::cerr << "error: " << getCommandName(options.command.value()) << " is not available yet\n";
                 return 1;

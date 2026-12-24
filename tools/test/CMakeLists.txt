@@ -8,6 +8,7 @@ add_executable(gtsamlocalizer_tools_tests
         ResultFilesTest.cpp
         RobotCalibrationTest.cpp
         SegmentRunTest.cpp
+        TagsCalibrationTest.cpp
 )
 target_link_libraries(gtsamlocalizer_tools_tests PRIVATE gtsamlocalizer_tools gtsamlocalizer_simulator GTest::gtest_main)
 # The tables the tools' tests share with the core's and the Java tests.

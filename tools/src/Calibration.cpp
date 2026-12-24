@@ -11,6 +11,35 @@ namespace gtsamlocalizer::tools {
         constexpr double WHOLE_SEGMENT_MARGIN_SECONDS = 5;
     }
 
+    Estimate combineEstimates(const std::vector<Estimate> &estimates) {
+        gtsam::Matrix information = gtsam::Matrix::Zero(estimates.front().covariance.rows(), estimates.front().covariance.cols());
+        gtsam::Vector weightedSum = gtsam::Vector::Zero(estimates.front().value.size());
+        for (const Estimate &estimate : estimates) {
+            const gtsam::Matrix estimateInformation = estimate.covariance.inverse();
+            information += estimateInformation;
+            weightedSum += estimateInformation * estimate.value;
+        }
+        Estimate combined;
+        combined.covariance = information.inverse();
+        combined.value = combined.covariance * weightedSum;
+        combined.priorStandardDeviations = estimates.front().priorStandardDeviations;
+        return combined;
+    }
+
+    std::pair<gtsam::Pose3, Estimate> combinePoses(const std::vector<std::pair<gtsam::Pose3, Estimate>> &poses) {
+        const gtsam::Pose3 &reference = poses.front().first;
+        std::vector<Estimate> localEstimates;
+        for (const auto &[pose, estimate] : poses) {
+            Estimate local = estimate;
+            local.value = reference.localCoordinates(pose);
+            localEstimates.push_back(local);
+        }
+        Estimate combined = combineEstimates(localEstimates);
+        const gtsam::Pose3 combinedPose = reference.retract(combined.value);
+        combined.value = gtsam::Vector::Zero(6);
+        return {combinedPose, combined};
+    }
+
     double getLagSeconds(const CalibrationSettings &settings, const LogSegment &segment) {
         if (settings.lagSeconds.has_value())
             return settings.lagSeconds.value();

@@ -4,6 +4,7 @@
 
 #include "gtsamlocalizer/BatchFile.h"
 #include "gtsamlocalizer/WireFormat.h"
+#include "gtsamlocalizer/simulator/Random.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <filesystem>
@@ -55,6 +56,23 @@ namespace gtsamlocalizer::tools::test {
         scenario.trajectory.headingAmplitudeRadians = 18;
         scenario.trajectory.headingFrequencyRadiansPerSecond = 0.1;
         scenario.trajectory.spinRadiansPerSecond = 0;
+        return scenario;
+    }
+
+    /**
+     * A robot driving all over the field, with every tag of the real field a few centimeters and degrees away from the official layout (as
+     * on a field whose tags were mounted by hand), each by its own fixed amount.
+     */
+    inline simulator::ScenarioConfig createFieldScenario(double durationSeconds) {
+        simulator::ScenarioConfig scenario = simulator::Simulation::createDefaultScenario();
+        scenario.durationSeconds = durationSeconds;
+        scenario.shouldRecordBatches = true;
+        simulator::Random random(77);
+        for (auto &[tagID, tag] : scenario.trueLayout.tags)
+            tag.fieldToTag = tag.fieldToTag * gtsam::Pose3(gtsam::Rot3::Ypr(random.uniform(-2, 2) * DEGREES, random.uniform(-1, 1) * DEGREES,
+                                                                             random.uniform(-1, 1) * DEGREES),
+                                                           gtsam::Point3(random.uniform(-0.04, 0.04), random.uniform(-0.04, 0.04),
+                                                                         random.uniform(-0.02, 0.02)));
         return scenario;
     }
 

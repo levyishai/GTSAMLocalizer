@@ -1,0 +1,67 @@
+#pragma once
+
+#include "Calibration.h"
+
+#include <iosfwd>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace gtsamlocalizer::tools {
+    struct TagsOptions {
+        TagGauge gauge = TagGauge::AVERAGE;
+        /** The reference tag of the reference gauge, or nothing for the config's. */
+        std::optional<int> referenceTagID;
+        ReferenceTagHold referenceTagHold = ReferenceTagHold::PLANAR_POSE;
+        /** The default priors, LEARN-FULL's: wide enough for a badly placed tag to move. */
+        double priorPositionStandardDeviationMeters = 0.10;
+        double priorAngleStandardDeviationRadians = 5 * 3.14159265358979323846 / 180;
+        /** A tag is flagged as moved when it is farther than this from its layout pose, and than three of its standard deviations. */
+        double flagDistanceMeters = 0.02;
+        double flagAngleRadians = 2 * 3.14159265358979323846 / 180;
+    };
+
+    struct TagCalibration {
+        int tagID = 0;
+        gtsam::Pose3 start;
+        gtsam::Pose3 value;
+        /** The covariance in the tag's own tangent space {roll, pitch, yaw, x, y, z}, when the tag was seen. */
+        std::optional<gtsam::Matrix> covariance;
+        bool isSeen = false;
+        bool isTightened = false;
+        TagObservationStatistics statistics;
+        double deviationMeters = 0;
+        double deviationRadians = 0;
+        /** Whether it is clearly away from its layout pose: a tag that moved, or a layout that is wrong for it. */
+        bool isFlagged = false;
+    };
+
+    struct TagsCalibrationResult {
+        std::map<int, TagCalibration> tags;
+        TagEstimationConfig tagEstimation;
+        /** The learned map, as the localizer loads it: the tags estimated, everything else as the config had it. */
+        MapState map;
+        double fieldLengthMeters = 0;
+        double fieldWidthMeters = 0;
+        std::vector<std::string> usedSegments;
+        std::vector<std::string> excludedSegments;
+        std::vector<std::string> warnings;
+        nlohmann::json priors;
+    };
+
+    /**
+     * Learns the field's tag map for a robot whose cameras are calibrated: every tag's full pose is estimated from the config's layout, with
+     * the map pinned by the gauge, on each segment, and the segments' estimates are combined tag by tag.
+     */
+    std::optional<TagsCalibrationResult> calibrateTags(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &startConfigs,
+                                                       const TagsOptions &options, const CalibrationSettings &settings, std::ostream &log,
+                                                       std::string &errorMessage);
+
+    std::string formatTagsReport(const TagsCalibrationResult &result);
+
+    /**
+     * @return the result as tags.json, which --apply reads
+     */
+    nlohmann::json toJson(const TagsCalibrationResult &result);
+}

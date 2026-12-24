@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gtsamlocalizer::tools {
@@ -25,6 +26,26 @@ namespace gtsamlocalizer::tools {
         std::optional<nlohmann::json> priorOverrides;
         std::optional<OdometryNoiseModel> odometryNoise;
     };
+
+    /** One quantity's estimate: its value as a vector, its covariance, and its prior's standard deviations. */
+    struct Estimate {
+        gtsam::Vector value;
+        gtsam::Matrix covariance;
+        gtsam::Vector priorStandardDeviations;
+    };
+
+    /**
+     * Combines independent estimates of one quantity, from several segments, by their inverse covariances.
+     */
+    Estimate combineEstimates(const std::vector<Estimate> &estimates);
+
+    /**
+     * Combines independent estimates of one pose: in the tangent space at the first pose, where each is taken as its local coordinates,
+     * with its covariance from its own tangent space (the poses are close).
+     *
+     * @return the combined pose, with its estimate in the tangent space at the result
+     */
+    std::pair<gtsam::Pose3, Estimate> combinePoses(const std::vector<std::pair<gtsam::Pose3, Estimate>> &poses);
 
     /** One stage of a staged calibration, and whether its result was kept. */
     struct StageDecision {

@@ -20,6 +20,7 @@ add_library(gtsamlocalizer_tools STATIC
         src/RobotCalibration.cpp
         src/SegmentRun.cpp
         src/TagPlacement.cpp
+        src/TagsCalibration.cpp
 )
 target_include_directories(gtsamlocalizer_tools PUBLIC src)
 target_link_libraries(gtsamlocalizer_tools PUBLIC gtsamlocalizer_core nlohmann_json::nlohmann_json)
