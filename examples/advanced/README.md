@@ -12,6 +12,9 @@ Everything in the [basic example](../basic/), and what a competition robot needs
 - **The pose now**: `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
 - **Maps**: the localizer starts from `src/main/deploy/gtsam/map.txt` when it exists, and the dashboard's `Localization/Save Map` button
   saves what it learned (with `LocalizationConstants.SHOULD_LEARN_FIELD` set).
+- **Camera mounts**: with `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS` set, the localizer learns every camera's mount and time
+  offset as the robot drives, and the dashboard's `Localization/Save Calibration` button writes them, with their standard deviations, to
+  `gtsam/calibration.json` in the robot's operating directory.
 
 `./gradlew test` runs `LocalizationSimulationTest`: the simulated robot drives 3 m sideways in real time, and the localizer must find it
 from the cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.

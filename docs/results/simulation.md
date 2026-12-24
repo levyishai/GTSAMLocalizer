@@ -139,6 +139,22 @@ better tool for them.
 | `intrinsicsErrorIsRecovered` | A focal length 1% off. | 0.017% off. |
 | `odometryScaleIsRecovered` | Wheels 3% long. | A scale of 0.97047, against 0.97087. |
 
+A longer run of the first case (`mount-learning` in `tools/docs/DocsRuns.cpp`): 40 s on the default field, with one of the four cameras'
+configured mounts 2.2 cm and 1.9° off, and the mount estimated with the default prior of 1 cm and 1°.
+
+| | Result |
+| --- | --- |
+| The mount's angle | Within 0.3° after 0.1 s (four frames); 0.019° at the end. |
+| The mount's position | Within 3 mm at 2.5 s, once the camera sees tags again after a gap; 1.8 mm at the end. |
+| Its reported 1σ at the end | 0.9 mm and 0.018° (the square root of the summed variances). The position's error is twice its 1σ, so here the reported uncertainty is optimistic by about a factor of two. |
+| The camera's frames | All 871 accepted. With the configured mount kept instead, all 871 are rejected by the gate. |
+| The pose's error, RMS | 0.30 cm; 0.29 cm with the configured mount kept and the camera's frames rejected; 0.24 cm with the true mount. The other three cameras carry the pose; what the wrong mount costs is the camera. |
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
+<figcaption>The first 10 s, at half speed.</figcaption>
+</figure>
+
 ## Offline calibration
 
 `gtsamcalibrator`'s own code, from `tools/test/`. The home logs are 60 s in front of one trusted tag, with two more tags no layout places;
@@ -156,8 +172,25 @@ the start mounts are 2.2 cm and 1.9° off.
 | `everythingIsCalibratedFromFieldLogs` | `all`, on field logs: the tags a few centimeters off, every mount off, one camera 8 ms late, wheels 2% long. | 31 tags to 2.7 mm RMS; every mount to 0.6 mm and 0.027°; every time offset to 0.53 ms. The 4 cameras and 7 tags estimated on both halves confirmed; the other 24 tags not checked, as only one half estimated them well. |
 | `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | The translation floor, the per-meter value, the residual gain and the collision factor within 0.3 of their standard deviations (15%); the rotation floor 25% high (1.2 standard deviations); the per-radian value not determined by this log (0.00003, against 0.01, with a standard deviation of 0.008); the useless gain dropped. |
 
-The [calibration animation](../calibration/calibrating-a-robot.md#at-home-the-cameras-and-the-wheels) shows the first test's camera 0:
-its predicted corners miss by 25 px RMS with the start mount and by 0.48 px with the calibrated one.
+## Calibrating a camera's mount
+
+The first test's setup, run once (`calibration` in `tools/docs/DocsRuns.cpp`): a 60 s home log, with camera 0's configured mount 2.2 cm
+and 1.9° off the true one, calibrated with `gtsamcalibrator cameras`, then evaluated with each mount against the trusted tag alone.
+
+| | Configured mount | Calibrated mount |
+| --- | --- | --- |
+| Error from the true mount | 2.2 cm and 1.94° | 1.1 mm and 0.012° |
+| Camera 0's predicted corners against the detected ones, RMS over 269 frames | 25.1 px | 0.48 px |
+| The tags camera 0 sees, 1.1 to 3.2 m away, placed on the field from the robot's pose through the mount | 6.5 cm off on average, up to 10.4 cm | 1.5 mm, up to 1.8 mm |
+
+An error in a mount's angle moves everything the camera sees by the angle times the distance: 1.9° is 3.4 cm for every meter to the
+tag. The last row places each tag from the camera's true view of it, without detection noise, so it shows the mount's error alone.
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
+<figcaption>Every frame in which camera 0 saw the trusted tag: the corners predicted with the configured mount (red) and with the
+calibrated one (blue), against the detected corners (green).</figcaption>
+</figure>
 
 ## What simulation does not model
 

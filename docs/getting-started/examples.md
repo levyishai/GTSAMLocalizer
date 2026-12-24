@@ -42,6 +42,8 @@ Everything in the basic example, and:
 - **Quality signals:** the Pigeon's pitch, roll and acceleration go to the step builder, so collisions and tipping are flagged.
 - **The pose now:** `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
 - **Maps:** the localizer starts from a map in the deploy folder when there is one, and a dashboard button saves what it learned.
+- **Camera mounts:** with `SHOULD_LEARN_CAMERA_MOUNTS`, the localizer learns every camera's mount and time offset as the robot drives,
+  and a dashboard button saves them as JSON (see [learning a camera's mount](../using/learning.md#learning-a-cameras-mount)).
 
 Its test drives the simulated robot 3 m sideways, with no pose reset for the localizer: the localizer must find the robot from the
 cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.

@@ -85,6 +85,40 @@ Two more exports are for people:
 
 `batch.freezeMap()` stops learning mid-run and keeps the pose: everything learned so far becomes fixed.
 
+## Learning a camera's mount
+
+A camera's mount is learned the same way, while the robot drives in view of tags whose poses are right: set its `mountMode` to
+`ESTIMATE`. Its prior says how far the configured mount may be off, in the camera's own frame:
+
+```java
+CameraConfig camera = config.cameras.get(0);
+camera.mountMode = EstimationMode.ESTIMATE;
+camera.timeOffsetMode = EstimationMode.ESTIMATE;
+// x, y and z in meters, then roll, pitch and yaw in radians; the default is 1 cm and 1 degree.
+camera.mountPriorStandardDeviations = new PoseStandardDeviations(0.02, 0.02, 0.02,
+        Math.toRadians(2), Math.toRadians(2), Math.toRadians(2));
+runner.start(config, "");
+
+// Later: every estimated quantity, with its standard deviations, as JSON.
+runner.exportCalibrationJson().thenAccept(json -> { /* save it */ });
+```
+
+While the robot turns, a camera whose frames are stamped late looks like a camera turned on its mount, so the time offset is estimated
+with the mount unless the camera's clock is known to be right.
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
+<figcaption>Simulated, at half speed: one of four cameras with its configured mount 2.2 cm and 1.9° off. Its angle is found from its
+first frames and its position within 2.5 s. With the configured mount kept instead, the frame gate rejects every one of the camera's
+frames.</figcaption>
+</figure>
+
+Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: an estimated mount costs solver time in every
+cycle (see [performance](../results/performance.md)). `gtsamcalibrator` finds the same mounts offline from a log, and checks them on
+data it was not fitted on (see [calibrating a robot](../calibration/calibrating-a-robot.md)). The
+[advanced example](../getting-started/examples.md#advanced) does both live steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`,
+and a dashboard button that saves the calibration JSON.
+
 ## Watching it learn
 
 When anything is estimated, a result carries an **estimation report** once a second (`result.estimationReport()`), and

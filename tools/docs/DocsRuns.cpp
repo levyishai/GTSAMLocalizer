@@ -1,6 +1,6 @@
 // Runs the simulated scenarios the documentation shows. It is not shipped.
 //
-// gtsamlocalizer_docs_runs <recovery|robustness|uncertainty|calibration> <output folder>
+// gtsamlocalizer_docs_runs <recovery|robustness|uncertainty|calibration|mount-learning> <output folder>
 //     writes what an animation draws as CSV files, which docs/media/scripts/ renders (see its README)
 // gtsamlocalizer_docs_runs benchmark <output folder>
 //     writes the batch files docs/results/performance.md benchmarks with gtsamcalibrator
@@ -13,6 +13,7 @@
 #include "gtsamlocalizer/Version.h"
 #include "gtsamlocalizer/WireFormat.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
+#include "gtsamlocalizer/simulator/Trajectory.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,6 +39,20 @@ namespace {
 
     double getYaw(const gtsam::Pose3 &pose) {
         return pose.rotation().yaw();
+    }
+
+    /** The columns of a pose as writePose writes it: its position, then its rotation as a quaternion. */
+    std::string getPoseColumns(const std::string &name) {
+        std::string columns;
+        for (const char *part : {"x", "y", "z", "qw", "qx", "qy", "qz"})
+            columns += (columns.empty() ? "" : ",") + name + "_" + part;
+        return columns;
+    }
+
+    void writePose(std::ofstream &file, const gtsam::Pose3 &pose) {
+        const gtsam::Quaternion quaternion = pose.rotation().toQuaternion();
+        file << pose.x() << "," << pose.y() << "," << pose.z() << "," << quaternion.w() << "," << quaternion.x() << "," << quaternion.y() << ","
+             << quaternion.z();
     }
 
     /**
@@ -118,14 +133,16 @@ namespace {
 
     /**
      * A home log with camera 0's configured mount 2.2 cm and 1.9 degrees off the true one: calibrates the cameras, then evaluates the log with
-     * the configured mounts and with the calibrated ones, and writes camera 0's detected corners and each evaluation's errors.
+     * the configured mounts and with the calibrated ones, and writes camera 0's detected corners and each evaluation's errors. For
+     * AdvantageScope, it also writes the robot's true path, the tags, and each tag camera 0 sees placed on the field through each mount.
      */
     void exportCalibration(const std::filesystem::path &folder) {
         const simulator::ScenarioConfig scenario = createHomeScenario(60);
         LocalizerConfig robotConfig = createHomeRobotConfig(scenario);
         const gtsam::Pose3 mountError(gtsam::Rot3::Ypr(1.5 * DEGREES, -1.0 * DEGREES, 0.7 * DEGREES), gtsam::Point3(0.015, -0.012, 0.01));
         robotConfig.cameras.at(0).robotToCamera = robotConfig.cameras.at(0).robotToCamera * mountError;
-        const LogSegment segment = createSegment(simulator::Simulation::run(scenario, robotConfig), robotConfig, "home");
+        const simulator::SimulationResult simulation = simulator::Simulation::run(scenario, robotConfig);
+        const LogSegment segment = createSegment(simulation, robotConfig, "home");
 
         std::ostringstream log;
         std::string errorMessage;
@@ -179,6 +196,98 @@ namespace {
                         corners << "\n";
                     }
                 }
+
+                // Each tag camera 0 sees, placed on the field from the robot's true pose through the configured mount and through the
+                // calibrated one, from the camera's true view of the tag: what each mount makes of the same view, without detection noise.
+                const simulator::Trajectory trajectory(scenario.trajectory, scenario.shifts);
+                std::ofstream placed = openCsv(folder / "placed-tags.csv", "time,tag,distance_m," + getPoseColumns("robot") + "," +
+                                                                               getPoseColumns("configured") + "," + getPoseColumns("calibrated"));
+                for (const FrameSample &sample : run.frames) {
+                    if (sample.frame.cameraID != 0)
+                        continue;
+                    const gtsam::Pose3 fieldToRobot = trajectory.getTruePose(sample.captureTimeSeconds);
+                    for (const TagObservation &tag : sample.frame.tags) {
+                        const gtsam::Pose3 cameraToTag = (fieldToRobot * trueMount).between(scenario.trueLayout.tags.at(tag.tagID).fieldToTag);
+                        placed << sample.captureTimeSeconds << "," << tag.tagID << "," << cameraToTag.translation().norm() << ",";
+                        writePose(placed, fieldToRobot);
+                        placed << ",";
+                        writePose(placed, fieldToRobot * robotConfig.cameras.at(0).robotToCamera * cameraToTag);
+                        placed << ",";
+                        writePose(placed, fieldToRobot * calibratedMount * cameraToTag);
+                        placed << "\n";
+                    }
+                }
+            }
+        }
+
+        std::ofstream truth = openCsv(folder / "truth.csv", "time," + getPoseColumns("robot"));
+        for (const simulator::CycleRecord &record : simulation.records) {
+            truth << record.timeSeconds << ",";
+            writePose(truth, record.truePose);
+            truth << "\n";
+        }
+        std::ofstream tags = openCsv(folder / "tags.csv", "id," + getPoseColumns("tag"));
+        for (const auto &[tagID, tag] : scenario.trueLayout.tags) {
+            tags << tagID << ",";
+            writePose(tags, tag.fieldToTag);
+            tags << "\n";
+        }
+    }
+
+    gtsam::Pose3 toPose(const std::vector<double> &value) {
+        return gtsam::Pose3(gtsam::Rot3::Ypr(value[5], value[4], value[3]), gtsam::Point3(value[0], value[1], value[2]));
+    }
+
+    /**
+     * The default field and cameras, with camera 0's configured mount 2.2 cm and 1.9 degrees off the true one, three times: with the mount
+     * estimated while driving (its estimate reported every 0.1 s), with the wrong mount kept, and with the true mount. Writes each run as
+     * writeRun does, the mount's estimate over time, and the true and the configured mounts.
+     */
+    void exportMountLearning(const std::filesystem::path &folder) {
+        simulator::ScenarioConfig scenario = simulator::Simulation::createDefaultScenario();
+        scenario.durationSeconds = 40;
+        const int cameraID = scenario.cameras.front().cameraID;
+        const gtsam::Pose3 trueMount = scenario.cameras.front().robotToCamera;
+        const LocalizerConfig trueConfig = simulator::Simulation::createLocalizerConfig(scenario);
+        const gtsam::Pose3 mountError(gtsam::Rot3::Ypr(1.5 * DEGREES, -1.0 * DEGREES, 0.7 * DEGREES), gtsam::Point3(0.015, -0.012, 0.01));
+        LocalizerConfig fixedConfig = trueConfig;
+        fixedConfig.cameras.at(cameraID).robotToCamera = trueMount * mountError;
+        LocalizerConfig learningConfig = fixedConfig;
+        learningConfig.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATE;
+        learningConfig.estimationReportIntervalSeconds = 0.1;
+
+        std::ofstream mounts = openCsv(folder / "mounts.csv", "mount,x,y,z,roll,pitch,yaw");
+        for (const auto &[name, mount] : {std::pair("true", trueMount), std::pair("configured", fixedConfig.cameras.at(cameraID).robotToCamera)})
+            mounts << name << "," << mount.x() << "," << mount.y() << "," << mount.z() << "," << mount.rotation().roll() << ","
+                   << mount.rotation().pitch() << "," << mount.rotation().yaw() << "\n";
+
+        scenario.shouldRecordBatches = true;
+        for (const auto &[name, config] : {std::pair("learning", learningConfig), std::pair("fixed", fixedConfig), std::pair("true", trueConfig)}) {
+            const simulator::SimulationResult result = simulator::Simulation::run(scenario, config);
+            std::filesystem::create_directories(folder / name);
+            writeRun(scenario, result, folder / name);
+            if (std::string(name) != "learning")
+                continue;
+            // The estimate's error from the true mount, in the robot's frame, and its standard deviations, in the mount's own frame
+            // ({roll, pitch, yaw, x, y, z}), as reported.
+            std::ofstream estimates = openCsv(folder / "mount-estimates.csv",
+                                              "time,dx,dy,dz,translation_error_m,rotation_error_rad,yaw_error_rad,sd_roll,sd_pitch,sd_yaw,sd_x,sd_y,sd_z");
+            for (const CycleResult &cycle : result.cycleResults) {
+                if (!cycle.estimationReport.has_value())
+                    continue;
+                for (const gtsamlocalizer::QuantityEstimate &estimate : cycle.estimationReport->quantities) {
+                    if (estimate.kind != QuantityKind::CAMERA_MOUNT || estimate.id != cameraID)
+                        continue;
+                    const gtsam::Pose3 mount = toPose(estimate.value);
+                    const gtsam::Pose3 error = trueMount.between(mount);
+                    const gtsam::Point3 offset = mount.translation() - trueMount.translation();
+                    estimates << cycle.estimationReport->timeSeconds << "," << offset.x() << "," << offset.y() << "," << offset.z() << ","
+                              << error.translation().norm() << "," << gtsam::Rot3::Logmap(error.rotation()).norm() << ","
+                              << std::remainder(mount.rotation().yaw() - trueMount.rotation().yaw(), 2 * M_PI);
+                    for (const double deviation : estimate.standardDeviations)
+                        estimates << "," << deviation;
+                    estimates << "\n";
+                }
             }
         }
     }
@@ -230,7 +339,7 @@ namespace {
 
 int main(int argumentCount, char **argumentValues) {
     if (argumentCount != 3) {
-        std::cerr << "usage: gtsamlocalizer_docs_runs <recovery|robustness|uncertainty|calibration|benchmark> <output folder>\n";
+        std::cerr << "usage: gtsamlocalizer_docs_runs <recovery|robustness|uncertainty|calibration|mount-learning|benchmark> <output folder>\n";
         return 2;
     }
     const std::string scenario = argumentValues[1];
@@ -245,6 +354,8 @@ int main(int argumentCount, char **argumentValues) {
             exportUncertainty(folder);
         else if (scenario == "calibration")
             exportCalibration(folder);
+        else if (scenario == "mount-learning")
+            exportMountLearning(folder);
         else if (scenario == "benchmark")
             exportBenchmark(folder);
         else {

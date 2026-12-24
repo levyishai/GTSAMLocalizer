@@ -27,11 +27,13 @@ set RUNS=..\..\..\build\media-runs
 %EXPORT% robustness %RUNS%\robustness
 %EXPORT% uncertainty %RUNS%\uncertainty
 %EXPORT% calibration %RUNS%\calibration
+%EXPORT% mount-learning %RUNS%\mount-learning
 
 python render_recovery.py %RUNS%\recovery ..\recovering-from-a-collision.mp4
 python render_robustness.py %RUNS%\robustness ..\rejecting-bad-detections.mp4
 python render_uncertainty.py %RUNS%\uncertainty ..\pose-uncertainty.mp4
 python render_calibration.py %RUNS%\calibration ..\calibrating-a-camera.mp4
+python render_mount_learning.py %RUNS%\mount-learning ..\learning-a-camera-mount.mp4
 ```
 
 | Animation | Scenario |
@@ -40,6 +42,7 @@ python render_calibration.py %RUNS%\calibration ..\calibrating-a-camera.mp4
 | `rejecting-bad-detections.mp4` | One frame in ten mirrored (each tag's left and right corners swapped), one in three with a corner 40 px off. |
 | `pose-uncertainty.mp4` | No frames from 5 s to 13 s. |
 | `calibrating-a-camera.mp4` | A 60 s home log (one trusted tag), camera 0's configured mount 2.2 cm and 1.9° off; the cameras calibrated, then the log evaluated with the configured and the calibrated mounts against the trusted tag alone. |
+| `learning-a-camera-mount.mp4` | The default field and cameras for 40 s, camera 0's configured mount 2.2 cm and 1.9° off: once with the mount estimated (reported every 0.1 s), once with the wrong mount kept, once with the true mount. The animation shows the first 10 s at half speed. |
 
 ## From PhotonVision's simulation
 
@@ -70,3 +73,4 @@ real speed, cropped to the 3D view and sped up three times, with the legend adde
 | `style.py` | The shared look: colors, the figure, titles and legends, the encoder. |
 | `simulation.py` | Reads the docs-runs program's CSV files, and draws health, frame decisions and timelines. |
 | `wpilog.py` | Reads AdvantageKit logs, for `extract_run.py`. |
+| `calibration_wpilog.py` | Writes the calibration run as a WPILib data log for AdvantageScope. |
