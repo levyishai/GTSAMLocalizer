@@ -1,0 +1,170 @@
+package frc.robot.localization;
+
+import com.ctre.phoenix6.Utils;
+import com.ctre.phoenix6.swerve.SwerveDrivetrain.SwerveDriveState;
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder;
+import com.levyishai.gtsamlocalizer.OdometryStep;
+import com.levyishai.gtsamlocalizer.PoseReset;
+import com.levyishai.gtsamlocalizer.config.CameraConfig;
+import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
+import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
+import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
+import com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner;
+import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
+import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.smartdashboard.Field2d;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import frc.robot.subsystems.Drivetrain;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+/**
+ * Runs GTSAMLocalizer. The drivetrain's odometry thread turns each odometry sample into a step; once per robot loop, the steps since the
+ * previous loop, every camera's new frames and any pose reset go into one batch, the localizer solves it on a thread of its own, and the
+ * newest pose comes back.
+ */
+public class Localization {
+    private static final double[] NO_QUALITY_SIGNALS = new double[0];
+
+    private final Drivetrain drivetrain;
+    private final GTSAMLocalizerRunner runner = new GTSAMAsyncRunner();
+    private final GTSAMOdometryStepBuilder odometryStepBuilder;
+    /** The steps the odometry thread made since the main loop last took them. */
+    private final Queue<OdometryStep> odometrySteps = new ConcurrentLinkedQueue<>();
+    /** The steps taken from the odometry thread for the next batch. */
+    private final List<OdometryStep> stepsForNextBatch = new ArrayList<>();
+    private final Field2d field = new Field2d();
+    private final double creationTimeSeconds = Timer.getFPGATimestamp();
+    private PoseReset resetForNextBatch = null;
+    private long cycleID = 0;
+    private double newestOdometryTimeSeconds = Double.NaN;
+    private boolean isStarted = false;
+    private boolean wasResetBeforeStart = false;
+    private Optional<Pose2d> pose = Optional.empty();
+
+    /**
+     * @param drivetrain the drivetrain, whose telemetry callback this takes over to read the odometry at its full rate
+     */
+    public Localization(Drivetrain drivetrain) {
+        this.drivetrain = drivetrain;
+        this.odometryStepBuilder = new GTSAMOdometryStepBuilder(drivetrain.getModuleLocations(), new OdometryStepConfig());
+        drivetrain.registerTelemetry(this::addOdometrySample);
+        SmartDashboard.putData("Localization/Field", field);
+    }
+
+    /**
+     * Runs one loop: closes the loop's batch, hands it to the localizer, and reads the newest result. Call it once per robot loop.
+     */
+    public void update() {
+        takeOdometrySteps();
+        if (!isStarted)
+            tryStart();
+
+        final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycleID++, Timer.getFPGATimestamp());
+        stepsForNextBatch.forEach(batch::addOdometry);
+        stepsForNextBatch.clear();
+        if (resetForNextBatch != null)
+            batch.addReset(resetForNextBatch);
+        resetForNextBatch = null;
+        // The cameras' frames are read every loop, also before the localizer starts, so old frames do not pile up.
+        for (LocalizationCamera camera : LocalizationConstants.CAMERAS)
+            camera.addFrames(batch);
+        if (!isStarted)
+            return;
+
+        runner.submit(batch);
+        readResult(runner.getStatus());
+    }
+
+    /**
+     * Sets the localizer's pose, such as at the start of autonomous. Its history before it is discarded.
+     *
+     * @param robotPose the robot's pose now
+     */
+    public void resetPose(Pose2d robotPose) {
+        if (!isStarted) {
+            // Before the localizer starts, the drivetrain's own odometry carries the reset forward (see tryStart).
+            wasResetBeforeStart = true;
+            return;
+        }
+        setReset(robotPose);
+    }
+
+    /**
+     * @return the localizer's newest pose, or nothing before it has one
+     */
+    public Optional<Pose2d> getPose() {
+        return pose;
+    }
+
+    /**
+     * Runs on the drivetrain's odometry thread, at the odometry rate. The drivetrain's timestamps are on Phoenix's clock, and the localizer
+     * takes every time on the FPGA clock, which PhotonVision's capture times use.
+     */
+    private void addOdometrySample(SwerveDriveState state) {
+        final double timestampSeconds = Utils.currentTimeToFPGATime(state.Timestamp);
+        odometrySteps.addAll(odometryStepBuilder.addSamples(
+                new SwerveModulePosition[][]{state.ModulePositions}, new Rotation2d[]{state.RawHeading}, new double[]{timestampSeconds},
+                NO_QUALITY_SIGNALS, NO_QUALITY_SIGNALS, NO_QUALITY_SIGNALS
+        ));
+    }
+
+    /**
+     * Starts the localizer once every camera has reported its calibration, or after the timeout with the cameras that have. A reset made
+     * before the start is replaced by the drivetrain's own pose, which has followed the robot since that reset.
+     *
+     */
+    private void tryStart() {
+        final GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD_LAYOUT);
+        for (LocalizationCamera camera : LocalizationConstants.CAMERAS) {
+            final Optional<CameraConfig> cameraConfig = camera.createConfig();
+            cameraConfig.ifPresent(value -> config.cameras.put(camera.getCameraID(), value));
+        }
+        final boolean hasEveryCamera = config.cameras.size() == LocalizationConstants.CAMERAS.length;
+        final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
+        if (config.cameras.isEmpty() || (!hasEveryCamera && !hasTimedOut))
+            return;
+
+        runner.start(config, "");
+        isStarted = true;
+        if (wasResetBeforeStart)
+            setReset(drivetrain.getState().Pose);
+    }
+
+    /**
+     * Sets the next batch's reset, at the newest odometry time: the pose it sets is the robot's pose at the newest odometry sample.
+     */
+    private void setReset(Pose2d robotPose) {
+        takeOdometrySteps();
+        final double timeSeconds = Double.isNaN(newestOdometryTimeSeconds) ? Timer.getFPGATimestamp() : newestOdometryTimeSeconds;
+        resetForNextBatch = new PoseReset(timeSeconds, new Pose3d(robotPose), LocalizationConstants.RESET_STANDARD_DEVIATIONS);
+    }
+
+    /**
+     * Takes the steps the odometry thread made since the last call, for the next batch.
+     */
+    private void takeOdometrySteps() {
+        for (OdometryStep step = odometrySteps.poll(); step != null; step = odometrySteps.poll()) {
+            stepsForNextBatch.add(step);
+            newestOdometryTimeSeconds = step.endTimeSeconds();
+        }
+    }
+
+    private void readResult(RunnerStatus status) {
+        final GTSAMLocalizerResult result = status.latestResult();
+        pose = result != null && result.hasPose() ? Optional.of(result.fieldToRobot().toPose2d()) : Optional.empty();
+        pose.ifPresent(field::setRobotPose);
+        SmartDashboard.putString("Localization/Health", result == null ? "NO RESULT" : result.health().name());
+        SmartDashboard.putString("Localization/Fault", status.faultCode().name());
+    }
+}

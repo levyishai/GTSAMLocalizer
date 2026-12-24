@@ -278,6 +278,42 @@ jobs:
             java/build/repository
             java/build/vendordep/GTSAMLocalizer.json
 
+  # The example robot projects, built as a team would build them, against this run's own Maven repository, so they never fall behind the
+  # library. The advanced example's test drives the simulated robot, on Windows, where the simulation's native libraries run.
+  examples:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: maven-repository
+          path: maven-repository
+
+      - name: Point the examples at this run's Maven repository
+        run: python scripts/update-example-vendordeps.py maven-repository/vendordep/GTSAMLocalizer.json --maven-directory maven-repository/repository
+
+      - name: Build the basic example
+        working-directory: examples/basic
+        run: ./gradlew.bat build --console=plain
+
+      - name: Build and test the advanced example
+        working-directory: examples/advanced
+        run: ./gradlew.bat build --console=plain
+
+      - name: Build the AdvantageKit example
+        working-directory: examples/advantagekit
+        run: ./gradlew.bat build --console=plain
+
   # The GitHub Pages site (the gh-pages branch). On a tag v<version>, after every test passed on every platform, the jar and both JNI
   # libraries are published into its Maven repository, which keeps every version, with the vendordep beside it at the address its jsonUrl
   # names, and a GitHub release gets the vendordep, the calibrator and their SHA-256 sums. GitHub attests that this workflow built the
@@ -287,7 +323,7 @@ jobs:
   # request it is all a dry run: the same site is built, kept as an artifact, and not pushed.
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [windows, roborio, arm64-test, package]
+    needs: [windows, roborio, arm64-test, package, examples]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -416,6 +452,12 @@ jobs:
           if [ -f calibrator/gtsamcalibrator.exe ]; then
             cp calibrator/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
           fi
+          # Each example as a zip, with this release's vendordep.
+          python3 scripts/update-example-vendordeps.py java/build/vendordep/GTSAMLocalizer.json
+          for example in examples/*/; do
+            name=$(basename "$example")
+            (cd examples && zip -qr "../release/gtsamlocalizer-example-${name}-${VERSION}.zip" "$name" -x "${name}/build/*" "${name}/.gradle/*")
+          done
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Attest where they were built
