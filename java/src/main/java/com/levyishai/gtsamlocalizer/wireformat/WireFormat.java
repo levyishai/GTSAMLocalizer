@@ -137,6 +137,10 @@ public final class WireFormat {
                     writer.writeDouble(step.endTimeSeconds());
                     writeTransform(writer, step.motion());
                     writeStandardDeviations(writer, step.standardDeviations());
+                    writer.writeDouble(step.wheelYawChangeRadians());
+                    writer.writeDouble(step.kinematicResidualMeters());
+                    writer.writeBool(step.isCollisionDetected());
+                    writer.writeBool(step.isGyroJump());
                 });
             }
             writer.writeCount(batch.getResets().size());
