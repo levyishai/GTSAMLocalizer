@@ -29,6 +29,24 @@ status makes the same decisions and gives the same poses on the same loops.
 The usual shape is an AdvantageKit IO layer: the real IO submits the batch and reads the status, the replay IO does nothing, and the
 code above it sees the logged status either way. The [AdvantageKit example](../getting-started/examples.md#advantagekit) is a complete one.
 
+## Viewing it in AdvantageScope
+
+Log the localizer's pose as an output, next to the pose of any other estimator the robot runs, and AdvantageScope's 3D field draws each
+as a ghost over the robot:
+
+```java
+Logger.recordOutput("Localizer/Pose", result.fieldToRobot().toPose2d());
+```
+
+The learned map's tag poses, from the result's estimation report, can be logged as a `Pose3d[]` and drawn as axes or AprilTags.
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
+<figcaption>AdvantageScope's 3D field replaying a 90-second run in PhotonVision's simulation, at three times real speed, on a field whose
+tags are off the official layout (the run in the <a href="../../results/simulation/#against-wpilibs-estimator">simulation results</a>).
+GTSAMLocalizer's pose stays on the robot; WPILib's estimator, fed with PhotonVision's pose solves, drifts off it.</figcaption>
+</figure>
+
 ## Two ways to replay
 
 **Replaying the logged results.** The default: the logged status is used as it is, and the robot code around the localizer replays

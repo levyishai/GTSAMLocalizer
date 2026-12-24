@@ -1,75 +1,88 @@
 # What is GTSAM?
 
-[GTSAM](https://gtsam.org) (Georgia Tech Smoothing and Mapping) is an open-source C++ library for estimating where things are from many
-imperfect measurements. It is widely used in robotics research and industry for localization and mapping. GTSAMLocalizer is built on it,
-and you do not need to know it to use the library. This page explains the idea behind it, because that idea is why the localizer
-behaves the way it does.
+[GTSAM](https://gtsam.org) (Georgia Tech Smoothing and Mapping) is an open-source C++ library for estimation with factor graphs, used
+widely in robotics research and industry for localization, mapping and calibration. GTSAMLocalizer states the FRC localization problem
+as a factor graph and solves it with GTSAM's incremental smoother. Using the library does not require knowing GTSAM; this page explains
+the formulation, because it determines how the localizer behaves.
 
-## Unknowns and facts
+## Why not a Kalman filter on pose solves
 
-Estimation starts with two lists.
+The common FRC pipeline has each camera solve its own 6-DOF robot pose from every frame (a PnP solve on the tag corners, single-tag or
+multi-tag), and a Kalman-style estimator, such as WPILib's `SwerveDrivePoseEstimator`, fuses those poses with odometry, with standard
+deviations tuned by hand by tag count and distance. GTSAMLocalizer differs from it in two ways that matter most on a real field.
 
-**The unknowns** are what we want to know: where the robot was at each moment over the last two seconds (one pose every 20 ms) and,
-when you ask for it, where each tag really is or how each camera is mounted.
+**1. A frame constrains the pose; it does not have to determine it.** A PnP solve must recover all six degrees of freedom from one
+frame, often from the four corners of a single tag a few meters away, a few dozen pixels across. That problem is poorly conditioned:
+depth is weakly determined, a small rotation and a small translation explain nearly the same pixels, and a single tag has two plausible
+solutions. The resulting pose error is neither Gaussian nor independent from frame to frame, which is what a filter assumes of its
+measurements. GTSAMLocalizer never solves a pose from a frame. Each detected corner is a reprojection factor on a robot pose that is
+already constrained by the odometry, by the floor (its height, roll and pitch), by the other cameras and by the frames before it. A
+distant tag contributes what its pixels actually determine, mostly direction, and the directions it cannot determine are supplied by
+the rest of the problem.
 
-**The facts** are what the sensors say, each with how sure it is:
+**2. Hand-measured quantities can be estimated instead of assumed.** Camera mounts, lens calibrations, camera clock offsets, tag poses
+and the wheel scale come from a tape measure, CAD and the field drawings, and are commonly a centimeter or a degree off. A filter takes
+them as given, so an error in any of them becomes a bias that no tuning of its noise removes. In a factor graph they are further
+unknowns, constrained by the same measurements: the localizer can estimate them while it runs, and
+[`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from logs and checks each result on data it was not fitted on.
+This has limits: a quantity is estimated only as well as the data observes it (a mount needs views from several distances and angles, a
+time offset needs the robot turning), and a quantity held fixed at a wrong value still biases the result.
 
-- "Between 1.00 s and 1.02 s, the wheels say the robot moved 4.1 cm forward and turned 0.3°, give or take 1 mm and 0.05°."
-- "At 1.013 s, camera 2 saw the top-left corner of tag 7 at pixel (412, 301), give or take one pixel."
-- "The robot is on the floor: its height, roll and pitch are close to zero."
-- "At 0.00 s the robot was at its autonomous starting pose, give or take 5 cm."
+The remaining differences follow from the same formulation:
 
-Each fact ties together the unknowns it is about. Drawn as a picture, unknowns are circles and facts are squares on the lines between
-them; this picture is a **factor graph**:
+- **Late frames are applied at their capture time.** A frame arrives 30 to 100 ms after it was captured; it attaches to the pose at its
+  capture time, and the correction propagates through the odometry to the present.
+- **The lens model is applied to the corners themselves.** The full 8-coefficient distortion model PhotonVision calibrates is part of
+  each reprojection factor, so corners near the edge of a wide image are weighted correctly rather than through a pose solve's
+  distorted error.
+- **Outliers are tested against the current estimate.** A frame is compared with the corners the estimate predicts, accounting for the
+  estimate's own uncertainty; frames that disagree beyond chance are rejected, and a robust loss bounds the influence of the rest.
+
+## The formulation
+
+**The unknowns** are the robot's pose every 20 ms over the last two seconds and, when configured to be estimated, each tag's pose, each
+camera's mount, lens calibration and clock offset, and the wheel scale.
+
+**The factors** are the measurements and constraints, each a function of a few unknowns with its own noise model:
+
+- an odometry step between consecutive poses, with its standard deviations;
+- one reprojection factor per detected corner: the corner's pixel, predicted from the robot's pose, the camera's mount, its lens model
+  and the tag's pose, against the detected pixel;
+- a floor factor on every pose, holding its height, roll and pitch near zero;
+- a pose reset, when robot code makes one, and a prior on each estimated quantity, around its configured value.
 
 <figure markdown>
   ![A factor graph: the robot's poses in a row joined by odometry, camera frames joining poses to tags](../assets/diagrams/factor-graph.svg){ width="720" }
   <figcaption>The robot's recent poses, joined by odometry, and camera frames that join poses to the tags they saw.</figcaption>
 </figure>
 
-## Springs
+The estimate is the assignment of the unknowns that minimizes the sum of squared errors over all factors, each weighted by its inverse
+covariance: under Gaussian noise, the most probable one given every measurement. A useful mental model is a network of springs, one per
+factor, stiff where the measurement is precise; the estimate is where the network comes to rest. Two properties follow:
 
-Think of every fact as a spring between the unknowns it connects. A spring is stiff when its fact is sure (a precise wheel step) and
-soft when it is not (a corner seen from far away). The answer is where everything settles when all the springs pull at once: the poses
-that disagree least with all the facts together, each weighed by how sure it is. That is the most likely answer given everything the
-sensors said, and GTSAM finds it.
+- **The uncertainty comes with the estimate.** The curvature of the cost at the solution gives the covariance of every unknown; the
+  localizer reports the current pose's with every result.
+- **Every unknown is solved jointly.** A camera mounted a degree off makes all of its frames disagree in a consistent direction, and
+  when the mount is an unknown, the solution moves it until they agree. This is how the library learns a field and calibrates cameras
+  from ordinary driving.
 
-Two things come with the answer:
+## Smoothing over a window
 
-- **How sure it is.** A pose held by many stiff springs barely moves when you push it; one held by a few soft springs moves a lot. That
-  give is the pose's uncertainty, the covariance the localizer reports with every pose.
-- **Everything at once.** If the tags or the camera mounts are unknowns too, the same springs pull on them. A camera mounted a degree off
-  makes every frame from that camera disagree in the same way, and the solve turns the mount until they agree. This is how the library
-  learns a field and calibrates cameras from ordinary driving.
-
-## Smoothing, not filtering
-
-The usual robot pose estimator is a filter: it keeps one current estimate, and each new measurement nudges it. Once a measurement is
-used, it is gone, and the estimate cannot be revisited.
-
-A **smoother** keeps a window of the recent past, here the last two seconds, and solves for all of it at once. That matters on a robot:
-
-- **Late frames land where they belong.** A camera frame arrives 30 to 100 ms after it was captured. A filter applies it to the pose it
-  has now; the smoother attaches it to the pose at its capture time, and the correction carries forward through the odometry to now.
-- **Raw corners, not pose solves.** A filter usually takes each camera's own pose solve, which has already thrown away information and
-  carries the lens's distortion into its errors. The smoother takes the corners themselves, through the camera's full lens model, so a
-  tag at the edge of a wide image counts exactly as much as it should.
-- **Bad measurements are judged in context.** A corner that disagrees with everything else in the window stands out, and the library
-  rejects its frame or limits its pull, instead of letting it drag the pose.
-
-What happened before the window is not thrown away: GTSAM folds it into a single fact about the oldest pose in the window (this is
-called marginalization), so the window always starts from everything that came before it.
+A filter keeps only the current state: once a measurement is applied, it cannot be revisited, and errors in its linearization stay.
+A **fixed-lag smoother** keeps the last two seconds of poses as unknowns and re-solves them as measurements arrive, relinearizing where
+the estimate has moved. Older information is not discarded: when a pose leaves the window, GTSAM summarizes everything it carried as a
+Gaussian prior on the variables that remain (marginalization), so the cost per loop stays bounded however long the robot runs.
 
 ## Fast enough for a robot loop
 
-Solving a few hundred unknowns from scratch every 20 ms would be slow. GTSAM's incremental solver,
-[iSAM2](https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.pdf), updates only the part of the problem the newest facts touch. With the tags
-known, a loop takes about 0.2 ms on a laptop; see [performance](../results/performance.md).
+GTSAM's incremental solver, [iSAM2](https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.pdf), keeps the factorization of the problem between
+loops and updates only the part the new factors affect. With the tags fixed, a loop takes about 0.2 ms on a laptop; see
+[performance](../results/performance.md).
 
-## Where to read more
+## Further reading
 
-- [How the localizer works](how-it-works.md): what happens in one loop, step by step.
-- [The math behind it](math.md): the equations, for readers who want them.
+- [How the localizer works](how-it-works.md): one loop, step by step.
+- [The math behind it](math.md): the models and the equations.
 - F. Dellaert and M. Kaess, [*Factor Graphs for Robot Perception*](https://www.cs.cmu.edu/~kaess/pub/Dellaert17fnt.pdf), 2017: the
   standard introduction, by GTSAM's authors.
-- [gtsam.org](https://gtsam.org), with tutorials and the library's own documentation.
+- [gtsam.org](https://gtsam.org): tutorials and the library's documentation.

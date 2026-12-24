@@ -52,6 +52,10 @@ on this field is itself about 2 cm off the real one: most of the difference betw
 
     <video autoplay loop muted playsinline src="../../media/comparison-average-gauge.mp4"></video>
 
+=== "One tag measured, in AdvantageScope"
+
+    <video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
+
 ## Tracking
 
 From `simulator/test/ScenarioTest.cpp`, on the default scenario:

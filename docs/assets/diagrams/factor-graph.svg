@@ -48,5 +48,5 @@
 
   <!-- Legend. -->
   <circle class="pose" cx="80" cy="310" r="8"/><text class="label" x="135" y="315">an unknown</text>
-  <rect class="factor" x="200" y="302" width="14" height="14"/><text class="label" x="275" y="315">a fact (a factor)</text>
+  <rect class="factor" x="200" y="302" width="14" height="14"/><text class="label" x="250" y="315">a factor</text>
 </svg>

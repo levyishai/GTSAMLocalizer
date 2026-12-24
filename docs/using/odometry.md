@@ -66,7 +66,7 @@ Each step's standard deviations are
 - rotation: `factor × (rotationFloor × √duration + perRadian × |rotation| + gyroJump)`
 
 where `gyroJump` applies only on a gyro jump, and `factor` is the collision factor during a collision and 1 otherwise. The floors grow
-with the square root of the duration, so they add up the same at any odometry rate. The [math page](../understanding/math.md#the-odometry-noise-formula)
+with the square root of the duration, so they add up the same at any odometry rate. The [math page](../understanding/math.md#the-odometry-noise-model)
 explains why.
 
 `OdometryStepConfig` holds the formula's values and the builder's thresholds:

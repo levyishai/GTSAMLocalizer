@@ -57,6 +57,11 @@ python render_learning.py ../runs/photonvision-reference-tag.npz ../learning-the
 
 To extract a new run from a log, name the entries that hold each series (see `python extract_run.py --help`).
 
+`../advantagescope-comparison.mp4` is AdvantageScope 26 itself, replaying the one-tag-measured run's log: its 3D Field tab on the 2026
+field, with the true pose as the 2026 KitBot, GTSAMLocalizer's pose as a blue ghost, WPILib's estimator's as a red ghost and the real
+tags as AprilTags, seen from a fixed camera at (3.4, 2.3, 2.9) m looking at (1.3, 5.0, 0.1) m in field coordinates. It was recorded at
+real speed, cropped to the 3D view and sped up three times, with the legend added by ffmpeg.
+
 ## Files
 
 | File | What it is |
