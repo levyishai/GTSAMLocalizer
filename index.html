@@ -22,8 +22,11 @@
   <h2>Install</h2>
   <p>In VS Code, run <strong>WPILib: Manage Vendor Libraries</strong>, choose <strong>Install new library (online)</strong>, and enter:</p>
   <pre>https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json</pre>
-  <p>That file names the newest release. Each release's own file is at
-    <code>vendordeps/GTSAMLocalizer-&lt;version&gt;.json</code>, and the Maven repository is at <code>repository/</code>.</p>
+  <p>That file is the newest full release. Versions are <code>&lt;year&gt;.&lt;minor&gt;.&lt;patch&gt;</code> (26 for the 2026 season),
+    and pre-releases add <code>-alpha-&lt;n&gt;</code>, <code>-beta-&lt;n&gt;</code> or <code>-rc-&lt;n&gt;</code>. Each version's own file
+    is at <code>vendordeps/GTSAMLocalizer-&lt;version&gt;.json</code>; a season's newest full release at
+    <code>vendordeps/&lt;year&gt;/GTSAMLocalizer.json</code>, and its newest version of any kind at
+    <code>vendordeps/&lt;year&gt;/GTSAMLocalizer-prerelease.json</code>. The Maven repository is at <code>repository/</code>.</p>
   <p>Documentation, source and releases: <a href="https://github.com/levyishai/GTSAMLocalizer">github.com/levyishai/GTSAMLocalizer</a>.
     BSD 3-Clause License.</p>
 </body>
