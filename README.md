@@ -16,8 +16,9 @@ with PhotonVision's pose solves (red).*
 
 ![AdvantageScope replaying a simulated drive far from the tags: the true pose as a solid robot, GTSAMLocalizer's in green, WPILib's estimator's in red](docs/media/advantagescope-far-tags.gif)
 
-*In AdvantageScope, on a field built to its layout, everything calibrated, with only two tags, 6 to 7 m away, and wheels that slip:
-3.8 cm RMS for GTSAMLocalizer (green), 17.4 cm for WPILib's estimator (red).
+*In AdvantageScope, on a field built to its layout, everything calibrated, with only two tags, 6 to 7 m away, and wheels that slip.
+Over two whole 90 s runs, GTSAMLocalizer (green) scored 3.8 and 4.4 cm RMS, with two noise settings changed for this scenario (4.7 and
+4.5 cm with the library's defaults), and WPILib's estimator (red) 17.4 and 15.9 cm.
 [More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
 
 > [!WARNING]

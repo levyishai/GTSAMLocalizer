@@ -5,13 +5,14 @@ checked against its run.
 
 ## Requirements
 
-- Python 3.10 or newer, with `pip install matplotlib numpy` (and `robotpy-wpiutil` to extract a new run from an AdvantageKit log).
+- Python 3.10 or newer, with `pip install matplotlib numpy` (and `robotpy-wpiutil` to read or write a WPILib data log:
+  `extract_run.py` and `calibration_wpilog.py`).
 - ffmpeg, on the `PATH`.
 - For the C++ simulator's runs, the library built with its tests (see the repository's README), which builds
   `gtsamlocalizer_docs_runs`.
 
-Run the scripts from this folder. Each prints the numbers its animation shows; the ones for the C++ simulator's runs also take
-`--preview <time>`, which writes a single still as a PNG instead of the video.
+Run the scripts from this folder. Each prints the numbers its animation shows; the renderers take `--preview <time>`, which writes a
+single still as a PNG instead of the video.
 
 ## From the C++ simulator
 
@@ -64,17 +65,19 @@ To extract a new run from a log, name the entries that hold each series (see `py
 `photonvision-far-two-tags*.npz` (two tags, two cameras) and `photonvision-far-tags*.npz` (the far trench tags, one camera) are runs of
 the same robot project far from the tags, on a field built exactly to its layout, with the settings on the
 [simulation results](../../results/simulation.md#far-from-the-tags) page. They also hold the wheels' own pose, and their tags come from a
-layout file: for the two-tag runs, the 2026 layout with only tags 29 and 30 kept.
+layout file: `2026-rebuilt-welded.json`, from WPILib's apriltag library, and for the two-tag runs a copy of it with only tags 29 and 30
+kept (`two-tags.json`). Each entry is the robot project's:
 
 ```
-python extract_run.py <log.wpilog> ../runs/photonvision-far-two-tags.npz --truth-key /RealOutputs/Stage5/TruthPose --estimate-key /RealOutputs/Stage5/GTSAMPose --other-key /RealOutputs/Stage5/WPILibEstimatorPose --wheels-key /RealOutputs/Stage5/WheelOdometryPose --tags-layout two-tags.json
+python extract_run.py <log.wpilog> ../runs/photonvision-far-two-tags.npz --truth-key <true pose> --estimate-key <GTSAMLocalizer's pose> --other-key <WPILib's estimator's pose> --wheels-key <the wheels' pose> --tags-layout two-tags.json
+python extract_run.py <log.wpilog> ../runs/photonvision-far-tags.npz --truth-key <true pose> --estimate-key <GTSAMLocalizer's pose> --other-key <WPILib's estimator's pose> --wheels-key <the wheels' pose> --tags-layout 2026-rebuilt-welded.json
 python render_comparison.py ../runs/photonvision-far-two-tags.npz ../comparison-far-tags.mp4 --title "Two tags, 6 to 7 m away; everything calibrated; wheels that slip" --view -0.5 8.0 -0.4 4.4 --speed 1.5 --hide-wheels
 ```
 
 `../advantagescope-far-tags.mp4` is AdvantageScope 26 replaying the first two-tag run's log on the Evergreen field: the true pose as the
-2026 KitBot, GTSAMLocalizer's and WPILib's estimator's poses as green and red ghosts, the two tags
-(`/RealOutputs/Stage5/RealTagPoses`) as AprilTags, and each camera's used tags (`/RealOutputs/UsedTags/<camera>`) as the robot's vision
-targets, cyan and yellow. It is seen from a fixed camera at (10.6, 2.6, 3.4) m looking at (3.4, 1.3, 0) m, recorded at real speed,
+2026 KitBot, GTSAMLocalizer's and WPILib's estimator's poses as green and red ghosts, the two tags as AprilTags, and, as the robot's
+vision targets in cyan and yellow, the tag in each camera's pose solve for WPILib's estimator (the robot project logs one tag per
+camera, when the solve has one). It is seen from a fixed camera at (10.6, 2.6, 3.4) m looking at (3.4, 1.3, 0) m, recorded at real speed,
 cropped to the 3D view and played 1.5 times faster. The table of errors is drawn by ffmpeg from the run's extract, matched to the
 recording by the moment the robot starts moving. `../advantagescope-far-tags.gif`, for the README, is its first 24 s at 10 frames a
 second and 800 px wide.
@@ -93,7 +96,7 @@ python calibration_wpilog.py %RUNS%\calibration %RUNS%\calibration\calibration.w
 Its 3D Field tab, on the Evergreen field, shows `/Calibration/TruePose` as the 2026 KitBot, `/Calibration/Tags` as AprilTags (with
 `/Calibration/TagIDs` as their IDs), and the two `/Calibration/Camera0/` entries as the robot's vision targets, red for the configured
 mount and blue for the calibrated one. It is seen from a fixed camera at (4.8, 3.3, 2.3) m looking at (0, 3.4, 0.6) m, with a 22°
-field of view, recorded at real speed, cut to the four parts of the log in which camera 0 sees tags 3 and 8 (2.0 to 4.6, 12.7 to 14.9,
+field of view, recorded at real speed, cut to the four parts of the log in which camera 0 sees tag 3 or tag 8 (2.0 to 4.6, 12.7 to 14.9,
 16.3 to 18.4 and 44.7 to 49.6 s), and cropped to the 3D view, with the legend added by ffmpeg.
 
 ## Files

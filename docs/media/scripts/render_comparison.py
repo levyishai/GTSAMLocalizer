@@ -2,7 +2,8 @@
 wheels' own pose, when the extract has it) on the field, with their position errors over time. When the run learns the field, the learned
 tags move on the field too, at their true scale, beside the official layout's.
 
-python render_comparison.py <run.npz> <out.mp4> --title "..." [--view x0 x1 y0 y1] [--gif <out.gif>]
+python render_comparison.py <run.npz> <out.mp4> --title "..." [--view x0 x1 y0 y1] [--speed 3] [--hide-wheels] [--gif <out.gif>]
+                           [--preview <time>]
 """
 import argparse
 
@@ -66,7 +67,8 @@ def main():
 
     field = figure.add_subplot(grid[1, 0])
     style.style_field_axes(field)
-    field.set_aspect("equal", adjustable="datalim")
+    # With a view given, the figure keeps that view and the axes' box adjusts; otherwise the limits adjust around the path.
+    field.set_aspect("equal", adjustable="box" if arguments.view else "datalim")
     style.draw_field_outline(field)
     if arguments.view:
         field.set_xlim(arguments.view[0], arguments.view[1])

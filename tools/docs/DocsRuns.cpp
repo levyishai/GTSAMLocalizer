@@ -271,7 +271,7 @@ namespace {
             // The estimate's error from the true mount, in the robot's frame, and its standard deviations, in the mount's own frame
             // ({roll, pitch, yaw, x, y, z}), as reported.
             std::ofstream estimates = openCsv(folder / "mount-estimates.csv",
-                                              "time,dx,dy,dz,translation_error_m,rotation_error_rad,yaw_error_rad,sd_roll,sd_pitch,sd_yaw,sd_x,sd_y,sd_z");
+                                              "time,dx,dy,dz,translation_error_m,rotation_error_rad,sd_roll,sd_pitch,sd_yaw,sd_x,sd_y,sd_z");
             for (const CycleResult &cycle : result.cycleResults) {
                 if (!cycle.estimationReport.has_value())
                     continue;
@@ -282,8 +282,7 @@ namespace {
                     const gtsam::Pose3 error = trueMount.between(mount);
                     const gtsam::Point3 offset = mount.translation() - trueMount.translation();
                     estimates << cycle.estimationReport->timeSeconds << "," << offset.x() << "," << offset.y() << "," << offset.z() << ","
-                              << error.translation().norm() << "," << gtsam::Rot3::Logmap(error.rotation()).norm() << ","
-                              << std::remainder(mount.rotation().yaw() - trueMount.rotation().yaw(), 2 * M_PI);
+                              << error.translation().norm() << "," << gtsam::Rot3::Logmap(error.rotation()).norm();
                     for (const double deviation : estimate.standardDeviations)
                         estimates << "," << deviation;
                     estimates << "\n";
