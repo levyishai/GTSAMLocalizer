@@ -122,11 +122,19 @@ namespace gtsamlocalizer::tools {
             return std::nullopt;
         }
 
-        MapState map = lastMap.value();
+        fillTagsResult(firstConfig, estimates, statistics, lastMap.value(), options, result);
+        return result;
+    }
+
+    void fillTagsResult(const LocalizerConfig &layoutConfig, const std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> &estimates,
+                        const std::map<int, TagObservationStatistics> &statistics, const MapState &baseMap, const TagsOptions &options,
+                        TagsCalibrationResult &result) {
+        MapState map = baseMap;
         map.estimatedQuantities.clear();
         std::vector<gtsam::Matrix> covarianceBlocks;
         std::vector<double> priorStandardDeviations;
-        for (const auto &[tagID, tag] : firstConfig.tags) {
+        result.tags.clear();
+        for (const auto &[tagID, tag] : layoutConfig.tags) {
             TagCalibration calibration;
             calibration.tagID = tagID;
             calibration.start = tag.fieldToTag;
@@ -138,7 +146,7 @@ namespace gtsamlocalizer::tools {
                 calibration.value = pose;
                 calibration.covariance = combined.covariance;
                 calibration.isTightened = isTightened(combined.covariance, combined.priorStandardDeviations);
-                calibration.statistics = statistics[tagID];
+                calibration.statistics = statistics.count(tagID) > 0 ? statistics.at(tagID) : TagObservationStatistics();
                 map.estimatedQuantities.emplace_back(QuantityKind::TAG_POSE, tagID);
                 covarianceBlocks.push_back(combined.covariance);
                 priorStandardDeviations.insert(priorStandardDeviations.end(), combined.priorStandardDeviations.data(),
@@ -170,7 +178,6 @@ namespace gtsamlocalizer::tools {
         result.map = map;
         result.priors = {{"tagEstimation", {{"priorPositionStandardDeviationMeters", result.tagEstimation.priorPositionStandardDeviationMeters},
                                             {"priorAngleStandardDeviationRadians", result.tagEstimation.priorAngleStandardDeviationRadians}}}};
-        return result;
     }
 
     std::string formatTagsReport(const TagsCalibrationResult &result) {

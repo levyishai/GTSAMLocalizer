@@ -37,7 +37,7 @@ namespace gtsamlocalizer::tools {
         std::optional<double> tagRollDegrees;
         std::optional<double> tagPitchDegrees;
         bool shouldRefineIntrinsics = false;
-        bool shouldEstimateTimeOffsets = false;
+        bool shouldKeepTimeOffsets = false;
         bool shouldIgnoreOtherTags = false;
 
         bool shouldFitNoise = false;

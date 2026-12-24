@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <iostream>
 #include <sstream>
 
@@ -30,10 +31,11 @@ namespace {
     /**
      * Records a minute at home with every camera mount off by a centimeter or two and a degree or two, and calibrates the cameras.
      */
-    HomeCalibration calibrateAtHome(double camera0ClockOffsetSeconds, const CamerasOptions &options) {
+    HomeCalibration calibrateAtHome(double camera0ClockOffsetSeconds, const CamerasOptions &options, double camera2ClockOffsetSeconds = 0) {
         HomeCalibration calibration;
         calibration.scenario = createHomeScenario(60);
         calibration.scenario.cameras[0].clockOffsetSeconds = camera0ClockOffsetSeconds;
+        calibration.scenario.cameras[2].clockOffsetSeconds = camera2ClockOffsetSeconds;
         LocalizerConfig robotConfig = createHomeRobotConfig(calibration.scenario);
         for (auto &[cameraID, camera] : robotConfig.cameras)
             camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
@@ -91,10 +93,12 @@ TEST(CamerasCalibrationTest, mountsAreRecoveredAgainstOneTrustedTag) {
 }
 
 /**
- * A camera whose frames come 12 ms later than their timestamps say is reported, though its time offset is not applied by default.
+ * With the time offsets kept, a camera whose frames come 12 ms later than their timestamps say is still reported.
  */
-TEST(CamerasCalibrationTest, aClearlyLateCameraIsReported) {
-    const HomeCalibration calibration = calibrateAtHome(0.012, CamerasOptions());
+TEST(CamerasCalibrationTest, aClearlyLateCameraIsReportedWhenTheTimeOffsetsAreKept) {
+    CamerasOptions options;
+    options.shouldEstimateTimeOffsets = false;
+    const HomeCalibration calibration = calibrateAtHome(0.012, options);
 
     EXPECT_TRUE(hasWarningAbout(calibration.result, "Camera 0's frames look about")) << formatCamerasReport(calibration.result);
     EXPECT_TRUE(hasWarningAbout(calibration.result, "later"));
@@ -103,19 +107,20 @@ TEST(CamerasCalibrationTest, aClearlyLateCameraIsReported) {
 }
 
 /**
- * With time offsets estimated, the late camera's offset is applied and its residuals improve. From one tag the estimate falls short of the
- * truth, which is why it is not the default; the bound here records that limit.
+ * Two cameras whose frames come 12 ms late and 8 ms early come back to 1 ms, and every mount still to 2 mm and 0.1 degrees, against one
+ * trusted tag.
  */
-TEST(CamerasCalibrationTest, timeOffsetsCanBeEstimatedFromOneTag) {
-    CamerasOptions options;
-    options.shouldEstimateTimeOffsets = true;
-    const HomeCalibration withOffsets = calibrateAtHome(0.012, options);
-    const HomeCalibration withoutOffsets = calibrateAtHome(0.012, CamerasOptions());
-    const CameraCalibration &lateCamera = withOffsets.result.cameras.at(0);
-    std::printf("[cameras] camera 0's time offset: %.2f ms (true 12 ms), residuals %.3f px, %.3f px without time offsets\n",
-                lateCamera.timeOffsetSeconds * 1000, lateCamera.finalRmsPixels, withoutOffsets.result.cameras.at(0).finalRmsPixels);
+TEST(CamerasCalibrationTest, timeOffsetsAreRecoveredAgainstOneTrustedTag) {
+    const HomeCalibration calibration = calibrateAtHome(0.012, CamerasOptions(), -0.008);
+    std::cout << formatCamerasReport(calibration.result);
 
-    EXPECT_GT(lateCamera.timeOffsetSeconds, 0.006);
-    EXPECT_LT(lateCamera.timeOffsetSeconds, 0.018);
-    EXPECT_LT(lateCamera.finalRmsPixels, withoutOffsets.result.cameras.at(0).finalRmsPixels);
+    for (const simulator::SimulatedCamera::Config &trueCamera : calibration.scenario.cameras) {
+        const CameraCalibration &camera = calibration.result.cameras.at(trueCamera.cameraID);
+        const gtsam::Pose3 error = trueCamera.robotToCamera.between(camera.mount);
+        std::printf("[cameras] camera %d: mount %.2f mm, %.3f deg; time offset %.2f ms (true %.1f ms)\n", trueCamera.cameraID,
+                    error.translation().norm() * 1000, getAngleDegrees(error), camera.timeOffsetSeconds * 1000, trueCamera.clockOffsetSeconds * 1000);
+        EXPECT_LT(error.translation().norm(), 0.002);
+        EXPECT_LT(getAngleDegrees(error), 0.1);
+        EXPECT_LT(std::abs(camera.timeOffsetSeconds - trueCamera.clockOffsetSeconds), 0.001);
+    }
 }

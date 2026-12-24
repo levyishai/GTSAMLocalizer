@@ -1,0 +1,339 @@
+#include "AllCalibration.h"
+
+#include "ConfigOverrides.h"
+
+#include <algorithm>
+#include <cmath>
+#include <ostream>
+#include <sstream>
+
+namespace gtsamlocalizer::tools {
+    namespace {
+        /** The joint refinement's tag priors: around the staged result, about what is left after the staged tags solve. */
+        constexpr double REFINEMENT_TAG_PRIOR_POSITION_METERS = 0.05;
+        constexpr double REFINEMENT_TAG_PRIOR_ANGLE_RADIANS = 3 * 3.14159265358979323846 / 180;
+
+        std::optional<OdometryCalibrationResult> calibrateOdometryIfPossible(const std::vector<LogSegment> &segments,
+                                                                             std::vector<LocalizerConfig> &configs, std::string &errorMessage,
+                                                                             std::ostream &log) {
+            std::optional<OdometryCalibrationResult> odometry = calibrateOdometry(segments, configs, errorMessage);
+            if (odometry.has_value()) {
+                log << "Odometry scale " << odometry->odometryScale << "\n";
+                for (LocalizerConfig &config : configs)
+                    config.odometryScale = odometry->odometryScale;
+            }
+            return odometry;
+        }
+
+        /**
+         * Moves every tag by the transform that brings the learned trusted tag onto its held pose, so the tags' relative geometry is kept in
+         * the frame the joint solve holds.
+         */
+        std::vector<LocalizerConfig> moveTagsToTrustedFrame(std::vector<LocalizerConfig> configs, const TagsCalibrationResult &tags,
+                                                           int trustedTagID, const gtsam::Pose3 &heldTrustedTagPose) {
+            const auto trustedTag = tags.tags.find(trustedTagID);
+            const gtsam::Pose3 correction = trustedTag != tags.tags.end() && trustedTag->second.isSeen
+                                            ? heldTrustedTagPose * trustedTag->second.value.inverse() : gtsam::Pose3();
+            for (LocalizerConfig &config : configs) {
+                for (const auto &[tagID, tag] : tags.tags)
+                    if (config.tags.count(tagID) > 0)
+                        config.tags.at(tagID).fieldToTag = correction * tag.value;
+                if (config.tags.count(trustedTagID) > 0)
+                    config.tags.at(trustedTagID).fieldToTag = heldTrustedTagPose;
+            }
+            return configs;
+        }
+
+        /**
+         * Moves the tags by the planar transform (x, y and yaw) that fits the tightened ones to the layout best, each counting the same, which
+         * is where the average gauge pins a map.
+         */
+        void alignToLayoutAverage(TagsCalibrationResult &tags) {
+            std::vector<const TagCalibration *> tightened;
+            for (const auto &[tagID, tag] : tags.tags)
+                if (tag.isTightened)
+                    tightened.push_back(&tag);
+            if (tightened.size() < 2)
+                return;
+            Eigen::Vector2d center = Eigen::Vector2d::Zero(), layoutCenter = Eigen::Vector2d::Zero();
+            for (const TagCalibration *tag : tightened) {
+                center += tag->value.translation().head<2>() / static_cast<double>(tightened.size());
+                layoutCenter += tag->start.translation().head<2>() / static_cast<double>(tightened.size());
+            }
+            double crossSum = 0, dotSum = 0;
+            for (const TagCalibration *tag : tightened) {
+                const Eigen::Vector2d learned = tag->value.translation().head<2>() - center, layout = tag->start.translation().head<2>() - layoutCenter;
+                crossSum += learned.x() * layout.y() - learned.y() * layout.x();
+                dotSum += learned.dot(layout);
+            }
+            const double yaw = std::atan2(crossSum, dotSum);
+            const Eigen::Vector2d rotatedCenter = Eigen::Rotation2Dd(yaw) * center;
+            const gtsam::Pose3 alignment(gtsam::Rot3::Yaw(yaw), gtsam::Point3(layoutCenter.x() - rotatedCenter.x(), layoutCenter.y() - rotatedCenter.y(), 0));
+            for (auto &[tagID, tag] : tags.tags) {
+                if (!tag.isSeen)
+                    continue;
+                tag.value = alignment * tag.value;
+                const gtsam::Pose3 deviation = tag.start.between(tag.value);
+                tag.deviationMeters = deviation.translation().norm();
+                tag.deviationRadians = gtsam::Rot3::Logmap(deviation.rotation()).norm();
+                tags.map.tags[tagID].fieldToTag = tag.value;
+            }
+        }
+
+        /**
+         * Solves the cameras and the tags at once on every segment, with each config as the caller set it up, and fills both results from
+         * the combined estimates.
+         *
+         * @param startCameras             the cameras' values before this solve, for the results' start values
+         * @param layoutConfig             the config with the layout, for the tags' start values
+         * @param shouldReportTradeOffs    whether the localizer's warnings about quantities that trade off are passed on: not when the
+         *                                 trusted tag is held, which removes the trade-off they warn about
+         */
+        bool solveJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &configs, const LocalizerConfig &startCameras,
+                          const LocalizerConfig &layoutConfig, const TagsOptions &tagsOptions, const CalibrationSettings &settings,
+                          bool shouldReportTradeOffs, std::ostream &log, CamerasCalibrationResult &cameras, TagsCalibrationResult &tags,
+                          std::string &errorMessage) {
+            std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> mounts, tagEstimates;
+            std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
+            std::map<int, TagObservationStatistics> statistics;
+            std::optional<MapState> lastMap;
+            for (size_t index = 0; index < segments.size(); index++) {
+                log << "Solving the cameras and the tags together, " << segments[index].name << "\n";
+                RunOptions runOptions;
+                runOptions.odometryNoise = settings.odometryNoise;
+                const RunResult run = runSegment(segments[index], configs[index], runOptions);
+                if (run.isFaulted || !run.hasStarted) {
+                    cameras.excludedSegments.push_back(segments[index].name + (run.isFaulted ? ": the localizer faulted: " + run.faultMessage
+                                                                                             : ": no pose candidate could start the solve"));
+                    continue;
+                }
+                cameras.usedSegments.push_back(segments[index].name);
+                for (const std::string &warning : run.configWarnings)
+                    if (shouldReportTradeOffs && std::find(cameras.warnings.begin(), cameras.warnings.end(), warning) == cameras.warnings.end())
+                        cameras.warnings.push_back(warning);
+                for (const auto &[kind, id] : run.map.estimatedQuantities) {
+                    const std::optional<gtsam::Matrix> covariance = findCovariance(run.map, kind, id);
+                    const std::optional<gtsam::Vector> prior = findPriorStandardDeviations(run.map, kind, id);
+                    if (!covariance.has_value() || !prior.has_value())
+                        continue;
+                    if (kind == QuantityKind::CAMERA_MOUNT)
+                        mounts[id].emplace_back(run.map.cameras.at(id).robotToCamera, Estimate{gtsam::Vector::Zero(6), covariance.value(), prior.value()});
+                    else if (kind == QuantityKind::CAMERA_TIME_OFFSET)
+                        timeOffsets[id].push_back(Estimate{gtsam::Vector1(run.map.cameras.at(id).timeOffsetSeconds), covariance.value(), prior.value()});
+                    else if (kind == QuantityKind::CAMERA_INTRINSICS)
+                        intrinsics[id].push_back(Estimate{run.map.cameras.at(id).intrinsics, covariance.value(), prior.value()});
+                }
+                for (const auto &[tagID, tagStatistics] : run.report.tagStatistics) {
+                    if (statistics[tagID].frameCount == 0)
+                        statistics[tagID] = tagStatistics;
+                    else
+                        statistics[tagID].frameCount += tagStatistics.frameCount;
+                    const std::optional<gtsam::Matrix> covariance = findCovariance(run.map, QuantityKind::TAG_POSE, tagID);
+                    const std::optional<gtsam::Vector> prior = findPriorStandardDeviations(run.map, QuantityKind::TAG_POSE, tagID);
+                    if (tagStatistics.frameCount > 0 && covariance.has_value() && prior.has_value())
+                        tagEstimates[tagID].emplace_back(run.map.tags.at(tagID).fieldToTag, Estimate{gtsam::Vector::Zero(6), covariance.value(), prior.value()});
+                }
+                lastMap = run.map;
+                tags.tagEstimation = configs[index].tagEstimation;
+            }
+            if (!lastMap.has_value()) {
+                errorMessage = "No segment can be used for the joint solve";
+                return false;
+            }
+            tags.usedSegments = cameras.usedSegments;
+            tags.excludedSegments = cameras.excludedSegments;
+            tags.fieldLengthMeters = layoutConfig.fieldLengthMeters;
+            tags.fieldWidthMeters = layoutConfig.fieldWidthMeters;
+
+            for (const auto &[cameraID, camera] : startCameras.cameras) {
+                CameraCalibration &calibration = cameras.cameras[cameraID];
+                calibration.cameraID = cameraID;
+                calibration.startMount = calibration.mount = camera.robotToCamera;
+                calibration.startTimeOffsetSeconds = calibration.timeOffsetSeconds = camera.timeOffsetSeconds;
+                calibration.startIntrinsics = calibration.intrinsics = camera.intrinsics;
+                if (mounts.count(cameraID) > 0) {
+                    const auto [pose, estimate] = combinePoses(mounts.at(cameraID));
+                    calibration.mount = pose;
+                    calibration.mountCovariance = estimate.covariance;
+                    calibration.isMountTightened = isTightened(estimate.covariance, estimate.priorStandardDeviations);
+                }
+                if (timeOffsets.count(cameraID) > 0) {
+                    const Estimate estimate = combineEstimates(timeOffsets.at(cameraID));
+                    calibration.timeOffsetSeconds = estimate.value(0);
+                    calibration.timeOffsetStandardDeviationSeconds = std::sqrt(estimate.covariance(0, 0));
+                    calibration.isTimeOffsetTightened = isTightened(estimate.covariance, estimate.priorStandardDeviations);
+                }
+                if (intrinsics.count(cameraID) > 0) {
+                    const Estimate estimate = combineEstimates(intrinsics.at(cameraID));
+                    calibration.intrinsics = estimate.value;
+                    calibration.intrinsicsCovariance = estimate.covariance;
+                    calibration.areIntrinsicsTightened = isTightened(estimate.covariance, estimate.priorStandardDeviations);
+                }
+                calibration.isCalibrated = calibration.isMountTightened;
+                calibration.notCalibratedReason = calibration.isCalibrated ? "" : "the data did not tighten its mount";
+            }
+            MapState baseMap = lastMap.value();
+            for (auto &[cameraID, camera] : baseMap.cameras) {
+                if (cameras.cameras.count(cameraID) == 0)
+                    continue;
+                camera.robotToCamera = cameras.cameras.at(cameraID).mount;
+                camera.timeOffsetSeconds = cameras.cameras.at(cameraID).timeOffsetSeconds;
+                camera.intrinsics = cameras.cameras.at(cameraID).intrinsics;
+            }
+            fillTagsResult(layoutConfig, tagEstimates, statistics, baseMap, tagsOptions, tags);
+            return true;
+        }
+
+        void setCamerasFree(LocalizerConfig &config, const CamerasOptions &camerasOptions) {
+            for (auto &[cameraID, camera] : config.cameras) {
+                camera.mountMode = EstimationMode::ESTIMATE;
+                camera.timeOffsetMode = camerasOptions.shouldEstimateTimeOffsets ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
+                camera.intrinsicsMode = camerasOptions.shouldRefineIntrinsics ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
+                camera.mountPriorStandardDeviations = camerasOptions.mountPriorStandardDeviations;
+                camera.timeOffsetPriorStandardDeviationSeconds = camerasOptions.timeOffsetPriorStandardDeviationSeconds;
+            }
+        }
+    }
+
+    std::vector<LocalizerConfig> applyCameras(std::vector<LocalizerConfig> configs, const CamerasCalibrationResult &cameras) {
+        for (LocalizerConfig &config : configs) {
+            for (const auto &[cameraID, camera] : cameras.cameras) {
+                const auto configCamera = config.cameras.find(cameraID);
+                if (configCamera == config.cameras.end())
+                    continue;
+                configCamera->second.robotToCamera = camera.mount;
+                configCamera->second.timeOffsetSeconds = camera.timeOffsetSeconds;
+                configCamera->second.intrinsics = camera.intrinsics;
+            }
+        }
+        return configs;
+    }
+
+    std::optional<AllCalibrationResult> calibrateAll(const std::vector<LogSegment> &segments, std::vector<LocalizerConfig> startConfigs,
+                                                     const CamerasOptions &camerasOptions, const TagsOptions &tagsOptions,
+                                                     const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage) {
+        AllCalibrationResult result;
+        result.odometry = calibrateOdometryIfPossible(segments, startConfigs, result.odometryErrorMessage, log);
+
+        log << "Stage 1: the cameras against the trusted tag\n";
+        // The joint solve learns the tags, so the first stage needs only the trusted tag, which keeps it fast on a field full of tags.
+        CamerasOptions trustedTagOptions = camerasOptions;
+        trustedTagOptions.shouldUseOtherTags = false;
+        std::optional<CamerasCalibrationResult> cameras = calibrateCameras(segments, startConfigs, trustedTagOptions, settings, log, errorMessage);
+        if (!cameras.has_value())
+            return std::nullopt;
+        result.cameras = cameras.value();
+        const std::vector<LocalizerConfig> stagedCameraConfigs = applyCameras(startConfigs, result.cameras);
+
+        log << "Stage 2: the tags with those cameras\n";
+        std::optional<TagsCalibrationResult> tags = calibrateTags(segments, stagedCameraConfigs, tagsOptions, settings, log, errorMessage);
+        if (!tags.has_value())
+            return std::nullopt;
+        result.tags = tags.value();
+
+        log << "Stage 3: the cameras and the tags together, the trusted tag held\n";
+        std::vector<LocalizerConfig> jointConfigs = moveTagsToTrustedFrame(stagedCameraConfigs, result.tags, result.cameras.trustedTagID,
+                                                                           result.cameras.trustedTagPose);
+        for (size_t index = 0; index < jointConfigs.size(); index++) {
+            LocalizerConfig &config = jointConfigs[index];
+            config.smootherLagSeconds = getLagSeconds(settings, segments[index]);
+            config.odometryScaleMode = EstimationMode::FIXED;
+            config.tagEstimation.mode = EstimationMode::ESTIMATE;
+            config.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
+            config.tagEstimation.referenceTagID = result.cameras.trustedTagID;
+            config.tagEstimation.referenceTagHold = ReferenceTagHold::FULL_POSE;
+            config.tagEstimation.priorPositionStandardDeviationMeters = REFINEMENT_TAG_PRIOR_POSITION_METERS;
+            config.tagEstimation.priorAngleStandardDeviationRadians = REFINEMENT_TAG_PRIOR_ANGLE_RADIANS;
+            setCamerasFree(config, camerasOptions);
+            if (settings.priorOverrides.has_value()) {
+                std::string ignoredError;
+                applyConfigOverrides(settings.priorOverrides.value(), config, ignoredError);
+            }
+        }
+        if (!solveJointly(segments, jointConfigs, stagedCameraConfigs.front(), startConfigs.front(), tagsOptions, settings, false, log,
+                          result.refinedCameras, result.refinedTags, errorMessage))
+            return std::nullopt;
+        // The tags were solved with the trusted tag held; on the average gauge, the map is put back where that gauge pins it.
+        result.refinedTags.tagEstimation = result.tags.tagEstimation;
+        result.refinedTags.map.tagEstimation = result.tags.tagEstimation;
+        if (tagsOptions.gauge == TagGauge::AVERAGE)
+            alignToLayoutAverage(result.refinedTags);
+        for (auto &[cameraID, camera] : result.refinedCameras.cameras) {
+            const CameraCalibration &staged = result.cameras.cameras.at(cameraID);
+            camera.startMount = startConfigs.front().cameras.at(cameraID).robotToCamera;
+            camera.startTimeOffsetSeconds = startConfigs.front().cameras.at(cameraID).timeOffsetSeconds;
+            camera.startIntrinsics = startConfigs.front().cameras.at(cameraID).intrinsics;
+            camera.frameCount = staged.frameCount;
+            camera.minimumDistanceMeters = staged.minimumDistanceMeters;
+            camera.maximumDistanceMeters = staged.maximumDistanceMeters;
+            camera.minimumViewAngleRadians = staged.minimumViewAngleRadians;
+            camera.maximumViewAngleRadians = staged.maximumViewAngleRadians;
+            camera.inPlaceTurnLeftRadians = staged.inPlaceTurnLeftRadians;
+            camera.inPlaceTurnRightRadians = staged.inPlaceTurnRightRadians;
+            camera.startRmsPixels = staged.startRmsPixels;
+            camera.finalRmsPixels = NAN;
+        }
+        result.refinedCameras.trustedTagID = result.cameras.trustedTagID;
+        result.refinedCameras.trustedTagPose = result.cameras.trustedTagPose;
+        result.refinedCameras.warnings.insert(result.refinedCameras.warnings.begin(), result.cameras.warnings.begin(), result.cameras.warnings.end());
+        return result;
+    }
+
+    std::optional<AllCalibrationResult> calibrateAllFromScratch(const std::vector<LogSegment> &segments,
+                                                                std::vector<LocalizerConfig> startConfigs, const CamerasOptions &camerasOptions,
+                                                                const TagsOptions &tagsOptions, const CalibrationSettings &settings,
+                                                                std::ostream &log, std::string &errorMessage) {
+        AllCalibrationResult result;
+        result.odometry = calibrateOdometryIfPossible(segments, startConfigs, result.odometryErrorMessage, log);
+        std::vector<LocalizerConfig> configs = startConfigs;
+        for (size_t index = 0; index < configs.size(); index++) {
+            LocalizerConfig &config = configs[index];
+            config.smootherLagSeconds = getLagSeconds(settings, segments[index]);
+            config.odometryScaleMode = EstimationMode::FIXED;
+            config.tagEstimation.mode = EstimationMode::ESTIMATE;
+            config.tagEstimation.gauge = tagsOptions.gauge;
+            config.tagEstimation.referenceTagID = tagsOptions.referenceTagID.value_or(config.tagEstimation.referenceTagID);
+            config.tagEstimation.referenceTagHold = tagsOptions.referenceTagHold;
+            config.tagEstimation.priorPositionStandardDeviationMeters = tagsOptions.priorPositionStandardDeviationMeters;
+            config.tagEstimation.priorAngleStandardDeviationRadians = tagsOptions.priorAngleStandardDeviationRadians;
+            setCamerasFree(config, camerasOptions);
+            if (settings.priorOverrides.has_value()) {
+                std::string ignoredError;
+                applyConfigOverrides(settings.priorOverrides.value(), config, ignoredError);
+            }
+        }
+        if (!solveJointly(segments, configs, startConfigs.front(), startConfigs.front(), tagsOptions, settings, true, log, result.refinedCameras,
+                          result.refinedTags, errorMessage))
+            return std::nullopt;
+        result.cameras = result.refinedCameras;
+        result.tags = result.refinedTags;
+        return result;
+    }
+
+    std::string formatAllReport(const AllCalibrationResult &result) {
+        std::ostringstream out;
+        out << (result.odometry.has_value() ? formatOdometryReport(result.odometry.value())
+                                            : "warning: the odometry scale was not calibrated, so the batch files' own is used: " +
+                                              result.odometryErrorMessage + "\n");
+        out << "\n=== Stage 1: the cameras against the trusted tag ===\n" << formatCamerasReport(result.cameras);
+        out << "\n=== Stage 2: the tags with those cameras ===\n" << formatTagsReport(result.tags);
+        out << "\n=== The result: the cameras and the tags solved together ===\n" << formatCamerasReport(result.refinedCameras);
+        out << "\n" << formatTagsReport(result.refinedTags);
+        return out.str();
+    }
+
+    nlohmann::json toJson(const AllCalibrationResult &result) {
+        const nlohmann::json cameras = toJson(result.refinedCameras);
+        const nlohmann::json tags = toJson(result.refinedTags);
+        nlohmann::json json = {{"cameras", cameras.at("cameras")}, {"tags", tags.at("tags")}, {"gauge", tags.at("gauge")},
+                               {"stages", {{"cameras", toJson(result.cameras)}, {"tags", toJson(result.tags)}}},
+                               {"warnings", cameras.at("warnings")}};
+        if (result.odometry.has_value()) {
+            const nlohmann::json odometry = toJson(result.odometry.value());
+            json["odometryScale"] = odometry.at("odometryScale");
+            json["wheelRadiusFactor"] = odometry.at("wheelRadiusFactor");
+            json["odometry"] = odometry;
+        }
+        return json;
+    }
+}

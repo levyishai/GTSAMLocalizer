@@ -94,7 +94,7 @@ namespace gtsamlocalizer::tools {
                     {"tag-pitch", {{Command::CAMERAS, Command::ROBOT, Command::ALL}, readNumber(&Options::tagPitchDegrees)}},
                     {"refine-intrinsics", {{Command::CAMERAS, Command::ROBOT, Command::ALL}, setFlag(&Options::shouldRefineIntrinsics), false}},
                     {"ignore-other-tags", {{Command::CAMERAS, Command::ROBOT}, setFlag(&Options::shouldIgnoreOtherTags), false}},
-                    {"time-offsets", {{Command::CAMERAS, Command::ROBOT}, setFlag(&Options::shouldEstimateTimeOffsets), false}},
+                    {"keep-time-offsets", {{Command::CAMERAS, Command::ROBOT, Command::ALL}, setFlag(&Options::shouldKeepTimeOffsets), false}},
                     {"fit-noise", {{Command::ODOMETRY, Command::ROBOT}, setFlag(&Options::shouldFitNoise), false}},
                     {"gauge", {{Command::TAGS, Command::ALL}, [](const std::string &value, Options &options) {
                         if (value == "average")
@@ -188,12 +188,11 @@ radius.
 
         const char *const CAMERAS_HELP = R"(gtsamlocalizer cameras [options] <batch files...>
 
-Calibrates each camera's mount (its pose on the robot), against one trusted tag whose height, roll and pitch are known precisely. Its
-x, y and yaw can be anything: they define where the solve's field is. The lens calibration stays as PhotonVision measured it, unless
---refine-intrinsics, and so do the cameras' time offsets, unless --time-offsets: with one tag, which one camera at a time sees, a time
-offset is estimated only roughly (short of the truth, with too small an uncertainty). The time offsets are still checked, and a camera
-whose frames look more than 5 ms late or early is reported, which usually means its time sync is not working. Estimate time offsets
-where several tags are in view at once, with all on a field.
+Calibrates each camera's mount (its pose on the robot) and its time offset (how much later than its timestamps it really captures),
+against one trusted tag whose height, roll and pitch are known precisely. Its x, y and yaw can be anything: they define where the
+solve's field is. In stages: the mounts, then the time offsets with the mounts fixed, then a short joint solve of both. The lens
+calibration stays as PhotonVision measured it, unless --refine-intrinsics. With --keep-time-offsets, the time offsets stay as the batch
+files have them, and a camera whose frames look more than 5 ms late or early is still reported.
 
 Other tags seen in the logs are estimated too, as free poses (their poses in any layout are not used): each is a square of known size,
 so it adds information without biasing anything. --ignore-other-tags leaves them out.
@@ -210,8 +209,8 @@ and whether each was kept, and the coverage; and the other tags as the solve pla
   --tag-height <meters>   The height of the trusted tag's center above the floor (default: its height in the batch file's layout).
   --tag-roll <degrees>    The trusted tag's roll and pitch, as in a WPILib field layout (default: the layout's, 0 for an upright tag).
   --tag-pitch <degrees>
-  --refine-intrinsics     Also estimates the lens calibration in a joint solve after the mounts, around PhotonVision's values.
-  --time-offsets          Also estimates the time offsets (with the mounts fixed, then jointly with them).
+  --refine-intrinsics     Also estimates the lens calibration in the joint solve, around PhotonVision's values.
+  --keep-time-offsets     Keeps the time offsets as the batch files have them (they are only checked).
   --ignore-other-tags     Uses the trusted tag only.
 )";
 
@@ -223,7 +222,7 @@ The logs need both: spins in place (the odometry part, which can be in view of t
 
 Result (robot.json): both results, which --apply takes as one file.
 
-  --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics, --time-offsets, --ignore-other-tags   As for cameras.
+  --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics, --keep-time-offsets, --ignore-other-tags   As for cameras.
   --fit-noise   After the cameras, fits the odometry noise formula against the calibrated cameras' path, then runs the cameras once more
                 with the fitted noise and reports how much they changed.
 )";
@@ -250,12 +249,15 @@ map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib A
 
         const char *const ALL_HELP = R"(gtsamlocalizer all [options] <batch files...>
 
-Calibrates everything from logs with a full field of tags and one tag whose height, roll and pitch are trusted: odometry, cameras and
-tags in that order, each starting from the previous results, then one joint refinement of all of them around those results.
+Calibrates everything from logs with a full field of tags and one tag whose height, roll and pitch are trusted, each stage starting
+from the previous results: the odometry (when the logs turn in place), the cameras against the trusted tag, the tags with those
+cameras, and then one joint solve of the cameras (with their time offsets, which many tags in view at once make well estimated) and the
+tags together. The joint solve holds the trusted tag's whole pose, which keeps the vertical reference; with the average gauge, the map
+is then moved in x, y and yaw to where that gauge pins it.
 
   --from-scratch   Frees everything at once instead, from the batch file's values, with wide priors. Quantities that trade off against
                    each other (camera pitch against tag height, for one) are reported as a warning; prefer the staged run.
-  --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics   As for cameras.
+  --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics, --keep-time-offsets   As for cameras.
   --gauge, --hold                                                     As for tags.
 
 Result (all.json, map.txt, layout.json): everything, as the other commands write it.

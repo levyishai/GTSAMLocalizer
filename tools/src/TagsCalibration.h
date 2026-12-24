@@ -58,6 +58,19 @@ namespace gtsamlocalizer::tools {
                                                        const TagsOptions &options, const CalibrationSettings &settings, std::ostream &log,
                                                        std::string &errorMessage);
 
+    /**
+     * Fills a tags result from the segments' estimates of the tags: each tag's combined pose, its deviation from the layout and whether
+     * it is flagged, and the learned map, built on the base map (the cameras' and the odometry's values) with the tags estimated. The
+     * result's tag settings must be set.
+     *
+     * @param layoutConfig the config with the layout, which gives each tag's start
+     * @param estimates    each seen tag's estimates, one per segment
+     * @param statistics   each tag's observations, over every segment
+     */
+    void fillTagsResult(const LocalizerConfig &layoutConfig, const std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> &estimates,
+                        const std::map<int, TagObservationStatistics> &statistics, const MapState &baseMap, const TagsOptions &options,
+                        TagsCalibrationResult &result);
+
     std::string formatTagsReport(const TagsCalibrationResult &result);
 
     /**

@@ -7,6 +7,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 add_library(gtsamlocalizer_tools STATIC
+        src/AllCalibration.cpp
         src/Benchmark.cpp
         src/Calibration.cpp
         src/CamerasCalibration.cpp

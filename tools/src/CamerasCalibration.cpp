@@ -23,9 +23,9 @@ namespace gtsamlocalizer::tools {
         /** How much worse, as a fraction, a stage may leave the residuals and still be kept. */
         constexpr double RMS_TOLERANCE = 0.02;
         /**
-         * A time offset this large, and clearly beyond its standard deviation, is worth a warning even when time offsets are not applied.
-         * It is set for a camera whose time sync is broken (tens of milliseconds), not for small offsets: one late camera bends the path
-         * the other cameras see too, so their own estimates move by a few milliseconds without being late.
+         * A time offset this large, and clearly beyond its standard deviation, is worth a warning even when the time offsets are kept. It is
+         * set for a camera whose time sync is broken (tens of milliseconds): with the mounts fixed, one late camera also moves the other
+         * cameras' estimates a little.
          */
         constexpr double MINIMUM_REPORTED_TIME_OFFSET_SECONDS = 0.005;
 
@@ -104,7 +104,7 @@ namespace gtsamlocalizer::tools {
                     values[cameraID] = CameraValues{camera.robotToCamera, camera.timeOffsetSeconds, camera.intrinsics};
                 startValues = values;
 
-                log << "Evaluating the start values against tag " << result.trustedTagID << "\n";
+                log << "Evaluating the start values against " << describeReference() << "\n";
                 std::vector<RunResult> startEvaluations = evaluate(values, true);
                 for (size_t i = 0; i < segments.size(); i++) {
                     if (startEvaluations[i].isFaulted)
@@ -116,7 +116,7 @@ namespace gtsamlocalizer::tools {
                     errorMessage = "No segment can be used: " + joinExclusions();
                     return std::nullopt;
                 }
-                if (options.shouldUseOtherTags)
+                if (options.shouldUseOtherTags && !options.heldTags.has_value())
                     placeOtherTags(startEvaluations);
 
                 std::map<int, double> rmsBefore = calculateRmsByCamera(startEvaluations);
@@ -137,6 +137,16 @@ namespace gtsamlocalizer::tools {
         private:
             bool prepareTrustedTag(std::string &errorMessage) {
                 const LocalizerConfig &config = startConfigs.front();
+                if (options.heldTags.has_value()) {
+                    if (options.heldTags->empty()) {
+                        errorMessage = "No tags to calibrate the cameras against";
+                        return false;
+                    }
+                    referenceTags = options.heldTags.value();
+                    result.heldTagCount = referenceTags.size();
+                    result.trustedTagID = referenceTags.begin()->first;
+                    return true;
+                }
                 result.trustedTagID = options.trustedTagID.value_or(config.tagEstimation.referenceTagID);
                 const auto tag = config.tags.find(result.trustedTagID);
                 if (tag == config.tags.end()) {
@@ -151,6 +161,7 @@ namespace gtsamlocalizer::tools {
                                                                             options.tagHeightMeters.value_or(layoutPose.z())));
                 trustedTag = tag->second;
                 trustedTag.fieldToTag = result.trustedTagPose;
+                referenceTags = {{result.trustedTagID, trustedTag}};
                 return true;
             }
 
@@ -174,8 +185,9 @@ namespace gtsamlocalizer::tools {
                 return text;
             }
 
-            std::map<int, TagConfig> getTrustedTagOnly() const {
-                return {{result.trustedTagID, trustedTag}};
+            std::string describeReference() const {
+                return options.heldTags.has_value() ? "the " + std::to_string(referenceTags.size()) + " held tags"
+                                                    : "tag " + std::to_string(result.trustedTagID);
             }
 
             /**
@@ -189,7 +201,7 @@ namespace gtsamlocalizer::tools {
                 for (const size_t index : activeSegments()) {
                     if (shouldRecordSightings && options.shouldUseOtherTags)
                         runOptions.sightingTagIDs = findOtherTagIDs(segments[index]);
-                    evaluations[index] = runSegment(segments[index], createFixedConfig(startConfigs[index], cameraValues, getTrustedTagOnly(),
+                    evaluations[index] = runSegment(segments[index], createFixedConfig(startConfigs[index], cameraValues, referenceTags,
                                                                                        getLagSeconds(settings, segments[index])), runOptions);
                 }
                 return evaluations;
@@ -200,7 +212,7 @@ namespace gtsamlocalizer::tools {
                 for (const CycleBatch &batch : segment.batches)
                     for (const TagFrame &frame : batch.tagFrames)
                         for (const TagObservation &tag : frame.tags)
-                            if (tag.tagID != result.trustedTagID)
+                            if (referenceTags.count(tag.tagID) == 0)
                                 tagIDs.insert(tag.tagID);
                 return tagIDs;
             }
@@ -232,7 +244,7 @@ namespace gtsamlocalizer::tools {
              */
             LocalizerConfig createStageConfig(Stage stage, size_t segmentIndex, const std::map<int, CameraValues> &cameraValues) const {
                 std::map<int, TagConfig> tags = otherTags;
-                tags[result.trustedTagID] = trustedTag;
+                tags.insert(referenceTags.begin(), referenceTags.end());
                 LocalizerConfig config = createFixedConfig(startConfigs[segmentIndex], cameraValues, tags, getLagSeconds(settings, segments[segmentIndex]));
                 if (!otherTags.empty()) {
                     config.tagEstimation.mode = EstimationMode::ESTIMATE;
@@ -298,9 +310,8 @@ namespace gtsamlocalizer::tools {
             }
 
             /**
-             * Estimates the time offsets with the mounts fixed, only to warn about a camera that seems clearly late or early: from one tag,
-             * where one camera at a time sees it, a time offset is estimated only roughly (the simulator shows it short of the truth, with
-             * a standard deviation that is too small), so it is not applied unless asked for.
+             * Estimates the time offsets with the mounts fixed, when the time offsets are kept, only to warn about a camera that looks clearly
+             * late or early.
              */
             void checkTimeOffsets() {
                 const StageResult stageResult = estimateStage(Stage::TIME_OFFSETS);
@@ -311,9 +322,8 @@ namespace gtsamlocalizer::tools {
                         continue;
                     char warning[400];
                     std::snprintf(warning, sizeof(warning),
-                                  "Camera %d's frames look about %.1f ms %s than their timestamps say. From one tag this is only a rough estimate, "
-                                  "so it was not applied: check the camera's time sync, or estimate time offsets where several tags are in view "
-                                  "(all on a field, or --time-offsets)", cameraID, std::abs(changeSeconds) * 1000,
+                                  "Camera %d's frames look about %.1f ms %s than their timestamps say, and the time offsets were kept as they "
+                                  "are: check the camera's time sync, or estimate the time offsets", cameraID, std::abs(changeSeconds) * 1000,
                                   changeSeconds > 0 ? "later" : "earlier");
                     addWarning(warning);
                 }
@@ -385,7 +395,7 @@ namespace gtsamlocalizer::tools {
                     } else if (kind == QuantityKind::CAMERA_INTRINSICS && map.cameras.count(id) > 0) {
                         estimate.value = map.cameras.at(id).intrinsics;
                         intrinsics[id].push_back(estimate);
-                    } else if (kind == QuantityKind::TAG_POSE && id != result.trustedTagID && map.tags.count(id) > 0) {
+                    } else if (kind == QuantityKind::TAG_POSE && referenceTags.count(id) == 0 && map.tags.count(id) > 0) {
                         otherTagPoses[id].emplace_back(map.tags.at(id).fieldToTag, estimate);
                     }
                 }
@@ -428,7 +438,7 @@ namespace gtsamlocalizer::tools {
                 std::map<int, std::vector<TagResidual>> residualsByCamera;
                 for (const size_t index : activeSegments())
                     for (const TagResidual &residual : evaluations[index].residuals)
-                        if (residual.tagID == result.trustedTagID)
+                        if (referenceTags.count(residual.tagID) > 0)
                             residualsByCamera[residual.cameraID].push_back(residual);
                 std::map<int, double> rmsByCamera;
                 for (const auto &[cameraID, camera] : startConfigs.front().cameras) {
@@ -450,8 +460,8 @@ namespace gtsamlocalizer::tools {
                     calibration.finalRmsPixels = finalRms.at(cameraID);
                     describeCoverage(evaluations, calibration);
                     if (calibration.frameCount < options.minimumFrameCount)
-                        calibration.notCalibratedReason = "only " + std::to_string(calibration.frameCount) + " accepted frames of tag " +
-                                                          std::to_string(result.trustedTagID) + " (at least " +
+                        calibration.notCalibratedReason = "only " + std::to_string(calibration.frameCount) + " accepted frames of " +
+                                                          describeReference() + " (at least " +
                                                           std::to_string(options.minimumFrameCount) + " needed)";
                     else if (!calibration.isMountTightened)
                         calibration.notCalibratedReason = "the data did not tighten its mount";
@@ -471,7 +481,7 @@ namespace gtsamlocalizer::tools {
                 for (const size_t index : activeSegments()) {
                     std::vector<double> segmentFrameTimes;
                     for (const TagResidual &residual : evaluations[index].residuals) {
-                        if (residual.cameraID != calibration.cameraID || residual.tagID != result.trustedTagID || !residual.wasFrameAccepted)
+                        if (residual.cameraID != calibration.cameraID || referenceTags.count(residual.tagID) == 0 || !residual.wasFrameAccepted)
                             continue;
                         calibration.frameCount++;
                         const auto updateRange = [](double value, double &minimum, double &maximum) {
@@ -534,6 +544,8 @@ namespace gtsamlocalizer::tools {
             std::ostream &log;
             CamerasCalibrationResult result;
             TagConfig trustedTag;
+            /** The tags held as they are, whose residuals judge each stage: the trusted tag, or the held tags. */
+            std::map<int, TagConfig> referenceTags;
             std::map<int, TagConfig> otherTags;
             std::map<int, CameraValues> values, startValues;
             std::set<size_t> excluded;
@@ -575,7 +587,10 @@ namespace gtsamlocalizer::tools {
 
     std::string formatCamerasReport(const CamerasCalibrationResult &result) {
         std::ostringstream out;
-        out << "Cameras, against tag " << result.trustedTagID << " at " << formatPose(result.trustedTagPose) << "\n";
+        if (result.heldTagCount > 0)
+            out << "Cameras, against the " << result.heldTagCount << " tags of the learned field, held as they are\n";
+        else
+            out << "Cameras, against tag " << result.trustedTagID << " at " << formatPose(result.trustedTagPose) << "\n";
         out << "Segments used: " << result.usedSegments.size() << "\n";
         for (const std::string &excluded : result.excludedSegments)
             out << "  left out: " << excluded << "\n";
@@ -599,7 +614,7 @@ namespace gtsamlocalizer::tools {
             if (camera.intrinsicsCovariance.has_value())
                 out << "  focal length: " << format("%.2f", camera.intrinsics(0)) << ", " << format("%.2f", camera.intrinsics(1)) << " px (from "
                     << format("%.2f", camera.startIntrinsics(0)) << ", " << format("%.2f", camera.startIntrinsics(1)) << ")\n";
-            out << "  residuals of tag " << result.trustedTagID << ": " << format("%.3f", camera.startRmsPixels) << " px at the start, "
+            out << "  residuals: " << format("%.3f", camera.startRmsPixels) << " px at the start, "
                 << format("%.3f", camera.finalRmsPixels) << " px now\n";
             out << "  coverage: " << camera.frameCount << " frames, " << format("%.2f", camera.minimumDistanceMeters) << " to "
                 << format("%.2f", camera.maximumDistanceMeters) << " m, view angles " << format("%.0f", camera.minimumViewAngleRadians * DEGREES_PER_RADIAN)
@@ -667,7 +682,8 @@ namespace gtsamlocalizer::tools {
         for (const auto &[tagID, pose] : result.otherTags)
             otherTags.push_back({{"id", tagID}, {"value", toJson(pose)}});
         nlohmann::json json = {
-                {"trustedTag", {{"id", result.trustedTagID}, {"pose", toJson(result.trustedTagPose)}}},
+                {"against", result.heldTagCount > 0 ? nlohmann::json({{"heldTags", result.heldTagCount}})
+                                                     : nlohmann::json({{"trustedTag", result.trustedTagID}, {"pose", toJson(result.trustedTagPose)}})},
                 {"cameras", cameras},
                 {"otherTags", otherTags},
                 {"segments", {{"used", result.usedSegments}, {"leftOut", result.excludedSegments}}},

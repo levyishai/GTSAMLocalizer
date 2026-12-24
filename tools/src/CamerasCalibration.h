@@ -18,10 +18,10 @@ namespace gtsamlocalizer::tools {
         std::optional<double> tagPitchRadians;
         bool shouldRefineIntrinsics = false;
         /**
-         * Whether the time offsets are estimated and applied. From one tag, where one camera at a time sees it, a time offset is estimated
-         * only roughly, so by default it is only checked, with a warning for a camera that looks clearly late or early.
+         * Whether the time offsets are estimated (after the mounts, then jointly with them). When they are kept as they are, they are still
+         * checked, with a warning for a camera that looks clearly late or early.
          */
-        bool shouldEstimateTimeOffsets = false;
+        bool shouldEstimateTimeOffsets = true;
         bool shouldUseOtherTags = true;
         /** The default priors: CAD mounts are often a few centimeters and degrees off, and camera clocks a few milliseconds. */
         PoseStandardDeviations mountPriorStandardDeviations{0.05, 0.05, 0.05, 5 * 3.14159265358979323846 / 180, 5 * 3.14159265358979323846 / 180,
@@ -29,6 +29,12 @@ namespace gtsamlocalizer::tools {
         double timeOffsetPriorStandardDeviationSeconds = 0.02;
         /** A camera with fewer accepted frames of the trusted tag is not calibrated. */
         int minimumFrameCount = 50;
+        /**
+         * Tags to calibrate against instead of the trusted tag, as when refining the cameras against a learned field: they are held as they
+         * are, every one of them judges each stage, and other tags are not used. Many tags in view at once also make the time offsets
+         * well estimated.
+         */
+        std::optional<std::map<int, TagConfig>> heldTags;
     };
 
     struct CameraCalibration {
@@ -67,6 +73,8 @@ namespace gtsamlocalizer::tools {
     struct CamerasCalibrationResult {
         int trustedTagID = 0;
         gtsam::Pose3 trustedTagPose;
+        /** How many held tags the cameras were calibrated against instead of the trusted tag, or 0. */
+        size_t heldTagCount = 0;
         std::map<int, CameraCalibration> cameras;
         /** The other tags, as the solve placed them relative to the trusted tag. */
         std::map<int, gtsam::Pose3> otherTags;

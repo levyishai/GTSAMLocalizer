@@ -1,3 +1,4 @@
+#include "AllCalibration.h"
 #include "Benchmark.h"
 #include "CamerasCalibration.h"
 #include "CommandLine.h"
@@ -158,7 +159,7 @@ namespace {
         if (options.tagPitchDegrees.has_value())
             camerasOptions.tagPitchRadians = options.tagPitchDegrees.value() * PI / 180;
         camerasOptions.shouldRefineIntrinsics = options.shouldRefineIntrinsics;
-        camerasOptions.shouldEstimateTimeOffsets = options.shouldEstimateTimeOffsets;
+        camerasOptions.shouldEstimateTimeOffsets = !options.shouldKeepTimeOffsets;
         camerasOptions.shouldUseOtherTags = !options.shouldIgnoreOtherTags;
         return camerasOptions;
     }
@@ -222,6 +223,27 @@ namespace {
         return 0;
     }
 
+    int runAll(const Options &options, const Inputs &inputs) {
+        std::string errorMessage;
+        const CamerasOptions camerasOptions = createCamerasOptions(options);
+        const TagsOptions tagsOptions = createTagsOptions(options);
+        const CalibrationSettings settings = createSettings(options, inputs);
+        const std::optional<AllCalibrationResult> result = options.isFromScratch
+                                                           ? calibrateAllFromScratch(inputs.segments, inputs.startConfigs, camerasOptions, tagsOptions,
+                                                                                     settings, std::cout, errorMessage)
+                                                           : calibrateAll(inputs.segments, inputs.startConfigs, camerasOptions, tagsOptions, settings,
+                                                                          std::cout, errorMessage);
+        if (!result.has_value()) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        const int exitCode = finish(options, "all", toJson(result.value()), "\n" + formatAllReport(result.value()));
+        if (exitCode != 0 || !writeMapFiles(options, result->refinedTags.map, result->refinedTags.fieldLengthMeters,
+                                            result->refinedTags.fieldWidthMeters))
+            return 1;
+        return 0;
+    }
+
     int runBenchmark(const Options &options, Inputs &inputs) {
         for (size_t i = 0; i < inputs.segments.size(); i++) {
             LocalizerConfig config = inputs.startConfigs[i];
@@ -266,10 +288,10 @@ namespace {
                 return runRobot(options, inputs);
             case Command::TAGS:
                 return runTags(options, inputs);
-            default:
-                std::cerr << "error: " << getCommandName(options.command.value()) << " is not available yet\n";
-                return 1;
+            case Command::ALL:
+                return runAll(options, inputs);
         }
+        return 1;
     }
 }
 
