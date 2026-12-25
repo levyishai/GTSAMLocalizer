@@ -58,6 +58,9 @@ namespace gtsamlocalizer {
 
         gtsam::Pose3 keyToCapture;
         gtsam::Pose3 precomputedKeyToCamera;
+        gtsam::Matrix3 precomputedKeyToCamRot;
+        gtsam::Matrix3 precomputedKeyToCamRotT;
+        Eigen::Vector3d precomputedKeyToCamTrans;
         gtsam::Vector6 captureVelocity;
         double maximumNormalizedRadius;
         double inversePixelStandardDeviation;

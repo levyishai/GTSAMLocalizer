@@ -1,5 +1,9 @@
 #include "gtsamlocalizer/CameraModel.h"
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#endif
+
 namespace gtsamlocalizer {
     namespace {
         enum IntrinsicsIndex {
@@ -107,6 +111,176 @@ namespace gtsamlocalizer {
         }
 
         return {fx * distortedX + intrinsics[CX], fy * distortedY + intrinsics[CY]};
+    }
+
+    void CameraModel::project2(const Eigen::Vector3d &point0, const Eigen::Vector3d &point1,
+                               Eigen::Vector2d &pixel0, Eigen::Vector2d &pixel1,
+                               PointJacobian *jacobianWrtPoint0,
+                               PointJacobian *jacobianWrtPoint1,
+                               IntrinsicsJacobian *jacobianWrtIntrinsics0,
+                               IntrinsicsJacobian *jacobianWrtIntrinsics1) const {
+#if defined(__aarch64__) || defined(_M_ARM64)
+        const auto load2 = [](double a, double b) -> float64x2_t {
+            const double arr[2] = {a, b};
+            return vld1q_f64(arr);
+        };
+
+        const float64x2_t one = vdupq_n_f64(1.0);
+        const float64x2_t two = vdupq_n_f64(2.0);
+        const float64x2_t three = vdupq_n_f64(3.0);
+        const float64x2_t six = vdupq_n_f64(6.0);
+
+        const float64x2_t px = load2(point0.x(), point1.x());
+        const float64x2_t py = load2(point0.y(), point1.y());
+        const float64x2_t pz = load2(point0.z(), point1.z());
+
+        const float64x2_t invZ = vdivq_f64(one, pz);
+        const float64x2_t x = vmulq_f64(px, invZ);
+        const float64x2_t y = vmulq_f64(py, invZ);
+        const float64x2_t x2 = vmulq_f64(x, x);
+        const float64x2_t y2 = vmulq_f64(y, y);
+        const float64x2_t r2 = vaddq_f64(x2, y2);
+        const float64x2_t r4 = vmulq_f64(r2, r2);
+        const float64x2_t r6 = vmulq_f64(r4, r2);
+
+        const float64x2_t fx = vdupq_n_f64(intrinsics[FX]);
+        const float64x2_t fy = vdupq_n_f64(intrinsics[FY]);
+        const float64x2_t cx = vdupq_n_f64(intrinsics[CX]);
+        const float64x2_t cy = vdupq_n_f64(intrinsics[CY]);
+        const float64x2_t k1 = vdupq_n_f64(intrinsics[K1]);
+        const float64x2_t k2 = vdupq_n_f64(intrinsics[K2]);
+        const float64x2_t k3 = vdupq_n_f64(intrinsics[K3]);
+        const float64x2_t k4 = vdupq_n_f64(intrinsics[K4]);
+        const float64x2_t k5 = vdupq_n_f64(intrinsics[K5]);
+        const float64x2_t k6 = vdupq_n_f64(intrinsics[K6]);
+        const float64x2_t p1 = vdupq_n_f64(intrinsics[P1]);
+        const float64x2_t p2 = vdupq_n_f64(intrinsics[P2]);
+
+        const float64x2_t radNum = vfmaq_f64(vfmaq_f64(vfmaq_f64(one, k1, r2), k2, r4), k3, r6);
+        const float64x2_t radDen = vfmaq_f64(vfmaq_f64(vfmaq_f64(one, k4, r2), k5, r4), k6, r6);
+        const float64x2_t invDen = vdivq_f64(one, radDen);
+        const float64x2_t radial = vmulq_f64(radNum, invDen);
+
+        const float64x2_t xy = vmulq_f64(x, y);
+        const float64x2_t twoXY = vaddq_f64(xy, xy);
+        const float64x2_t r2Plus2x2 = vaddq_f64(r2, vaddq_f64(x2, x2));
+        const float64x2_t r2Plus2y2 = vaddq_f64(r2, vaddq_f64(y2, y2));
+
+        const float64x2_t distX = vfmaq_f64(vfmaq_f64(vmulq_f64(x, radial), p1, twoXY), p2, r2Plus2x2);
+        const float64x2_t distY = vfmaq_f64(vfmaq_f64(vmulq_f64(y, radial), p1, r2Plus2y2), p2, twoXY);
+
+        const float64x2_t u = vfmaq_f64(cx, fx, distX);
+        const float64x2_t v = vfmaq_f64(cy, fy, distY);
+        pixel0 = Eigen::Vector2d(vgetq_lane_f64(u, 0), vgetq_lane_f64(v, 0));
+        pixel1 = Eigen::Vector2d(vgetq_lane_f64(u, 1), vgetq_lane_f64(v, 1));
+
+        if (jacobianWrtPoint0 != nullptr || jacobianWrtPoint1 != nullptr) {
+            const float64x2_t radNumDeriv = vfmaq_f64(vfmaq_f64(k1, vmulq_f64(two, k2), r2), vmulq_f64(three, k3), r4);
+            const float64x2_t radDenDeriv = vfmaq_f64(vfmaq_f64(k4, vmulq_f64(two, k5), r2), vmulq_f64(three, k6), r4);
+            const float64x2_t radDerivByR2 = vmulq_f64(vfmsq_f64(radNumDeriv, radial, radDenDeriv), invDen);
+
+            const float64x2_t twoP1 = vaddq_f64(p1, p1);
+            const float64x2_t twoP2 = vaddq_f64(p2, p2);
+            const float64x2_t sixP1 = vmulq_f64(six, p1);
+            const float64x2_t sixP2 = vmulq_f64(six, p2);
+
+            const float64x2_t dxd_dx = vfmaq_f64(vfmaq_f64(vfmaq_f64(radial, vaddq_f64(x2, x2), radDerivByR2), twoP1, y), sixP2, x);
+            const float64x2_t dxd_dy = vfmaq_f64(vfmaq_f64(vmulq_f64(twoXY, radDerivByR2), twoP1, x), twoP2, y);
+            const float64x2_t dyd_dy = vfmaq_f64(vfmaq_f64(vfmaq_f64(radial, vaddq_f64(y2, y2), radDerivByR2), sixP1, y), twoP2, x);
+
+            const float64x2_t fxInvZ = vmulq_f64(fx, invZ);
+            const float64x2_t fyInvZ = vmulq_f64(fy, invZ);
+
+            const float64x2_t j00 = vmulq_f64(fxInvZ, dxd_dx);
+            const float64x2_t j01 = vmulq_f64(fxInvZ, dxd_dy);
+            const float64x2_t j02 = vnegq_f64(vmulq_f64(fxInvZ, vfmaq_f64(vmulq_f64(dxd_dx, x), dxd_dy, y)));
+            const float64x2_t j10 = vmulq_f64(fyInvZ, dxd_dy);
+            const float64x2_t j11 = vmulq_f64(fyInvZ, dyd_dy);
+            const float64x2_t j12 = vnegq_f64(vmulq_f64(fyInvZ, vfmaq_f64(vmulq_f64(dxd_dy, x), dyd_dy, y)));
+
+            if (jacobianWrtPoint0 != nullptr) {
+                PointJacobian &j = *jacobianWrtPoint0;
+                j(0, 0) = vgetq_lane_f64(j00, 0);
+                j(0, 1) = vgetq_lane_f64(j01, 0);
+                j(0, 2) = vgetq_lane_f64(j02, 0);
+                j(1, 0) = vgetq_lane_f64(j10, 0);
+                j(1, 1) = vgetq_lane_f64(j11, 0);
+                j(1, 2) = vgetq_lane_f64(j12, 0);
+            }
+            if (jacobianWrtPoint1 != nullptr) {
+                PointJacobian &j = *jacobianWrtPoint1;
+                j(0, 0) = vgetq_lane_f64(j00, 1);
+                j(0, 1) = vgetq_lane_f64(j01, 1);
+                j(0, 2) = vgetq_lane_f64(j02, 1);
+                j(1, 0) = vgetq_lane_f64(j10, 1);
+                j(1, 1) = vgetq_lane_f64(j11, 1);
+                j(1, 2) = vgetq_lane_f64(j12, 1);
+            }
+        }
+
+        if (jacobianWrtIntrinsics0 != nullptr || jacobianWrtIntrinsics1 != nullptr) {
+            const float64x2_t negRadInvDen = vnegq_f64(vmulq_f64(radial, invDen));
+            const float64x2_t fxX = vmulq_f64(fx, x);
+            const float64x2_t fyY = vmulq_f64(fy, y);
+            const float64x2_t fxXInvDen = vmulq_f64(fxX, invDen);
+            const float64x2_t fyYInvDen = vmulq_f64(fyY, invDen);
+            const float64x2_t fxXNegRadInvDen = vmulq_f64(fxX, negRadInvDen);
+            const float64x2_t fyYNegRadInvDen = vmulq_f64(fyY, negRadInvDen);
+
+            const float64x2_t jk1_0 = vmulq_f64(fxXInvDen, r2);
+            const float64x2_t jk2_0 = vmulq_f64(fxXInvDen, r4);
+            const float64x2_t jk3_0 = vmulq_f64(fxXInvDen, r6);
+            const float64x2_t jk4_0 = vmulq_f64(fxXNegRadInvDen, r2);
+            const float64x2_t jk5_0 = vmulq_f64(fxXNegRadInvDen, r4);
+            const float64x2_t jk6_0 = vmulq_f64(fxXNegRadInvDen, r6);
+
+            const float64x2_t jk1_1 = vmulq_f64(fyYInvDen, r2);
+            const float64x2_t jk2_1 = vmulq_f64(fyYInvDen, r4);
+            const float64x2_t jk3_1 = vmulq_f64(fyYInvDen, r6);
+            const float64x2_t jk4_1 = vmulq_f64(fyYNegRadInvDen, r2);
+            const float64x2_t jk5_1 = vmulq_f64(fyYNegRadInvDen, r4);
+            const float64x2_t jk6_1 = vmulq_f64(fyYNegRadInvDen, r6);
+
+            const float64x2_t jp1_0 = vmulq_f64(fx, twoXY);
+            const float64x2_t jp2_0 = vmulq_f64(fx, r2Plus2x2);
+            const float64x2_t jp1_1 = vmulq_f64(fy, r2Plus2y2);
+            const float64x2_t jp2_1 = vmulq_f64(fy, twoXY);
+
+            auto writeIntr = [&](IntrinsicsJacobian *out, int lane) {
+                if (out == nullptr) return;
+                IntrinsicsJacobian &j = *out;
+                j.setZero();
+                const auto laneVal = [&](float64x2_t vec) -> double {
+                    return lane == 0 ? vgetq_lane_f64(vec, 0) : vgetq_lane_f64(vec, 1);
+                };
+                j(0, FX) = laneVal(distX);
+                j(1, FY) = laneVal(distY);
+                j(0, CX) = 1.0;
+                j(1, CY) = 1.0;
+                j(0, K1) = laneVal(jk1_0);
+                j(0, K2) = laneVal(jk2_0);
+                j(0, K3) = laneVal(jk3_0);
+                j(0, K4) = laneVal(jk4_0);
+                j(0, K5) = laneVal(jk5_0);
+                j(0, K6) = laneVal(jk6_0);
+                j(1, K1) = laneVal(jk1_1);
+                j(1, K2) = laneVal(jk2_1);
+                j(1, K3) = laneVal(jk3_1);
+                j(1, K4) = laneVal(jk4_1);
+                j(1, K5) = laneVal(jk5_1);
+                j(1, K6) = laneVal(jk6_1);
+                j(0, P1) = laneVal(jp1_0);
+                j(0, P2) = laneVal(jp2_0);
+                j(1, P1) = laneVal(jp1_1);
+                j(1, P2) = laneVal(jp2_1);
+            };
+            writeIntr(jacobianWrtIntrinsics0, 0);
+            writeIntr(jacobianWrtIntrinsics1, 1);
+        }
+#else
+        pixel0 = project(point0, jacobianWrtPoint0, jacobianWrtIntrinsics0);
+        pixel1 = project(point1, jacobianWrtPoint1, jacobianWrtIntrinsics1);
+#endif
     }
 
     /**

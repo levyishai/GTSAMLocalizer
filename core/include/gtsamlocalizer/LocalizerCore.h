@@ -4,8 +4,8 @@
 #include "gtsamlocalizer/LocalizerConfig.h"
 #include "gtsamlocalizer/LocalizerTypes.h"
 #include "gtsamlocalizer/OdometryChain.h"
+#include "gtsamlocalizer/OrderedFixedLagSmoother.h"
 
-#include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
 
@@ -177,8 +177,8 @@ namespace gtsamlocalizer {
 
         void updateCameraMaximumNormalizedRadii();
 
-        void recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals, const gtsam::Pose3 &fieldToCamera,
-                                   double timeSeconds);
+        void recordTagObservations(const std::vector<const TagObservation *> &tags, const double *tagSquaredErrors,
+                                   const gtsam::Pose3 &fieldToCamera, double timeSeconds);
 
         void updateSmoother();
 
@@ -214,7 +214,7 @@ namespace gtsamlocalizer {
 
         OdometryChain odometryChain;
         double latestCycleTimeSeconds = 0;
-        std::unique_ptr<gtsam::IncrementalFixedLagSmoother> smoother;
+        std::unique_ptr<OrderedFixedLagSmoother> smoother;
         gtsam::NonlinearFactorGraph newFactors;
         gtsam::Values newValues;
         gtsam::FixedLagSmoother::KeyTimestampMap newTimestamps;
