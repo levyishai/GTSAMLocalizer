@@ -9,6 +9,10 @@ namespace gtsamlocalizer {
             robotPoseKey) {
     }
 
+    PlanarFactor::PlanarFactor(gtsam::Key robotPoseKey, const gtsam::SharedNoiseModel &noiseModel)
+            : gtsam::NoiseModelFactorN<gtsam::Pose3>(noiseModel, robotPoseKey) {
+    }
+
     gtsam::Vector PlanarFactor::evaluateError(const gtsam::Pose3 &fieldToRobot, gtsam::OptionalMatrixType jacobian) const {
         gtsam::Matrix36 translationByPose, rotationByPose;
         gtsam::Matrix13 rollByRotation, pitchByRotation;

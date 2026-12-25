@@ -62,6 +62,8 @@ namespace gtsamlocalizer {
         struct Step {
             double startTimeSeconds;
             double endTimeSeconds;
+            gtsam::Pose3 motion;
+            gtsam::Matrix6 inverseAdjoint;
             gtsam::Vector6 twist;
             gtsam::Matrix6 covariance;
         };

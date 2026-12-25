@@ -59,6 +59,16 @@ namespace gtsamlocalizer {
             Eigen::Matrix<double, 2, 1> timeOffset;
         };
 
+        enum JacobianMask : uint8_t {
+            JACOBIAN_NONE = 0,
+            JACOBIAN_ROBOT_POSE = 1 << 0,
+            JACOBIAN_TAG_POSE = 1 << 1,
+            JACOBIAN_MOUNT = 1 << 2,
+            JACOBIAN_INTRINSICS = 1 << 3,
+            JACOBIAN_TIME_OFFSET = 1 << 4,
+            JACOBIAN_ALL = JACOBIAN_ROBOT_POSE | JACOBIAN_TAG_POSE | JACOBIAN_MOUNT | JACOBIAN_INTRINSICS | JACOBIAN_TIME_OFFSET
+        };
+
         /**
          * Predicts the pixel of the measurement's corner.
          *
@@ -68,13 +78,15 @@ namespace gtsamlocalizer {
          * @param robotToCamera     the camera's pose relative to the robot, in the WPILib camera frame
          * @param intrinsics        the camera's intrinsics
          * @param timeOffsetSeconds how much later than the reported capture time the frame was really captured
-         * @param jacobians         if not null, set to the derivatives of the pixel by every input
+         * @param jacobians         if not null, set to the derivatives of the pixel selected by jacobianMask
+         * @param jacobianMask      bitmask of {@link JacobianMask} selecting which Jacobians to compute
          * @return the predicted pixel, or nothing if the corner is behind the camera or outside the view the lens model describes
          */
         static std::optional<Eigen::Vector2d> predictPixel(const gtsam::Pose3 &fieldToKeyRobot, const Measurement &measurement,
                                                            const gtsam::Pose3 &fieldToTag, const gtsam::Pose3 &robotToCamera,
                                                            const CameraModel::Intrinsics &intrinsics, double timeOffsetSeconds,
-                                                           Jacobians *jacobians = nullptr);
+                                                           Jacobians *jacobians = nullptr,
+                                                           uint8_t jacobianMask = JACOBIAN_ALL);
 
         ReprojectionFactor(gtsam::Key robotPoseKey, const Measurement &measurement,
                            const FactorSlot<gtsam::Pose3> &tagPose, const FactorSlot<gtsam::Pose3> &robotToCamera,

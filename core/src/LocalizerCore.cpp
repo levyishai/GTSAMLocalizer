@@ -1,5 +1,7 @@
 #include "gtsamlocalizer/LocalizerCore.h"
 
+#include "gtsamlocalizer/BatchedReprojectionFactor.h"
+#include "gtsamlocalizer/BayesTreeCovariance.h"
 #include "gtsamlocalizer/ChiSquare.h"
 #include "gtsamlocalizer/PlanarFactor.h"
 #include "gtsamlocalizer/ReprojectionFactor.h"
@@ -60,12 +62,21 @@ namespace gtsamlocalizer {
     LocalizerCore::LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver)
             : config(config),
               keyPeriodSeconds(1.0 / config.poseKeyRateHertz),
-              quantities(carryOver.has_value() ? EstimatedQuantities(config, std::move(carryOver.value())) : EstimatedQuantities(config)) {
+              quantities(carryOver.has_value() ? EstimatedQuantities(config, std::move(carryOver.value())) : EstimatedQuantities(config)),
+              planarNoise(gtsam::noiseModel::Diagonal::Sigmas(
+                      gtsam::Vector3(config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians,
+                                     config.planarTiltStandardDeviationRadians))) {
         // The corners in the tag frame (x out of the face, y left, z up), in PhotonLib's TargetModel order: point 0 is at
         // (0, -size / 2, -size / 2), which a camera facing the tag sees at the bottom left, and the rest go counter-clockwise in the image.
         for (const auto &[tagID, tagConfig] : config.tags)
             tagCornersInTagFrame[tagID] = createTagCornersInTagFrame(tagConfig.sizeMeters);
-        updateCameraMaximumNormalizedRadii();
+        for (const auto &[cameraID, cameraConfig] : config.cameras) {
+            if (cameraConfig.intrinsicsMode == EstimationMode::ESTIMATE)
+                hasEstimatedIntrinsics = true;
+            const CameraModel::Intrinsics intrinsics = quantities.getIntrinsics(cameraID);
+            cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(intrinsics);
+            lastIntrinsicsForMaxRadius[cameraID] = intrinsics;
+        }
     }
 
     void LocalizerCore::process(const CycleBatch &batch, std::vector<FrameReport> &frameReports) {
@@ -216,8 +227,17 @@ namespace gtsamlocalizer {
     }
 
     void LocalizerCore::updateCameraMaximumNormalizedRadii() {
-        for (const auto &[cameraID, cameraConfig] : config.cameras)
-            cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(quantities.getIntrinsics(cameraID));
+        if (!hasEstimatedIntrinsics)
+            return;
+        for (const auto &[cameraID, cameraConfig] : config.cameras) {
+            if (cameraConfig.intrinsicsMode != EstimationMode::ESTIMATE)
+                continue;
+            const CameraModel::Intrinsics intrinsics = quantities.getIntrinsics(cameraID);
+            if (intrinsics.tail<8>() != lastIntrinsicsForMaxRadius.at(cameraID).tail<8>()) {
+                cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(intrinsics);
+                lastIntrinsicsForMaxRadius[cameraID] = intrinsics;
+            }
+        }
     }
 
     std::optional<double> LocalizerCore::calculateReprojectionErrorPixels(const TagFrame &frame, const gtsam::Pose3 &fieldToRobot) const {
@@ -310,7 +330,7 @@ namespace gtsamlocalizer {
         initialCovariance = covariance;
 
         newFactors.addPrior(getPoseKey(firstKeyIndex), keyPose, gtsam::noiseModel::Gaussian::Covariance(initialCovariance));
-        newFactors.emplace_shared<PlanarFactor>(getPoseKey(firstKeyIndex), config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians);
+        newFactors.emplace_shared<PlanarFactor>(getPoseKey(firstKeyIndex), planarNoise);
         newValues.insert(getPoseKey(firstKeyIndex), keyPose);
         newTimestamps[getPoseKey(firstKeyIndex)] = keyTimeSeconds;
         quantities.addTo(newFactors, newValues, newTimestamps, keyTimeSeconds);
@@ -401,7 +421,7 @@ namespace gtsamlocalizer {
                 newFactors.emplace_shared<ScaledOdometryFactor>(getPoseKey(lastKeyIndex), getPoseKey(keyIndex), odometryScaleKey.value(), motion, motionNoise);
             else
                 newFactors.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(getPoseKey(lastKeyIndex), getPoseKey(keyIndex), scaleMotion(motion), motionNoise);
-            newFactors.emplace_shared<PlanarFactor>(getPoseKey(keyIndex), config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians);
+            newFactors.emplace_shared<PlanarFactor>(getPoseKey(keyIndex), planarNoise);
 
             lastKeyEstimate = lastKeyEstimate * scaleMotion(motion);
             newValues.insert(getPoseKey(keyIndex), lastKeyEstimate);
@@ -472,26 +492,53 @@ namespace gtsamlocalizer {
 
         ReprojectionFactor::Measurement measurementTemplate;
         measurementTemplate.keyToCapture = scaleMotion(odometryChain.getMotion(getKeyTimeSeconds(keyIndex), captureTimeSeconds));
-        measurementTemplate.captureVelocity = odometryChain.getVelocity(captureTimeSeconds, CAPTURE_VELOCITY_HALF_WINDOW_SECONDS);
-        measurementTemplate.captureVelocity.tail<3>() *= quantities.getOdometryScale();
+        const bool isMountVar = mountSlot.isVariable();
+        const bool isIntrVar = intrinsicsSlot.isVariable();
+        const bool isTimeVar = timeOffsetSlot.isVariable();
+        if (isTimeVar || timeOffsetSeconds != 0.0) {
+            measurementTemplate.captureVelocity = odometryChain.getVelocity(captureTimeSeconds, CAPTURE_VELOCITY_HALF_WINDOW_SECONDS);
+            measurementTemplate.captureVelocity.tail<3>() *= quantities.getOdometryScale();
+        }
         measurementTemplate.maximumNormalizedRadius = cameraMaximumNormalizedRadii.at(frame.cameraID);
 
+        bool hasVariableTag = false;
+        if (config.tagEstimation.mode == EstimationMode::ESTIMATE) {
+            for (const TagObservation *tag : knownTags) {
+                if (quantities.getTagSlot(tag->tagID).isVariable()) {
+                    hasVariableTag = true;
+                    break;
+                }
+            }
+        }
+
         const int pixelValueCount = static_cast<int>(knownTags.size()) * 8;
-        std::vector<std::pair<ReprojectionFactor::Measurement, int>> measurements;
         Eigen::VectorXd residuals(pixelValueCount);
-        Eigen::MatrixXd residualsByPose(pixelValueCount, 6), residualsByTag(pixelValueCount, 6), residualsByMount(pixelValueCount, 6),
-                residualsByIntrinsics(pixelValueCount, CameraModel::INTRINSICS_DIMENSION), residualsByTimeOffset(pixelValueCount, 1);
+        Eigen::MatrixXd residualsByPose(pixelValueCount, 6);
+        Eigen::MatrixXd residualsByTag(hasVariableTag ? pixelValueCount : 0, 6);
+        Eigen::MatrixXd residualsByMount(isMountVar ? pixelValueCount : 0, 6);
+        Eigen::MatrixXd residualsByIntrinsics(isIntrVar ? pixelValueCount : 0, CameraModel::INTRINSICS_DIMENSION);
+        Eigen::MatrixXd residualsByTimeOffset(isTimeVar ? pixelValueCount : 0, 1);
+
+        const uint8_t baseMask = static_cast<uint8_t>(
+                ReprojectionFactor::JACOBIAN_ROBOT_POSE |
+                (isMountVar ? ReprojectionFactor::JACOBIAN_MOUNT : 0) |
+                (isIntrVar ? ReprojectionFactor::JACOBIAN_INTRINSICS : 0) |
+                (isTimeVar ? ReprojectionFactor::JACOBIAN_TIME_OFFSET : 0));
+
         int row = 0;
         for (const TagObservation *tag : knownTags) {
             const gtsam::Pose3 fieldToTag = quantities.getTagPose(tag->tagID);
+            const bool isThisTagVar = hasVariableTag && quantities.getTagSlot(tag->tagID).isVariable();
+            const uint8_t cornerMask = static_cast<uint8_t>(baseMask | (isThisTagVar ? ReprojectionFactor::JACOBIAN_TAG_POSE : 0));
+            const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
             for (int corner = 0; corner < 4; corner++) {
                 ReprojectionFactor::Measurement measurement = measurementTemplate;
                 measurement.pixel = Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1]);
-                measurement.cornerInTagFrame = tagCornersInTagFrame.at(tag->tagID)[corner];
+                measurement.cornerInTagFrame = cornersInTag[corner];
 
                 ReprojectionFactor::Jacobians jacobians;
                 const std::optional<Eigen::Vector2d> predictedPixel = ReprojectionFactor::predictPixel(
-                        keyPose, measurement, fieldToTag, robotToCamera, intrinsics, timeOffsetSeconds, &jacobians);
+                        keyPose, measurement, fieldToTag, robotToCamera, intrinsics, timeOffsetSeconds, &jacobians, cornerMask);
                 if (!predictedPixel.has_value()) {
                     report.decision = FrameDecision::REJECTED_OUT_OF_VIEW;
                     return report;
@@ -499,19 +546,34 @@ namespace gtsamlocalizer {
 
                 residuals.segment<2>(row) = predictedPixel.value() - measurement.pixel;
                 residualsByPose.block<2, 6>(row, 0) = jacobians.robotPose;
-                residualsByTag.block<2, 6>(row, 0) = jacobians.tagPose;
-                residualsByMount.block<2, 6>(row, 0) = jacobians.robotToCamera;
-                residualsByIntrinsics.block<2, CameraModel::INTRINSICS_DIMENSION>(row, 0) = jacobians.intrinsics;
-                residualsByTimeOffset.block<2, 1>(row, 0) = jacobians.timeOffset;
-                measurements.emplace_back(measurement, tag->tagID);
+                if (isThisTagVar)
+                    residualsByTag.block<2, 6>(row, 0) = jacobians.tagPose;
+                if (isMountVar)
+                    residualsByMount.block<2, 6>(row, 0) = jacobians.robotToCamera;
+                if (isIntrVar)
+                    residualsByIntrinsics.block<2, CameraModel::INTRINSICS_DIMENSION>(row, 0) = jacobians.intrinsics;
+                if (isTimeVar)
+                    residualsByTimeOffset.block<2, 1>(row, 0) = jacobians.timeOffset;
                 row += 2;
             }
         }
 
-        report.chiSquare = residuals.dot(calculateInnovationCovariance(frame.cameraID, getKeyTimeSeconds(keyIndex), knownTags, residualsByPose,
-                                                                       residualsByTag, mountSlot, residualsByMount, intrinsicsSlot,
-                                                                       residualsByIntrinsics, timeOffsetSlot,
-                                                                       residualsByTimeOffset).ldlt().solve(residuals));
+        if (pixelValueCount == 8 && !hasVariableTag && !isMountVar && !isIntrVar && !isTimeVar) {
+            const double pixelVariance = camera.pixelStandardDeviation * camera.pixelStandardDeviation;
+            const gtsam::Matrix6 poseCovariance = isKeyCovarianceStale ? getPoseCovarianceAt(getKeyTimeSeconds(keyIndex))
+                                                                       : (hasKeyCovariance ? keyCovariance : initialCovariance);
+            const Eigen::Matrix<double, 8, 6> hPose = residualsByPose;
+            Eigen::Matrix<double, 8, 8> innovationCov;
+            innovationCov.noalias() = (hPose * poseCovariance) * hPose.transpose();
+            innovationCov.diagonal().array() += pixelVariance;
+            const Eigen::Matrix<double, 8, 1> rVec = residuals;
+            report.chiSquare = rVec.dot(innovationCov.ldlt().solve(rVec));
+        } else {
+            const Eigen::MatrixXd innovationCov = calculateInnovationCovariance(
+                    frame.cameraID, getKeyTimeSeconds(keyIndex), knownTags, residualsByPose, residualsByTag, hasVariableTag,
+                    mountSlot, residualsByMount, intrinsicsSlot, residualsByIntrinsics, timeOffsetSlot, residualsByTimeOffset);
+            report.chiSquare = residuals.dot(innovationCov.ldlt().solve(residuals));
+        }
         report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
         report.rmsPixelError = std::sqrt(residuals.squaredNorm() / pixelValueCount);
         if (!(report.chiSquare <= report.chiSquareThreshold)) {
@@ -519,12 +581,39 @@ namespace gtsamlocalizer {
             return report;
         }
 
-        const gtsam::SharedNoiseModel cornerNoise = gtsam::noiseModel::Robust::Create(
-                gtsam::noiseModel::mEstimator::Huber::Create(config.huberThreshold),
-                gtsam::noiseModel::Isotropic::Sigma(2, camera.pixelStandardDeviation));
-        for (const auto &[measurement, tagID] : measurements)
-            newFactors.emplace_shared<ReprojectionFactor>(getPoseKey(keyIndex), measurement, quantities.getTagSlot(tagID), mountSlot, intrinsicsSlot,
-                                                          timeOffsetSlot, cornerNoise);
+        std::vector<BatchedReprojectionFactor::Corner> fixedTagCorners;
+        if (!hasVariableTag)
+            fixedTagCorners.reserve(knownTags.size() * 4);
+
+        for (const TagObservation *tag : knownTags) {
+            const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tag->tagID);
+            const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
+            if (tagSlot.isVariable()) {
+                std::vector<BatchedReprojectionFactor::Corner> tagCorners;
+                tagCorners.reserve(4);
+                for (int corner = 0; corner < 4; corner++) {
+                    tagCorners.push_back({cornersInTag[corner], Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+                }
+                newFactors.emplace_shared<BatchedReprojectionFactor>(
+                        getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
+                        measurementTemplate.maximumNormalizedRadius, camera.pixelStandardDeviation, config.huberThreshold,
+                        tagSlot, mountSlot, intrinsicsSlot, timeOffsetSlot, std::move(tagCorners));
+            } else {
+                const gtsam::Pose3 &fieldToTag = tagSlot.constantValue;
+                for (int corner = 0; corner < 4; corner++) {
+                    fixedTagCorners.push_back({
+                            fieldToTag.transformFrom(cornersInTag[corner]),
+                            Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+                }
+            }
+        }
+        if (!fixedTagCorners.empty()) {
+            newFactors.emplace_shared<BatchedReprojectionFactor>(
+                    getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
+                    measurementTemplate.maximumNormalizedRadius, camera.pixelStandardDeviation, config.huberThreshold,
+                    FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), mountSlot, intrinsicsSlot, timeOffsetSlot,
+                    std::move(fixedTagCorners));
+        }
 
         recordTagObservations(knownTags, residuals, keyPose * measurementTemplate.keyToCapture * robotToCamera, captureTimeSeconds);
         lastAcceptedFrameTimeSeconds = std::max(lastAcceptedFrameTimeSeconds, captureTimeSeconds);
@@ -539,6 +628,7 @@ namespace gtsamlocalizer {
      */
     Eigen::MatrixXd LocalizerCore::calculateInnovationCovariance(int cameraID, double keyTimeSeconds, const std::vector<const TagObservation *> &tags,
                                                                  const Eigen::MatrixXd &residualsByPose, const Eigen::MatrixXd &residualsByTag,
+                                                                 bool hasVariableTag,
                                                                  const FactorSlot<gtsam::Pose3> &mountSlot, const Eigen::MatrixXd &residualsByMount,
                                                                  const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
                                                                  const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
@@ -548,26 +638,29 @@ namespace gtsamlocalizer {
         const gtsam::Matrix6 poseCovariance = isKeyCovarianceStale ? getPoseCovarianceAt(keyTimeSeconds)
                                                                    : (hasKeyCovariance ? keyCovariance : initialCovariance);
 
-        Eigen::MatrixXd innovationCovariance = residualsByPose * poseCovariance * residualsByPose.transpose() +
-                                               pixelStandardDeviation * pixelStandardDeviation * Eigen::MatrixXd::Identity(pixelValueCount, pixelValueCount);
-        for (size_t tagIndex = 0; tagIndex < tags.size(); tagIndex++) {
-            const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tags[tagIndex]->tagID);
-            if (!tagSlot.isVariable())
-                continue;
-            const Eigen::Index firstRow = static_cast<Eigen::Index>(tagIndex) * 8;
-            const Eigen::MatrixXd tagRows = residualsByTag.middleRows(firstRow, 8);
-            innovationCovariance.block(firstRow, firstRow, 8, 8) +=
-                    tagRows * quantities.getCovariance(tagSlot.key.value()) * tagRows.transpose();
+        Eigen::MatrixXd innovationCovariance(pixelValueCount, pixelValueCount);
+        innovationCovariance.noalias() = (residualsByPose * poseCovariance) * residualsByPose.transpose();
+        innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+        if (hasVariableTag) {
+            for (size_t tagIndex = 0; tagIndex < tags.size(); tagIndex++) {
+                const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tags[tagIndex]->tagID);
+                if (!tagSlot.isVariable())
+                    continue;
+                const Eigen::Index firstRow = static_cast<Eigen::Index>(tagIndex) * 8;
+                const auto tagRows = residualsByTag.middleRows(firstRow, 8);
+                innovationCovariance.block<8, 8>(firstRow, firstRow).noalias() +=
+                        (tagRows * quantities.getCovariance(tagSlot.key.value())) * tagRows.transpose();
+            }
         }
         if (mountSlot.isVariable())
-            innovationCovariance += residualsByMount * quantities.getCovariance(mountSlot.key.value()) *
-                                    residualsByMount.transpose();
+            innovationCovariance.noalias() += (residualsByMount * quantities.getCovariance(mountSlot.key.value())) *
+                                              residualsByMount.transpose();
         if (intrinsicsSlot.isVariable())
-            innovationCovariance += residualsByIntrinsics * quantities.getCovariance(intrinsicsSlot.key.value()) *
-                                    residualsByIntrinsics.transpose();
+            innovationCovariance.noalias() += (residualsByIntrinsics * quantities.getCovariance(intrinsicsSlot.key.value())) *
+                                              residualsByIntrinsics.transpose();
         if (timeOffsetSlot.isVariable())
-            innovationCovariance += residualsByTimeOffset * quantities.getCovariance(timeOffsetSlot.key.value()) *
-                                    residualsByTimeOffset.transpose();
+            innovationCovariance.noalias() += (residualsByTimeOffset * quantities.getCovariance(timeOffsetSlot.key.value())) *
+                                              residualsByTimeOffset.transpose();
         return innovationCovariance;
     }
 
@@ -601,7 +694,12 @@ namespace gtsamlocalizer {
         lastKeyEstimate = smoother->calculateEstimate<gtsam::Pose3>(getPoseKey(lastKeyIndex));
         const double keyTimeSeconds = getKeyTimeSeconds(lastKeyIndex);
         if (!hasKeyCovariance || isKeyCovarianceStale || keyTimeSeconds - keyCovarianceTimeSeconds >= config.covarianceIntervalSeconds) {
-            keyCovariance = smoother->marginalCovariance(getPoseKey(lastKeyIndex));
+            const std::optional<gtsam::Matrix> fastCov =
+                    BayesTreeCovariance::calculateSingleKeyCovariance(smoother->getISAM2(), getPoseKey(lastKeyIndex));
+            if (fastCov.has_value())
+                keyCovariance = *fastCov;
+            else
+                keyCovariance = smoother->marginalCovariance(getPoseKey(lastKeyIndex));
             keyCovarianceTimeSeconds = keyTimeSeconds;
             hasKeyCovariance = true;
             isKeyCovarianceStale = false;

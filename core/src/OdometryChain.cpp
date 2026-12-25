@@ -21,7 +21,8 @@ namespace gtsamlocalizer {
         if (step.endTimeSeconds <= startTimeSeconds)
             return false;
 
-        steps.push_back({startTimeSeconds, step.endTimeSeconds, gtsam::Pose3::Logmap(step.motion), toCovariance(step.standardDeviations)});
+        steps.push_back({startTimeSeconds, step.endTimeSeconds, step.motion, step.motion.inverse().AdjointMap(),
+                         gtsam::Pose3::Logmap(step.motion), toCovariance(step.standardDeviations)});
         return true;
     }
 
@@ -46,8 +47,8 @@ namespace gtsamlocalizer {
             return getMotion(toTimeSeconds, fromTimeSeconds).inverse();
 
         gtsam::Pose3 motion;
-        forEachStepPart(fromTimeSeconds, toTimeSeconds, [&motion](const gtsam::Vector6 &twist, double fraction, const gtsam::Matrix6 &) {
-            motion = motion * gtsam::Pose3::Expmap(twist * fraction);
+        forEachStepPart(fromTimeSeconds, toTimeSeconds, [&motion](const Step &step, double fraction) {
+            motion = motion * (fraction == 1.0 ? step.motion : gtsam::Pose3::Expmap(step.twist * fraction));
         });
         return motion;
     }
@@ -59,9 +60,16 @@ namespace gtsamlocalizer {
      */
     gtsam::Matrix6 OdometryChain::getMotionCovariance(double fromTimeSeconds, double toTimeSeconds) const {
         gtsam::Matrix6 covariance = gtsam::Matrix6::Zero();
-        forEachStepPart(fromTimeSeconds, toTimeSeconds, [&covariance](const gtsam::Vector6 &twist, double fraction, const gtsam::Matrix6 &stepCovariance) {
-            const gtsam::Matrix6 adjoint = gtsam::Pose3::Expmap(twist * fraction).inverse().AdjointMap();
-            covariance = adjoint * covariance * adjoint.transpose() + stepCovariance * fraction;
+        gtsam::Matrix6 tmp;
+        forEachStepPart(fromTimeSeconds, toTimeSeconds, [&covariance, &tmp](const Step &step, double fraction) {
+            if (fraction == 1.0) {
+                tmp.noalias() = step.inverseAdjoint * covariance;
+                covariance.noalias() = tmp * step.inverseAdjoint.transpose() + step.covariance;
+            } else {
+                const gtsam::Matrix6 adjoint = gtsam::Pose3::Expmap(step.twist * fraction).inverse().AdjointMap();
+                tmp.noalias() = adjoint * covariance;
+                covariance.noalias() = tmp * adjoint.transpose() + step.covariance * fraction;
+            }
         });
         return covariance;
     }
@@ -104,8 +112,11 @@ namespace gtsamlocalizer {
             const Step &step = steps[i];
             const double partStartSeconds = std::max(step.startTimeSeconds, fromTimeSeconds);
             const double partEndSeconds = std::min(step.endTimeSeconds, toTimeSeconds);
-            if (partEndSeconds > partStartSeconds)
-                consumer(step.twist, (partEndSeconds - partStartSeconds) / (step.endTimeSeconds - step.startTimeSeconds), step.covariance);
+            if (partEndSeconds > partStartSeconds) {
+                const bool isFullStep = partStartSeconds == step.startTimeSeconds && partEndSeconds == step.endTimeSeconds;
+                const double fraction = isFullStep ? 1.0 : (partEndSeconds - partStartSeconds) / (step.endTimeSeconds - step.startTimeSeconds);
+                consumer(step, fraction);
+            }
             if (step.endTimeSeconds >= toTimeSeconds)
                 return;
         }
