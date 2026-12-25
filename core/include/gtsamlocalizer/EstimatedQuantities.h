@@ -90,6 +90,8 @@ namespace gtsamlocalizer {
          */
         void readEstimates(const gtsam::IncrementalFixedLagSmoother &smoother);
 
+        void readEstimates(const gtsam::ISAM2 &isam);
+
         gtsam::Pose3 getTagPose(int tagID) const;
 
         gtsam::Pose3 getMount(int cameraID) const;
@@ -122,6 +124,8 @@ namespace gtsamlocalizer {
          */
         void updateCovariances(const gtsam::IncrementalFixedLagSmoother &smoother);
 
+        void updateCovariances(const gtsam::ISAM2 &isam);
+
         void recordTagObservation(int tagID, double timeSeconds, double distanceMeters, double viewAngleRadians, double squaredPixelErrorSum,
                                   int pixelValueCount);
 
@@ -131,12 +135,16 @@ namespace gtsamlocalizer {
          */
         CarryOver createCarryOver(const gtsam::IncrementalFixedLagSmoother *smoother) const;
 
+        CarryOver createCarryOver(const gtsam::ISAM2 &isam) const;
+
         /**
          * @param smoother    the smoother, or null before there is one
          * @param timeSeconds the robot time now, the end of the map's time span
          * @return every quantity's current value, with the joint covariance of the estimated ones
          */
         MapState createMapState(const gtsam::IncrementalFixedLagSmoother *smoother, double timeSeconds) const;
+
+        MapState createMapState(const gtsam::ISAM2 &isam, double timeSeconds) const;
 
         /**
          * @param solution    the variables' values from a solve apart from the smoother, which must hold every variable
@@ -164,12 +172,16 @@ namespace gtsamlocalizer {
         /**
          * @return whether the smoother has the variables, which it has after its first update
          */
-        bool isInSmoother(const gtsam::IncrementalFixedLagSmoother *smoother) const;
+        CarryOver createCarryOverInternal(const gtsam::ISAM2 *isam) const;
+
+        MapState createMapStateInternal(const gtsam::ISAM2 *isam, double timeSeconds) const;
+
+        bool isInSmoother(const gtsam::ISAM2 *isam) const;
 
         /**
          * @return the joint covariance of all the variables, in the order of their keys, each in its own tangent space
          */
-        gtsam::Matrix calculateJointCovariance(const gtsam::IncrementalFixedLagSmoother &smoother) const;
+        gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &isam) const;
 
         /**
          * @return the joint marginal as one matrix, in the order of the keys, each in its own tangent space

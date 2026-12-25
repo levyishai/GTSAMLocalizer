@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 using gtsamlocalizer::BatchedReprojectionFactor;
 using gtsamlocalizer::CameraModel;
@@ -146,6 +147,19 @@ TEST(PlanarFactorTest, errorIsHeightRollAndPitchWithCorrectJacobian) {
 
     EXPECT_TRUE(gtsam::assert_equal(gtsam::Vector3(0.05, -0.02, 0.03), gtsam::Vector3(error), 1e-9));
     EXPECT_TRUE(gtsam::assert_equal(numericalJacobian, jacobian, 1e-6));
+
+    // Verify custom linearize() produces the exact same whitened Hessian/gradient as numerical linearization.
+    gtsam::Values vals;
+    vals.insert(gtsam::Key(1), pose);
+    const auto linFactor = factor.linearize(vals);
+    ASSERT_NE(nullptr, linFactor);
+    gtsam::GaussianFactorGraph linGraph;
+    linGraph.push_back(linFactor);
+    const auto [H, g] = linGraph.hessian(gtsam::Ordering({gtsam::Key(1)}));
+    const gtsam::Matrix whitenedJ = jacobian / 0.001;
+    const gtsam::Vector whitenedE = error / 0.001;
+    EXPECT_TRUE(gtsam::assert_equal(whitenedJ.transpose() * whitenedJ, H, 1e-6));
+    EXPECT_TRUE(gtsam::assert_equal(-whitenedJ.transpose() * whitenedE, g, 1e-6));
 }
 
 TEST(FieldPlanarPriorFactorTest, errorIsFieldXYAndYawWithCorrectJacobian) {
@@ -281,6 +295,30 @@ TEST(BayesTreeCovarianceTest, matchesISAM2MarginalAndJointCovariance) {
     for (const gtsam::Key key : queryKeys) {
         EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualDiags.at(key), 1e-10));
     }
+
+    // Mixed-dimension keys (6-DOF Pose3 + 12-DOF Intrinsics + 1-DOF scalar) and disconnected subgraph.
+    using gtsam::symbol_shorthand::D;
+    using gtsam::symbol_shorthand::K;
+    gtsam::NonlinearFactorGraph extraGraph;
+    gtsam::Values extraValues;
+    CameraModel::Intrinsics kVal = CameraModel::Intrinsics::Constant(1.0);
+    extraValues.insert(K(0), kVal);
+    extraValues.insert(D(0), 0.005);
+    extraGraph.addPrior(K(0), kVal, gtsam::noiseModel::Isotropic::Sigma(CameraModel::INTRINSICS_DIMENSION, 0.5));
+    extraGraph.addPrior(D(0), 0.005, gtsam::noiseModel::Isotropic::Sigma(1, 0.01));
+    isam.update(extraGraph, extraValues);
+
+    const gtsam::KeyVector mixedKeys = {T(1), T(2), T(3), K(0), D(0), X(5)};
+    const gtsam::Matrix expectedMixedJoint = isam.jointMarginalCovariance(mixedKeys).fullMatrix();
+    const std::optional<gtsam::Matrix> actualMixedJoint = BayesTreeCovariance::calculateJointCovariance(isam, mixedKeys);
+    ASSERT_TRUE(actualMixedJoint.has_value());
+    EXPECT_TRUE(gtsam::assert_equal(expectedMixedJoint, *actualMixedJoint, 1e-10));
+
+    std::map<gtsam::Key, gtsam::Matrix> actualMixedDiags;
+    ASSERT_TRUE(BayesTreeCovariance::calculateMarginalCovariances(isam, mixedKeys, actualMixedDiags));
+    for (const gtsam::Key key : mixedKeys) {
+        EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualMixedDiags.at(key), 1e-10));
+    }
 }
 
 TEST(BatchedReprojectionFactorTest, matchesIndividualReprojectionFactors) {
@@ -389,4 +427,80 @@ TEST(BatchedReprojectionFactorTest, matchesIndividualReprojectionFactors) {
         EXPECT_TRUE(gtsam::assert_equal(refH, batH, 1e-8));
         EXPECT_TRUE(gtsam::assert_equal(refG, batG, 1e-8));
     }
+
+    // Case 3: All 5 slots variable (pose, tag, mount, intrinsics, time offset) + out-of-view corner.
+    {
+        using gtsam::symbol_shorthand::D;
+        using gtsam::symbol_shorthand::K;
+        gtsam::Values vals;
+        vals.insert(X(0), fieldToRobot);
+        vals.insert(T(1), fieldToTag);
+        vals.insert(C(0), robotToCamera);
+        vals.insert(K(0), intrinsics);
+        vals.insert(D(0), 0.004);
+        gtsam::NonlinearFactorGraph refGraph;
+        std::vector<BatchedReprojectionFactor::Corner> batchedCorners;
+        for (int c = 0; c < 4; c++) {
+            ReprojectionFactor::Measurement m;
+            m.pixel = observedPixels[c];
+            m.cornerInTagFrame = cornersTag[c];
+            m.keyToCapture = keyToCapture;
+            m.captureVelocity = velocity;
+            m.maximumNormalizedRadius = maxRadius;
+            refGraph.emplace_shared<ReprojectionFactor>(
+                    X(0), m, FactorSlot<gtsam::Pose3>::variable(T(1)), FactorSlot<gtsam::Pose3>::variable(C(0)),
+                    FactorSlot<CameraModel::Intrinsics>::variable(K(0)), FactorSlot<double>::variable(D(0)), cornerNoise);
+            batchedCorners.push_back({cornersTag[c], observedPixels[c]});
+        }
+        BatchedReprojectionFactor batched(
+                X(0), keyToCapture, velocity, maxRadius, sigma, huberK,
+                FactorSlot<gtsam::Pose3>::variable(T(1)), FactorSlot<gtsam::Pose3>::variable(C(0)),
+                FactorSlot<CameraModel::Intrinsics>::variable(K(0)), FactorSlot<double>::variable(D(0)), batchedCorners);
+
+        EXPECT_NEAR(refGraph.error(vals), batched.error(vals), 1e-10);
+        const gtsam::Ordering ord({X(0), T(1), C(0), K(0), D(0)});
+        const auto [refH, refG] = refGraph.linearize(vals)->hessian(ord);
+        gtsam::GaussianFactorGraph bGraph;
+        bGraph.push_back(batched.linearize(vals));
+        const auto [batH, batG] = bGraph.hessian(ord);
+        EXPECT_TRUE(gtsam::assert_equal(refH, batH, 1e-8));
+        EXPECT_TRUE(gtsam::assert_equal(refG, batG, 1e-8));
+    }
+}
+
+TEST(CameraModelProject2Test, matchesScalarProjectAndPreservesNaN) {
+    CameraModel::Intrinsics intrinsics;
+    intrinsics << 912.5, 908.2, 642.1, 398.7, -0.073, 0.031, 0.0014, -0.0009, 0.012, 0.025, -0.014, 0.004;
+    const CameraModel model(intrinsics);
+
+    const std::array<Eigen::Vector3d, 4> points = {
+            Eigen::Vector3d(0.42, -0.31, 2.35),
+            Eigen::Vector3d(-0.85, 0.54, 1.80),
+            Eigen::Vector3d(0.01, 0.02, 4.50),
+            Eigen::Vector3d(-1.10, -0.75, 1.40)
+    };
+
+    for (size_t i = 0; i < points.size(); i += 2) {
+        CameraModel::PointJacobian refPt0, refPt1, simdPt0, simdPt1;
+        CameraModel::IntrinsicsJacobian refIntr0, refIntr1, simdIntr0, simdIntr1;
+        const Eigen::Vector2d refPix0 = model.project(points[i], &refPt0, &refIntr0);
+        const Eigen::Vector2d refPix1 = model.project(points[i + 1], &refPt1, &refIntr1);
+
+        Eigen::Vector2d simdPix0, simdPix1;
+        model.project2(points[i], points[i + 1], simdPix0, simdPix1, &simdPt0, &simdPt1, &simdIntr0, &simdIntr1);
+
+        EXPECT_TRUE(gtsam::assert_equal(refPix0, simdPix0, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refPix1, simdPix1, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refPt0, simdPt0, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refPt1, simdPt1, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refIntr0, simdIntr0, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refIntr1, simdIntr1, 1e-12));
+    }
+
+    // Strict IEEE-754 NaN propagation check (never suppressed by -ffast-math).
+    Eigen::Vector2d nanPix0, nanPix1;
+    const Eigen::Vector3d nanPt(std::numeric_limits<double>::quiet_NaN(), 0.1, 2.0);
+    model.project2(nanPt, points[0], nanPix0, nanPix1);
+    EXPECT_TRUE(std::isnan(nanPix0.x()));
+    EXPECT_TRUE(std::isfinite(nanPix1.x()) && std::isfinite(nanPix1.y()));
 }

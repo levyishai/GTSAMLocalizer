@@ -360,6 +360,9 @@ namespace gtsamlocalizer {
         validBatch.cycleID = batch.cycleID;
         validBatch.shouldReinit = batch.shouldReinit;
         validBatch.shouldFreezeMap = batch.shouldFreezeMap;
+        validBatch.odometry.reserve(batch.odometry.size());
+        validBatch.tagFrames.reserve(batch.tagFrames.size());
+        validBatch.poseCandidates.reserve(batch.poseCandidates.size());
         hasOdometryTimeJumped = false;
 
         const auto addOdometryStep = [&](const OdometryStep &step) {
@@ -428,28 +431,32 @@ namespace gtsamlocalizer {
         // Before any odometry, or while a step far away in time waits to show whether the clock changed, a reset cannot be judged yet, so
         // it waits (the newest by time) until it can.
         const bool canPlaceResets = hasOdometry && !timeJumpStep.has_value();
-        std::vector<PoseReset> resets = batch.resets;
-        if (resetWaitingForOdometry.has_value() && canPlaceResets) {
-            resets.insert(resets.begin(), resetWaitingForOdometry.value());
-            resetWaitingForOdometry.reset();
-        }
-        for (const PoseReset &reset : resets) {
-            if (!isValid(reset)) {
-                inputProblemCounts.resets++;
-                continue;
+        if (!batch.resets.empty() || (resetWaitingForOdometry.has_value() && canPlaceResets)) {
+            std::vector<PoseReset> resets;
+            resets.reserve(batch.resets.size() + (resetWaitingForOdometry.has_value() && canPlaceResets ? 1 : 0));
+            if (resetWaitingForOdometry.has_value() && canPlaceResets) {
+                resets.push_back(resetWaitingForOdometry.value());
+                resetWaitingForOdometry.reset();
             }
-            PoseReset limitedReset = reset;
-            limitedReset.standardDeviations = limitStandardDeviations(reset.standardDeviations);
-            if (!canPlaceResets) {
-                if (!resetWaitingForOdometry.has_value() || limitedReset.timeSeconds >= resetWaitingForOdometry->timeSeconds)
-                    resetWaitingForOdometry = limitedReset;
-                continue;
+            resets.insert(resets.end(), batch.resets.begin(), batch.resets.end());
+            for (const PoseReset &reset : resets) {
+                if (!isValid(reset)) {
+                    inputProblemCounts.resets++;
+                    continue;
+                }
+                PoseReset limitedReset = reset;
+                limitedReset.standardDeviations = limitStandardDeviations(reset.standardDeviations);
+                if (!canPlaceResets) {
+                    if (!resetWaitingForOdometry.has_value() || limitedReset.timeSeconds >= resetWaitingForOdometry->timeSeconds)
+                        resetWaitingForOdometry = limitedReset;
+                    continue;
+                }
+                if (limitedReset.timeSeconds < oldestResetTimeSeconds) {
+                    inputProblemCounts.resets++;
+                    continue;
+                }
+                validBatch.resets.push_back(limitedReset);
             }
-            if (limitedReset.timeSeconds < oldestResetTimeSeconds) {
-                inputProblemCounts.resets++;
-                continue;
-            }
-            validBatch.resets.push_back(limitedReset);
         }
 
         for (const TagFrame &frame : batch.tagFrames) {

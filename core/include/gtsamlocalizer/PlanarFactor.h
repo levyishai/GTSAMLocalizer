@@ -16,6 +16,8 @@ namespace gtsamlocalizer {
 
         gtsam::Vector evaluateError(const gtsam::Pose3 &fieldToRobot, gtsam::OptionalMatrixType jacobian) const override;
 
+        gtsam::GaussianFactor::shared_ptr linearize(const gtsam::Values &values) const override;
+
         gtsam::NonlinearFactor::shared_ptr clone() const override;
     };
 }

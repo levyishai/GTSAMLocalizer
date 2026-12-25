@@ -5,6 +5,7 @@
 #include <gtsam/nonlinear/ISAM2Clique.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
@@ -24,9 +25,11 @@ namespace gtsamlocalizer::BayesTreeCovariance {
                                             std::vector<CliqueInfo> &orderedCliques) {
             const auto &nodes = isam.nodes();
             std::unordered_map<const gtsam::ISAM2Clique *, size_t> depthByClique;
+            depthByClique.reserve(queryKeys.size() * 4);
 
+            std::vector<const gtsam::ISAM2Clique *> chain;
             auto computeDepth = [&](const gtsam::ISAM2Clique *clique) -> size_t {
-                std::vector<const gtsam::ISAM2Clique *> chain;
+                chain.clear();
                 const gtsam::ISAM2Clique *cur = clique;
                 while (cur != nullptr) {
                     const auto it = depthByClique.find(cur);
@@ -83,6 +86,80 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             }
             return -1;
         }
+
+        /**
+         * Sparse-column RHS entry for multi-key queries: stores ONLY the query indices that have propagated
+         * into this key so far, eliminating dense zero-column triangular solves and parent updates on unrelated subtrees.
+         */
+        struct SparseRhs {
+            std::vector<uint32_t> activeQueries; ///< Strictly sorted query indices with non-zero columns.
+            std::vector<Eigen::Index> localOffsets; ///< Column offset of each active query in `data`.
+            gtsam::Matrix data; ///< (keyDim x activeCols)
+        };
+
+        void accumulateSparseRhs(SparseRhs &dst,
+                                 const std::vector<uint32_t> &srcQueries,
+                                 const std::vector<Eigen::Index> &srcOffsets,
+                                 const std::vector<Eigen::Index> &queryDims,
+                                 const gtsam::Matrix &contrib) {
+            if (dst.activeQueries.empty()) {
+                dst.activeQueries = srcQueries;
+                dst.localOffsets = srcOffsets;
+                dst.data = contrib;
+                return;
+            }
+            if (dst.activeQueries == srcQueries) {
+                dst.data.noalias() += contrib;
+                return;
+            }
+            // Merge sorted active query lists.
+            std::vector<uint32_t> mergedQueries;
+            mergedQueries.reserve(dst.activeQueries.size() + srcQueries.size());
+            std::vector<Eigen::Index> mergedOffsets;
+            mergedOffsets.reserve(dst.activeQueries.size() + srcQueries.size());
+
+            size_t i = 0, j = 0;
+            Eigen::Index totalCols = 0;
+            while (i < dst.activeQueries.size() || j < srcQueries.size()) {
+                uint32_t q;
+                if (j >= srcQueries.size() || (i < dst.activeQueries.size() && dst.activeQueries[i] < srcQueries[j])) {
+                    q = dst.activeQueries[i++];
+                } else if (i >= dst.activeQueries.size() || srcQueries[j] < dst.activeQueries[i]) {
+                    q = srcQueries[j++];
+                } else {
+                    q = dst.activeQueries[i++];
+                    j++;
+                }
+                mergedQueries.push_back(q);
+                mergedOffsets.push_back(totalCols);
+                totalCols += queryDims[q];
+            }
+
+            gtsam::Matrix merged = gtsam::Matrix::Zero(dst.data.rows(), totalCols);
+            size_t m = 0;
+            for (size_t a = 0; a < dst.activeQueries.size(); a++) {
+                while (mergedQueries[m] < dst.activeQueries[a]) m++;
+                const Eigen::Index d = queryDims[dst.activeQueries[a]];
+                merged.middleCols(mergedOffsets[m], d) = dst.data.middleCols(dst.localOffsets[a], d);
+            }
+            m = 0;
+            for (size_t b = 0; b < srcQueries.size(); b++) {
+                while (mergedQueries[m] < srcQueries[b]) m++;
+                const Eigen::Index d = queryDims[srcQueries[b]];
+                merged.middleCols(mergedOffsets[m], d).noalias() += contrib.middleCols(srcOffsets[b], d);
+            }
+            dst.activeQueries = std::move(mergedQueries);
+            dst.localOffsets = std::move(mergedOffsets);
+            dst.data = std::move(merged);
+        }
+
+        // Flat linear-search map specialized for fixed 6-column RHS (used for all Pose3 single-key queries).
+        struct FlatRhs6 {
+            gtsam::Key key = 0;
+            Eigen::Index rows = 0;
+            // Most variables are Pose3 (6 rows); store up to 12 rows (CameraModel::Intrinsics) inline without heap alloc.
+            Eigen::Matrix<double, Eigen::Dynamic, 6, Eigen::ColMajor, 12, 6> mat;
+        };
     }
 
     std::optional<gtsam::Matrix> calculateSingleKeyCovariance(const gtsam::ISAM2 &isam, gtsam::Key key) {
@@ -95,6 +172,7 @@ namespace gtsamlocalizer::BayesTreeCovariance {
 
         // Walk up the single chain from clique(key) to root.
         std::vector<const gtsam::ISAM2Clique *> chain;
+        chain.reserve(32);
         for (const gtsam::ISAM2Clique *cur = nodeIt->second.get(); cur != nullptr; cur = cur->parent().get()) {
             const auto &cond = cur->conditional();
             if (!cond || (cond->get_model() && cond->get_model()->isConstrained()))
@@ -102,6 +180,87 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             chain.push_back(cur);
         }
 
+        // Fast zero-hash-map path for 6-DOF poses (robot pose and tag poses).
+        if (keyDim == 6) {
+            std::vector<FlatRhs6> active;
+            active.reserve(32);
+            active.push_back({key, 6, Eigen::Matrix<double, 6, 6>::Identity()});
+
+            auto findActive = [&](gtsam::Key k) -> size_t {
+                for (size_t i = 0; i < active.size(); i++) {
+                    if (active[i].key == k) return i;
+                }
+                return active.size();
+            };
+
+            Eigen::Matrix<double, 6, 6> covariance = Eigen::Matrix<double, 6, 6>::Zero();
+            Eigen::Matrix<double, Eigen::Dynamic, 6> rhsFrontal;
+            Eigen::Matrix<double, Eigen::Dynamic, 6> scaledZ;
+            Eigen::Matrix<double, Eigen::Dynamic, 6> parentProd;
+
+            for (const gtsam::ISAM2Clique *clique : chain) {
+                const auto &cond = clique->conditional();
+                const Eigen::Index frontalDim = cond->R().cols();
+                if (cond->R().rows() != frontalDim)
+                    return std::nullopt;
+
+                rhsFrontal.setZero(frontalDim, 6);
+                bool hasNonZero = false;
+                Eigen::Index rowOffset = 0;
+                for (auto it = cond->beginFrontals(); it != cond->endFrontals(); ++it) {
+                    const Eigen::Index dim = static_cast<Eigen::Index>(cond->getDim(it));
+                    const size_t idx = findActive(*it);
+                    if (idx < active.size()) {
+                        rhsFrontal.middleRows(rowOffset, dim) = active[idx].mat;
+                        // Swap-erase from flat vector in O(1).
+                        if (idx + 1 < active.size())
+                            active[idx] = std::move(active.back());
+                        active.pop_back();
+                        hasNonZero = true;
+                    }
+                    rowOffset += dim;
+                }
+                if (!hasNonZero)
+                    continue;
+
+                cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
+
+                for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
+                    const gtsam::Key pKey = *it;
+                    const Eigen::Index pDim = static_cast<Eigen::Index>(cond->getDim(it));
+                    const size_t idx = findActive(pKey);
+                    if (pDim <= 12) {
+                        if (idx == active.size()) {
+                            FlatRhs6 entry;
+                            entry.key = pKey;
+                            entry.rows = pDim;
+                            entry.mat.resize(pDim, 6);
+                            entry.mat.noalias() = -(cond->S(it).transpose() * rhsFrontal);
+                            active.push_back(std::move(entry));
+                        } else {
+                            active[idx].mat.noalias() -= cond->S(it).transpose() * rhsFrontal;
+                        }
+                    } else {
+                        // Fall back to general path if any variable dimension exceeds 12.
+                        return std::nullopt;
+                    }
+                }
+
+                const auto &model = cond->get_model();
+                if (model && !model->isUnit()) {
+                    scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
+                    covariance.noalias() += scaledZ.transpose() * scaledZ;
+                } else {
+                    covariance.noalias() += rhsFrontal.transpose() * rhsFrontal;
+                }
+            }
+
+            if (!covariance.allFinite())
+                return std::nullopt;
+            return gtsam::Matrix(0.5 * (covariance + covariance.transpose()));
+        }
+
+        // General dimension path (e.g., 1-DOF time offset / scale or 12-DOF intrinsics).
         std::unordered_map<gtsam::Key, gtsam::Matrix> rhsByKey;
         rhsByKey.reserve(chain.size() * 4);
         rhsByKey.emplace(key, gtsam::Matrix::Identity(keyDim, keyDim));
@@ -132,22 +291,17 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             if (!hasNonZero)
                 continue;
 
-            // Solve R^T * Z = rhsFrontal in place.
             cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
 
-            // Propagate to parents: rhs[p] -= S_p^T * Z.
             for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
-                const Eigen::Index pDim = static_cast<Eigen::Index>(cond->getDim(it));
                 auto [entry, inserted] = rhsByKey.try_emplace(*it);
                 if (inserted) {
                     entry->second.noalias() = -(cond->S(it).transpose() * rhsFrontal);
                 } else {
                     entry->second.noalias() -= cond->S(it).transpose() * rhsFrontal;
                 }
-                (void)pDim;
             }
 
-            // Accumulate Sigma += (D * Z)^T * (D * Z).
             const auto &model = cond->get_model();
             if (model && !model->isUnit()) {
                 scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
@@ -184,17 +338,21 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             totalDim += d;
         }
 
-        // Track active columns per key to avoid dense zero work on disconnected subtrees (e.g. unseen tags).
-        std::unordered_map<gtsam::Key, gtsam::Matrix> rhsByKey;
+        std::unordered_map<gtsam::Key, SparseRhs> rhsByKey;
         rhsByKey.reserve(orderedCliques.size() * 4);
         for (size_t i = 0; i < keys.size(); i++) {
-            auto [entry, inserted] = rhsByKey.try_emplace(keys[i], gtsam::Matrix::Zero(dims[i], totalDim));
-            entry->second.middleCols(offsets[i], dims[i]).setIdentity();
+            const uint32_t qi = static_cast<uint32_t>(i);
+            const gtsam::Matrix eye = gtsam::Matrix::Identity(dims[i], dims[i]);
+            accumulateSparseRhs(rhsByKey[keys[i]], {qi}, {0}, dims, eye);
         }
 
         gtsam::Matrix covariance = gtsam::Matrix::Zero(totalDim, totalDim);
         gtsam::Matrix rhsFrontal;
         gtsam::Matrix scaledZ;
+        gtsam::Matrix parentContrib;
+        std::vector<uint32_t> cliqueQueries;
+        std::vector<Eigen::Index> cliqueOffsets;
+        std::vector<std::pair<Eigen::Index, SparseRhs>> frontalEntries;
 
         for (const CliqueInfo &info : orderedCliques) {
             const auto &cond = info.clique->conditional();
@@ -202,65 +360,74 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             if (cond->R().rows() != frontalDim)
                 return std::nullopt;
 
-            // Fast path: disconnected root clique containing a single queried key (e.g. unseen tag).
-            if (cond->nrFrontals() == 1 && cond->nrParents() == 0) {
-                const gtsam::Key k = *cond->beginFrontals();
-                const auto rhsIt = rhsByKey.find(k);
-                if (rhsIt == rhsByKey.end())
-                    continue;
-                // Find the unique query index matching k (if duplicated keys exist, fall through to general path).
-                size_t matchCount = 0, matchIdx = 0;
-                for (size_t i = 0; i < keys.size(); i++) {
-                    if (keys[i] == k) {
-                        matchCount++;
-                        matchIdx = i;
-                    }
-                }
-                if (matchCount == 1) {
-                    const Eigen::Index d = dims[matchIdx];
-                    gtsam::Matrix z = gtsam::Matrix::Identity(d, d);
-                    cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(z);
-                    const auto &model = cond->get_model();
-                    if (model && !model->isUnit())
-                        z = model->sigmasRef().asDiagonal() * z;
-                    covariance.block(offsets[matchIdx], offsets[matchIdx], d, d).noalias() += z.transpose() * z;
-                    rhsByKey.erase(rhsIt);
-                    continue;
-                }
-            }
-
-            rhsFrontal.setZero(frontalDim, totalDim);
-            bool hasNonZero = false;
+            frontalEntries.clear();
+            cliqueQueries.clear();
             Eigen::Index rowOffset = 0;
             for (auto it = cond->beginFrontals(); it != cond->endFrontals(); ++it) {
                 const Eigen::Index dim = static_cast<Eigen::Index>(cond->getDim(it));
                 const auto rhsIt = rhsByKey.find(*it);
                 if (rhsIt != rhsByKey.end()) {
-                    rhsFrontal.middleRows(rowOffset, dim) = rhsIt->second;
+                    for (uint32_t q : rhsIt->second.activeQueries)
+                        cliqueQueries.push_back(q);
+                    frontalEntries.emplace_back(rowOffset, std::move(rhsIt->second));
                     rhsByKey.erase(rhsIt);
-                    hasNonZero = true;
                 }
                 rowOffset += dim;
             }
-            if (!hasNonZero)
+            if (frontalEntries.empty())
                 continue;
+
+            std::sort(cliqueQueries.begin(), cliqueQueries.end());
+            cliqueQueries.erase(std::unique(cliqueQueries.begin(), cliqueQueries.end()), cliqueQueries.end());
+            cliqueOffsets.resize(cliqueQueries.size());
+            Eigen::Index activeCols = 0;
+            for (size_t i = 0; i < cliqueQueries.size(); i++) {
+                cliqueOffsets[i] = activeCols;
+                activeCols += dims[cliqueQueries[i]];
+            }
+
+            rhsFrontal.setZero(frontalDim, activeCols);
+            for (const auto &[rOff, entry] : frontalEntries) {
+                size_t m = 0;
+                for (size_t a = 0; a < entry.activeQueries.size(); a++) {
+                    const uint32_t q = entry.activeQueries[a];
+                    while (cliqueQueries[m] < q) m++;
+                    const Eigen::Index d = dims[q];
+                    rhsFrontal.block(rOff, cliqueOffsets[m], entry.data.rows(), d) =
+                            entry.data.middleCols(entry.localOffsets[a], d);
+                }
+            }
 
             cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
 
             for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
-                auto [entry, inserted] = rhsByKey.try_emplace(*it);
-                if (inserted)
-                    entry->second.noalias() = -(cond->S(it).transpose() * rhsFrontal);
-                else
-                    entry->second.noalias() -= cond->S(it).transpose() * rhsFrontal;
+                parentContrib.noalias() = -(cond->S(it).transpose() * rhsFrontal);
+                accumulateSparseRhs(rhsByKey[*it], cliqueQueries, cliqueOffsets, dims, parentContrib);
             }
 
             const auto &model = cond->get_model();
+            const gtsam::Matrix *zPtr = &rhsFrontal;
             if (model && !model->isUnit()) {
                 scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
-                covariance.noalias() += scaledZ.transpose() * scaledZ;
+                zPtr = &scaledZ;
+            }
+
+            if (activeCols == totalDim && cliqueQueries.size() == keys.size()) {
+                covariance.noalias() += zPtr->transpose() * (*zPtr);
             } else {
-                covariance.noalias() += rhsFrontal.transpose() * rhsFrontal;
+                const gtsam::Matrix localCov = zPtr->transpose() * (*zPtr);
+                for (size_t i = 0; i < cliqueQueries.size(); i++) {
+                    const uint32_t qi = cliqueQueries[i];
+                    const Eigen::Index di = dims[qi];
+                    for (size_t j = i; j < cliqueQueries.size(); j++) {
+                        const uint32_t qj = cliqueQueries[j];
+                        const Eigen::Index dj = dims[qj];
+                        const auto block = localCov.block(cliqueOffsets[i], cliqueOffsets[j], di, dj);
+                        covariance.block(offsets[qi], offsets[qj], di, dj).noalias() += block;
+                        if (i != j)
+                            covariance.block(offsets[qj], offsets[qi], dj, di).noalias() += block.transpose();
+                    }
+                }
             }
         }
 
@@ -279,28 +446,29 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             return false;
 
         std::vector<Eigen::Index> dims(keys.size());
-        std::vector<Eigen::Index> offsets(keys.size());
-        Eigen::Index totalDim = 0;
         for (size_t i = 0; i < keys.size(); i++) {
             const Eigen::Index d = getKeyDimension(isam, keys[i]);
             if (d <= 0)
                 return false;
             dims[i] = d;
-            offsets[i] = totalDim;
-            totalDim += d;
         }
 
-        std::unordered_map<gtsam::Key, gtsam::Matrix> rhsByKey;
+        std::unordered_map<gtsam::Key, SparseRhs> rhsByKey;
         rhsByKey.reserve(orderedCliques.size() * 4);
         std::vector<gtsam::Matrix> diagCovs(keys.size());
         for (size_t i = 0; i < keys.size(); i++) {
             diagCovs[i] = gtsam::Matrix::Zero(dims[i], dims[i]);
-            auto [entry, inserted] = rhsByKey.try_emplace(keys[i], gtsam::Matrix::Zero(dims[i], totalDim));
-            entry->second.middleCols(offsets[i], dims[i]).setIdentity();
+            const uint32_t qi = static_cast<uint32_t>(i);
+            const gtsam::Matrix eye = gtsam::Matrix::Identity(dims[i], dims[i]);
+            accumulateSparseRhs(rhsByKey[keys[i]], {qi}, {0}, dims, eye);
         }
 
         gtsam::Matrix rhsFrontal;
         gtsam::Matrix scaledZ;
+        gtsam::Matrix parentContrib;
+        std::vector<uint32_t> cliqueQueries;
+        std::vector<Eigen::Index> cliqueOffsets;
+        std::vector<std::pair<Eigen::Index, SparseRhs>> frontalEntries;
 
         for (const CliqueInfo &info : orderedCliques) {
             const auto &cond = info.clique->conditional();
@@ -308,55 +476,49 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             if (cond->R().rows() != frontalDim)
                 return false;
 
-            if (cond->nrFrontals() == 1 && cond->nrParents() == 0) {
-                const gtsam::Key k = *cond->beginFrontals();
-                const auto rhsIt = rhsByKey.find(k);
-                if (rhsIt == rhsByKey.end())
-                    continue;
-                size_t matchCount = 0, matchIdx = 0;
-                for (size_t i = 0; i < keys.size(); i++) {
-                    if (keys[i] == k) {
-                        matchCount++;
-                        matchIdx = i;
-                    }
-                }
-                if (matchCount == 1) {
-                    const Eigen::Index d = dims[matchIdx];
-                    gtsam::Matrix z = gtsam::Matrix::Identity(d, d);
-                    cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(z);
-                    const auto &model = cond->get_model();
-                    if (model && !model->isUnit())
-                        z = model->sigmasRef().asDiagonal() * z;
-                    diagCovs[matchIdx].noalias() += z.transpose() * z;
-                    rhsByKey.erase(rhsIt);
-                    continue;
-                }
-            }
-
-            rhsFrontal.setZero(frontalDim, totalDim);
-            bool hasNonZero = false;
+            frontalEntries.clear();
+            cliqueQueries.clear();
             Eigen::Index rowOffset = 0;
             for (auto it = cond->beginFrontals(); it != cond->endFrontals(); ++it) {
                 const Eigen::Index dim = static_cast<Eigen::Index>(cond->getDim(it));
                 const auto rhsIt = rhsByKey.find(*it);
                 if (rhsIt != rhsByKey.end()) {
-                    rhsFrontal.middleRows(rowOffset, dim) = rhsIt->second;
+                    for (uint32_t q : rhsIt->second.activeQueries)
+                        cliqueQueries.push_back(q);
+                    frontalEntries.emplace_back(rowOffset, std::move(rhsIt->second));
                     rhsByKey.erase(rhsIt);
-                    hasNonZero = true;
                 }
                 rowOffset += dim;
             }
-            if (!hasNonZero)
+            if (frontalEntries.empty())
                 continue;
+
+            std::sort(cliqueQueries.begin(), cliqueQueries.end());
+            cliqueQueries.erase(std::unique(cliqueQueries.begin(), cliqueQueries.end()), cliqueQueries.end());
+            cliqueOffsets.resize(cliqueQueries.size());
+            Eigen::Index activeCols = 0;
+            for (size_t i = 0; i < cliqueQueries.size(); i++) {
+                cliqueOffsets[i] = activeCols;
+                activeCols += dims[cliqueQueries[i]];
+            }
+
+            rhsFrontal.setZero(frontalDim, activeCols);
+            for (const auto &[rOff, entry] : frontalEntries) {
+                size_t m = 0;
+                for (size_t a = 0; a < entry.activeQueries.size(); a++) {
+                    const uint32_t q = entry.activeQueries[a];
+                    while (cliqueQueries[m] < q) m++;
+                    const Eigen::Index d = dims[q];
+                    rhsFrontal.block(rOff, cliqueOffsets[m], entry.data.rows(), d) =
+                            entry.data.middleCols(entry.localOffsets[a], d);
+                }
+            }
 
             cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
 
             for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
-                auto [entry, inserted] = rhsByKey.try_emplace(*it);
-                if (inserted)
-                    entry->second.noalias() = -(cond->S(it).transpose() * rhsFrontal);
-                else
-                    entry->second.noalias() -= cond->S(it).transpose() * rhsFrontal;
+                parentContrib.noalias() = -(cond->S(it).transpose() * rhsFrontal);
+                accumulateSparseRhs(rhsByKey[*it], cliqueQueries, cliqueOffsets, dims, parentContrib);
             }
 
             const auto &model = cond->get_model();
@@ -365,9 +527,10 @@ namespace gtsamlocalizer::BayesTreeCovariance {
                 scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
                 zPtr = &scaledZ;
             }
-            for (size_t i = 0; i < keys.size(); i++) {
-                const auto slice = zPtr->middleCols(offsets[i], dims[i]);
-                diagCovs[i].noalias() += slice.transpose() * slice;
+            for (size_t i = 0; i < cliqueQueries.size(); i++) {
+                const uint32_t qi = cliqueQueries[i];
+                const auto slice = zPtr->middleCols(cliqueOffsets[i], dims[qi]);
+                diagCovs[qi].noalias() += slice.transpose() * slice;
             }
         }
 

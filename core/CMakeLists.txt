@@ -11,6 +11,7 @@ add_library(gtsamlocalizer_core STATIC
         src/MapFile.cpp
         src/MapState.cpp
         src/OdometryChain.cpp
+        src/OrderedFixedLagSmoother.cpp
         src/PlanarFactor.cpp
         src/ReinitManager.cpp
         src/ReprojectionFactor.cpp
