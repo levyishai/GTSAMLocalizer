@@ -1,0 +1,80 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.levyishai",
+    "module": "gtsamlocalizer-java",
+    "version": "26.0.0-alpha-2",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "gtsamlocalizer-java-26.0.0-alpha-2.jar",
+          "url": "gtsamlocalizer-java-26.0.0-alpha-2.jar",
+          "size": 86688,
+          "sha512": "3b2554b982abb7a828130f8c2e64fee309daf66d518a7770de28f9e4a300eb04467427b88e00c32efa0a2268e5d7031c9ad51c5f74696ad8d953be5dcbe0eaa6",
+          "sha256": "ca2256555c75dd48db7badfda2591ce85528ffce3b2d94d5347873ffe7c55bbc",
+          "sha1": "46ef5065f4f62568257d698dd4a08649fbf85dc3",
+          "md5": "a8399b0c4945f9078cdb3141283b4e1a"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "gtsamlocalizer-java-26.0.0-alpha-2.jar",
+          "url": "gtsamlocalizer-java-26.0.0-alpha-2.jar",
+          "size": 86688,
+          "sha512": "3b2554b982abb7a828130f8c2e64fee309daf66d518a7770de28f9e4a300eb04467427b88e00c32efa0a2268e5d7031c9ad51c5f74696ad8d953be5dcbe0eaa6",
+          "sha256": "ca2256555c75dd48db7badfda2591ce85528ffce3b2d94d5347873ffe7c55bbc",
+          "sha1": "46ef5065f4f62568257d698dd4a08649fbf85dc3",
+          "md5": "a8399b0c4945f9078cdb3141283b4e1a"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "gtsamlocalizer-java-26.0.0-alpha-2-sources.jar",
+          "url": "gtsamlocalizer-java-26.0.0-alpha-2-sources.jar",
+          "size": 62435,
+          "sha512": "3276d9c201074bff1772b08e22745270f42d7dec189c8928029e5cf2919d822b8950ac1c6864f598a7c8232b2517420f2e315dd0b54e3fc7f252c715a63a7749",
+          "sha256": "9783ac1821373e83f7f649a553b98d5d0788e5ea3a84b16214cbc1f05c01e7d0",
+          "sha1": "c60a629eaa4bb509777de59bb43048b9c0d6011e",
+          "md5": "138f001acda57e3a9501fdea8b693590"
+        }
+      ]
+    }
+  ]
+}
