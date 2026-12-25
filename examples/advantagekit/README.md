@@ -1,7 +1,8 @@
 # AdvantageKit example
 
 AdvantageKit's TalonFX swerve template, with the vision subsystem of AdvantageKit's vision template, and GTSAMLocalizer behind an IO
-layer. The template's own files keep their headers; the changes for the localizer are marked in them with `GTSAMLocalizer`.
+layer. The template's own files keep their headers; the changes for the localizer are marked in them with `GTSAMLocalizer`. The
+template's NavX gyro option is left out, with its Studica vendordep; a robot with a NavX can add both back from the template.
 
 - `subsystems/localizer/Localizer.java` builds every batch on the robot loop's thread from logged inputs: the template's odometry samples
   (timestamped by its odometry thread) and each camera's raw tag corners, pose solves and calibration, which `VisionIOPhotonVision` now

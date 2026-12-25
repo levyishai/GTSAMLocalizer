@@ -51,7 +51,8 @@ cameras' pose solves and end within 3 cm of it, while the wheels alone end about
 ## AdvantageKit
 
 AdvantageKit's TalonFX swerve template, whose odometry thread already timestamps every sample, with the vision subsystem of AdvantageKit's
-vision template. The changes for the localizer are marked in the template's files:
+vision template. The template's NavX gyro option is left out, with its Studica vendordep. The changes for the localizer are marked in
+the template's files:
 
 - The vision IO also logs each frame's raw tag corners and the camera's calibration, flattened into arrays, as inputs.
 - The localizer builds every batch on the robot loop's thread from those logged inputs and the logged odometry samples, so a replay
