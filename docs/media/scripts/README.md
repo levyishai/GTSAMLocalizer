@@ -1,0 +1,109 @@
+# The documentation's animations
+
+Every animation on the documentation site is drawn from a simulated run by a script in this folder, so each one can be made again, and
+checked against its run.
+
+## Requirements
+
+- Python 3.10 or newer, with `pip install matplotlib numpy` (and `robotpy-wpiutil` to read or write a WPILib data log:
+  `extract_run.py` and `calibration_wpilog.py`).
+- ffmpeg, on the `PATH`.
+- For the C++ simulator's runs, the library built with its tests (see the repository's README), which builds
+  `gtsamlocalizer_docs_runs`.
+
+Run the scripts from this folder. Each prints the numbers its animation shows; the renderers take `--preview <time>`, which writes a
+single still as a PNG instead of the video.
+
+## From the C++ simulator
+
+`tools/docs/DocsRuns.cpp` runs each scenario and writes what its animation draws as CSV files. The runs are deterministic, so the
+same build gives the same files.
+
+With the program from the `msvc` preset's build, and the runs written into the (ignored) build folder:
+
+```
+set EXPORT=..\..\..\build\msvc\tools\docs\RelWithDebInfo\gtsamlocalizer_docs_runs.exe
+set RUNS=..\..\..\build\media-runs
+%EXPORT% recovery %RUNS%\recovery
+%EXPORT% robustness %RUNS%\robustness
+%EXPORT% uncertainty %RUNS%\uncertainty
+%EXPORT% calibration %RUNS%\calibration
+%EXPORT% mount-learning %RUNS%\mount-learning
+
+python render_recovery.py %RUNS%\recovery ..\recovering-from-a-collision.mp4
+python render_robustness.py %RUNS%\robustness ..\rejecting-bad-detections.mp4
+python render_uncertainty.py %RUNS%\uncertainty ..\pose-uncertainty.mp4
+python render_calibration.py %RUNS%\calibration ..\calibrating-a-camera.mp4
+python render_mount_learning.py %RUNS%\mount-learning ..\learning-a-camera-mount.mp4
+```
+
+| Animation | Scenario |
+| --- | --- |
+| `recovering-from-a-collision.mp4` | The default field and cameras, no start reset, and a 0.58 m shift of the robot at 6 s that odometry does not see. |
+| `rejecting-bad-detections.mp4` | One frame in ten mirrored (each tag's left and right corners swapped), one in three with a corner 40 px off. |
+| `pose-uncertainty.mp4` | No frames from 5 s to 13 s. |
+| `calibrating-a-camera.mp4` | A 60 s home log (one trusted tag), camera 0's configured mount 2.2 cm and 1.9° off; the cameras calibrated, then the log evaluated with the configured and the calibrated mounts against the trusted tag alone. |
+| `learning-a-camera-mount.mp4` | The default field and cameras for 40 s, camera 0's configured mount 2.2 cm and 1.9° off: once with the mount estimated (reported every 0.1 s), once with the wrong mount kept, once with the true mount. The animation shows the first 10 s at half speed. |
+
+## From PhotonVision's simulation
+
+These come from a robot project running GTSAMLocalizer beside WPILib's `SwerveDrivePoseEstimator` (fed with PhotonVision's pose solves)
+in PhotonVision's simulation, for 90 s, on a field whose every tag is moved from the official layout by 5.8 cm and 1.4° on average
+(6.5 cm RMS, up to 14 cm and 3.2°), with wheels that read 2% long and slip. Both estimators are given the official layout;
+GTSAMLocalizer learns the field as it drives (`createLearnFull()`), with the average gauge in one run and one tag measured in the other,
+where that tag sits exactly at its layout's x, y and yaw (the only difference between the two fields). The logs are 10 MB each, so `../runs/` keeps
+the series the animations draw, extracted with `extract_run.py`:
+
+```
+python render_comparison.py ../runs/photonvision-reference-tag.npz ../comparison-reference-tag.mp4 --title "A field whose tags are off the layout by 6 cm and 1.4° on average; one tag measured" --gif ../comparison.gif
+python render_comparison.py ../runs/photonvision-average-gauge.npz ../comparison-average-gauge.mp4 --title "The same field, no tag measured: the learned map is pinned by the layout's average"
+python render_learning.py ../runs/photonvision-reference-tag.npz ../learning-the-field.mp4 --title "Learning the field while driving, with one tag measured"
+```
+
+To extract a new run from a log, name the entries that hold each series (see `python extract_run.py --help`).
+
+`photonvision-far-two-tags*.npz` (two tags, two cameras) and `photonvision-far-tags*.npz` (the far trench tags, one camera) are runs of
+the same robot project far from the tags, on a field built exactly to its layout, with the settings on the
+[simulation results](../../results/simulation.md#far-from-the-tags) page. They also hold the wheels' own pose, and their tags come from a
+layout file: `2026-rebuilt-welded.json`, from WPILib's apriltag library, and for the two-tag runs a copy of it with only tags 29 and 30
+kept (`two-tags.json`). Each entry is the robot project's:
+
+```
+python extract_run.py <log.wpilog> ../runs/photonvision-far-two-tags.npz --truth-key <true pose> --estimate-key <GTSAMLocalizer's pose> --other-key <WPILib's estimator's pose> --wheels-key <the wheels' pose> --tags-layout two-tags.json
+python extract_run.py <log.wpilog> ../runs/photonvision-far-tags.npz --truth-key <true pose> --estimate-key <GTSAMLocalizer's pose> --other-key <WPILib's estimator's pose> --wheels-key <the wheels' pose> --tags-layout 2026-rebuilt-welded.json
+python render_comparison.py ../runs/photonvision-far-two-tags.npz ../comparison-far-tags.mp4 --title "Two tags, 6 to 7 m away; everything calibrated; wheels that slip" --view -0.5 8.0 -0.4 4.4 --speed 1.5 --hide-wheels
+```
+
+`../advantagescope-far-tags.mp4` is AdvantageScope 26 replaying the first two-tag run's log on the Evergreen field: the true pose as the
+2026 KitBot, GTSAMLocalizer's and WPILib's estimator's poses as green and red ghosts, the two tags as AprilTags, and, as the robot's
+vision targets in cyan and yellow, the tag in each camera's pose solve for WPILib's estimator (the robot project logs one tag per
+camera, when the solve has one). It is seen from a fixed camera at (10.6, 2.6, 3.4) m looking at (3.4, 1.3, 0) m, recorded at real speed,
+cropped to the 3D view and played 1.5 times faster. The table of errors is drawn by ffmpeg from the run's extract, matched to the
+recording by the moment the robot starts moving. `../advantagescope-far-tags.gif`, for the README, is its first 24 s at 10 frames a
+second and 800 px wide.
+
+`../advantagescope-comparison.mp4` is AdvantageScope 26 itself, replaying the one-tag-measured run's log: its 3D Field tab on the 2026
+field, with the true pose as the 2026 KitBot, GTSAMLocalizer's pose as a blue ghost, WPILib's estimator's as a red ghost, the real
+tags as AprilTags and the learned map (`/RealOutputs/GTSAMPoseEstimator/Map/TagPoses`) as axes, seen from a fixed camera at (3.4, 2.3, 2.9) m looking at (1.3, 5.0, 0.1) m in field coordinates. It was recorded at
+real speed, cropped to the 3D view and sped up three times, with the legend added by ffmpeg.
+
+`../advantagescope-calibration.mp4` is AdvantageScope 26 replaying the C++ simulator's calibration run, written as a WPILib data log:
+
+```
+python calibration_wpilog.py %RUNS%\calibration %RUNS%\calibration\calibration.wpilog
+```
+
+Its 3D Field tab, on the Evergreen field, shows `/Calibration/TruePose` as the 2026 KitBot, `/Calibration/Tags` as AprilTags (with
+`/Calibration/TagIDs` as their IDs), and the two `/Calibration/Camera0/` entries as the robot's vision targets, red for the configured
+mount and blue for the calibrated one. It is seen from a fixed camera at (4.8, 3.3, 2.3) m looking at (0, 3.4, 0.6) m, with a 22°
+field of view, recorded at real speed, cut to the four parts of the log in which camera 0 sees tag 3 or tag 8 (2.0 to 4.6, 12.7 to 14.9,
+16.3 to 18.4 and 44.7 to 49.6 s), and cropped to the 3D view, with the legend added by ffmpeg.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `style.py` | The shared look: colors, the figure, titles and legends, the encoder. |
+| `simulation.py` | Reads the docs-runs program's CSV files, and draws health, frame decisions and timelines. |
+| `wpilog.py` | Reads AdvantageKit logs, for `extract_run.py`. |
+| `calibration_wpilog.py` | Writes the calibration run as a WPILib data log for AdvantageScope. |

@@ -1,0 +1,316 @@
+package frc.robot.subsystems.localizer;
+
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
+import com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder;
+import com.levyishai.gtsamlocalizer.GTSAMSmartPoseProvider;
+import com.levyishai.gtsamlocalizer.OdometryStep;
+import com.levyishai.gtsamlocalizer.PoseCandidate;
+import com.levyishai.gtsamlocalizer.PoseReset;
+import com.levyishai.gtsamlocalizer.TagFrame;
+import com.levyishai.gtsamlocalizer.TagObservation;
+import com.levyishai.gtsamlocalizer.config.CameraConfig;
+import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
+import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
+import com.levyishai.gtsamlocalizer.runner.FaultCode;
+import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
+import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
+import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
+import com.levyishai.gtsamlocalizer.wireformat.WireFormatException;
+import edu.wpi.first.apriltag.AprilTagFieldLayout;
+import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Transform3d;
+import edu.wpi.first.math.geometry.Translation2d;
+import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import frc.robot.subsystems.vision.VisionIO;
+import frc.robot.subsystems.vision.VisionIO.PoseObservation;
+import frc.robot.subsystems.vision.VisionIO.PoseObservationType;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import org.littletonrobotics.junction.Logger;
+
+/**
+ * Runs GTSAMLocalizer next to the drive's own pose estimator, and decides each cycle whether the
+ * robot uses the localizer's pose.
+ *
+ * <p>Every batch is built on the robot loop's thread, from values AdvantageKit logs as inputs: the
+ * odometry samples, and each camera's raw tag corners and pose solves. So a replay rebuilds the
+ * same batches, and with the runner's status logged as an input too, makes the same decisions.
+ */
+public class Localizer {
+  private static final double[] NO_QUALITY_SIGNALS = new double[0];
+
+  private final LocalizerIO io;
+  private final LocalizerIOInputsAutoLogged inputs = new LocalizerIOInputsAutoLogged();
+  private final Transform3d[] robotToCameras;
+  private final AprilTagFieldLayout fieldLayout;
+  private final GTSAMOdometryStepBuilder odometryStepBuilder;
+  private final GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
+  private final GTSAMSmartPoseProvider poseProvider =
+      new GTSAMSmartPoseProvider(LocalizerConstants.POSE_HISTORY_SECONDS);
+  private final List<TagFrame> framesForNextBatch = new ArrayList<>();
+  private final List<PoseCandidate> candidatesForNextBatch = new ArrayList<>();
+  private final double[][] cameraMatrices;
+  private final double[][] distortionCoefficients;
+  private GTSAMLocalizerConfig config = null;
+  private PoseReset resetForNextBatch = null;
+  private boolean wasResetBeforeStart = false;
+  private double firstUpdateTimeSeconds = Double.NaN;
+  private long cycleID = 0;
+  private byte[] decodedResultMessage = null;
+  private GTSAMLocalizerResult latestResult = null;
+  private Optional<Pose2d> usablePose = Optional.empty();
+
+  /**
+   * @param io the localizer's IO
+   * @param moduleLocations the swerve modules' locations, in the order of the wheel positions
+   * @param robotToCameras each camera's pose on the robot, by camera index
+   * @param fieldLayout the field's tags
+   */
+  public Localizer(
+      LocalizerIO io,
+      Translation2d[] moduleLocations,
+      Transform3d[] robotToCameras,
+      AprilTagFieldLayout fieldLayout) {
+    this.io = io;
+    this.robotToCameras = robotToCameras;
+    this.fieldLayout = fieldLayout;
+    this.odometryStepBuilder =
+        new GTSAMOdometryStepBuilder(moduleLocations, LocalizerConstants.ODOMETRY_STEP_CONFIG);
+    this.cameraMatrices = new double[robotToCameras.length][];
+    this.distortionCoefficients = new double[robotToCameras.length][];
+  }
+
+  /**
+   * Adds a camera's frames, pose solves and calibration from this cycle's logged inputs, for the
+   * next batch.
+   *
+   * @param cameraIndex the camera's index, which is its ID in the localizer's config
+   * @param cameraInputs the camera's inputs
+   */
+  public void addCameraInputs(int cameraIndex, VisionIO.VisionIOInputs cameraInputs) {
+    if (cameraInputs.cameraMatrix.length == 9 && cameraInputs.distortionCoefficients.length == 8) {
+      cameraMatrices[cameraIndex] = cameraInputs.cameraMatrix.clone();
+      distortionCoefficients[cameraIndex] = cameraInputs.distortionCoefficients.clone();
+    }
+
+    int firstTag = 0;
+    for (int frame = 0; frame < cameraInputs.frameTagCounts.length; frame++) {
+      final List<TagObservation> tags = new ArrayList<>();
+      for (int tag = firstTag; tag < firstTag + cameraInputs.frameTagCounts[frame]; tag++) {
+        tags.add(
+            new TagObservation(
+                cameraInputs.frameTagIds[tag],
+                Arrays.copyOfRange(cameraInputs.frameTagCorners, tag * 8, tag * 8 + 8)));
+      }
+      framesForNextBatch.add(new TagFrame(cameraIndex, cameraInputs.frameTimestamps[frame], tags));
+      firstTag += cameraInputs.frameTagCounts[frame];
+    }
+
+    // The camera's own pose solves, which the localizer uses only to recover when it is lost.
+    for (PoseObservation observation : cameraInputs.poseObservations) {
+      if (observation.type() == PoseObservationType.PHOTONVISION) {
+        candidatesForNextBatch.add(
+            new PoseCandidate(
+                cameraIndex,
+                observation.timestamp(),
+                observation.pose(),
+                observation.ambiguity(),
+                observation.tagCount()));
+      }
+    }
+  }
+
+  /**
+   * Runs one cycle: builds the batch from this cycle's odometry samples and the camera inputs added
+   * since the previous cycle, reads the localizer's newest result, decides whether the robot uses
+   * it, and hands the batch over. Call it once per cycle.
+   *
+   * @param wheelPositions the module positions of each odometry sample
+   * @param gyroYaws the gyro's yaw at each sample
+   * @param timestamps the time of each sample, in FPGA seconds
+   * @param estimatorPose the drive's own estimated pose now
+   */
+  public void update(
+      SwerveModulePosition[][] wheelPositions,
+      Rotation2d[] gyroYaws,
+      double[] timestamps,
+      Pose2d estimatorPose) {
+    final double timeSeconds = Logger.getTimestamp() / 1e6;
+    if (Double.isNaN(firstUpdateTimeSeconds)) {
+      firstUpdateTimeSeconds = timeSeconds;
+    }
+    final List<OdometryStep> steps =
+        odometryStepBuilder.addSamples(
+            wheelPositions,
+            gyroYaws,
+            timestamps,
+            NO_QUALITY_SIGNALS,
+            NO_QUALITY_SIGNALS,
+            NO_QUALITY_SIGNALS);
+    steps.forEach(poseProvider::addOdometry);
+    if (config == null) {
+      tryStart(timeSeconds, estimatorPose);
+    }
+
+    io.updateInputs(inputs);
+    Logger.processInputs("Localizer", inputs);
+    latestResult = decodeResult(inputs.latestResultMessage);
+    final FallbackDecision decision = fallbackPolicy.update(true, createRunnerStatus());
+    if (decision.shouldRestart() && config != null) {
+      io.start(config);
+      setReset(estimatorPose);
+    }
+
+    final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycleID, timeSeconds);
+    steps.forEach(batch::addOdometry);
+    framesForNextBatch.forEach(batch::addTagFrame);
+    candidatesForNextBatch.forEach(batch::addPoseCandidate);
+    framesForNextBatch.clear();
+    candidatesForNextBatch.clear();
+    if (resetForNextBatch != null) {
+      batch.addReset(resetForNextBatch);
+    }
+    resetForNextBatch = null;
+    if (config != null) {
+      io.submit(batch);
+    }
+    cycleID++;
+
+    usablePose =
+        decision.isUsingLocalizer()
+            ? poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d)
+            : Optional.empty();
+    log(decision);
+  }
+
+  /**
+   * Sets the localizer's pose, such as at the start of autonomous. Its history before it is
+   * discarded.
+   *
+   * @param robotPose the robot's pose now
+   */
+  public void resetPose(Pose2d robotPose) {
+    if (config == null) {
+      // Before the localizer starts, the drive's estimator carries the reset forward.
+      wasResetBeforeStart = true;
+      return;
+    }
+    setReset(robotPose);
+  }
+
+  /** Returns the localizer's pose, brought forward to the newest odometry, while it is usable. */
+  public Optional<Pose2d> getUsablePose() {
+    return usablePose;
+  }
+
+  /**
+   * Starts the localizer once every camera has reported its calibration, or after the timeout with
+   * the cameras that have. A reset made before the start is replaced by the drive's estimated pose,
+   * which has followed the robot since that reset.
+   */
+  private void tryStart(double timeSeconds, Pose2d estimatorPose) {
+    final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
+    for (int camera = 0; camera < robotToCameras.length; camera++) {
+      if (cameraMatrices[camera] == null) {
+        continue;
+      }
+      final CameraConfig cameraConfig = new CameraConfig();
+      cameraConfig.robotToCamera = robotToCameras[camera];
+      cameraConfig.setIntrinsics(cameraMatrices[camera], distortionCoefficients[camera]);
+      newConfig.cameras.put(camera, cameraConfig);
+    }
+    final boolean hasEveryCamera = newConfig.cameras.size() == robotToCameras.length;
+    final boolean hasTimedOut =
+        timeSeconds - firstUpdateTimeSeconds
+            > LocalizerConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
+    if (newConfig.cameras.isEmpty() || (!hasEveryCamera && !hasTimedOut)) {
+      return;
+    }
+
+    config = newConfig;
+    io.start(config);
+    if (wasResetBeforeStart) {
+      setReset(estimatorPose);
+    }
+  }
+
+  /**
+   * Sets the next batch's reset, at the newest odometry time: the pose it sets is the robot's pose
+   * at the newest odometry sample.
+   */
+  private void setReset(Pose2d robotPose) {
+    final double timeSeconds =
+        poseProvider.getNewestOdometryTimeSeconds().orElse(Logger.getTimestamp() / 1e6);
+    resetForNextBatch =
+        new PoseReset(
+            timeSeconds, new Pose3d(robotPose), LocalizerConstants.RESET_STANDARD_DEVIATIONS);
+    poseProvider.addReset(cycleID, resetForNextBatch);
+  }
+
+  private GTSAMLocalizerResult decodeResult(byte[] resultMessage) {
+    if (resultMessage.length == 0) {
+      return null;
+    }
+    if (resultMessage == decodedResultMessage) {
+      return latestResult;
+    }
+    decodedResultMessage = resultMessage;
+    try {
+      return WireFormat.decodeResult(resultMessage);
+    } catch (WireFormatException exception) {
+      // A log from another version of the library: the replay goes on without the localizer's
+      // results.
+      Logger.recordOutput("Localizer/ResultDecodingError", exception.toString());
+      return null;
+    }
+  }
+
+  private RunnerStatus createRunnerStatus() {
+    return new RunnerStatus(
+        latestResult,
+        inputs.latestResultMessage,
+        inputs.isStalled,
+        inputs.isOverloaded,
+        inputs.queueDepth,
+        inputs.meanSolveTimeSeconds,
+        inputs.p99SolveTimeSeconds,
+        inputs.maximumSolveTimeSeconds,
+        inputs.droppedVisionCycleCount,
+        inputs.droppedBatchCount,
+        parseFaultCode(inputs.faultCode),
+        inputs.faultMessage,
+        inputs.batchFileError);
+  }
+
+  private static FaultCode parseFaultCode(String name) {
+    try {
+      return FaultCode.valueOf(name);
+    } catch (IllegalArgumentException exception) {
+      return FaultCode.UNEXPECTED_EXCEPTION;
+    }
+  }
+
+  private void log(FallbackDecision decision) {
+    Logger.recordOutput("Localizer/IsUsingLocalizer", usablePose.isPresent());
+    Logger.recordOutput("Localizer/FallbackReason", decision.reason().name());
+    Logger.recordOutput("Localizer/IsWaitingForCameraCalibration", config == null);
+    if (latestResult == null) {
+      return;
+    }
+    Logger.recordOutput("Localizer/Health", latestResult.health().name());
+    if (latestResult.hasPose()) {
+      Logger.recordOutput("Localizer/Pose", latestResult.fieldToRobot().toPose2d());
+      Logger.recordOutput(
+          "Localizer/PositionStandardDeviationsMeters",
+          new double[] {
+            latestResult.fieldXStandardDeviationMeters(),
+            latestResult.fieldYStandardDeviationMeters()
+          });
+    }
+  }
+}
