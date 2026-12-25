@@ -507,8 +507,19 @@ namespace gtsamlocalizer {
             return false;
         if (!(step.endTimeSeconds > step.startTimeSeconds) || step.endTimeSeconds - step.startTimeSeconds > config.maximumOdometryStepSeconds)
             return false;
-        return step.motion.translation().norm() <= config.maximumOdometryStepMeters &&
-               gtsam::Rot3::Logmap(step.motion.rotation()).norm() <= config.maximumOdometryStepRadians;
+        if (!(step.motion.translation().squaredNorm() <= config.maximumOdometryStepMeters * config.maximumOdometryStepMeters))
+            return false;
+        const double maxAngle = config.maximumOdometryStepRadians;
+        if (maxAngle < 3.14159265358979323846) {
+            const gtsam::Matrix3 rotation = step.motion.rotation().matrix();
+            const double trace = rotation(0, 0) + rotation(1, 1) + rotation(2, 2);
+            const double traceThreshold = 1.0 + 2.0 * std::cos(maxAngle);
+            if (trace >= traceThreshold + 1e-4)
+                return true;
+            if (trace <= traceThreshold - 1e-4)
+                return false;
+        }
+        return gtsam::Rot3::Logmap(step.motion.rotation()).norm() <= maxAngle;
     }
 
     bool Localizer::isValid(const PoseReset &reset) const {
@@ -521,6 +532,18 @@ namespace gtsamlocalizer {
         if (frame.robotToCamera.has_value() && !isValid(frame.robotToCamera.value()))
             return false;
 
+        if (frame.tags.size() <= 16) {
+            for (size_t i = 0; i < frame.tags.size(); i++) {
+                const TagObservation &tag = frame.tags[i];
+                for (size_t j = 0; j < i; j++)
+                    if (frame.tags[j].tagID == tag.tagID)
+                        return false;
+                for (const double pixel : tag.cornersPixels)
+                    if (!isFinite(pixel) || std::abs(pixel) > config.maximumAbsolutePixel)
+                        return false;
+            }
+            return true;
+        }
         std::set<int> tagIDs;
         for (const TagObservation &tag : frame.tags) {
             if (!tagIDs.insert(tag.tagID).second)

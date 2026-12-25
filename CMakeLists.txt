@@ -49,6 +49,31 @@ if(MSVC)
 else()
     # Every function in its own section, so the JNI library's link drops the parts of GTSAM it never calls.
     add_compile_options(-ffunction-sections -fdata-sections)
+    # Hide internal symbols across GTSAM, Eigen, CCOLAMD, and core so intra-library calls avoid GOT/PLT indirections and enable IPA.
+    # The JNI entry points remain exported via JNIEXPORT (__attribute__((visibility("default")))).
+    set(CMAKE_C_VISIBILITY_PRESET hidden)
+    set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+    set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+    # Strict IEEE-754-safe performance flags (never -ffast-math or -ffinite-math-only: NaN/Inf checks are safety-critical):
+    # - -fno-math-errno: emits single-instruction hardware fsqrt instead of errno-guarded bl sqrt (NaN/Inf/rounding unchanged).
+    # - -fno-trapping-math: assumes no SIGFPE FP trap handlers (NaN/Inf/rounding unchanged).
+    # - -fno-semantic-interposition: enables IPA/inlining across non-inline calls in -fPIC code.
+    add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+        # Portable baseline ARMv8-A (mandates NEON 128-bit FP64 SIMD and fsqrt; runs on RPi 3/4/5, Orange Pi 5, Jetson, SystemCore)
+        # tuned for out-of-order dual-ASIMD Cortex-A76/A78 class coprocessors (GCC's default -moutline-atomics still uses LSE on v8.1+).
+        add_compile_options(-march=armv8-a -mtune=cortex-a76)
+    endif()
+    option(GTSAMLOCALIZER_ENABLE_LTO "Enable link-time optimization in Release builds on GCC/Clang" ON)
+    if(GTSAMLOCALIZER_ENABLE_LTO AND NOT GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
+        include(CheckIPOSupported)
+        check_ipo_supported(RESULT gtsamlocalizer_ipo_supported OUTPUT gtsamlocalizer_ipo_error)
+        if(gtsamlocalizer_ipo_supported)
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        else()
+            message(STATUS "LTO not supported by toolchain (${gtsamlocalizer_ipo_error}); continuing without LTO")
+        endif()
+    endif()
 endif()
 
 include(FetchContent)

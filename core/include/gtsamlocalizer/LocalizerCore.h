@@ -164,6 +164,7 @@ namespace gtsamlocalizer {
          */
         Eigen::MatrixXd calculateInnovationCovariance(int cameraID, double keyTimeSeconds, const std::vector<const TagObservation *> &tags,
                                                       const Eigen::MatrixXd &residualsByPose, const Eigen::MatrixXd &residualsByTag,
+                                                      bool hasVariableTag,
                                                       const FactorSlot<gtsam::Pose3> &mountSlot, const Eigen::MatrixXd &residualsByMount,
                                                       const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
                                                       const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
@@ -207,6 +208,9 @@ namespace gtsamlocalizer {
         double lastEstimationReportTimeSeconds = -std::numeric_limits<double>::infinity();
         std::map<int, std::array<Eigen::Vector3d, 4>> tagCornersInTagFrame;
         std::map<int, double> cameraMaximumNormalizedRadii;
+        std::map<int, CameraModel::Intrinsics> lastIntrinsicsForMaxRadius;
+        bool hasEstimatedIntrinsics = false;
+        gtsam::SharedNoiseModel planarNoise;
 
         OdometryChain odometryChain;
         double latestCycleTimeSeconds = 0;

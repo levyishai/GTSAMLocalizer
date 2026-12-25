@@ -16,7 +16,7 @@ namespace gtsamlocalizer {
     }
 
     Eigen::Vector3d CameraModel::toOpticalFrame(const Eigen::Vector3d &pointInCameraFrame) {
-        return getCameraToOpticalRotation() * pointInCameraFrame;
+        return {-pointInCameraFrame.y(), -pointInCameraFrame.z(), pointInCameraFrame.x()};
     }
 
     Eigen::Matrix3d CameraModel::getCameraToOpticalRotation() {
@@ -55,27 +55,29 @@ namespace gtsamlocalizer {
 
         const double radialNumerator = 1 + k1 * r2 + k2 * r4 + k3 * r6;
         const double radialDenominator = 1 + k4 * r2 + k5 * r4 + k6 * r6;
-        const double radial = radialNumerator / radialDenominator;
+        const double inverseDenominator = 1.0 / radialDenominator;
+        const double radial = radialNumerator * inverseDenominator;
         const double distortedX = x * radial + 2 * p1 * x * y + p2 * (r2 + 2 * x * x);
         const double distortedY = y * radial + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y;
 
         if (jacobianWrtPoint != nullptr) {
             const double radialNumeratorDerivative = k1 + 2 * k2 * r2 + 3 * k3 * r4;
             const double radialDenominatorDerivative = k4 + 2 * k5 * r2 + 3 * k6 * r4;
-            const double radialDerivativeByR2 = (radialNumeratorDerivative * radialDenominator - radialNumerator * radialDenominatorDerivative) /
-                                                (radialDenominator * radialDenominator);
+            const double radialDerivativeByR2 = (radialNumeratorDerivative - radial * radialDenominatorDerivative) * inverseDenominator;
 
-            Eigen::Matrix2d distortedByNormalized;
-            distortedByNormalized << radial + 2 * x * x * radialDerivativeByR2 + 2 * p1 * y + 6 * p2 * x,
-                    2 * x * y * radialDerivativeByR2 + 2 * p1 * x + 2 * p2 * y,
-                    2 * x * y * radialDerivativeByR2 + 2 * p1 * x + 2 * p2 * y,
-                    radial + 2 * y * y * radialDerivativeByR2 + 6 * p1 * y + 2 * p2 * x;
+            const double dxd_dx = radial + 2 * x * x * radialDerivativeByR2 + 2 * p1 * y + 6 * p2 * x;
+            const double dxd_dy = 2 * x * y * radialDerivativeByR2 + 2 * p1 * x + 2 * p2 * y;
+            const double dyd_dy = radial + 2 * y * y * radialDerivativeByR2 + 6 * p1 * y + 2 * p2 * x;
 
-            Eigen::Matrix<double, 2, 3> normalizedByPoint;
-            normalizedByPoint << inverseDepth, 0, -x * inverseDepth,
-                    0, inverseDepth, -y * inverseDepth;
-
-            *jacobianWrtPoint = Eigen::Vector2d(fx, fy).asDiagonal() * distortedByNormalized * normalizedByPoint;
+            const double fxInvZ = fx * inverseDepth;
+            const double fyInvZ = fy * inverseDepth;
+            PointJacobian &j = *jacobianWrtPoint;
+            j(0, 0) = fxInvZ * dxd_dx;
+            j(0, 1) = fxInvZ * dxd_dy;
+            j(0, 2) = -fxInvZ * (dxd_dx * x + dxd_dy * y);
+            j(1, 0) = fyInvZ * dxd_dy;
+            j(1, 1) = fyInvZ * dyd_dy;
+            j(1, 2) = -fyInvZ * (dxd_dy * x + dyd_dy * y);
         }
 
         if (jacobianWrtIntrinsics != nullptr) {
@@ -86,9 +88,8 @@ namespace gtsamlocalizer {
             jacobian(0, CX) = 1;
             jacobian(1, CY) = 1;
 
-            const double inverseDenominator = 1.0 / radialDenominator;
             const double numeratorTermFactor = inverseDenominator;
-            const double denominatorTermFactor = -radialNumerator * inverseDenominator * inverseDenominator;
+            const double denominatorTermFactor = -radial * inverseDenominator;
             const double radialByCoefficient[6] = {
                     r2 * numeratorTermFactor, r4 * numeratorTermFactor, r6 * numeratorTermFactor,
                     r2 * denominatorTermFactor, r4 * denominatorTermFactor, r6 * denominatorTermFactor

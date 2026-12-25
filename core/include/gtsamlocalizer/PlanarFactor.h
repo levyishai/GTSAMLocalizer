@@ -12,6 +12,8 @@ namespace gtsamlocalizer {
     public:
         PlanarFactor(gtsam::Key robotPoseKey, double heightStandardDeviationMeters, double tiltStandardDeviationRadians);
 
+        PlanarFactor(gtsam::Key robotPoseKey, const gtsam::SharedNoiseModel &noiseModel);
+
         gtsam::Vector evaluateError(const gtsam::Pose3 &fieldToRobot, gtsam::OptionalMatrixType jacobian) const override;
 
         gtsam::NonlinearFactor::shared_ptr clone() const override;
