@@ -25,16 +25,16 @@ Over two whole 90 s runs, GTSAMLocalizer (green) scored 3.8 and 4.4 cm RMS, with
 > **Status: alpha, not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
 > simulation, and the RoboRIO build under emulation.
 >
-> **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed and heavily
-> tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and somewhat the skills to do this solely myself. This is
-> simply a library I developed for my team, and saw fit to publish :)
+> **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily
+> tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and perhaps the skills to do this solely myself. This is
+> simply a library I developed for myself and neighboring teams, and saw fit to publish :)
 
 ## Install
 
 In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of a version, such as:
 
 ```
-https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-1.json
+https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-2.json
 ```
 
 Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json` is always the newest one. See

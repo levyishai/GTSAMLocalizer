@@ -7,43 +7,32 @@ the formulation, because it determines how the localizer behaves.
 
 ## Why not a Kalman filter on pose solves
 
-The common FRC pipeline has each camera solve its own 6-DOF robot pose from every frame (a PnP solve on the tag corners, single-tag or
-multi-tag), and a Kalman-style estimator, such as WPILib's `SwerveDrivePoseEstimator`, fuses those poses with odometry, with standard
-deviations tuned by hand by tag count and distance. GTSAMLocalizer differs from it in two main ways.
+The common FRC pipeline has each camera solve a whole robot pose from every frame (a PnP solve on the tag corners), and a Kalman-style
+estimator, such as WPILib's `SwerveDrivePoseEstimator`, blends those poses into the odometry, with standard deviations tuned by hand by
+tag count and distance. GTSAMLocalizer works differently:
 
-**1. A frame constrains the pose; it does not have to determine it.** A PnP solve must recover all six degrees of freedom from one
-frame, often from the four corners of a single tag a few meters away, a few dozen pixels across. That problem is poorly conditioned:
-depth is weakly determined, a small rotation and a small translation explain nearly the same pixels, and a single tag has two plausible
-solutions. The resulting pose error is neither Gaussian nor independent from frame to frame, which is what a filter assumes of its
-measurements. GTSAMLocalizer never solves a pose from a frame to track the robot. Each detected corner is a reprojection factor on a robot pose that is
-already constrained by the odometry, by the floor (its height, roll and pitch), by the other cameras and by the frames before it. A
-distant tag contributes what its pixels actually determine, mostly direction, and the directions it cannot determine are supplied by
-the rest of the problem.
+**A frame refines the pose; it never has to produce one.** A pose solve has to recover all six degrees of freedom from one frame, often
+from the four corners of a single tag a few meters away. That is fragile: depth is hard to judge, a small turn and a small sideways
+shift look almost the same, and a single tag can fit two different poses. The localizer never asks a frame for a pose. It compares the
+corners a camera saw with where the current estimate says they should be, and corrects the estimate by what those pixels actually
+show, mostly the direction to the tag. The odometry, the floor, the other cameras and the earlier frames supply the rest, so even a
+distant tag helps, and there are no standard deviations to tune by tag count or distance.
 
-**Bottom line:** every tag detection, near or far, refines a pose that the rest of the data already constrains, instead of becoming a
-pose of its own with its own errors. Each measurement makes the estimate more accurate, and there are no standard deviations to tune
-by tag count or distance.
+**Mounts, lenses and tag positions are learned, not assumed.** Camera mounts, lens calibrations, camera clocks, tag positions and the
+wheel scale come from a tape measure, CAD and the field drawings, and are often a centimeter or a degree off. A filter takes them as
+given, so each such error becomes a bias in every pose of every match. Here they can be unknowns like the pose itself: the localizer
+estimates them while it runs, and [`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from logs and checks each
+result on data it was not fitted on. A quantity is learned only as well as the driving shows it: a mount needs views from several
+distances and angles, a clock offset needs the robot turning.
 
-**2. Hand-measured quantities can be estimated instead of assumed.** Camera mounts, lens calibrations, camera clock offsets, tag poses
-and the wheel scale come from a tape measure, CAD and the field drawings, and are commonly a centimeter or a degree off. A filter takes
-them as given, so an error in any of them becomes a bias that no tuning of its noise removes. In a factor graph they are further
-unknowns, constrained by the same measurements: the localizer can estimate them while it runs, and
-[`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from logs and checks each result on data it was not fitted on.
-This has limits: a quantity is estimated only as well as the data observes it (a mount needs views from several distances and angles, a
-time offset needs the robot turning), and a quantity held fixed at a wrong value still biases the result.
+**Late frames count at the moment they were taken.** A frame arrives 30 to 100 ms after its capture. It is attached to the pose at its
+capture time, and its correction carries forward through the odometry to the present.
 
-**Bottom line:** a mount or a tag that is a centimeter or a degree off is found and corrected from a log, once, instead of being an
-error in every pose of every match.
+**The lens is modeled at each corner.** The full distortion model PhotonVision calibrates is applied to every detected corner, so corners
+near the edge of a wide-angle image get the weight they deserve, instead of distorting a pose solve.
 
-The remaining differences follow from the same formulation:
-
-- **Late frames are applied at their capture time.** A frame arrives 30 to 100 ms after it was captured; it attaches to the pose at its
-  capture time, and the correction propagates through the odometry to the present.
-- **The lens model is applied to the corners themselves.** The full 8-coefficient distortion model PhotonVision calibrates is part of
-  each reprojection factor, so corners near the edge of a wide image are weighted correctly rather than through a pose solve's
-  distorted error.
-- **Outliers are tested against the current estimate.** A frame is compared with the corners the estimate predicts, accounting for the
-  estimate's own uncertainty; frames that disagree beyond chance are rejected, and a robust loss bounds the influence of the rest.
+**Bad frames are caught against the estimate.** Each frame is compared with the corners the estimate predicts, allowing for how sure
+the estimate is. Frames that disagree more than chance allows are rejected, and a robust loss limits how hard the rest can pull.
 
 ## The formulation
 
