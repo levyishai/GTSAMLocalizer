@@ -9,8 +9,8 @@
 # Then it packs every JNI library, the jar and the vendordep into one Maven repository.
 # A tag v<version> (the version in version.txt) releases it: the Maven repository and the vendordep go to the repository's GitHub Pages
 # site, which keeps every version, and a GitHub release gets the vendordep. The documentation site and the Javadoc go to the same site on
-# every push to main and on every release. A pull request runs the same publishing without pushing it, and keeps the site it would
-# publish as an artifact.
+# every push to main and on every release. A pull request, and a run on request, run the same publishing without pushing it, and keep the
+# site they would publish as an artifact.
 # Every push to main is also published as the development build: one GitHub pre-release under the tag dev, which moves to the commit, and
 # the site's Maven repository and vendordeps/GTSAMLocalizer-dev.json, each holding the newest development build only. Its version is
 # version.txt's with the commit added (scripts/build-version.py), so it is never a release's. Pull requests build with such a version
@@ -231,10 +231,11 @@ jobs:
       image: debian:trixie
       options: --user root
     steps:
+      # libatomic1 is for WPILib's own libraries, which the Java tests load.
       - name: Install the test tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git libstdc++6 unzip
+          apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 libstdc++6 unzip
 
       - uses: actions/checkout@v4
 
@@ -408,8 +409,8 @@ jobs:
 
       # The release's archive, unpacked as a team unpacks it: it holds the program's folder and nothing of the source, the program
       # starts on ARM64 Linux with the libraries beside it and keeps running while it waits for a robot, and neither it nor WPILib's
-      # libraries need a newer glibc or libstdc++ than Ubuntu 24.04 has (glibc 2.39, GCC 14's libstdc++), which is what the
-      # documentation states. It reports the version this run builds.
+      # libraries need a newer glibc or libstdc++ than the documentation states (glibc 2.38, GCC 13's libstdc++). It reports the version
+      # this run builds. In a Debian 13 without libatomic1 the installer refuses and names it, and with it the program starts.
       - name: Check the coprocessor program
         run: |
           version="$VERSION"
@@ -428,11 +429,19 @@ jobs:
           cat serving.txt
           test "$status" -eq 124
           grep -F "gtsamlocalizer-coprocessor ${version}: serving" serving.txt
-          bash scripts/check-linux-requirements.sh 2.39 3.4.33 "$program" "$folder"/*.so
+          bash scripts/check-linux-requirements.sh 2.38 3.4.32 "$program" "$folder"/*.so
+          docker run --rm -v "$PWD/$folder:/program:ro" debian:trixie-slim sh -euc '
+            if /program/install.sh 1 2> refusal.txt; then exit 1; fi
+            cat refusal.txt
+            grep -F "libatomic.so.1: cannot open" refusal.txt
+            test ! -e /opt/gtsamlocalizer-coprocessor
+            apt-get update > /dev/null
+            apt-get install -y --no-install-recommends libatomic1 > /dev/null
+            /program/gtsamlocalizer-coprocessor --version'
 
   # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on
-  # Ubuntu 24.04 (glibc 2.39), the oldest whose libraries WPILib 2027's own need, so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick
-  # ones (the calibrations themselves run on Windows) and the Java side against this build's JNI library.
+  # Ubuntu 24.04, the oldest whose libraries WPILib 2027's own need, so they run on it and on newer ones. Its tests are the core's, the
+  # simulator's, the calibrator's quick ones (the calibrations themselves run on Windows) and the Java side against this build's JNI library.
   linux:
     needs: version
     runs-on: ubuntu-24.04
@@ -490,7 +499,7 @@ jobs:
         run: python3 scripts/generate-protobuf.py --check
 
       - name: Check the JNI library
-        run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.39 3.4.33
+        run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.38 3.4.32
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
@@ -698,8 +707,9 @@ jobs:
   # On a pull request it is all a dry run of both: the release of version.txt's version and the development build are put into one copy
   # of the site, which is kept as an artifact with the development release's files and notes, and nothing is pushed, tagged or released.
   # The run's libraries carry the development version, so the dry run's release holds them under the release's name; a tag builds its own.
+  # On request, on a branch, it is a dry run of the release alone, with the release's own version in every file: a rehearsal of a tag.
   publish:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: [version, windows, systemcore-test, linux, macos, arm64-test, package, examples]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -710,11 +720,13 @@ jobs:
     # Two runs that publish must not push the site over each other, so they take turns. A dry run publishes nothing and takes no turn:
     # a waiting job is dropped when another starts waiting in its group, which must never drop one that publishes.
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && format('site-dry-run-{0}', github.ref) || 'github-pages-site' }}
+      group: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v'))) && format('site-dry-run-{0}', github.ref) || 'github-pages-site' }}
       cancel-in-progress: false
     env:
       IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
       IS_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # A run on request, of a branch: the release's steps up to the ones that publish.
+      IS_RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v') }}
       # version.txt's version, which a release publishes, and the version this run built: the same on a tag, a development build's
       # otherwise.
       BASE_VERSION: ${{ needs.version.outputs.base }}
@@ -939,7 +951,7 @@ jobs:
           touch site/.nojekyll
 
       - name: Keep the site a dry run would publish
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || env.IS_RELEASE_DRY_RUN == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: site-preview
@@ -952,7 +964,7 @@ jobs:
 
       # The files of a GitHub release: a version's, or the development build's, which carry its version in their names the same way.
       - name: Gather the release's files
-        if: env.IS_RELEASE == 'true' || env.IS_DEV_BUILD == 'true'
+        if: env.IS_RELEASE == 'true' || env.IS_DEV_BUILD == 'true' || env.IS_RELEASE_DRY_RUN == 'true'
         run: |
           mkdir release
           cp java/build/vendordep/GTSAMLocalizer.json LICENSE THIRD-PARTY-NOTICES.md release/
@@ -1031,6 +1043,17 @@ jobs:
           path: |
             release
             dev-release-notes.md
+          if-no-files-found: error
+
+      - name: Keep the release a run on request would publish
+        if: env.IS_RELEASE_DRY_RUN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-preview
+          retention-days: 7
+          path: |
+            release
+            release-notes.md
           if-no-files-found: error
 
       - name: Attest where they were built
