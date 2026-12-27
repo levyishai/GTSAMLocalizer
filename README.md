@@ -25,16 +25,16 @@ Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) sco
 > **Status: alpha, not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
 > simulation, and the RoboRIO build under emulation.
 >
-> **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed and heavily
-> tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and somewhat the skills to do this solely myself. This is
-> simply a library I developed for my team, and saw fit to publish :)
+> **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily
+> tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and perhaps the skills to do this solely myself. This is
+> simply a library I developed for myself and neighboring teams, and saw fit to publish :)
 
 ## Install
 
 In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of a version, such as:
 
 ```
-https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-1.json
+https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-2.json
 ```
 
 Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json` is always the newest one. See
@@ -59,7 +59,7 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels, the examples' vendordep versions, and the check of the Linux JNI library. |
+| `scripts/` | Local publishing, the release's vendordep channels and notes, the examples' vendordep versions, and the check of the Linux JNI library. |
 
 ## Building and testing
 
@@ -95,10 +95,11 @@ git push origin v26.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
-release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the example projects, their SHA-256 sums and build
-attestations. A published version never changes: a tag whose version is already published fails, and release tags cannot be moved or
-deleted. Every push to `main` also publishes the documentation, and every pull request runs all of it as a dry run, keeping the site it
-would publish as the `site-preview` artifact.
+release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the example projects, their
+SHA-256 sums and build attestations. Its notes list the pull requests merged since the previous version, with their authors. A
+published version never changes: a tag whose version is already published fails, and release tags cannot be moved or deleted. Every
+push to `main` also publishes the documentation, and every pull request runs all of it as a dry run, keeping the site it would publish
+as the `site-preview` artifact.
 
 ## License
 

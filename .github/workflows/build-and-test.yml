@@ -62,9 +62,12 @@ jobs:
       - name: Configure
         run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON
 
+      # Two projects at a time, each compiling its files on all four cores (/MP), so the cores stay busy while one project links or
+      # compiles its last file: up to eight compilers at once. They fit the runner's 16 GB, since only the library's own projects build
+      # side by side; GTSAM, which they all wait for, builds beside nothing but the small test libraries.
       - name: Build
         id: build
-        run: cmake --build --preset msvc-release --parallel 4
+        run: cmake --build --preset msvc-release --parallel 2
 
       - name: Save the build folder
         if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
@@ -73,8 +76,10 @@ jobs:
           path: build/msvc
           key: ${{ steps.restore.outputs.cache-primary-key }}
 
+      # Each test case is its own process (gtest_discover_tests), so four run at once; the calibration tests take most of the time. Each
+      # writes its files into a folder of its own (tools/test/TestOutput.h).
       - name: Test
-        run: ctest --preset msvc-release --output-on-failure
+        run: ctest --preset msvc-release --parallel 4
 
       # After the native tests, which write the simulator run the Java tests replay through JNI.
       - name: Test the Java side
@@ -409,6 +414,26 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Test the release notes script
+        run: python3 -m unittest discover -s scripts/test -v
+
+      # How to install the version, then the pull requests merged since the previous version's tag, with their authors, and the full
+      # changelog (see the script). A dry run writes them too, before anything is pushed, so a release is not the first run of this; a
+      # version not tagged yet ends at this commit. A pull request from a fork is left out: its token is read-only, and GitHub needs
+      # write access to generate notes.
+      - name: Write the release notes
+        if: env.IS_MAIN_PUSH != 'true' && !github.event.pull_request.head.repo.fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          previous=$(git ls-remote --tags --refs origin 'v*' | python3 scripts/release-notes.py previous-tag "$VERSION")
+          range=(-f "tag_name=v${VERSION}" -f "target_commitish=${GITHUB_SHA}")
+          if [ -n "$previous" ]; then range+=(-f "previous_tag_name=${previous}"); fi
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${range[@]}" --jq .body > generated-notes.md
+          python3 scripts/release-notes.py notes java/build/vendordep/GTSAMLocalizer.json generated-notes.md > release-notes.md
+          cat release-notes.md
+
       # The pages replace the site's own; the Maven repository and the vendordeps stay.
       - name: Build the documentation and the Javadoc into the site
         run: |
@@ -478,4 +503,4 @@ jobs:
           files=(release/*)
           flags=(--latest="${IS_LATEST}")
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "GTSAMLocalizer ${VERSION}" --notes "Install this version's vendordep from https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-${VERSION}.json (WPILib: Manage Vendor Libraries, Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's vendordeps folder. Licenses: LICENSE and THIRD-PARTY-NOTICES.md." "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "GTSAMLocalizer ${VERSION}" --notes-file release-notes.md "${files[@]}"

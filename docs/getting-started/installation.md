@@ -32,7 +32,7 @@ https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json
 ```
 
-For example `GTSAMLocalizer-26.0.0-alpha-1.json`. Every version is listed on the
+For example `GTSAMLocalizer-26.0.0-alpha-2.json`. Every version is listed on the
 [releases page](https://github.com/levyishai/GTSAMLocalizer/releases), with its vendordep attached.
 
 > [!NOTE]
