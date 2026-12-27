@@ -2,7 +2,7 @@
 #include "Commands.h"
 #include "ConfigOverrides.h"
 #include "OdometryRebuild.h"
-#include "ToolScenarios.h"
+#include "TestOutput.h"
 
 #include "gtsamlocalizer/SwerveOdometryStepBuilder.h"
 
@@ -65,8 +65,7 @@ namespace {
     }
 
     std::string writeTextFile(const std::string &fileName, const std::string &text) {
-        std::filesystem::create_directories(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY);
-        const std::string path = std::string(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) + "/" + fileName;
+        const std::string path = test::getTestCaseOutputPath(fileName);
         std::ofstream(path, std::ios::binary) << text;
         return path;
     }
@@ -209,7 +208,7 @@ TEST(OdometryRebuildTest, theBenchmarkBuildsTheStepsAgainForEachSetting) {
     const std::string batchFile = test::writeBatchFile(segment, "rebuild-odometry.batches");
     const std::string priorsFile = writeTextFile("rebuild-odometry-priors.json",
                                                  R"({"odometrySteps": {"isMidpointSteeringAngleEnabled": true}})");
-    const std::string outputDirectory = std::string(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) + "/rebuild-odometry-output";
+    const std::string outputDirectory = test::getTestCaseOutputPath("output");
     std::vector<std::string> writtenFiles;
 
     EXPECT_EQ(0, runCommandLine({"benchmark", batchFile, "--rebuild-odometry", "--priors", priorsFile, "--output", outputDirectory}, writtenFiles));

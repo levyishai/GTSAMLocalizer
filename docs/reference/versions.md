@@ -39,6 +39,7 @@ Each release is built and tested on every platform by CI, from a tag on the main
 - the [example projects](../getting-started/examples.md), each a zip with the release's vendordep, attached to the release;
 - `SHA256SUMS.txt`, and GitHub's build attestations for every file, which `gh attestation verify <file> -R levyishai/GTSAMLocalizer`
   checks.
+- the release notes: the pull requests merged since the previous version, with their authors, and a link to the full changelog.
 
 A published version never changes: CI refuses to publish a version twice, and release tags cannot be moved.
 

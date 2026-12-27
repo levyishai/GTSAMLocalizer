@@ -1,4 +1,5 @@
 #include "CommandLine.h"
+#include "TestOutput.h"
 
 #include <gtest/gtest.h>
 
@@ -7,6 +8,7 @@
 
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
+using namespace gtsamlocalizer::tools::test;
 
 namespace {
     std::optional<Options> parse(const std::vector<std::string> &arguments, std::string &errorMessage) {
@@ -79,7 +81,7 @@ TEST(CommandLineTest, valuesNobodyMeantAreRefused) {
  * Windows' shells pass a pattern on as it is, so the tool expands it: every matching file of the folder, in order.
  */
 TEST(CommandLineTest, batchFilePatternsAreExpanded) {
-    const std::filesystem::path directory = std::filesystem::path(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) / "patterns";
+    const std::filesystem::path directory = getTestCaseOutputPath("patterns");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     for (const char *name : {"b.batches", "a.batches", "notes.txt"})
@@ -124,6 +126,7 @@ TEST(CommandLineTest, helpNeedsNoBatchFiles) {
 TEST(CommandLineTest, everyCommandsHelpNamesItsOptions) {
     const std::vector<std::pair<Command, std::vector<std::string>>> commandOptions = {
             {Command::ODOMETRY, {"--fit-noise", "--output", "--apply", "--priors", "--lag", "--maximum-tag-distance", "--rebuild-odometry"}},
+            {Command::SWERVE, {"--output"}},
             {Command::CAMERAS, {"--tag ", "--tag-height", "--tag-roll", "--tag-pitch", "--refine-intrinsics", "--keep-time-offsets", "--ignore-other-tags",
                                  "--apply"}},
             {Command::ROBOT, {"--fit-noise", "--tag-height", "--keep-time-offsets", "--ignore-other-tags", "--apply"}},
@@ -132,6 +135,7 @@ TEST(CommandLineTest, everyCommandsHelpNamesItsOptions) {
             {Command::BENCHMARK, {"--output", "--priors", "--apply", "--lag", "--maximum-tag-distance", "--rebuild-odometry"}},
             {Command::INSPECT, {"--maximum-tag-distance"}}
     };
+    EXPECT_EQ(getCommands().size(), commandOptions.size()) << "a command is missing here";
     for (const auto &[command, names] : commandOptions) {
         const std::string help = getHelpText(command);
         for (const std::string &name : names)

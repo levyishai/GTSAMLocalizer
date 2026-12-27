@@ -1,0 +1,657 @@
+#include "SwerveCalibration.h"
+
+#include <Eigen/Dense>
+
+#include <algorithm>
+#include <cstdio>
+#include <sstream>
+
+namespace gtsamlocalizer::tools {
+    namespace {
+        constexpr double PI = 3.14159265358979323846;
+        constexpr double DEGREES_PER_RADIAN = 180 / PI;
+        constexpr double MILLIMETERS_PER_METER = 1000;
+        /** With fewer modules a window has too little left once its rigid motion is fitted. */
+        constexpr size_t MINIMUM_MODULE_COUNT = 3;
+        /** What a window's rigid motion takes from its residual: the translation's two coordinates and how far the robot turned. */
+        constexpr int RIGID_MOTION_SIZE = 3;
+        /** A result needs this many windows, so that each part of the logs has enough to be solved alone. */
+        constexpr size_t MINIMUM_WINDOW_COUNT = 80;
+        /**
+         * The logs are cut into this many blocks of windows. The blocks go to the two parts in turn, so both parts see every kind of
+         * driving, and the spread of the values with each block left out in turn is one of the two measures of their uncertainty.
+         */
+        constexpr size_t BLOCK_COUNT = 8;
+        /** A window whose residual is this many standard deviations gets half the weight: beyond it a wheel was slipping. */
+        constexpr double HALF_WEIGHT_STANDARD_DEVIATIONS = 3;
+        /** The solve is done when weighting the windows again changes no correction by more than this. */
+        constexpr double CONVERGED_CORRECTION_CHANGE = 1e-10;
+        constexpr int MAXIMUM_ITERATION_COUNT = 200;
+        /**
+         * The values are determined when the residuals grow in every direction but the common scale's: the second smallest eigenvalue
+         * over the largest. Driving without turning, or turning without driving, leaves it at zero but for rounding.
+         */
+        constexpr double MINIMUM_DETERMINED_EIGENVALUE_RATIO = 1e-9;
+        /** Values beyond these are no working drivetrain's, and point at the input: a module order, a location's sign. */
+        constexpr double MAXIMUM_PLAUSIBLE_FACTOR_DIFFERENCE = 0.25;
+        constexpr double MAXIMUM_PLAUSIBLE_OFFSET_RADIANS = 0.5;
+        /**
+         * A value this uncertain is not confirmed: it is the size of the errors the calibration is for. A value that changed during the
+         * logs, or a wheel that slipped through a stretch of them, shows here too, through the blocks' spread.
+         */
+        constexpr double MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION = 0.005;
+        constexpr double MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS = 0.5 / DEGREES_PER_RADIAN;
+        /**
+         * The parts disagree on a value when they differ by more than this and by more than three standard deviations of their
+         * difference. Each part holds half the windows, so the difference's standard deviation is twice the value's.
+         */
+        constexpr double MINIMUM_REPORTED_FACTOR_DISAGREEMENT = 0.002;
+        constexpr double MINIMUM_REPORTED_OFFSET_DISAGREEMENT_RADIANS = 0.1 / DEGREES_PER_RADIAN;
+        constexpr double DISAGREEMENT_STANDARD_DEVIATIONS = 3;
+        constexpr double PART_DIFFERENCE_STANDARD_DEVIATION_FACTOR = 2;
+        /** Turning this much more one way than the other is warned about. */
+        constexpr double ONE_SIDED_TURNING_RATIO = 4;
+
+        /**
+         * The corrections of every module as the solve holds them: per module, its wheel radius factor times the cosine and the sine of
+         * its steering offset. A module's corrected displacement is linear in the two.
+         */
+        using Corrections = Eigen::VectorXd;
+
+        Corrections createCorrections(const Eigen::VectorXd &factors, const Eigen::VectorXd &offsetsRadians) {
+            Corrections corrections(2 * factors.size());
+            for (Eigen::Index i = 0; i < factors.size(); i++) {
+                corrections(2 * i) = factors(i) * std::cos(offsetsRadians(i));
+                corrections(2 * i + 1) = factors(i) * std::sin(offsetsRadians(i));
+            }
+            return corrections;
+        }
+
+        /**
+         * @return the corrections that leave every module as it is
+         */
+        Corrections createUnchangedCorrections(Eigen::Index correctionCount) {
+            return createCorrections(Eigen::VectorXd::Ones(correctionCount / 2), Eigen::VectorXd::Zero(correctionCount / 2));
+        }
+
+        Eigen::VectorXd getFactors(const Corrections &corrections) {
+            Eigen::VectorXd factors(corrections.size() / 2);
+            for (Eigen::Index i = 0; i < factors.size(); i++)
+                factors(i) = std::hypot(corrections(2 * i), corrections(2 * i + 1));
+            return factors;
+        }
+
+        Eigen::VectorXd getOffsetsRadians(const Corrections &corrections) {
+            Eigen::VectorXd offsetsRadians(corrections.size() / 2);
+            for (Eigen::Index i = 0; i < offsetsRadians.size(); i++)
+                offsetsRadians(i) = std::atan2(corrections(2 * i + 1), corrections(2 * i));
+            return offsetsRadians;
+        }
+
+        /**
+         * @return the values as they are reported: the wheel radius factors, then the steering offsets
+         */
+        Eigen::VectorXd getValues(const Corrections &corrections) {
+            Eigen::VectorXd values(corrections.size());
+            values << getFactors(corrections), getOffsetsRadians(corrections);
+            return values;
+        }
+
+        /**
+         * @return the corrections scaled so the wheel radius factors' mean is 1, pointing the way that keeps the modules as they are
+         */
+        Corrections normalize(const Corrections &corrections) {
+            double cosineSum = 0;
+            for (Eigen::Index i = 0; i < corrections.size(); i += 2)
+                cosineSum += corrections(i);
+            return corrections * ((cosineSum < 0 ? -1 : 1) / getFactors(corrections).mean());
+        }
+
+        /**
+         * @return the modules' displacements of a window as a matrix times the corrections
+         */
+        Eigen::MatrixXd createDisplacementMatrix(const SwerveMotionWindow &window) {
+            const Eigen::Index moduleCount = static_cast<Eigen::Index>(window.moduleDisplacementsMeters.size());
+            Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(2 * moduleCount, 2 * moduleCount);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                const Eigen::Vector2d &displacement = window.moduleDisplacementsMeters[static_cast<size_t>(i)];
+                matrix.block<2, 2>(2 * i, 2 * i) << displacement.x(), -displacement.y(),
+                        displacement.y(), displacement.x();
+            }
+            return matrix;
+        }
+
+        /**
+         * @return what a rigid motion over a window moves the modules by, as a matrix times the translation and the size of the turn. A
+         * robot that turned by an angle moved a module at a location by the location turned by half the angle and a quarter turn more,
+         * times twice the sine of half the angle. The direction is taken from the gyro, and the size is left to the fit.
+         */
+        Eigen::MatrixXd createRigidMotionMatrix(const SwerveMotionWindow &window, const std::vector<SwerveModuleLocation> &locations) {
+            const Eigen::Index moduleCount = static_cast<Eigen::Index>(locations.size());
+            const double directionRadians = window.gyroYawChangeRadians / 2 + PI / 2;
+            const double cosine = std::cos(directionRadians), sine = std::sin(directionRadians);
+            Eigen::MatrixXd matrix(2 * moduleCount, RIGID_MOTION_SIZE);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                const SwerveModuleLocation &location = locations[static_cast<size_t>(i)];
+                matrix.row(2 * i) << 1, 0, cosine * location.xMeters - sine * location.yMeters;
+                matrix.row(2 * i + 1) << 0, 1, sine * location.xMeters + cosine * location.yMeters;
+            }
+            return matrix;
+        }
+
+        /**
+         * @return a window's squared residual as a quadratic form of the corrections: what the corrected displacements leave once the
+         * rigid motion that fits them best is taken out
+         */
+        Eigen::MatrixXd createResidualForm(const SwerveMotionWindow &window, const std::vector<SwerveModuleLocation> &locations) {
+            const Eigen::MatrixXd displacements = createDisplacementMatrix(window);
+            const Eigen::MatrixXd rigidMotion = createRigidMotionMatrix(window, locations);
+            const Eigen::MatrixXd explained = rigidMotion * (rigidMotion.transpose() * rigidMotion).ldlt().solve(rigidMotion.transpose() * displacements);
+            const Eigen::MatrixXd residual = displacements - explained;
+            return residual.transpose() * residual;
+        }
+
+        std::vector<Eigen::MatrixXd> createResidualForms(const std::vector<SwerveMotionWindow> &windows,
+                                                         const std::vector<SwerveModuleLocation> &locations) {
+            std::vector<Eigen::MatrixXd> forms;
+            forms.reserve(windows.size());
+            for (const SwerveMotionWindow &window : windows)
+                forms.push_back(createResidualForm(window, locations));
+            return forms;
+        }
+
+        std::vector<double> getSquaredResiduals(const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
+            std::vector<double> squaredResiduals;
+            squaredResiduals.reserve(forms.size());
+            for (const Eigen::MatrixXd &form : forms)
+                squaredResiduals.push_back(corrections.dot(form * corrections));
+            return squaredResiduals;
+        }
+
+        /** How many coordinates of a window's residual are left once its rigid motion is fitted. */
+        double getWindowDegreesOfFreedom(Eigen::Index correctionCount) {
+            return static_cast<double>(correctionCount - RIGID_MOTION_SIZE);
+        }
+
+        /**
+         * @return the variance of one coordinate of a window's residual, from the median window so slipping windows do not raise it: the
+         * median squared residual over the median of a chi-squared value with the window's degrees of freedom
+         */
+        double getRobustVariance(std::vector<double> squaredResiduals, double windowDegreesOfFreedom) {
+            const auto median = squaredResiduals.begin() + static_cast<std::ptrdiff_t>(squaredResiduals.size() / 2);
+            std::nth_element(squaredResiduals.begin(), median, squaredResiduals.end());
+            const double chiSquaredMedian = windowDegreesOfFreedom * std::pow(1 - 2 / (9 * windowDegreesOfFreedom), 3);
+            return *median / chiSquaredMedian;
+        }
+
+        /**
+         * @return each window's weight: 1 for a window that fits, a half at HALF_WEIGHT_STANDARD_DEVIATIONS, falling with the square
+         */
+        std::vector<double> getWeights(const std::vector<double> &squaredResiduals, double windowDegreesOfFreedom) {
+            const double variance = getRobustVariance(squaredResiduals, windowDegreesOfFreedom);
+            const double halfWeightSquaredResidual = HALF_WEIGHT_STANDARD_DEVIATIONS * HALF_WEIGHT_STANDARD_DEVIATIONS * windowDegreesOfFreedom * variance;
+            std::vector<double> weights(squaredResiduals.size(), 1);
+            if (!(halfWeightSquaredResidual > 0))
+                return weights;
+            for (size_t i = 0; i < weights.size(); i++)
+                weights[i] = 1 / (1 + squaredResiduals[i] / halfWeightSquaredResidual);
+            return weights;
+        }
+
+        Eigen::MatrixXd sumForms(const std::vector<Eigen::MatrixXd> &forms, const std::vector<double> &weights) {
+            Eigen::MatrixXd sum = Eigen::MatrixXd::Zero(forms.front().rows(), forms.front().cols());
+            for (size_t i = 0; i < forms.size(); i++)
+                sum += weights[i] * forms[i];
+            return sum;
+        }
+
+        /**
+         * @return how the values (the factors, normalized, then the offsets) change with the corrections
+         */
+        Eigen::MatrixXd getValueJacobian(const Corrections &corrections) {
+            const Eigen::Index moduleCount = corrections.size() / 2;
+            const Eigen::VectorXd factors = getFactors(corrections);
+            Eigen::MatrixXd factorJacobian = Eigen::MatrixXd::Zero(moduleCount, 2 * moduleCount);
+            Eigen::MatrixXd jacobian = Eigen::MatrixXd::Zero(2 * moduleCount, 2 * moduleCount);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                const double cosine = corrections(2 * i) / factors(i), sine = corrections(2 * i + 1) / factors(i);
+                factorJacobian.block<1, 2>(i, 2 * i) << cosine, sine;
+                jacobian.block<1, 2>(moduleCount + i, 2 * i) << -sine / factors(i), cosine / factors(i);
+            }
+            const Eigen::RowVectorXd meanFactorJacobian = factorJacobian.colwise().mean();
+            const double meanFactor = factors.mean();
+            for (Eigen::Index i = 0; i < moduleCount; i++)
+                jacobian.row(i) = (factorJacobian.row(i) - factors(i) / meanFactor * meanFactorJacobian) / meanFactor;
+            return jacobian;
+        }
+
+        /** What solving a set of windows gives. */
+        struct Solution {
+            Corrections corrections;
+            /** The standard deviations of the values, as the residuals' variance gives them. */
+            Eigen::VectorXd standardDeviations;
+            int iterationCount = 0;
+        };
+
+        /**
+         * @return the values' standard deviations as the residuals give them: the weighted residual variance, over the degrees of freedom the windows have left
+         * after their rigid motions and the corrections, spread by how strongly the residuals grow away from the solution in every
+         * direction but the common scale's
+         */
+        Eigen::VectorXd getStandardDeviations(const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> &eigenSolver, const Corrections &corrections,
+                                              const std::vector<double> &squaredResiduals, const std::vector<double> &weights) {
+            double weightedSquaredResidualSum = 0, weightSum = 0;
+            for (size_t i = 0; i < weights.size(); i++) {
+                weightedSquaredResidualSum += weights[i] * squaredResiduals[i];
+                weightSum += weights[i];
+            }
+            const double freeCorrectionCount = static_cast<double>(corrections.size() - 1);
+            const double degreesOfFreedom = getWindowDegreesOfFreedom(corrections.size()) * weightSum - freeCorrectionCount;
+            const double variance = weightedSquaredResidualSum / std::max(1.0, degreesOfFreedom);
+            Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(corrections.size(), corrections.size());
+            for (Eigen::Index i = 1; i < corrections.size(); i++)
+                covariance += variance / eigenSolver.eigenvalues()(i) * eigenSolver.eigenvectors().col(i) * eigenSolver.eigenvectors().col(i).transpose();
+            const Eigen::MatrixXd jacobian = getValueJacobian(corrections);
+            return (jacobian * covariance * jacobian.transpose()).diagonal().cwiseMax(0).cwiseSqrt();
+        }
+
+        /**
+         * Solves for the corrections that leave the least residual: the smallest eigenvector of the windows' summed forms, with the
+         * windows weighted again by how well they fit until the corrections stop changing.
+         *
+         * @return the solution, or nothing with the reason when the windows do not determine it or the weighting does not settle
+         */
+        std::optional<Solution> solve(const std::vector<Eigen::MatrixXd> &forms, std::string &errorMessage) {
+            const Eigen::Index correctionCount = forms.front().rows();
+            const double windowDegreesOfFreedom = getWindowDegreesOfFreedom(correctionCount);
+            std::vector<double> weights(forms.size(), 1);
+            Solution solution;
+            solution.corrections = createUnchangedCorrections(correctionCount);
+            for (solution.iterationCount = 1; solution.iterationCount <= MAXIMUM_ITERATION_COUNT; solution.iterationCount++) {
+                const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenSolver(sumForms(forms, weights));
+                const Eigen::VectorXd &eigenvalues = eigenSolver.eigenvalues();
+                if (eigenSolver.info() != Eigen::Success || !(eigenvalues(1) > MINIMUM_DETERMINED_EIGENVALUE_RATIO * eigenvalues(correctionCount - 1))) {
+                    errorMessage = "the driving does not determine the modules' values: they need the robot both to drive and to turn";
+                    return std::nullopt;
+                }
+                const Corrections corrections = normalize(eigenSolver.eigenvectors().col(0));
+                const double change = (corrections - solution.corrections).cwiseAbs().maxCoeff();
+                solution.corrections = corrections;
+                const std::vector<double> squaredResiduals = getSquaredResiduals(forms, corrections);
+                if (change <= CONVERGED_CORRECTION_CHANGE) {
+                    solution.standardDeviations = getStandardDeviations(eigenSolver, corrections, squaredResiduals, weights);
+                    return solution;
+                }
+                weights = getWeights(squaredResiduals, windowDegreesOfFreedom);
+            }
+            errorMessage = "the solve did not settle in " + std::to_string(MAXIMUM_ITERATION_COUNT) + " rounds of weighting the windows";
+            return std::nullopt;
+        }
+
+        double getResidualMeters(const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
+            return std::sqrt(getRobustVariance(getSquaredResiduals(forms, corrections), getWindowDegreesOfFreedom(corrections.size())));
+        }
+
+        /**
+         * @return the forms of the blocks of windows, numbered in the logs' order, that are to be kept
+         */
+        template<typename ShouldKeepBlock>
+        std::vector<Eigen::MatrixXd> selectBlocks(const std::vector<Eigen::MatrixXd> &forms, ShouldKeepBlock shouldKeepBlock) {
+            std::vector<Eigen::MatrixXd> selected;
+            for (size_t i = 0; i < forms.size(); i++)
+                if (shouldKeepBlock(i * BLOCK_COUNT / forms.size()))
+                    selected.push_back(forms[i]);
+            return selected;
+        }
+
+        /**
+         * @return the forms of one of the two parts: the blocks with an even number, or those with an odd one
+         */
+        std::vector<Eigen::MatrixXd> selectPart(const std::vector<Eigen::MatrixXd> &forms, size_t part) {
+            return selectBlocks(forms, [part](size_t block) { return block % 2 == part; });
+        }
+
+        /**
+         * @return the values' standard deviations as the blocks' spread gives them (a jackknife: the values are solved with each block
+         * left out in turn), or nothing when the windows without some block cannot be solved. Unlike the residuals' variance, the spread
+         * also sees errors that last longer than a window, such as a wheel that slips through a stretch of the log.
+         */
+        std::optional<Eigen::VectorXd> getBlockSpreadStandardDeviations(const std::vector<Eigen::MatrixXd> &forms) {
+            std::vector<Eigen::VectorXd> values;
+            Eigen::VectorXd sum = Eigen::VectorXd::Zero(forms.front().rows());
+            std::string ignoredReason;
+            for (size_t leftOutBlock = 0; leftOutBlock < BLOCK_COUNT; leftOutBlock++) {
+                const std::optional<Solution> solution = solve(selectBlocks(forms, [leftOutBlock](size_t block) { return block != leftOutBlock; }),
+                                                               ignoredReason);
+                if (!solution.has_value())
+                    return std::nullopt;
+                values.push_back(getValues(solution->corrections));
+                sum += values.back();
+            }
+            const Eigen::VectorXd mean = sum / static_cast<double>(BLOCK_COUNT);
+            Eigen::VectorXd squaredDeviationSum = Eigen::VectorXd::Zero(mean.size());
+            for (const Eigen::VectorXd &value : values)
+                squaredDeviationSum += (value - mean).cwiseAbs2();
+            return (squaredDeviationSum * (static_cast<double>(BLOCK_COUNT - 1) / static_cast<double>(BLOCK_COUNT))).cwiseSqrt();
+        }
+
+        /**
+         * @return each value's standard deviation: the larger of what the residuals' variance and the blocks' spread give
+         */
+        Eigen::VectorXd getReportedStandardDeviations(const std::vector<Eigen::MatrixXd> &forms, const Solution &solution) {
+            const std::optional<Eigen::VectorXd> blockSpread = getBlockSpreadStandardDeviations(forms);
+            return blockSpread.has_value() ? Eigen::VectorXd(solution.standardDeviations.cwiseMax(blockSpread.value())) : solution.standardDeviations;
+        }
+
+        std::string format(const char *pattern, double value) {
+            char text[64];
+            std::snprintf(text, sizeof(text), pattern, value);
+            return text;
+        }
+
+        std::string formatFactor(double factor) {
+            return format("%.5f", factor);
+        }
+
+        std::string formatDegrees(double radians) {
+            return format("%+.3f", radians * DEGREES_PER_RADIAN);
+        }
+
+        std::string formatMillimeters(double meters) {
+            return format("%.2f", meters * MILLIMETERS_PER_METER);
+        }
+
+        bool hasSameLocations(const std::vector<SwerveModuleLocation> &first, const std::vector<SwerveModuleLocation> &second) {
+            if (first.size() != second.size())
+                return false;
+            for (size_t i = 0; i < first.size(); i++)
+                if (first[i].xMeters != second[i].xMeters || first[i].yMeters != second[i].yMeters)
+                    return false;
+            return true;
+        }
+
+        /**
+         * Checks that the segments can be solved together, and cuts them into windows.
+         */
+        std::optional<SwerveMotionWindows> collectWindows(const std::vector<LogSegment> &segments, std::string &errorMessage) {
+            SwerveMotionWindows windows;
+            for (const LogSegment &segment : segments) {
+                if (!hasSwerveModuleReadings(segment, errorMessage))
+                    return std::nullopt;
+                if (!hasSameLocations(segment.config.swerveModuleLocations, segments.front().config.swerveModuleLocations)) {
+                    errorMessage = segment.name + " has other swerve module locations than " + segments.front().name +
+                                   ": calibrate each robot from its own logs";
+                    return std::nullopt;
+                }
+                addMotionWindows(segment, windows);
+            }
+            if (segments.empty() || segments.front().config.swerveModuleLocations.size() < MINIMUM_MODULE_COUNT) {
+                errorMessage = "The swerve calibration needs at least " + std::to_string(MINIMUM_MODULE_COUNT) + " modules";
+                return std::nullopt;
+            }
+            return windows;
+        }
+
+        std::string describeLeftOutSteps(const LeftOutStepCounts &counts) {
+            std::ostringstream out;
+            out << counts.collision << " in a collision, " << counts.gyroJump << " with a gyro jump, " << counts.timeGap << " after a gap in time, "
+                << counts.steeringJump << " with a steering angle set anew, " << counts.tooSlow << " standing still or creeping, "
+                << counts.unfinishedWindow << " in a stretch cut short by one of these";
+            return out.str();
+        }
+
+        /**
+         * @return nothing for values a drivetrain can have, or what is wrong with the first module whose values are not
+         */
+        std::optional<std::string> findImplausibleModule(const Corrections &corrections) {
+            const Eigen::VectorXd factors = getFactors(corrections), offsetsRadians = getOffsetsRadians(corrections);
+            for (Eigen::Index i = 0; i < factors.size(); i++) {
+                if (std::abs(factors(i) - 1) <= MAXIMUM_PLAUSIBLE_FACTOR_DIFFERENCE && std::abs(offsetsRadians(i)) <= MAXIMUM_PLAUSIBLE_OFFSET_RADIANS)
+                    continue;
+                return "Module " + std::to_string(i) + " came out with a wheel radius factor of " + formatFactor(factors(i)) +
+                       " and a steering offset change of " + formatDegrees(offsetsRadians(i)) + " deg, which no working drivetrain has: check that "
+                       "the config's swerveModuleLocations are in the order of the modules given to the step builder, with x forward and y to "
+                       "the left, and that the steering angles are counter-clockwise positive";
+            }
+            return std::nullopt;
+        }
+
+        void countTurns(const std::vector<SwerveMotionWindow> &windows, SwerveCalibrationResult &result) {
+            for (const SwerveMotionWindow &window : windows)
+                (window.gyroYawChangeRadians > 0 ? result.leftTurns : result.rightTurns) += std::abs(window.gyroYawChangeRadians) / (2 * PI);
+            const double moreTurns = std::max(result.leftTurns, result.rightTurns), fewerTurns = std::min(result.leftTurns, result.rightTurns);
+            if (moreTurns > ONE_SIDED_TURNING_RATIO * fewerTurns)
+                result.warnings.push_back("The robot turned mostly one way. A module whose readings arrive later than the gyro's reads as a "
+                                          "steering offset while turning, which turning both ways cancels");
+        }
+
+        /** The values of one part of the logs, and how the two parts were checked against each other. */
+        struct PartCheck {
+            std::optional<Solution> first;
+            std::optional<Solution> second;
+            std::string unsolvedReason;
+        };
+
+        PartCheck checkParts(const std::vector<Eigen::MatrixXd> &forms, SwerveCalibrationResult &result) {
+            PartCheck check;
+            const std::vector<Eigen::MatrixXd> firstForms = selectPart(forms, 0), secondForms = selectPart(forms, 1);
+            check.first = solve(firstForms, check.unsolvedReason);
+            check.second = solve(secondForms, check.unsolvedReason);
+            if (!check.first.has_value() || !check.second.has_value())
+                return check;
+            const Corrections unchanged = createUnchangedCorrections(forms.front().rows());
+            result.heldOutStartResidualMeters = (getResidualMeters(firstForms, unchanged) + getResidualMeters(secondForms, unchanged)) / 2;
+            result.heldOutResidualMeters = (getResidualMeters(firstForms, check.second->corrections) +
+                                            getResidualMeters(secondForms, check.first->corrections)) / 2;
+            return check;
+        }
+
+        /**
+         * @return why no value of the result is confirmed, or nothing when each value is left to check on its own
+         */
+        std::optional<std::string> findUnconfirmedReason(const SwerveCalibrationResult &result, const PartCheck &check) {
+            if (!check.first.has_value() || !check.second.has_value())
+                return "not confirmed: in one part of the logs alone, " + check.unsolvedReason;
+            if (!(result.heldOutResidualMeters < result.heldOutStartResidualMeters))
+                return "not confirmed: each part's values do not lower the other part's kinematic residual (" +
+                       formatMillimeters(result.heldOutStartResidualMeters) + " mm without them, " + formatMillimeters(result.heldOutResidualMeters) +
+                       " mm with them), so the logs show no module error to correct";
+            return std::nullopt;
+        }
+
+        /** What confirming one kind of value takes: its limits, and how it is written. */
+        struct ValueConfirmationRule {
+            double maximumStandardDeviation;
+            double minimumReportedDisagreement;
+            std::string (*format)(double value);
+            const char *unit;
+        };
+
+        /**
+         * Sets a value's confirmation: the whole result's reason when it has one; otherwise the value is confirmed when it is certain
+         * enough and the two parts agree on it.
+         */
+        void confirmValue(SwerveModuleValue &value, const ValueConfirmationRule &rule, const std::optional<std::string> &unconfirmedReason) {
+            if (unconfirmedReason.has_value()) {
+                value.confirmation = unconfirmedReason.value();
+                return;
+            }
+            const double difference = std::abs(value.firstPartValue - value.secondPartValue);
+            const double differenceStandardDeviation = PART_DIFFERENCE_STANDARD_DEVIATION_FACTOR * value.standardDeviation;
+            const bool doPartsDisagree = difference > rule.minimumReportedDisagreement &&
+                                         !(difference <= DISAGREEMENT_STANDARD_DEVIATIONS * differenceStandardDeviation);
+            const std::string partValues = "the parts give " + rule.format(value.firstPartValue) + " and " + rule.format(value.secondPartValue) + rule.unit;
+            if (!(value.standardDeviation <= rule.maximumStandardDeviation))
+                value.confirmation = "not confirmed: too uncertain (" + partValues + ")";
+            else if (doPartsDisagree)
+                value.confirmation = "not confirmed: " + partValues;
+            else
+                value.confirmation = "confirmed: " + partValues;
+            value.isConfirmed = value.confirmation.rfind("confirmed", 0) == 0;
+        }
+
+        SwerveModuleValue createValue(Eigen::Index index, const Eigen::VectorXd &values, const Eigen::VectorXd &standardDeviations,
+                                      const PartCheck &check) {
+            SwerveModuleValue value;
+            value.value = values(index);
+            value.standardDeviation = standardDeviations(index);
+            if (check.first.has_value() && check.second.has_value()) {
+                value.firstPartValue = getValues(check.first->corrections)(index);
+                value.secondPartValue = getValues(check.second->corrections)(index);
+            }
+            return value;
+        }
+
+        void fillModules(const std::vector<SwerveModuleLocation> &locations, const Solution &solution, const Eigen::VectorXd &standardDeviations,
+                         const PartCheck &check, SwerveCalibrationResult &result) {
+            const Eigen::Index moduleCount = static_cast<Eigen::Index>(locations.size());
+            const Eigen::VectorXd values = getValues(solution.corrections);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                SwerveModuleResult module;
+                module.location = locations[static_cast<size_t>(i)];
+                module.wheelRadiusFactor = createValue(i, values, standardDeviations, check);
+                module.steeringOffsetChangeRadians = createValue(moduleCount + i, values, standardDeviations, check);
+                result.modules.push_back(module);
+            }
+        }
+
+        void confirm(const PartCheck &check, SwerveCalibrationResult &result) {
+            static const ValueConfirmationRule FACTOR_RULE = {MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION, MINIMUM_REPORTED_FACTOR_DISAGREEMENT,
+                                                              formatFactor, ""};
+            static const ValueConfirmationRule OFFSET_RULE = {MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS,
+                                                              MINIMUM_REPORTED_OFFSET_DISAGREEMENT_RADIANS, formatDegrees, " deg"};
+            const std::optional<std::string> unconfirmedReason = findUnconfirmedReason(result, check);
+            size_t unconfirmedCount = 0;
+            for (SwerveModuleResult &module : result.modules) {
+                confirmValue(module.wheelRadiusFactor, FACTOR_RULE, unconfirmedReason);
+                confirmValue(module.steeringOffsetChangeRadians, OFFSET_RULE, unconfirmedReason);
+                unconfirmedCount += (module.wheelRadiusFactor.isConfirmed ? 0 : 1) + (module.steeringOffsetChangeRadians.isConfirmed ? 0 : 1);
+            }
+            const std::string residualDrop = "each part's values lower the other part's kinematic residual, from " +
+                                             formatMillimeters(result.heldOutStartResidualMeters) + " mm to " +
+                                             formatMillimeters(result.heldOutResidualMeters) + " mm";
+            if (unconfirmedReason.has_value())
+                result.confirmation = unconfirmedReason.value();
+            else if (unconfirmedCount > 0)
+                result.confirmation = "not confirmed: " + std::to_string(unconfirmedCount) + " of the " + std::to_string(2 * result.modules.size()) +
+                                      " values (each says why below); " + residualDrop;
+            else
+                result.confirmation = "confirmed by the logs' two parts, which agree on every value, and " + residualDrop;
+            result.isConfirmed = result.confirmation.rfind("confirmed by", 0) == 0;
+        }
+
+        nlohmann::json toJsonNumber(double value) {
+            return std::isnan(value) ? nlohmann::json(nullptr) : nlohmann::json(value);
+        }
+
+        nlohmann::json toJson(const SwerveModuleValue &value) {
+            return {{"value", value.value}, {"standardDeviation", value.standardDeviation},
+                    {"parts", {toJsonNumber(value.firstPartValue), toJsonNumber(value.secondPartValue)}},
+                    {"confirmed", value.isConfirmed}, {"confirmation", value.confirmation}};
+        }
+
+        void describeModule(size_t index, const SwerveModuleResult &module, std::ostringstream &out) {
+            const SwerveModuleValue &factor = module.wheelRadiusFactor, &offset = module.steeringOffsetChangeRadians;
+            out << "  module " << index << ", at (" << format("%.4f", module.location.xMeters) << ", " << format("%.4f", module.location.yMeters)
+                << ") m:\n";
+            out << "    wheel radius factor:    " << formatFactor(factor.value) << " (std dev " << formatFactor(factor.standardDeviation) << "); "
+                << factor.confirmation << "\n";
+            out << "    steering offset change: " << formatDegrees(offset.value) << " deg (std dev "
+                << format("%.3f", offset.standardDeviation * DEGREES_PER_RADIAN) << " deg), which is " << format("%+.6f", offset.value / (2 * PI))
+                << " rotations; " << offset.confirmation << "\n";
+        }
+    }
+
+    std::optional<SwerveCalibrationResult> calibrateSwerveModules(const std::vector<LogSegment> &segments, std::string &errorMessage) {
+        const std::optional<SwerveMotionWindows> windows = collectWindows(segments, errorMessage);
+        if (!windows.has_value())
+            return std::nullopt;
+        if (windows->windows.size() < MINIMUM_WINDOW_COUNT) {
+            errorMessage = "Too little driving: " + std::to_string(windows->windows.size()) + " windows of driving (at least " +
+                           std::to_string(MINIMUM_WINDOW_COUNT) + " needed). Drive and turn the robot for a minute or more. Of the " +
+                           std::to_string(windows->stepCount) + " odometry steps, left out: " + describeLeftOutSteps(windows->leftOutSteps);
+            return std::nullopt;
+        }
+        const std::vector<SwerveModuleLocation> &locations = segments.front().config.swerveModuleLocations;
+        const std::vector<Eigen::MatrixXd> forms = createResidualForms(windows->windows, locations);
+        const std::optional<Solution> solution = solve(forms, errorMessage);
+        if (!solution.has_value()) {
+            errorMessage = "No result: " + errorMessage;
+            return std::nullopt;
+        }
+        if (const std::optional<std::string> implausibleModule = findImplausibleModule(solution->corrections)) {
+            errorMessage = implausibleModule.value();
+            return std::nullopt;
+        }
+
+        SwerveCalibrationResult result;
+        result.windowCount = windows->windows.size();
+        result.stepCount = windows->stepCount;
+        result.leftOutSteps = windows->leftOutSteps;
+        result.iterationCount = solution->iterationCount;
+        result.startResidualMeters = getResidualMeters(forms, createUnchangedCorrections(forms.front().rows()));
+        result.residualMeters = getResidualMeters(forms, solution->corrections);
+        for (const LogSegment &segment : segments)
+            result.usedSegments.push_back(segment.name);
+        countTurns(windows->windows, result);
+        const PartCheck check = checkParts(forms, result);
+        fillModules(locations, solution.value(), getReportedStandardDeviations(forms, solution.value()), check, result);
+        confirm(check, result);
+        return result;
+    }
+
+    std::string formatSwerveReport(const SwerveCalibrationResult &result) {
+        std::ostringstream out;
+        out << "Swerve modules: each module's wheel radius factor and steering offset change, from " << result.windowCount
+            << " windows of driving, with " << format("%.1f", result.leftTurns) << " turns left and " << format("%.1f", result.rightTurns)
+            << " right\n";
+        out << "  " << result.confirmation << "\n";
+        out << "  kinematic residual: " << formatMillimeters(result.startResidualMeters) << " mm as the modules are, "
+            << formatMillimeters(result.residualMeters) << " mm with the values (solved in " << result.iterationCount << " rounds)\n";
+        for (size_t i = 0; i < result.modules.size(); i++)
+            describeModule(i, result.modules[i], out);
+        out << "  How to apply the values, in the drivetrain's own constants (the library applies none of them):\n"
+               "    Wheel radius: multiply each module's wheel radius by its factor. The factors' mean is 1: they say how the modules differ.\n"
+               "    The scale all wheels share is gtsamcalibrator odometry's result, so applying both corrects nothing twice.\n"
+               "    Steering offset: the change is added to the steering angle the robot code reads, counter-clockwise positive. An offset that\n"
+               "    is added to the encoder's raw angle, as a CANcoder's MagnetOffset is, becomes the old offset plus the change (in rotations\n"
+               "    for a MagnetOffset). An offset the code subtracts from the raw angle becomes the old offset minus the change.\n";
+        out << "  Limits: the module locations are taken as exact, the gyro's scale is not estimated and does not reach the values, and a\n"
+               "  wheel that slips more than the others over the whole log reads as a larger wheel.\n";
+        out << "  odometry steps: " << result.stepCount << "; left out: " << describeLeftOutSteps(result.leftOutSteps) << "\n";
+        out << "Segments used: " << result.usedSegments.size() << "\n";
+        for (const std::string &warning : result.warnings)
+            out << "warning: " << warning << "\n";
+        return out.str();
+    }
+
+    nlohmann::json toJson(const SwerveCalibrationResult &result) {
+        nlohmann::json modules = nlohmann::json::array();
+        for (size_t i = 0; i < result.modules.size(); i++) {
+            const SwerveModuleResult &module = result.modules[i];
+            nlohmann::json offset = toJson(module.steeringOffsetChangeRadians);
+            offset["degrees"] = module.steeringOffsetChangeRadians.value * DEGREES_PER_RADIAN;
+            offset["rotations"] = module.steeringOffsetChangeRadians.value / (2 * PI);
+            modules.push_back({{"index", i}, {"location", {{"x", module.location.xMeters}, {"y", module.location.yMeters}}},
+                               {"wheelRadiusFactor", toJson(module.wheelRadiusFactor)}, {"steeringOffsetChangeRadians", offset}});
+        }
+        const LeftOutStepCounts &leftOut = result.leftOutSteps;
+        return {
+                {"modules", modules},
+                {"confirmed", result.isConfirmed},
+                {"confirmation", result.confirmation},
+                {"kinematicResidualMeters", {{"start", toJsonNumber(result.startResidualMeters)}, {"withValues", toJsonNumber(result.residualMeters)},
+                                             {"heldOutStart", toJsonNumber(result.heldOutStartResidualMeters)},
+                                             {"heldOutWithValues", toJsonNumber(result.heldOutResidualMeters)}}},
+                {"windows", result.windowCount},
+                {"turns", {{"left", result.leftTurns}, {"right", result.rightTurns}}},
+                {"iterations", result.iterationCount},
+                {"steps", {{"total", result.stepCount},
+                           {"leftOut", {{"collision", leftOut.collision}, {"gyroJump", leftOut.gyroJump}, {"timeGap", leftOut.timeGap},
+                                        {"steeringJump", leftOut.steeringJump}, {"tooSlow", leftOut.tooSlow},
+                                        {"unfinishedWindow", leftOut.unfinishedWindow}}}}},
+                {"segments", {{"used", result.usedSegments}}},
+                {"warnings", result.warnings}
+        };
+    }
+}

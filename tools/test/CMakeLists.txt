@@ -14,6 +14,7 @@ add_executable(gtsamlocalizer_tools_tests
         ResultFilesTest.cpp
         RobotCalibrationTest.cpp
         SegmentRunTest.cpp
+        SwerveCalibrationTest.cpp
         TagsCalibrationTest.cpp
 )
 target_link_libraries(gtsamlocalizer_tools_tests PRIVATE gtsamlocalizer_tools gtsamlocalizer_simulator GTest::gtest_main)
