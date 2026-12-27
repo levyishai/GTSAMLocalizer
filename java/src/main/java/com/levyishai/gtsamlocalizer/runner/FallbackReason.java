@@ -12,7 +12,7 @@ public enum FallbackReason {
     /** The newest result is faulted, or the status has a {@link FaultCode} other than NONE. */
     FAULT,
     /** A batch has waited longer than the runner's stall limit. */
-    STALL,
+    STALLED,
     /** The runner's queue is full, and whole batches are being dropped. */
     OVERLOADED,
     /** No result since the localizer started, or a result without a pose. */

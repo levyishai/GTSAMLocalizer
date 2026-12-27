@@ -305,14 +305,14 @@ namespace {
                 {"FixedMap", [](ScenarioConfig &) {}, [](LocalizerConfig &) {}},
                 {"Tags", [](ScenarioConfig &) {}, [](LocalizerConfig &config) { config.tagEstimation = TagEstimationConfig::createLearn(); }},
                 {"Mount", [](ScenarioConfig &) {},
-                        [](LocalizerConfig &config) { config.cameras.begin()->second.mountMode = EstimationMode::ESTIMATE; }},
+                        [](LocalizerConfig &config) { config.cameras.begin()->second.mountMode = EstimationMode::ESTIMATED; }},
                 {"Intrinsics", [](ScenarioConfig &) {},
-                        [](LocalizerConfig &config) { config.cameras.begin()->second.intrinsicsMode = EstimationMode::ESTIMATE; }},
+                        [](LocalizerConfig &config) { config.cameras.begin()->second.intrinsicsMode = EstimationMode::ESTIMATED; }},
                 {"TimeOffset", [](ScenarioConfig &scenario) { scenario.cameras.front().clockOffsetSeconds = 0.015; },
-                        [](LocalizerConfig &config) { config.cameras.begin()->second.timeOffsetMode = EstimationMode::ESTIMATE; }},
+                        [](LocalizerConfig &config) { config.cameras.begin()->second.timeOffsetMode = EstimationMode::ESTIMATED; }},
                 {"OdometryScale", [](ScenarioConfig &scenario) { scenario.odometryScaleError = 0.03; },
                         [](LocalizerConfig &config) {
-                            config.odometryScaleMode = EstimationMode::ESTIMATE;
+                            config.odometryScaleMode = EstimationMode::ESTIMATED;
                             config.odometryScalePriorStandardDeviation = 0.05;
                         }},
         };

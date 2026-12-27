@@ -332,7 +332,7 @@ TEST(EstimationScenarioTest, mountErrorIsRecovered) {
     const gtsam::Pose3 trueMount = scenario.cameras.front().robotToCamera;
     LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
     config.cameras.at(cameraID).robotToCamera = trueMount * gtsam::Pose3(gtsam::Rot3::Ypr(0, 1 * DEGREES, 0), gtsam::Point3(0.01, 0, 0));
-    config.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATE;
+    config.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATED;
 
     const SimulationResult result = runChecked(scenario, config);
     const QuantityEstimate *estimate = findEstimate(result.finalEstimationReport, QuantityKind::CAMERA_MOUNT, cameraID);
@@ -356,7 +356,7 @@ TEST(EstimationScenarioTest, batchSolveOfAShortWindowAgreesWithTheWholeLog) {
     LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
     config.cameras.at(cameraID).robotToCamera = scenario.cameras.front().robotToCamera *
                                                 gtsam::Pose3(gtsam::Rot3::Ypr(0, 1 * DEGREES, 0), gtsam::Point3(0.01, 0, 0));
-    config.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATE;
+    config.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATED;
     const SimulationResult simulation = runChecked(scenario, config);
 
     std::map<double, std::pair<MapState, RefineSummary>> refinedByLag;
@@ -394,7 +394,7 @@ TEST(EstimationScenarioTest, intrinsicsErrorIsRecovered) {
     config.cameras.at(cameraID).intrinsics[1] *= 1.01;
     config.cameras.at(cameraID).intrinsicsPriorStandardDeviations[0] = 20;
     config.cameras.at(cameraID).intrinsicsPriorStandardDeviations[1] = 20;
-    config.cameras.at(cameraID).intrinsicsMode = EstimationMode::ESTIMATE;
+    config.cameras.at(cameraID).intrinsicsMode = EstimationMode::ESTIMATED;
 
     const SimulationResult result = runChecked(scenario, config);
     const QuantityEstimate *estimate = findEstimate(result.finalEstimationReport, QuantityKind::CAMERA_INTRINSICS, cameraID);
@@ -411,7 +411,7 @@ TEST(EstimationScenarioTest, timeOffsetIsRecovered) {
     scenario.cameras.front().clockOffsetSeconds = 0.015;
     const int cameraID = scenario.cameras.front().cameraID;
     LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
-    config.cameras.at(cameraID).timeOffsetMode = EstimationMode::ESTIMATE;
+    config.cameras.at(cameraID).timeOffsetMode = EstimationMode::ESTIMATED;
     config.cameras.at(cameraID).timeOffsetPriorStandardDeviationSeconds = 0.03;
 
     const SimulationResult result = runChecked(scenario, config);
@@ -427,7 +427,7 @@ TEST(EstimationScenarioTest, odometryScaleIsRecovered) {
     ScenarioConfig scenario = createLearningScenario(30);
     scenario.odometryScaleError = 0.03;
     LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
-    config.odometryScaleMode = EstimationMode::ESTIMATE;
+    config.odometryScaleMode = EstimationMode::ESTIMATED;
     config.odometryScalePriorStandardDeviation = 0.05;
 
     const SimulationResult result = runChecked(scenario, config);
@@ -450,8 +450,8 @@ TEST(EstimationScenarioTest, mountAndTimeOffsetAreRecoveredTogether) {
     LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
     CameraConfig &camera = config.cameras.at(cameraID);
     camera.robotToCamera = trueMount * gtsam::Pose3(gtsam::Rot3::Ypr(1 * DEGREES, 0, 0), gtsam::Point3(0, 0.01, 0));
-    camera.mountMode = EstimationMode::ESTIMATE;
-    camera.timeOffsetMode = EstimationMode::ESTIMATE;
+    camera.mountMode = EstimationMode::ESTIMATED;
+    camera.timeOffsetMode = EstimationMode::ESTIMATED;
     camera.timeOffsetPriorStandardDeviationSeconds = 0.03;
 
     const SimulationResult result = runChecked(scenario, config);
@@ -671,7 +671,7 @@ TEST(EstimationScenarioTest, sameInputsGiveIdenticalEstimates) {
     LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
     config.tags = Simulation::createDefaultScenario().trueLayout.tags;
     config.tagEstimation = TagEstimationConfig::createLearnFull();
-    config.cameras.begin()->second.timeOffsetMode = EstimationMode::ESTIMATE;
+    config.cameras.begin()->second.timeOffsetMode = EstimationMode::ESTIMATED;
 
     const SimulationResult first = runChecked(scenario, config);
     const SimulationResult second = runChecked(scenario, config);

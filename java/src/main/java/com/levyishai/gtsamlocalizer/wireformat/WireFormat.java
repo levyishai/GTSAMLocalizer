@@ -227,7 +227,7 @@ public final class WireFormat {
 
     private static void writeReinit(WireFormatWriter writer, ReinitConfig reinit) {
         writer.writeRecord(() -> {
-            writer.writeBool(reinit.isRewindAndReplayEnabled);
+            writer.writeBool(reinit.isEnabled);
             writer.writeDoubles(new double[]{reinit.rewindBufferSeconds, reinit.candidateWindowSeconds, reinit.agreementDistanceMeters,
                     reinit.agreementAngleRadians});
             writer.writeInt32(reinit.minimumAgreeingCandidates);

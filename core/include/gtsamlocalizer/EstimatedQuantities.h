@@ -17,7 +17,7 @@
 namespace gtsamlocalizer {
     /**
      * The quantities that live as long as the localizer, unlike robot poses: tag poses, camera mounts, intrinsics and time offsets, and the
-     * odometry scale. Each is a constant (FIXED) or a variable with a prior (ESTIMATE).
+     * odometry scale. Each is a constant (FIXED) or a variable with a prior (ESTIMATED).
      * <p>
      * Variables stay in the smoother for good: it marginalizes only robot poses, which it tells by their keys' symbol. When the graph is
      * rebuilt (after a reset, a reinit or a clock change), what was learned carries over as one joint

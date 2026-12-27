@@ -530,7 +530,7 @@ TEST(ReinitScenarioTest, kidnappedStartStaysLostWithRewindAndReplayOff) {
     scenario.durationSeconds = 8;
     scenario.resets.clear();
     LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
-    config.reinit.isRewindAndReplayEnabled = false;
+    config.reinit.isEnabled = false;
 
     const SimulationResult result = Simulation::run(scenario, config);
 

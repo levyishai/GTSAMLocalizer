@@ -185,7 +185,8 @@ namespace gtsamlocalizer {
         text << "version " << FORMAT_VERSION << "\n";
         text << "time " << formatNumber(map.startTimeSeconds) << " " << formatNumber(map.endTimeSeconds) << "\n";
         const TagEstimationConfig &tagEstimation = map.tagEstimation;
-        text << "tagEstimation " << (tagEstimation.mode == EstimationMode::ESTIMATE ? "ESTIMATE" : "FIXED") << " "
+        // The file's word stays ESTIMATE, so maps saved by the pre-releases load.
+        text << "tagEstimation " << (tagEstimation.mode == EstimationMode::ESTIMATED ? "ESTIMATE" : "FIXED") << " "
              << (tagEstimation.gauge == TagGauge::REFERENCE_TAG ? "REFERENCE_TAG" : "AVERAGE") << " " << tagEstimation.referenceTagID << " "
              << (tagEstimation.referenceTagHold == ReferenceTagHold::PLANAR_POSE ? "PLANAR_POSE" : "FULL_POSE") << " "
              << formatNumber(tagEstimation.priorPositionStandardDeviationMeters) << " " << formatNumber(tagEstimation.priorAngleStandardDeviationRadians)
@@ -270,7 +271,7 @@ namespace gtsamlocalizer {
             } else if (type == "tagEstimation") {
                 if (words.size() != 8)
                     return fail("bad tag estimation line");
-                const auto mode = parseEnum<EstimationMode>(words[1], {{"FIXED", EstimationMode::FIXED}, {"ESTIMATE", EstimationMode::ESTIMATE}});
+                const auto mode = parseEnum<EstimationMode>(words[1], {{"FIXED", EstimationMode::FIXED}, {"ESTIMATE", EstimationMode::ESTIMATED}});
                 const auto gauge = parseEnum<TagGauge>(words[2], {{"AVERAGE", TagGauge::AVERAGE}, {"REFERENCE_TAG", TagGauge::REFERENCE_TAG}});
                 const std::optional<int> referenceTagID = parseInteger(words[3]);
                 const auto hold = parseEnum<ReferenceTagHold>(words[4], {{"FULL_POSE", ReferenceTagHold::FULL_POSE},

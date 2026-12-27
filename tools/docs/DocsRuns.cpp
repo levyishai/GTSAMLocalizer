@@ -253,7 +253,7 @@ namespace {
         LocalizerConfig fixedConfig = trueConfig;
         fixedConfig.cameras.at(cameraID).robotToCamera = trueMount * mountError;
         LocalizerConfig learningConfig = fixedConfig;
-        learningConfig.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATE;
+        learningConfig.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATED;
         learningConfig.estimationReportIntervalSeconds = 0.1;
 
         std::ofstream mounts = openCsv(folder / "mounts.csv", "mount,x,y,z,roll,pitch,yaw");
@@ -325,8 +325,8 @@ namespace {
             camera.framesPerSecond = 60;
         const LocalizerConfig matchConfig = simulator::Simulation::createLocalizerConfig(scenario);
         LocalizerConfig mountConfig = matchConfig;
-        mountConfig.cameras.at(0).mountMode = EstimationMode::ESTIMATE;
-        mountConfig.cameras.at(0).timeOffsetMode = EstimationMode::ESTIMATE;
+        mountConfig.cameras.at(0).mountMode = EstimationMode::ESTIMATED;
+        mountConfig.cameras.at(0).timeOffsetMode = EstimationMode::ESTIMATED;
         LocalizerConfig learnConfig = matchConfig;
         learnConfig.tagEstimation = TagEstimationConfig::createLearnFull();
         const auto write = [&](const std::string &name, const simulator::ScenarioConfig &runScenario, const LocalizerConfig &config) {

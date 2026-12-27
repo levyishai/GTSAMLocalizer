@@ -71,9 +71,9 @@ namespace gtsamlocalizer::tools {
 
         void setCamerasFree(LocalizerConfig &config, const CamerasOptions &camerasOptions) {
             for (auto &[cameraID, camera] : config.cameras) {
-                camera.mountMode = EstimationMode::ESTIMATE;
-                camera.timeOffsetMode = camerasOptions.shouldEstimateTimeOffsets ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
-                camera.intrinsicsMode = camerasOptions.shouldRefineIntrinsics ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
+                camera.mountMode = EstimationMode::ESTIMATED;
+                camera.timeOffsetMode = camerasOptions.shouldEstimateTimeOffsets ? EstimationMode::ESTIMATED : EstimationMode::FIXED;
+                camera.intrinsicsMode = camerasOptions.shouldRefineIntrinsics ? EstimationMode::ESTIMATED : EstimationMode::FIXED;
                 camera.mountPriorStandardDeviations = camerasOptions.mountPriorStandardDeviations;
                 camera.timeOffsetPriorStandardDeviationSeconds = camerasOptions.timeOffsetPriorStandardDeviationSeconds;
             }
@@ -88,7 +88,7 @@ namespace gtsamlocalizer::tools {
                 LocalizerConfig &config = jointConfigs[index];
                 config.smootherLagSeconds = getLagSeconds(settings, segments[index]);
                 config.odometryScaleMode = EstimationMode::FIXED;
-                config.tagEstimation.mode = EstimationMode::ESTIMATE;
+                config.tagEstimation.mode = EstimationMode::ESTIMATED;
                 config.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
                 config.tagEstimation.referenceTagID = cameras.trustedTagID;
                 config.tagEstimation.referenceTagHold = ReferenceTagHold::FULL_POSE;
@@ -405,7 +405,7 @@ namespace gtsamlocalizer::tools {
             LocalizerConfig &config = configs[index];
             config.smootherLagSeconds = getLagSeconds(settings, segments[index]);
             config.odometryScaleMode = EstimationMode::FIXED;
-            config.tagEstimation.mode = EstimationMode::ESTIMATE;
+            config.tagEstimation.mode = EstimationMode::ESTIMATED;
             config.tagEstimation.gauge = tagsOptions.gauge;
             config.tagEstimation.referenceTagID = tagsOptions.referenceTagID.value_or(config.tagEstimation.referenceTagID);
             config.tagEstimation.referenceTagHold = tagsOptions.referenceTagHold;

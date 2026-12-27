@@ -201,21 +201,21 @@ namespace gtsamlocalizer {
 
     gtsam::Pose3 EstimatedQuantities::getMount(int cameraID) const {
         const CameraConfig &camera = config.cameras.at(cameraID);
-        return camera.mountMode == EstimationMode::ESTIMATE ? estimates.at<gtsam::Pose3>(getMountKey(cameraID)) : camera.robotToCamera;
+        return camera.mountMode == EstimationMode::ESTIMATED ? estimates.at<gtsam::Pose3>(getMountKey(cameraID)) : camera.robotToCamera;
     }
 
     CameraModel::Intrinsics EstimatedQuantities::getIntrinsics(int cameraID) const {
         const CameraConfig &camera = config.cameras.at(cameraID);
-        return camera.intrinsicsMode == EstimationMode::ESTIMATE ? estimates.at<CameraModel::Intrinsics>(getIntrinsicsKey(cameraID)) : camera.intrinsics;
+        return camera.intrinsicsMode == EstimationMode::ESTIMATED ? estimates.at<CameraModel::Intrinsics>(getIntrinsicsKey(cameraID)) : camera.intrinsics;
     }
 
     double EstimatedQuantities::getTimeOffsetSeconds(int cameraID) const {
         const CameraConfig &camera = config.cameras.at(cameraID);
-        return camera.timeOffsetMode == EstimationMode::ESTIMATE ? estimates.at<double>(getTimeOffsetKey(cameraID)) : camera.timeOffsetSeconds;
+        return camera.timeOffsetMode == EstimationMode::ESTIMATED ? estimates.at<double>(getTimeOffsetKey(cameraID)) : camera.timeOffsetSeconds;
     }
 
     double EstimatedQuantities::getOdometryScale() const {
-        return config.odometryScaleMode == EstimationMode::ESTIMATE ? estimates.at<double>(ODOMETRY_SCALE_KEY) : config.odometryScale;
+        return config.odometryScaleMode == EstimationMode::ESTIMATED ? estimates.at<double>(ODOMETRY_SCALE_KEY) : config.odometryScale;
     }
 
     FactorSlot<gtsam::Pose3> EstimatedQuantities::getTagSlot(int tagID) const {
@@ -223,23 +223,23 @@ namespace gtsamlocalizer {
     }
 
     FactorSlot<gtsam::Pose3> EstimatedQuantities::getMountSlot(int cameraID) const {
-        return config.cameras.at(cameraID).mountMode == EstimationMode::ESTIMATE ? FactorSlot<gtsam::Pose3>::variable(getMountKey(cameraID))
+        return config.cameras.at(cameraID).mountMode == EstimationMode::ESTIMATED ? FactorSlot<gtsam::Pose3>::variable(getMountKey(cameraID))
                                                                                  : FactorSlot<gtsam::Pose3>::constant(getMount(cameraID));
     }
 
     FactorSlot<CameraModel::Intrinsics> EstimatedQuantities::getIntrinsicsSlot(int cameraID) const {
-        return config.cameras.at(cameraID).intrinsicsMode == EstimationMode::ESTIMATE
+        return config.cameras.at(cameraID).intrinsicsMode == EstimationMode::ESTIMATED
                ? FactorSlot<CameraModel::Intrinsics>::variable(getIntrinsicsKey(cameraID))
                : FactorSlot<CameraModel::Intrinsics>::constant(getIntrinsics(cameraID));
     }
 
     FactorSlot<double> EstimatedQuantities::getTimeOffsetSlot(int cameraID) const {
-        return config.cameras.at(cameraID).timeOffsetMode == EstimationMode::ESTIMATE ? FactorSlot<double>::variable(getTimeOffsetKey(cameraID))
+        return config.cameras.at(cameraID).timeOffsetMode == EstimationMode::ESTIMATED ? FactorSlot<double>::variable(getTimeOffsetKey(cameraID))
                                                                                       : FactorSlot<double>::constant(getTimeOffsetSeconds(cameraID));
     }
 
     std::optional<gtsam::Key> EstimatedQuantities::getOdometryScaleKey() const {
-        if (config.odometryScaleMode != EstimationMode::ESTIMATE)
+        if (config.odometryScaleMode != EstimationMode::ESTIMATED)
             return std::nullopt;
         return ODOMETRY_SCALE_KEY;
     }
@@ -399,19 +399,19 @@ namespace gtsamlocalizer {
     }
 
     void EstimatedQuantities::addVariableKeys() {
-        if (config.tagEstimation.mode == EstimationMode::ESTIMATE)
+        if (config.tagEstimation.mode == EstimationMode::ESTIMATED)
             for (const auto &[tagID, tag] : config.tags)
                 if (isTagVariable(tagID))
                     keys.push_back(getTagKey(tagID));
         for (const auto &[cameraID, camera] : config.cameras) {
-            if (camera.mountMode == EstimationMode::ESTIMATE)
+            if (camera.mountMode == EstimationMode::ESTIMATED)
                 keys.push_back(getMountKey(cameraID));
-            if (camera.intrinsicsMode == EstimationMode::ESTIMATE)
+            if (camera.intrinsicsMode == EstimationMode::ESTIMATED)
                 keys.push_back(getIntrinsicsKey(cameraID));
-            if (camera.timeOffsetMode == EstimationMode::ESTIMATE)
+            if (camera.timeOffsetMode == EstimationMode::ESTIMATED)
                 keys.push_back(getTimeOffsetKey(cameraID));
         }
-        if (config.odometryScaleMode == EstimationMode::ESTIMATE)
+        if (config.odometryScaleMode == EstimationMode::ESTIMATED)
             keys.push_back(ODOMETRY_SCALE_KEY);
     }
 
@@ -498,7 +498,7 @@ namespace gtsamlocalizer {
 
     bool EstimatedQuantities::isTagVariable(int tagID) const {
         const TagEstimationConfig &tagEstimation = config.tagEstimation;
-        if (tagEstimation.mode != EstimationMode::ESTIMATE || config.tags.count(tagID) == 0)
+        if (tagEstimation.mode != EstimationMode::ESTIMATED || config.tags.count(tagID) == 0)
             return false;
         return !(tagEstimation.gauge == TagGauge::REFERENCE_TAG && tagID == tagEstimation.referenceTagID &&
                  tagEstimation.referenceTagHold == ReferenceTagHold::FULL_POSE);

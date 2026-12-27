@@ -170,7 +170,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
      *
      * @param seconds how long to delay it
      */
-    public void injectSolverDelay(double seconds) {
+    void injectSolverDelay(double seconds) {
         nextJobDelayNanos.set((long) (seconds * 1e9));
     }
 

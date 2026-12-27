@@ -62,7 +62,7 @@ namespace gtsamlocalizer {
             return storedCandidate.candidate.timeSeconds < currentTimeSeconds - config.reinit.candidateWindowSeconds;
         }), candidates.end());
 
-        if (!config.reinit.isRewindAndReplayEnabled || (!isRequested && core.getHealth() != Health::LOST))
+        if (!config.reinit.isEnabled || (!isRequested && core.getHealth() != Health::LOST))
             return std::nullopt;
         if (currentTimeSeconds - lastReinitTimeSeconds < config.reinit.cooldownSeconds)
             return std::nullopt;

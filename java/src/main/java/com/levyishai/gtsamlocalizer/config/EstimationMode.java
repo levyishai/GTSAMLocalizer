@@ -8,7 +8,7 @@ public enum EstimationMode {
     /** A constant at its configured value. */
     FIXED(0),
     /** Estimated from the data, with a prior around its configured value. */
-    ESTIMATE(1);
+    ESTIMATED(1);
 
     /** The value's code in the binary format, which never changes. */
     public final int code;

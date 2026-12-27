@@ -60,7 +60,7 @@ the wheel scale is off. Calibrate the [wheel scale](../calibration/calibrating-a
 
 ## The runner falls behind
 
-**`OVERLOADED` or `STALL`.** The solver cannot keep up, so the runner drops whole batches or a batch waits too long. Learning is the usual
+**`OVERLOADED` or `STALLED`.** The solver cannot keep up, so the runner drops whole batches or a batch waits too long. Learning is the usual
 cause: estimated tags make every update far more expensive. Keep the tags `FIXED` with a learned map in matches; while learning, a longer
 `estimationUpdateIntervalSeconds` updates less often. `status.meanSolveTimeSeconds()` and `p99SolveTimeSeconds()` show the cost, and
 [`gtsamcalibrator benchmark`](../calibration/gtsamcalibrator.md#benchmark) measures it on a log.

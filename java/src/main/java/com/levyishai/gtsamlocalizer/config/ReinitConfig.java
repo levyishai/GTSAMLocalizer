@@ -7,7 +7,7 @@ package com.levyishai.gtsamlocalizer.config;
  */
 public class ReinitConfig {
     /** Whether reinitialization is on. It rewinds the buffered batches and replays them from the agreeing candidates' pose. */
-    public boolean isRewindAndReplayEnabled = true;
+    public boolean isEnabled = true;
     /** How many seconds of batches are kept for the replay. */
     public double rewindBufferSeconds = 5.0;
     /** Candidates older than this, in seconds, are forgotten. */

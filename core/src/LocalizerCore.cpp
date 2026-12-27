@@ -242,7 +242,7 @@ namespace gtsamlocalizer {
     void LocalizerCore::updateCameraMaximumNormalizedRadii() {
         // Fixed intrinsics never change, so their camera keeps the radius it got when the core was built.
         for (const auto &[cameraID, cameraConfig] : config.cameras) {
-            if (cameraConfig.intrinsicsMode == EstimationMode::ESTIMATE)
+            if (cameraConfig.intrinsicsMode == EstimationMode::ESTIMATED)
                 cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(quantities.getIntrinsics(cameraID));
         }
     }
@@ -516,7 +516,7 @@ namespace gtsamlocalizer {
         measurementTemplate.maximumNormalizedRadius = cameraMaximumNormalizedRadii.at(frame.cameraID);
 
         bool hasVariableTag = false;
-        if (config.tagEstimation.mode == EstimationMode::ESTIMATE) {
+        if (config.tagEstimation.mode == EstimationMode::ESTIMATED) {
             for (const TagObservation *tag : knownTags) {
                 if (quantities.getTagSlot(tag->tagID).isVariable()) {
                     hasVariableTag = true;

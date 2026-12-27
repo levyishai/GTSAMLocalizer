@@ -277,8 +277,8 @@ public class Localizer {
       if (LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS) {
         // The mount starts from the configured one, with a prior of 1 cm and 1 degree around it;
         // the time offset with it, since a late camera otherwise looks like a turned one.
-        cameraConfig.mountMode = EstimationMode.ESTIMATE;
-        cameraConfig.timeOffsetMode = EstimationMode.ESTIMATE;
+        cameraConfig.mountMode = EstimationMode.ESTIMATED;
+        cameraConfig.timeOffsetMode = EstimationMode.ESTIMATED;
       }
       newConfig.cameras.put(camera, cameraConfig);
     }

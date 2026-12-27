@@ -55,7 +55,7 @@ public class DistinctValues {
             final Pose3d fieldToTag = values.nextPose();
             config.tags.put(tagID, new TagConfig(fieldToTag, values.nextDouble()));
         }
-        config.tagEstimation.mode = EstimationMode.ESTIMATE;
+        config.tagEstimation.mode = EstimationMode.ESTIMATED;
         config.tagEstimation.gauge = TagGauge.REFERENCE_TAG;
         config.tagEstimation.referenceTagID = values.nextInt();
         config.tagEstimation.referenceTagHold = ReferenceTagHold.PLANAR_POSE;
@@ -63,7 +63,7 @@ public class DistinctValues {
         config.tagEstimation.priorAngleStandardDeviationRadians = values.nextDouble();
         config.tagEstimation.referenceTagHoldStandardDeviation = values.nextDouble();
         config.odometryScale = values.nextDouble();
-        config.odometryScaleMode = EstimationMode.ESTIMATE;
+        config.odometryScaleMode = EstimationMode.ESTIMATED;
         config.odometryScalePriorStandardDeviation = values.nextDouble();
         for (int cameraID : new int[]{0, 2}) {
             final CameraConfig camera = new CameraConfig();
@@ -72,9 +72,9 @@ public class DistinctValues {
             camera.intrinsics = values.nextDoubles(12);
             camera.pixelStandardDeviation = values.nextDouble();
             camera.timeOffsetSeconds = values.nextDouble();
-            camera.mountMode = EstimationMode.ESTIMATE;
-            camera.intrinsicsMode = cameraID == 0 ? EstimationMode.ESTIMATE : EstimationMode.FIXED;
-            camera.timeOffsetMode = cameraID == 0 ? EstimationMode.FIXED : EstimationMode.ESTIMATE;
+            camera.mountMode = EstimationMode.ESTIMATED;
+            camera.intrinsicsMode = cameraID == 0 ? EstimationMode.ESTIMATED : EstimationMode.FIXED;
+            camera.timeOffsetMode = cameraID == 0 ? EstimationMode.FIXED : EstimationMode.ESTIMATED;
             camera.mountPriorStandardDeviations = values.nextStandardDeviations();
             camera.intrinsicsPriorStandardDeviations = values.nextDoubles(12);
             camera.timeOffsetPriorStandardDeviationSeconds = values.nextDouble();
@@ -106,7 +106,7 @@ public class DistinctValues {
         config.maximumOdometryGapSeconds = values.nextDouble();
         config.maximumSpeedMetersPerSecond = values.nextDouble();
         config.maximumAngularSpeedRadiansPerSecond = values.nextDouble();
-        config.reinit.isRewindAndReplayEnabled = false;
+        config.reinit.isEnabled = false;
         config.reinit.rewindBufferSeconds = values.nextDouble();
         config.reinit.candidateWindowSeconds = values.nextDouble();
         config.reinit.agreementDistanceMeters = values.nextDouble();

@@ -68,7 +68,7 @@ class GTSAMFallbackPolicyTest {
         assertReasonAfterUsing(FallbackReason.DISABLED, false, createGoodStatus());
         assertReasonAfterUsing(FallbackReason.FAULT, true, createFaultedStatus());
         assertReasonAfterUsing(FallbackReason.FAULT, true, createStatus(Health.OK, false, false, false, FaultCode.NATIVE_CALL_FAILED));
-        assertReasonAfterUsing(FallbackReason.STALL, true, createStatus(Health.OK, false, true, false, FaultCode.NONE));
+        assertReasonAfterUsing(FallbackReason.STALLED, true, createStatus(Health.OK, false, true, false, FaultCode.NONE));
         assertReasonAfterUsing(FallbackReason.OVERLOADED, true, createStatus(Health.OK, false, false, true, FaultCode.NONE));
         assertReasonAfterUsing(FallbackReason.NO_POSE, true, noResult);
         assertReasonAfterUsing(FallbackReason.LOST, true, createStatus(Health.LOST, false, false, false, FaultCode.NONE));
