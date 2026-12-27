@@ -13,6 +13,9 @@ release is built for, as in `2026.0.2`.
 
 Within a year, `minor` grows with new features and `patch` with fixes. A new season starts a new year, built for that season's WPILib.
 
+Robot code written for a full release keeps compiling with the later full releases of its season, and their `gtsamcalibrator` reads its
+batch files. The one exception is code that constructs the library's result records itself, as a test may: a record can gain a field.
+
 ## Update channels
 
 Each release is on the library's site, at its own address, and in its season's channels:
