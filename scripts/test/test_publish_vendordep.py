@@ -84,6 +84,47 @@ class TopFileTest(SiteTest):
         self.assertEqual(self.version_at("GTSAMLocalizer.json"), "26.0.0-alpha-3")
 
 
+class MissingTopFileTest(SiteTest):
+    """A site published before the top file held pre-releases, or one that lost it, gets it back from the versions' own files."""
+
+    def publish_without_top(self, *versions):
+        for version in versions:
+            self.publish(version)
+        (self.site / "GTSAMLocalizer.json").unlink()
+
+    def test_with_pre_releases_only_it_is_the_newest_pre_release(self):
+        self.publish_without_top("26.0.0-alpha-2", "26.0.0-alpha-10", "26.0.0-alpha-3")
+        self.assertEqual(self.publish(NEW_DEV), ["top=26.0.0-alpha-10", "latest=false"])
+        self.assertEqual(self.version_at("GTSAMLocalizer.json"), "26.0.0-alpha-10")
+
+    def test_with_a_full_release_it_is_the_newest_full_release(self):
+        self.publish_without_top("26.0.0", "26.0.1", "27.0.0-beta-1")
+        self.assertEqual(self.publish(NEW_DEV), ["top=26.0.1", "latest=false"])
+        self.assertEqual(self.version_at("GTSAMLocalizer.json"), "26.0.1")
+
+    def test_a_development_build_is_never_taken(self):
+        self.publish(OLD_DEV)
+        self.assertEqual(self.publish(NEW_DEV), ["latest=false"])
+        self.assertIsNone(self.version_at("GTSAMLocalizer.json"))
+
+    def test_a_release_restores_it_before_its_own_rules(self):
+        self.publish_without_top("27.0.0", "26.0.0")
+        self.assertEqual(self.publish("26.0.1"), ["top=27.0.0", "latest=false"])
+        self.assertEqual(self.version_at("GTSAMLocalizer.json"), "27.0.0")
+        (self.site / "GTSAMLocalizer.json").unlink()
+        self.assertEqual(self.publish("27.0.0-rc-1"), ["top=27.0.0", "latest=false"])
+        (self.site / "GTSAMLocalizer.json").unlink()
+        self.assertEqual(self.publish("27.0.1"), ["top=27.0.0", "latest=true"])
+        self.assertEqual(self.version_at("GTSAMLocalizer.json"), "27.0.1")
+
+    def test_a_top_file_that_is_there_is_left_alone(self):
+        self.publish("26.0.0-alpha-2")
+        self.publish("26.0.0-alpha-3")
+        (self.site / "GTSAMLocalizer.json").write_text(json.dumps({"version": "26.0.0-alpha-2"}), encoding="utf-8")
+        self.assertEqual(self.publish(NEW_DEV), ["latest=false"])
+        self.assertEqual(self.version_at("GTSAMLocalizer.json"), "26.0.0-alpha-2")
+
+
 class ChannelTest(SiteTest):
     def test_a_release_goes_to_its_own_file_and_its_years_channels(self):
         self.publish("26.0.0-beta-1")

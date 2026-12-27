@@ -8,7 +8,8 @@ and every version's own file, vendordeps/GTSAMLocalizer-<version>.json, and GTSA
 newest year, the address to install from. A file only moves forward: a 26.x fix released after 27.0.0 leaves the top file at 27.0.0.
 Until the first full release, the top file holds the newest pre-release instead, so the address works from the first version on. The
 first full release takes it, and from then on no pre-release replaces it, whatever its year: 27.0.0-alpha-1 after 26.0.0 leaves it at
-26.0.0.
+26.0.0. A site without the top file gets it on any run, a development build's too, from the versions' own files by the same rules, so a
+site published before the top file held pre-releases has it from its next push on.
 
 A development build (a version with -dev-<commits>-g<hash>, see scripts/build-version.py) goes to one file instead,
 vendordeps/GTSAMLocalizer-dev.json, which development builds name as their jsonUrl, and touches none of the files above. The site keeps
@@ -16,8 +17,9 @@ one development build: the others are removed from the site's Maven repository (
 maven-metadata.xml, whose <release> goes back to the newest release. A release's files are never removed.
 
 Usage: publish-vendordep.py <site folder> <vendordep file>
-Prints each development version it removed (removed=<version>), then whether the version is the newest full release (latest=true or
-latest=false), for the GitHub release: a pre-release is never the latest, even when the top file takes it.
+Prints the version a missing top file was restored to (top=<version>), each development version it removed (removed=<version>), then
+whether the version is the newest full release (latest=true or latest=false), for the GitHub release: a pre-release is never the
+latest, even when the top file takes it.
 """
 import hashlib
 import json
@@ -98,11 +100,36 @@ def rewrite_metadata(metadata, removed_versions):
             checksum.write_text(hashlib.new(algorithm, data).hexdigest(), encoding="ascii")
 
 
+def restore_top_file(versions, top):
+    """Writes the top file, if the site has none, from the versions' own files, and returns the version it took, or None.
+
+    By the top file's rules: the newest full release, or with none the newest pre-release; a development build never.
+    """
+    if top.exists():
+        return None
+    published = {}
+    for file in versions.glob("GTSAMLocalizer-*.json"):
+        version = read_version(file)
+        if VERSION_PATTERN.match(version) and file.name == f"GTSAMLocalizer-{version}.json":
+            published[version] = file
+    full_releases = [version for version in published if not is_prerelease(version)]
+    candidates = full_releases or list(published)
+    if not candidates:
+        return None
+    newest = max(candidates, key=parse_version)
+    shutil.copyfile(published[newest], top)
+    return newest
+
+
 def main():
     site, vendordep = Path(sys.argv[1]), Path(sys.argv[2])
     version = json.loads(vendordep.read_text(encoding="utf-8"))["version"]
     versions = site / "vendordeps"
     versions.mkdir(parents=True, exist_ok=True)
+    top = site / "GTSAMLocalizer.json"
+    restored = restore_top_file(versions, top)
+    if restored:
+        print(f"top={restored}")
     if is_dev_version(version):
         shutil.copyfile(vendordep, versions / "GTSAMLocalizer-dev.json")
         for removed in remove_other_dev_versions(site / "repository", version):
@@ -113,7 +140,6 @@ def main():
     year = parse_version(version)[0]
     shutil.copyfile(vendordep, versions / f"GTSAMLocalizer-{version}.json")
     put_if_newer(vendordep, version, versions / str(year) / "GTSAMLocalizer-prerelease.json")
-    top = site / "GTSAMLocalizer.json"
     top_version = read_version(top)
     top_is_full_release = top_version is not None and not is_prerelease(top_version)
     is_latest = False
