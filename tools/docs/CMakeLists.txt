@@ -3,7 +3,6 @@
 add_executable(gtsamlocalizer_docs_runs DocsRuns.cpp)
 target_include_directories(gtsamlocalizer_docs_runs PRIVATE ../test)
 target_link_libraries(gtsamlocalizer_docs_runs PRIVATE gtsamlocalizer_tools gtsamlocalizer_simulator)
-target_compile_definitions(gtsamlocalizer_docs_runs PRIVATE GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY="${CMAKE_BINARY_DIR}/test-output")
 # The calibration's solves need a large stack, as the calibrator has (see ../CMakeLists.txt).
 if(MSVC)
     target_link_options(gtsamlocalizer_docs_runs PRIVATE /STACK:536870912)
