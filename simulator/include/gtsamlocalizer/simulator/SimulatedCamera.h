@@ -35,6 +35,11 @@ namespace gtsamlocalizer::simulator {
              * camera time offset estimates it.
              */
             double clockOffsetSeconds = 0;
+            /**
+             * The standard deviation of each frame's own timing error: how far, at random, its reported capture time is from the moment
+             * it really shows, as with a real camera's exposure and clock. Its own random numbers, so zero leaves every other value as it was.
+             */
+            double captureTimeJitterSeconds = 0;
             double pixelNoiseStandardDeviation = 0.5;
             double maximumTagDistanceMeters = 6.0;
             double minimumTagEdgePixels = 12;

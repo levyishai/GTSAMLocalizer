@@ -40,6 +40,8 @@ namespace gtsamlocalizer::simulator {
         constexpr std::uint64_t QUALITY_SIGNAL_SEED_OFFSET = 0x9E3779B97F4A7C15ULL;
         /** So are the noise formula's slips and collisions. */
         constexpr std::uint64_t SLIP_SEED_OFFSET = 0xD1B54A32D192ED03ULL;
+        /** And the cameras' timing errors. */
+        constexpr std::uint64_t CAPTURE_TIME_SEED_OFFSET = 0x94D049BB133111EBULL;
 
         /** The noise formula's slip and collision in progress. */
         struct SlipState {
@@ -156,10 +158,11 @@ namespace gtsamlocalizer::simulator {
          * Takes a frame at the capture time, with pixel noise and any injected faults, and its candidate: a pose from an independent solve.
          */
         std::optional<PendingDelivery> captureFrame(const ScenarioConfig &scenario, const SimulatedCamera::Config &camera, const gtsam::Pose3 &truePose,
-                                                    double captureTimeSeconds, Random &random, SimulationResult &result) {
+                                                    double captureTimeSeconds, Random &random, Random &captureTimeRandom,
+                                                    SimulationResult &result) {
             TagFrame frame;
             frame.cameraID = camera.cameraID;
-            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds;
+            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds + captureTimeRandom.normal(camera.captureTimeJitterSeconds);
 
             for (const auto &[tagID, tag] : scenario.trueLayout.tags) {
                 const std::optional<std::array<Eigen::Vector2d, 4>> corners = SimulatedCamera::detectTag(camera, truePose, tag);
@@ -291,6 +294,7 @@ namespace gtsamlocalizer::simulator {
         Random random(scenario.seed);
         Random qualitySignalRandom(scenario.seed ^ QUALITY_SIGNAL_SEED_OFFSET);
         Random slipRandom(scenario.seed ^ SLIP_SEED_OFFSET);
+        Random captureTimeRandom(scenario.seed ^ CAPTURE_TIME_SEED_OFFSET);
         SlipState slipState;
         const Trajectory trajectory(scenario.trajectory, scenario.shifts);
         Localizer localizer(localizerConfig, map);
@@ -342,7 +346,8 @@ namespace gtsamlocalizer::simulator {
                     if (isInBlackout(scenario, captureTimeSeconds))
                         continue;
                     std::optional<PendingDelivery> delivery = captureFrame(
-                            scenario, scenario.cameras[i], trajectory.getTruePose(captureTimeSeconds), captureTimeSeconds, random, result);
+                            scenario, scenario.cameras[i], trajectory.getTruePose(captureTimeSeconds), captureTimeSeconds, random, captureTimeRandom,
+                            result);
                     if (delivery.has_value())
                         pendingDeliveries.push_back(std::move(delivery.value()));
                 }
