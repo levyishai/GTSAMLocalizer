@@ -142,7 +142,7 @@ coprocessor program, the example projects, the licenses, their SHA-256 sums and 
 merged since the previous version, with their authors. A published version never changes: a tag whose version is already published fails,
 and release tags cannot be moved or deleted. A tag on a commit that is not on `main` fails too.
 
-After the release, raise `version.txt` to the next version (`26.0.1` after `26.0.0`) in the next pull request, with the examples' vendordeps
+After the release, raise `version.txt` to the next version (`2026.0.1` after `2026.0.0`) in the next pull request, with the examples' vendordeps
 on the release (`scripts/update-example-vendordeps.py`). The development builds count their commits from the newest release, so only
 under a new version do they come after those before it, for WPILib's check for updates.
 

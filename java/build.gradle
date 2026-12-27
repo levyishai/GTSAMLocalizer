@@ -13,10 +13,10 @@ version = file('../version.txt').text.trim()
 def wpilibVersion = '2026.2.1'
 // The version is <year>.<minor>.<patch>, the year being the FRC season's, with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release; the
 // year must be the WPILib release's the library builds against.
-def versionMatch = (project.version.toString() =~ /^(\d+)\.(\d+)\.(\d+)(-(alpha|beta|rc)-(\d+))?$/)
+def versionMatch = (project.version.toString() =~ /^(20\d\d)\.(\d+)\.(\d+)(-(alpha|beta|rc)-(\d+))?$/)
 if (!versionMatch.matches())
-    throw new GradleException("version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (26.0.2, " +
-            "27.0.0-beta-1), not ${project.version}")
+    throw new GradleException("version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (2026.0.2, " +
+            "2027.0.0-beta-1), not ${project.version}")
 // A development build, which CI makes of each commit of the main branch, adds a suffix that names the commit: -dev-<commits since the
 // newest release>-g<the commit's short hash> (scripts/build-version.py), so it is never a release's version. CI passes the suffix in the
 // environment, to this build and to CMake's alike, so the Java and the native library still report one version.
@@ -28,9 +28,8 @@ if (isDevBuild) {
                 "(dev-0012-g1a2b3c4), not ${devSuffix}")
     version = "${project.version}-${devSuffix}"
 }
-def versionYear = versionMatch.group(1)
 def isPrerelease = versionMatch.group(4) != null
-def frcYear = "20${versionYear}"
+def frcYear = versionMatch.group(1)
 if (!wpilibVersion.startsWith("${frcYear}."))
     throw new GradleException("The version ${project.version} is for ${frcYear}, but the library builds against WPILib ${wpilibVersion}")
 // WPILib installs to C:\Users\Public\wpilib on Windows and to ~/wpilib elsewhere.
@@ -141,7 +140,7 @@ def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
 // A development build checks at the file that holds the newest development build.
 def siteUrl = (project.findProperty('siteUrl') ?: 'https://levyishai.github.io/GTSAMLocalizer').toString().replaceAll('/+$', '')
 def vendordepJsonUrl = isDevBuild ? "${siteUrl}/vendordeps/GTSAMLocalizer-dev.json"
-        : "${siteUrl}/vendordeps/${versionYear}/GTSAMLocalizer${isPrerelease ? '-prerelease' : ''}.json"
+        : "${siteUrl}/vendordeps/${frcYear}/GTSAMLocalizer${isPrerelease ? '-prerelease' : ''}.json"
 def licenseFiles = files('../LICENSE', '../THIRD-PARTY-NOTICES.md')
 def nativePlatforms = [
         [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',

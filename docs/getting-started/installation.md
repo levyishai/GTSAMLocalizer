@@ -69,7 +69,7 @@ Then:
 
 ## Versions and updates
 
-Versions follow the FRC season, as in `26.0.2` for WPILib 2026 (see [version numbers](../reference/versions.md#version-numbers)).
+Versions follow the FRC season, as in `2026.0.2` for WPILib 2026 (see [version numbers](../reference/versions.md#version-numbers)).
 
 WPILib's **Check for updates (online)** looks at the address in the vendordep's `jsonUrl`:
 

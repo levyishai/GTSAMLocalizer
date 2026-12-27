@@ -13,15 +13,15 @@ SCRIPT = Path(__file__).resolve().parent.parent / "release-notes.py"
 
 WHATS_CHANGED = "## What's Changed\n* A Change by @author in https://github.com/owner/GTSAMLocalizer/pull/8"
 NEW_CONTRIBUTORS = "## New Contributors\n* @newcomer made their first contribution in https://github.com/owner/GTSAMLocalizer/pull/9"
-FULL_CHANGELOG = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/compare/v26.1.0...v26.1.1"
+FULL_CHANGELOG = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/compare/v2026.1.0...v2026.1.1"
 INSTALL = (
-    "Install this version's vendordep from https://owner.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.1.1.json (WPILib: "
+    "Install this version's vendordep from https://owner.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-2026.1.1.json (WPILib: "
     "Manage Vendor Libraries, Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's "
     "vendordeps folder. The licenses are attached: LICENSE and THIRD-PARTY-NOTICES.md."
 )
 TAGS = "".join(
     f"0123456789abcdef0123456789abcdef01234567\trefs/tags/{tag}\n"
-    for tag in ["v26.0.0", "v26.0.0-alpha-1", "v26.0.0-alpha-10", "v26.0.0-alpha-2", "v26.1.0", "v27.0.0-beta-1", "v-test"]
+    for tag in ["v2026.0.0", "v2026.0.0-alpha-1", "v2026.0.0-alpha-10", "v2026.0.0-alpha-2", "v2026.1.0", "v2027.0.0-beta-1", "v-test"]
 )
 
 
@@ -36,7 +36,7 @@ class NotesTest(unittest.TestCase):
     def notes(self, generated):
         with tempfile.TemporaryDirectory() as folder:
             vendordep = Path(folder) / "GTSAMLocalizer.json"
-            vendordep.write_text(json.dumps({"version": "26.1.1", "mavenUrls": ["https://owner.github.io/GTSAMLocalizer/repository/"]}))
+            vendordep.write_text(json.dumps({"version": "2026.1.1", "mavenUrls": ["https://owner.github.io/GTSAMLocalizer/repository/"]}))
             notes = Path(folder) / "generated.md"
             notes.write_text(generated, encoding="utf-8")
             return run("notes", str(vendordep), str(notes))
@@ -57,11 +57,11 @@ class NotesTest(unittest.TestCase):
 
 
 class DevNotesTest(unittest.TestCase):
-    VERSION = "26.1.1-dev-4-g0123456"
+    VERSION = "2026.1.1-dev-4-g0123456"
     COMMIT = "0123456789abcdef0123456789abcdef01234567"
     ABOUT = (
         "The development build of commit [`0123456`](https://github.com/owner/GTSAMLocalizer/commit/" + COMMIT + ") of `main`, version "
-        "`26.1.1-dev-4-g0123456`, built automatically. **Nothing but CI has tested it, and it may break or change at any time: for a "
+        "`2026.1.1-dev-4-g0123456`, built automatically. **Nothing but CI has tested it, and it may break or change at any time: for a "
         "robot at an event, use a [release](https://github.com/owner/GTSAMLocalizer/releases).** Every push to `main` replaces this "
         "build and its files."
     )
@@ -84,12 +84,12 @@ class DevNotesTest(unittest.TestCase):
                  "https://github.com/owner/GTSAMLocalizer", *options], capture_output=True, text=True, encoding="utf-8")
 
     def test_the_changes_since_the_release_end_at_the_commit(self):
-        compare = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/compare/v26.1.0..."
+        compare = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/compare/v2026.1.0..."
         generated = f"{WHATS_CHANGED}\n\n{NEW_CONTRIBUTORS}\n\n{compare}v{self.VERSION}\n"
-        result = self.notes(generated, "--previous-tag", "v26.1.0")
+        result = self.notes(generated, "--previous-tag", "v2026.1.0")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout,
-                         f"{self.ABOUT}\n\n{self.INSTALL}\n\nChanges since v26.1.0:\n\n{WHATS_CHANGED}\n\n{compare}{self.COMMIT}\n")
+                         f"{self.ABOUT}\n\n{self.INSTALL}\n\nChanges since v2026.1.0:\n\n{WHATS_CHANGED}\n\n{compare}{self.COMMIT}\n")
 
     def test_without_a_release_the_changelog_is_the_commits(self):
         commits = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/commits/"
@@ -98,26 +98,26 @@ class DevNotesTest(unittest.TestCase):
         self.assertEqual(result.stdout, f"{self.ABOUT}\n\n{self.INSTALL}\n\n{commits}{self.COMMIT}\n")
 
     def test_a_release_has_no_development_notes(self):
-        self.assertNotEqual(self.notes(f"{FULL_CHANGELOG}\n", version="26.1.1").returncode, 0)
+        self.assertNotEqual(self.notes(f"{FULL_CHANGELOG}\n", version="2026.1.1").returncode, 0)
 
 
 class PreviousTagTest(unittest.TestCase):
     def test_pre_releases_come_before_their_release_in_number_order(self):
-        self.assertEqual(run("previous-tag", "26.0.0-alpha-10", stdin=TAGS), "v26.0.0-alpha-2\n")
-        self.assertEqual(run("previous-tag", "26.0.0", stdin=TAGS), "v26.0.0-alpha-10\n")
+        self.assertEqual(run("previous-tag", "2026.0.0-alpha-10", stdin=TAGS), "v2026.0.0-alpha-2\n")
+        self.assertEqual(run("previous-tag", "2026.0.0", stdin=TAGS), "v2026.0.0-alpha-10\n")
 
     def test_a_version_not_tagged_yet_follows_the_newest_older_tag(self):
-        self.assertEqual(run("previous-tag", "26.1.1", stdin=TAGS), "v26.1.0\n")
+        self.assertEqual(run("previous-tag", "2026.1.1", stdin=TAGS), "v2026.1.0\n")
 
     def test_a_tagged_version_is_not_its_own_previous(self):
-        self.assertEqual(run("previous-tag", "26.1.0", stdin=TAGS), "v26.0.0\n")
+        self.assertEqual(run("previous-tag", "2026.1.0", stdin=TAGS), "v2026.0.0\n")
 
     def test_the_first_version_has_none(self):
-        self.assertEqual(run("previous-tag", "26.0.0-alpha-1", stdin=TAGS), "")
+        self.assertEqual(run("previous-tag", "2026.0.0-alpha-1", stdin=TAGS), "")
 
     def test_the_development_builds_tag_is_not_a_version(self):
         tags = TAGS + "0123456789abcdef0123456789abcdef01234567\trefs/tags/dev\n"
-        self.assertEqual(run("previous-tag", "26.1.1", stdin=tags), "v26.1.0\n")
+        self.assertEqual(run("previous-tag", "2026.1.1", stdin=tags), "v2026.1.0\n")
 
 
 if __name__ == "__main__":
