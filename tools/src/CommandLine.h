@@ -9,6 +9,7 @@
 namespace gtsamlocalizer::tools {
     enum class Command {
         ODOMETRY,
+        SWERVE,
         CAMERAS,
         ROBOT,
         TAGS,

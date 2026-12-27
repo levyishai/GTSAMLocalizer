@@ -9,6 +9,7 @@
 #include "OdometryNoiseFit.h"
 #include "ResultFiles.h"
 #include "RobotCalibration.h"
+#include "SwerveCalibration.h"
 #include "TagsCalibration.h"
 
 #include "gtsamlocalizer/MapFile.h"
@@ -408,6 +409,26 @@ namespace {
         return 0;
     }
 
+    int runSwerve(const Options &options) {
+        std::string errorMessage;
+        std::vector<RawSwerveLog> logs;
+        logs.reserve(options.batchFiles.size());
+        for (const std::string &path : options.batchFiles) {
+            const std::optional<RawSwerveLog> log = loadRawSwerveLog(path, errorMessage);
+            if (!log.has_value()) {
+                std::cerr << "error: " << errorMessage << "\n";
+                return 1;
+            }
+            logs.push_back(log.value());
+        }
+        const std::optional<SwerveCalibrationResult> result = calibrateSwerve(logs, SwerveCalibrationOptions{}, errorMessage);
+        if (!result.has_value()) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 1;
+        }
+        return finish(options, "swerve", toJson(result.value()), formatSwerveReport(result.value()));
+    }
+
     int runCommand(const Options &options) {
         Inputs inputs;
         std::string errorMessage;
@@ -416,6 +437,8 @@ namespace {
             std::cerr << "error: " << errorMessage << "\n";
             return 1;
         }
+        if (options.command == Command::SWERVE)
+            return runSwerve(options);
         if (!loadInputs(options, inputs, errorMessage)) {
             std::cerr << "error: " << errorMessage << "\n";
             return 1;
@@ -428,6 +451,8 @@ namespace {
                 return runBenchmark(options, inputs);
             case Command::ODOMETRY:
                 return runOdometry(options, inputs);
+            case Command::SWERVE:
+                return runSwerve(options);
             case Command::CAMERAS:
                 return runCameras(options, inputs);
             case Command::ROBOT:
