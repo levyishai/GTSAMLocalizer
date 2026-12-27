@@ -61,8 +61,8 @@ else()
     add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
         # The instruction set stays the baseline every ARMv8-A processor runs; only the instruction scheduling is tuned, for the
-        # Cortex-A76 class of coprocessors. No shipped library is built this way yet: CI's ARM64 build has no JNI library, so today
-        # this changes only the ARM64 test programs.
+        # Cortex-A76 class of coprocessors. The coprocessor program is the one ARM64 binary that ships, and it is built this way; no
+        # ARM64 JNI library is built.
         add_compile_options(-march=armv8-a -mtune=cortex-a76)
     endif()
     # Off by default, so the shipped RoboRIO library is linked as it always was until link-time optimization is timed on the hardware.

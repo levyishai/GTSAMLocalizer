@@ -108,19 +108,25 @@ namespace {
     /**
      * Calls a function on the handle's localizer under its lock.
      *
-     * @return its answer as a Java array, the missing answer when the handle has no localizer, or null if anything fails
+     * @param createMissingAnswer makes the answer for a handle that has no localizer; called only then
+     * @return the function's answer as a Java array, the missing answer when the handle has no localizer, or null if anything fails
      */
-    template<typename Answer, typename Function>
-    jbyteArray callLocalizer(JNIEnv *environment, jlong handle, const Answer &missing, Function function) {
+    template<typename CreateMissingAnswer, typename Function>
+    jbyteArray callLocalizer(JNIEnv *environment, jlong handle, CreateMissingAnswer createMissingAnswer, Function function) {
         try {
             const std::shared_ptr<NativeLocalizer> nativeLocalizer = acquireNativeLocalizer(handle);
             if (nativeLocalizer == nullptr)
-                return toJavaBytes(environment, missing);
+                return toJavaBytes(environment, createMissingAnswer());
             std::lock_guard<std::mutex> lock(nativeLocalizer->mutex);
             return toJavaBytes(environment, function(*nativeLocalizer->localizer));
         } catch (...) {
             return nullptr;
         }
+    }
+
+    /** The answer of a text export for a handle that has no localizer. */
+    std::string createEmptyText() {
+        return {};
     }
 
     std::vector<uint8_t> createMissingLocalizerResult() {
@@ -147,7 +153,10 @@ JNIEXPORT jstring JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJN
 JNIEXPORT jlong JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJNI_create(JNIEnv *environment, jclass, jbyteArray configMessage,
                                                                                            jbyteArray mapMessage) {
     try {
-        std::unique_ptr<MessageLocalizer> localizer = MessageLocalizer::create(toBytes(environment, configMessage), toBytes(environment, mapMessage));
+        // Java learns only that the config could not be read, by the 0, so the reason is not passed on.
+        std::string errorMessage;
+        std::unique_ptr<MessageLocalizer> localizer = MessageLocalizer::create(toBytes(environment, configMessage), toBytes(environment, mapMessage),
+                                                                               errorMessage);
         if (localizer == nullptr)
             return 0;
         auto nativeLocalizer = std::make_shared<NativeLocalizer>();
@@ -162,7 +171,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalize
                                                                                                  jbyteArray batchMessage) {
     try {
         const std::vector<uint8_t> batchBytes = toBytes(environment, batchMessage);
-        return callLocalizer(environment, handle, createMissingLocalizerResult(),
+        return callLocalizer(environment, handle, createMissingLocalizerResult,
                              [&](MessageLocalizer &localizer) { return localizer.process(batchBytes); });
     } catch (...) {
         return nullptr;
@@ -173,16 +182,16 @@ JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalize
  * @return the map's text, as MapFile writes it, or an empty array when the localizer is faulted
  */
 JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJNI_exportMap(JNIEnv *environment, jclass, jlong handle) {
-    return callLocalizer(environment, handle, std::string(), [](MessageLocalizer &localizer) { return localizer.exportMap(); });
+    return callLocalizer(environment, handle, createEmptyText, [](MessageLocalizer &localizer) { return localizer.exportMap(); });
 }
 
 JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJNI_exportLayoutJson(JNIEnv *environment, jclass, jlong handle) {
-    return callLocalizer(environment, handle, std::string(), [](MessageLocalizer &localizer) { return localizer.exportLayoutJson(); });
+    return callLocalizer(environment, handle, createEmptyText, [](MessageLocalizer &localizer) { return localizer.exportLayoutJson(); });
 }
 
 JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJNI_exportCalibrationJson(JNIEnv *environment, jclass,
                                                                                                                jlong handle) {
-    return callLocalizer(environment, handle, std::string(), [](MessageLocalizer &localizer) { return localizer.exportCalibrationJson(); });
+    return callLocalizer(environment, handle, createEmptyText, [](MessageLocalizer &localizer) { return localizer.exportCalibrationJson(); });
 }
 
 /**
@@ -190,19 +199,15 @@ JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalize
  */
 JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJNI_createEstimationReport(JNIEnv *environment, jclass,
                                                                                                                 jlong handle) {
-    try {
-        return callLocalizer(environment, handle, WireFormat::encodeResult(CycleResult()),
-                             [](MessageLocalizer &localizer) { return localizer.createEstimationReport(); });
-    } catch (...) {
-        return nullptr;
-    }
+    return callLocalizer(environment, handle, [] { return WireFormat::encodeResult(CycleResult()); },
+                         [](MessageLocalizer &localizer) { return localizer.createEstimationReport(); });
 }
 
 /**
  * @return the warnings about the config and the map, one per line
  */
 JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJNI_getWarnings(JNIEnv *environment, jclass, jlong handle) {
-    return callLocalizer(environment, handle, std::string(), [](MessageLocalizer &localizer) { return localizer.getWarnings(); });
+    return callLocalizer(environment, handle, createEmptyText, [](MessageLocalizer &localizer) { return localizer.getWarnings(); });
 }
 
 /**
@@ -213,7 +218,7 @@ JNIEXPORT void JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalizerJNI_i
         const std::shared_ptr<NativeLocalizer> nativeLocalizer = acquireNativeLocalizer(handle);
         if (nativeLocalizer != nullptr) {
             std::lock_guard<std::mutex> lock(nativeLocalizer->mutex);
-            nativeLocalizer->localizer->injectNativeFault();
+            nativeLocalizer->localizer->injectFault();
         }
     } catch (...) {
     }

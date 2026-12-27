@@ -39,24 +39,27 @@ namespace gtsamlocalizer {
     }
 
     std::unique_ptr<MessageLocalizer> MessageLocalizer::create(const std::vector<uint8_t> &configMessage,
-                                                               const std::vector<uint8_t> &mapMessage) {
+                                                               const std::vector<uint8_t> &mapMessage, std::string &errorMessage) {
         try {
-            std::string errorMessage;
             const std::optional<LocalizerConfig> config = WireFormat::decodeConfig(configMessage.data(), configMessage.size(), errorMessage);
             if (!config.has_value())
                 return nullptr;
-            std::unique_ptr<MessageLocalizer> messageLocalizer(new MessageLocalizer());
-            const std::optional<MapState> map = readMap(mapMessage, messageLocalizer->warnings);
-            messageLocalizer->localizer = std::make_unique<Localizer>(config.value(), map);
-            messageLocalizer->startMap = messageLocalizer->localizer->exportMap();
-            messageLocalizer->fieldLengthMeters = config->fieldLengthMeters;
-            messageLocalizer->fieldWidthMeters = config->fieldWidthMeters;
-            for (const std::string &warning : messageLocalizer->localizer->getConfigWarnings())
-                messageLocalizer->warnings.push_back(warning);
-            return messageLocalizer;
+            std::vector<std::string> mapWarnings;
+            const std::optional<MapState> map = readMap(mapMessage, mapWarnings);
+            return std::unique_ptr<MessageLocalizer>(new MessageLocalizer(config.value(), map, std::move(mapWarnings)));
+        } catch (const std::exception &exception) {
+            errorMessage = exception.what();
         } catch (...) {
-            return nullptr;
+            errorMessage = "An unknown failure";
         }
+        return nullptr;
+    }
+
+    MessageLocalizer::MessageLocalizer(const LocalizerConfig &config, const std::optional<MapState> &map, std::vector<std::string> mapWarnings)
+            : localizer(config, map), startMap(localizer.exportMap()), fieldLengthMeters(config.fieldLengthMeters),
+              fieldWidthMeters(config.fieldWidthMeters), warnings(std::move(mapWarnings)) {
+        for (const std::string &warning : localizer.getConfigWarnings())
+            warnings.push_back(warning);
     }
 
     std::vector<uint8_t> MessageLocalizer::process(const std::vector<uint8_t> &batchMessage) {
@@ -65,38 +68,41 @@ namespace gtsamlocalizer {
             const std::optional<CycleBatch> batch = WireFormat::decodeBatch(batchMessage.data(), batchMessage.size(), errorMessage);
             if (!batch.has_value())
                 return createFaultResult(0, "The batch could not be read: " + errorMessage);
-            if (isNativeFaulted)
-                return createFaultResult(batch->cycleID, nativeFaultMessage);
+            if (hasSolverThrown)
+                return createFaultResult(batch->cycleID, solverFaultMessage);
             try {
                 if (shouldFailNextProcess) {
                     shouldFailNextProcess = false;
                     throw std::runtime_error("An injected fault");
                 }
-                return WireFormat::encodeResult(localizer->process(batch.value()));
+                return WireFormat::encodeResult(localizer.process(batch.value()));
             } catch (const std::exception &exception) {
-                isNativeFaulted = true;
-                nativeFaultMessage = std::string("The native code failed: ") + exception.what();
+                latchSolverFault(std::string("The solver failed: ") + exception.what());
             } catch (...) {
-                isNativeFaulted = true;
-                nativeFaultMessage = "The native code failed";
+                latchSolverFault("The solver failed");
             }
-            return createFaultResult(batch->cycleID, nativeFaultMessage);
+            return createFaultResult(batch->cycleID, solverFaultMessage);
         } catch (...) {
             try {
-                return createFaultResult(0, "The native code failed");
+                return createFaultResult(0, "The solver failed");
             } catch (...) {
                 return {};
             }
         }
     }
 
+    void MessageLocalizer::latchSolverFault(const std::string &message) {
+        hasSolverThrown = true;
+        solverFaultMessage = message;
+    }
+
     bool MessageLocalizer::isFaulted() const {
-        return isNativeFaulted || localizer->isFaulted();
+        return hasSolverThrown || localizer.isFaulted();
     }
 
     std::string MessageLocalizer::exportMap() const {
         try {
-            return isFaulted() ? std::string() : MapFile::serialize(localizer->exportMap());
+            return isFaulted() ? std::string() : MapFile::serialize(localizer.exportMap());
         } catch (...) {
             return {};
         }
@@ -104,7 +110,7 @@ namespace gtsamlocalizer {
 
     std::string MessageLocalizer::exportLayoutJson() const {
         try {
-            return isFaulted() ? std::string() : MapFile::exportLayoutJson(localizer->exportMap(), fieldLengthMeters, fieldWidthMeters);
+            return isFaulted() ? std::string() : MapFile::exportLayoutJson(localizer.exportMap(), fieldLengthMeters, fieldWidthMeters);
         } catch (...) {
             return {};
         }
@@ -112,7 +118,7 @@ namespace gtsamlocalizer {
 
     std::string MessageLocalizer::exportCalibrationJson() const {
         try {
-            return isFaulted() ? std::string() : MapFile::exportCalibrationJson(localizer->exportMap(), startMap);
+            return isFaulted() ? std::string() : MapFile::exportCalibrationJson(localizer.exportMap(), startMap);
         } catch (...) {
             return {};
         }
@@ -121,7 +127,7 @@ namespace gtsamlocalizer {
     std::vector<uint8_t> MessageLocalizer::createEstimationReport() const {
         try {
             CycleResult result;
-            result.estimationReport = isNativeFaulted ? EstimationReport{} : localizer->createEstimationReport();
+            result.estimationReport = isFaulted() ? EstimationReport{} : localizer.createEstimationReport();
             return WireFormat::encodeResult(result);
         } catch (...) {
             return {};
@@ -129,13 +135,17 @@ namespace gtsamlocalizer {
     }
 
     std::string MessageLocalizer::getWarnings() const {
-        std::string text;
-        for (const std::string &warning : warnings)
-            text += (text.empty() ? "" : "\n") + warning;
-        return text;
+        try {
+            std::string text;
+            for (const std::string &warning : warnings)
+                text += (text.empty() ? "" : "\n") + warning;
+            return text;
+        } catch (...) {
+            return {};
+        }
     }
 
-    void MessageLocalizer::injectNativeFault() {
+    void MessageLocalizer::injectFault() {
         shouldFailNextProcess = true;
     }
 }

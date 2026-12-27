@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,8 +27,16 @@ namespace gtsamlocalizer {
         };
 
         /**
+         * @param instanceID              a number that tells this run of the program from every other, not 0: a random one
+         * @param isFaultInjectionAllowed whether the test request that makes the solver fail is honored; off outside the library's tests,
+         *                                where any NetworkTables client could otherwise fault the localizer
+         */
+        explicit CoprocessorProgram(int64_t instanceID, bool isFaultInjectionAllowed = false);
+
+        /**
          * Starts the message's session with a new localizer, then solves the batches of that session that came before it. The session
-         * already running is ignored, as NetworkTables sends a topic's newest value again on every reconnect.
+         * already running is ignored, as NetworkTables sends a topic's newest value again on every reconnect. A Start that cannot be read
+         * (robot code of another format version wrote it) ends the running session, and the state says why.
          */
         void receiveStart(const std::vector<uint8_t> &message, Output &output);
 
@@ -40,14 +49,27 @@ namespace gtsamlocalizer {
         /** Answers a request of the running session; another session's request is ignored, and robot code gives up on it. */
         void receiveRequest(const std::vector<uint8_t> &message, Output &output);
 
-        /** @return the state message, with the next heartbeat */
-        std::vector<uint8_t> createState();
+        /** @return the next state message: each call counts one heartbeat */
+        std::vector<uint8_t> createNextState();
 
+        /** @return the running session, or 0 for none */
         int64_t getSessionID() const;
 
+        /** @return why the newest Start could not start a session, or an empty text */
+        const std::string &getStartError() const;
+
     private:
+        void refuseStart(const std::vector<uint8_t> &message, Output &output);
+
+        void solveEarlyBatches(Output &output);
+
         void solve(const CoprocessorProtocol::Batch &batch, Output &output);
 
+        /** @return the request's answer, or nothing for a request that is refused */
+        std::optional<std::vector<uint8_t>> answer(CoprocessorProtocol::RequestKind kind);
+
+        const int64_t instanceID;
+        const bool isFaultInjectionAllowed;
         int64_t sessionID = 0;
         std::unique_ptr<MessageLocalizer> localizer;
         std::string startError;
