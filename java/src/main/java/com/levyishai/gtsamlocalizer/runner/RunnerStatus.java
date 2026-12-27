@@ -11,7 +11,8 @@ import java.util.Objects;
  * {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat#decodeResult(byte[])}.
  *
  * @param latestResult            the newest finished result, or null before the first one since the localizer started
- * @param latestResultMessage     the same result as bytes of the binary format, or null with it (copied in and out)
+ * @param latestResultMessage     the same result as bytes of the binary format, or null with it. The array given to the constructor is
+ *                                kept as it is, so it must not be changed afterwards; the accessor returns a new copy on every call
  * @param isStalled               whether a batch is waiting and has waited longer than the stall limit
  * @param isOverloaded            whether the solver's queue filled up and whole batches are being dropped; it clears once the queue drains
  *                                below the backlog limit
@@ -29,10 +30,9 @@ public record RunnerStatus(GTSAMLocalizerResult latestResult, byte[] latestResul
                            double meanSolveTimeSeconds, double p99SolveTimeSeconds, double maximumSolveTimeSeconds,
                            long droppedVisionCycleCount, long droppedBatchCount, FaultCode faultCode, String faultMessage,
                            String batchFileError) {
-    public RunnerStatus {
-        latestResultMessage = latestResultMessage == null ? null : latestResultMessage.clone();
-    }
-
+    /**
+     * @return a copy of the result's bytes, made on every call, or null without a result
+     */
     @Override
     public byte[] latestResultMessage() {
         return latestResultMessage == null ? null : latestResultMessage.clone();

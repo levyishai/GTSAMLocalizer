@@ -33,7 +33,7 @@ public class GTSAMSmartPoseProvider {
     private long newestResetCycleID = Long.MIN_VALUE;
 
     private static boolean isValid(OdometryStep step) {
-        return Double.isFinite(step.startTimeSeconds()) && Double.isFinite(step.endTimeSeconds()) &&
+        return step != null && Double.isFinite(step.startTimeSeconds()) && Double.isFinite(step.endTimeSeconds()) &&
                 step.endTimeSeconds() > step.startTimeSeconds() && isFinite(new Pose3d().transformBy(step.motion()));
     }
 
@@ -62,18 +62,20 @@ public class GTSAMSmartPoseProvider {
      * @param step the step
      */
     public void addOdometry(OdometryStep step) {
-        if (step == null || !isValid(step))
+        if (!isValid(step))
             return;
         if (!steps.isEmpty() && step.startTimeSeconds() < steps.peekLast().endTimeSeconds() - TIME_TOLERANCE_SECONDS)
             steps.clear();
         steps.addLast(step);
-        while (!steps.isEmpty() && steps.peekFirst().endTimeSeconds() < step.endTimeSeconds() - historySeconds)
+        // The step just added is never removed, as the history is not negative, so the steps do not run out.
+        while (steps.peekFirst().endTimeSeconds() < step.endTimeSeconds() - historySeconds)
             steps.removeFirst();
     }
 
     /**
      * Records a reset added to a batch: until a result of that batch's cycle or later arrives, poses start from the reset. A reset whose
-     * time or pose is not finite, or that is older than the newest recorded reset, is ignored.
+     * time or pose is not finite is ignored, and so is one older than the newest recorded reset: one of an earlier cycle, or of the same
+     * cycle with an earlier time.
      *
      * @param cycleID the ID of the batch the reset was added to
      * @param reset   the reset
@@ -81,7 +83,7 @@ public class GTSAMSmartPoseProvider {
     public void addReset(long cycleID, PoseReset reset) {
         if (reset == null || !Double.isFinite(reset.timeSeconds()) || !isFinite(reset.fieldToRobot()))
             return;
-        if (newestReset != null && (cycleID < newestResetCycleID || (cycleID == newestResetCycleID && reset.timeSeconds() < newestReset.timeSeconds())))
+        if (isOlderThanNewestReset(cycleID, reset))
             return;
         newestReset = reset;
         newestResetCycleID = cycleID;
@@ -119,8 +121,14 @@ public class GTSAMSmartPoseProvider {
         return movePose(result.fieldToRobot(), result.poseTimeSeconds(), timeSeconds);
     }
 
+    private boolean isOlderThanNewestReset(long cycleID, PoseReset reset) {
+        if (newestReset == null)
+            return false;
+        return cycleID < newestResetCycleID || (cycleID == newestResetCycleID && reset.timeSeconds() < newestReset.timeSeconds());
+    }
+
     private Optional<Pose3d> movePose(Pose3d pose, double fromSeconds, double toSeconds) {
-        if (!Double.isFinite(fromSeconds) || !Double.isFinite(toSeconds) || !isFinite(pose))
+        if (!Double.isFinite(fromSeconds) || !isFinite(pose))
             return Optional.empty();
         final Optional<Transform3d> motion = toSeconds >= fromSeconds ? calculateMotion(fromSeconds, toSeconds)
                 : calculateMotion(toSeconds, fromSeconds).map(Transform3d::inverse);

@@ -348,6 +348,32 @@ namespace {
 
     /** Where a message's record starts: after its type and format version. */
     constexpr size_t ROOT_RECORD_OFFSET = 3;
+    /** The bytes of a record's length, which come before its fields. */
+    constexpr size_t RECORD_LENGTH_SIZE = 4;
+
+    /**
+     * Cuts a record short, as a writer that stopped inside one of its fields would leave it.
+     *
+     * @param bytes         the message
+     * @param recordOffsets where the lengths of the nested records are, from the root record to the record to cut
+     * @param keptSize      how many bytes of the cut record's fields to keep
+     * @return the message without the rest of the record, with the length of every record on the way shortened to match
+     */
+    std::vector<uint8_t> cutRecord(std::vector<uint8_t> bytes, const std::vector<size_t> &recordOffsets, size_t keptSize) {
+        const size_t fieldsOffset = recordOffsets.back() + RECORD_LENGTH_SIZE;
+        const size_t removedSize = readUint32(bytes, recordOffsets.back()) - keptSize;
+        bytes.erase(bytes.begin() + static_cast<std::ptrdiff_t>(fieldsOffset + keptSize),
+                    bytes.begin() + static_cast<std::ptrdiff_t>(fieldsOffset + keptSize + removedSize));
+        for (const size_t recordOffset : recordOffsets)
+            writeUint32(bytes, recordOffset, readUint32(bytes, recordOffset) - static_cast<uint32_t>(removedSize));
+        return bytes;
+    }
+
+    bool isMapTextAccepted(const std::string &text) {
+        const std::vector<uint8_t> message = WireFormat::encodeMap(text);
+        std::string errorMessage;
+        return WireFormat::decodeMap(message.data(), message.size(), errorMessage).has_value();
+    }
 }
 
 /**
@@ -612,25 +638,123 @@ TEST(BatchFileTest, otherFilesAndOtherVersionsAreRefused) {
     EXPECT_FALSE(BatchFile::decode(file.data(), 5, errorMessage).has_value());
 }
 
-TEST(WireFormatTest, emptyRootRecordMidCompositeTruncationAndInvalidUtf8AreRefused) {
+TEST(WireFormatTest, emptyRootRecordIsRefused) {
     std::string errorMessage;
     const uint8_t emptyResult[] = {4, 1, 0, 0, 0, 0, 0};
     EXPECT_FALSE(WireFormat::decodeResult(emptyResult, sizeof(emptyResult), errorMessage).has_value());
     const uint8_t emptyConfig[] = {1, 1, 0, 0, 0, 0, 0};
     EXPECT_FALSE(WireFormat::decodeConfig(emptyConfig, sizeof(emptyConfig), errorMessage).has_value());
+}
 
-    // Truncate RESULT mid-Pose3 (cycleID:8 + hasPose:1 + poseTime:8 + x:8 + y:8 = 33 bytes).
+TEST(WireFormatTest, resultCutInsideItsPoseIsRefused) {
     CycleResult result;
     result.cycleID = 42;
     result.hasPose = true;
     result.poseTimeSeconds = 1.5;
     result.fieldToRobot = gtsam::Pose3(gtsam::Rot3::Yaw(1.0), gtsam::Point3(3.0, 4.0, 0.5));
-    const std::vector<uint8_t> fullResult = WireFormat::encodeResult(result);
-    std::vector<uint8_t> midPose(fullResult.begin(), fullResult.begin() + 7 + 33);
-    writeUint32(midPose, ROOT_RECORD_OFFSET, 33);
-    EXPECT_FALSE(WireFormat::decodeResult(midPose.data(), midPose.size(), errorMessage).has_value());
+    // The cycle ID, whether there is a pose, the pose's time, and its x and y.
+    const size_t keptSize = 8 + 1 + 8 + 8 + 8;
+    const std::vector<uint8_t> cut = cutRecord(WireFormat::encodeResult(result), {ROOT_RECORD_OFFSET}, keptSize);
+    std::string errorMessage;
 
-    // Invalid UTF-8 inside a MAP message is refused.
-    const std::vector<uint8_t> badUtf8Map = WireFormat::encodeMap(std::string("\xFF\xFE", 2));
-    EXPECT_FALSE(WireFormat::decodeMap(badUtf8Map.data(), badUtf8Map.size(), errorMessage).has_value());
+    EXPECT_FALSE(WireFormat::decodeResult(cut.data(), cut.size(), errorMessage).has_value());
+    EXPECT_EQ("Pose fields are cut off", errorMessage);
+}
+
+TEST(WireFormatTest, resultCutInsideItsCovarianceIsRefused) {
+    CycleResult result;
+    result.hasPose = true;
+    result.hasCovariance = true;
+    // The cycle ID, whether there is a pose, the pose's time, the pose, whether there is a covariance, and two of its 36 values.
+    const size_t keptSize = 8 + 1 + 8 + 7 * 8 + 1 + 2 * 8;
+    const std::vector<uint8_t> cut = cutRecord(WireFormat::encodeResult(result), {ROOT_RECORD_OFFSET}, keptSize);
+    std::string errorMessage;
+
+    EXPECT_FALSE(WireFormat::decodeResult(cut.data(), cut.size(), errorMessage).has_value());
+    EXPECT_EQ("Covariance is cut off", errorMessage);
+}
+
+TEST(WireFormatTest, tagCutInsideItsCornersIsRefused) {
+    CycleBatch batch;
+    TagFrame frame;
+    frame.tags.emplace_back();
+    // The mount keeps the frame's record long enough for its tag count to be believed after the cut.
+    frame.robotToCamera = gtsam::Pose3();
+    batch.tagFrames.push_back(frame);
+    // The frame's record follows the root record's length, the cycle ID, the cycle time, and the odometry, reset and frame counts.
+    const size_t frameOffset = ROOT_RECORD_OFFSET + RECORD_LENGTH_SIZE + 8 + 8 + 4 + 4 + 4;
+    // The tag's record follows the frame's length, camera ID, capture time and tag count.
+    const size_t tagOffset = frameOffset + RECORD_LENGTH_SIZE + 4 + 8 + 4;
+    // The tag ID, and seven of the eight corner coordinates.
+    const size_t keptSize = 4 + 7 * 8;
+    const std::vector<uint8_t> cut = cutRecord(WireFormat::encodeBatch(batch), {ROOT_RECORD_OFFSET, frameOffset, tagOffset}, keptSize);
+    std::string errorMessage;
+
+    EXPECT_FALSE(WireFormat::decodeBatch(cut.data(), cut.size(), errorMessage).has_value());
+    EXPECT_EQ("Tag corners are cut off", errorMessage);
+}
+
+TEST(WireFormatTest, odometryStepCutInsideItsStandardDeviationsIsRefused) {
+    CycleBatch batch;
+    batch.odometry.emplace_back();
+    // The step's record follows the root record's length, the cycle ID, the cycle time and the odometry count.
+    const size_t stepOffset = ROOT_RECORD_OFFSET + RECORD_LENGTH_SIZE + 8 + 8 + 4;
+    // The start and end times, the motion, and five of the six standard deviations.
+    const size_t keptSize = 8 + 8 + 7 * 8 + 5 * 8;
+    const std::vector<uint8_t> cut = cutRecord(WireFormat::encodeBatch(batch), {ROOT_RECORD_OFFSET, stepOffset}, keptSize);
+    std::string errorMessage;
+
+    EXPECT_FALSE(WireFormat::decodeBatch(cut.data(), cut.size(), errorMessage).has_value());
+    EXPECT_EQ("Standard deviations are cut off", errorMessage);
+}
+
+TEST(WireFormatTest, cameraCutInsideItsIntrinsicsIsRefused) {
+    LocalizerConfig config;
+    config.tags.clear();
+    config.cameras.clear();
+    config.cameras[0] = CameraConfig();
+    const std::vector<uint8_t> message = WireFormat::encodeConfig(config);
+    // The tag estimation's record follows the root record's length and the tag count.
+    const size_t tagEstimationOffset = ROOT_RECORD_OFFSET + RECORD_LENGTH_SIZE + 4;
+    // The camera's record follows the tag estimation, the odometry scale, its mode and prior, and the camera count.
+    const size_t cameraOffset = tagEstimationOffset + RECORD_LENGTH_SIZE + readUint32(message, tagEstimationOffset) + 8 + 1 + 8 + 4;
+    // The camera ID, the mount, and all but one of the intrinsics.
+    const size_t keptSize = 4 + 7 * 8 + (CameraModel::INTRINSICS_DIMENSION - 1) * 8;
+    const std::vector<uint8_t> cut = cutRecord(message, {ROOT_RECORD_OFFSET, cameraOffset}, keptSize);
+    std::string errorMessage;
+
+    EXPECT_FALSE(WireFormat::decodeConfig(cut.data(), cut.size(), errorMessage).has_value());
+    EXPECT_EQ("Camera intrinsics are cut off", errorMessage);
+}
+
+TEST(WireFormatTest, textThatIsNotValidUtf8IsRefused) {
+    const std::vector<std::pair<std::string, std::string>> invalidTexts = {
+            {"a byte that starts no sequence", "\xFF\xFE"},
+            {"a continuation byte on its own", "\x80"},
+            {"an overlong two-byte form", "\xC0\x80"},
+            {"a two-byte sequence without its continuation", "\xC3\x28"},
+            {"a two-byte sequence cut off", "\xC3"},
+            {"an overlong three-byte form", "\xE0\x80\x80"},
+            {"a surrogate", "\xED\xA0\x80"},
+            {"a three-byte sequence cut off", "\xE2\x82"},
+            {"an overlong four-byte form", "\xF0\x80\x80\x80"},
+            {"a code point above U+10FFFF", "\xF4\x90\x80\x80"},
+            {"a lead byte above F4", "\xF5\x80\x80\x80"},
+            {"a four-byte sequence cut off", "\xF0\x9F\x98"},
+    };
+    for (const auto &[name, text] : invalidTexts)
+        EXPECT_FALSE(isMapTextAccepted("map " + text)) << name;
+}
+
+TEST(WireFormatTest, validUtf8OfEveryLengthIsAccepted) {
+    const std::vector<std::pair<std::string, std::string>> validTexts = {
+            {"ASCII", "map"},
+            {"a two-byte sequence", "\xC3\xA9"},
+            {"a three-byte sequence", "\xE2\x82\xAC"},
+            {"the last code point before the surrogates", "\xED\x9F\xBF"},
+            {"a four-byte sequence", "\xF0\x9F\x98\x80"},
+            {"U+10FFFF", "\xF4\x8F\xBF\xBF"},
+    };
+    for (const auto &[name, text] : validTexts)
+        EXPECT_TRUE(isMapTextAccepted("map " + text + " end")) << name;
 }

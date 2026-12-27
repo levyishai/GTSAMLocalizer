@@ -35,59 +35,54 @@ namespace {
         std::vector<std::string> warnings;
         /** Set by the fault injection for tests: the next process call throws inside the native code. */
         bool shouldFailNextProcess = false;
-        /** Latched when a JNI-level exception or injected fault occurs outside Localizer::process(). */
+        /** Latched when a process call throws in the native code: an exception that escaped Localizer::process(), or the injected fault. */
         bool isNativeFaulted = false;
         std::string nativeFaultMessage;
     };
 
+    /** The localizers by their handles. Everything but the mutex is read and written only while the mutex is held. */
+    struct Registry {
+        std::mutex mutex;
+        std::map<jlong, std::shared_ptr<NativeLocalizer>> localizers;
+        jlong nextHandle = 1;
+    };
+
     // The registry is never destroyed: at exit, static destructors would run while a solver thread may still be inside process(), and its
     // next lookup would read a destroyed map. The process ends anyway, so nothing is lost by leaving it.
-    std::mutex &getRegistryMutex() {
-        static std::mutex *const mutex = new std::mutex();
-        return *mutex;
-    }
-
-    std::map<jlong, std::shared_ptr<NativeLocalizer>> &getActiveLocalizers() {
-        static auto *const localizers = new std::map<jlong, std::shared_ptr<NativeLocalizer>>();
-        return *localizers;
-    }
-
-    jlong &getNextHandle() {
-        static jlong nextHandle = 1;
-        return nextHandle;
+    Registry &getRegistry() {
+        static Registry *const registry = new Registry();
+        return *registry;
     }
 
     jlong registerNativeLocalizer(std::shared_ptr<NativeLocalizer> localizer) {
-        std::lock_guard<std::mutex> lock(getRegistryMutex());
-        const jlong handle = getNextHandle()++;
-        getActiveLocalizers().emplace(handle, std::move(localizer));
+        Registry &registry = getRegistry();
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        const jlong handle = registry.nextHandle++;
+        registry.localizers.emplace(handle, std::move(localizer));
         return handle;
     }
 
     std::shared_ptr<NativeLocalizer> acquireNativeLocalizer(jlong handle) {
         if (handle <= 0)
             return nullptr;
-        std::lock_guard<std::mutex> lock(getRegistryMutex());
-        const auto &localizers = getActiveLocalizers();
-        const auto entry = localizers.find(handle);
-        return entry == localizers.end() ? nullptr : entry->second;
+        Registry &registry = getRegistry();
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        const auto entry = registry.localizers.find(handle);
+        return entry == registry.localizers.end() ? nullptr : entry->second;
     }
 
     void unregisterNativeLocalizer(jlong handle) {
         if (handle <= 0)
             return;
+        // Declared before the lock, so the localizer is destroyed after the lock is released: GTSAM's teardown does not hold the registry.
         std::shared_ptr<NativeLocalizer> removed;
-        {
-            std::lock_guard<std::mutex> lock(getRegistryMutex());
-            auto &localizers = getActiveLocalizers();
-            const auto entry = localizers.find(handle);
-            if (entry != localizers.end()) {
-                removed = std::move(entry->second);
-                localizers.erase(entry);
-            }
+        Registry &registry = getRegistry();
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        const auto entry = registry.localizers.find(handle);
+        if (entry != registry.localizers.end()) {
+            removed = std::move(entry->second);
+            registry.localizers.erase(entry);
         }
-        // Destroy outside the registry lock to avoid holding it during GTSAM teardown.
-        removed.reset();
     }
 
     bool isFaulted(const NativeLocalizer &nativeLocalizer) {
@@ -128,6 +123,46 @@ namespace {
         result.isFaulted = true;
         result.faultMessage = message;
         return WireFormat::encodeResult(result);
+    }
+
+    std::vector<uint8_t> latchNativeFault(NativeLocalizer &nativeLocalizer, int64_t cycleID, const std::string &message) {
+        nativeLocalizer.isNativeFaulted = true;
+        nativeLocalizer.nativeFaultMessage = message;
+        return createFaultResult(cycleID, message);
+    }
+
+    /**
+     * @return the result message of the batch. A failure inside the native code latches a fault, which every later call returns.
+     */
+    std::vector<uint8_t> processBatch(NativeLocalizer &nativeLocalizer, const CycleBatch &batch) {
+        std::lock_guard<std::mutex> lock(nativeLocalizer.mutex);
+        if (nativeLocalizer.isNativeFaulted)
+            return createFaultResult(batch.cycleID, nativeLocalizer.nativeFaultMessage);
+        try {
+            if (nativeLocalizer.shouldFailNextProcess) {
+                nativeLocalizer.shouldFailNextProcess = false;
+                throw std::runtime_error("An injected fault");
+            }
+            return WireFormat::encodeResult(nativeLocalizer.localizer->process(batch));
+        } catch (const std::exception &exception) {
+            return latchNativeFault(nativeLocalizer, batch.cycleID, std::string("The native code failed: ") + exception.what());
+        } catch (...) {
+            return latchNativeFault(nativeLocalizer, batch.cycleID, "The native code failed");
+        }
+    }
+
+    /**
+     * @return the result message of the batch message, which is a FAULT result when the localizer does not exist or the batch cannot be read
+     */
+    std::vector<uint8_t> processBatchMessage(jlong handle, const std::vector<uint8_t> &batchBytes) {
+        const std::shared_ptr<NativeLocalizer> nativeLocalizer = acquireNativeLocalizer(handle);
+        if (nativeLocalizer == nullptr)
+            return createFaultResult(0, "The localizer does not exist");
+        std::string errorMessage;
+        const std::optional<CycleBatch> batch = WireFormat::decodeBatch(batchBytes.data(), batchBytes.size(), errorMessage);
+        if (!batch.has_value())
+            return createFaultResult(0, "The batch could not be read: " + errorMessage);
+        return processBatch(*nativeLocalizer, batch.value());
     }
 
     /**
@@ -192,38 +227,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalize
                                                                                                  jbyteArray batchMessage) {
     std::vector<uint8_t> resultBytes;
     try {
-        const std::shared_ptr<NativeLocalizer> nativeLocalizer = acquireNativeLocalizer(handle);
-        if (nativeLocalizer == nullptr) {
-            resultBytes = createFaultResult(0, "The localizer does not exist");
-        } else {
-            const std::vector<uint8_t> batchBytes = toBytes(environment, batchMessage);
-            std::string errorMessage;
-            const std::optional<CycleBatch> batch = WireFormat::decodeBatch(batchBytes.data(), batchBytes.size(), errorMessage);
-            if (!batch.has_value()) {
-                resultBytes = createFaultResult(0, "The batch could not be read: " + errorMessage);
-            } else {
-                std::lock_guard<std::mutex> lock(nativeLocalizer->mutex);
-                if (nativeLocalizer->isNativeFaulted) {
-                    resultBytes = createFaultResult(batch->cycleID, nativeLocalizer->nativeFaultMessage);
-                } else {
-                    try {
-                        if (nativeLocalizer->shouldFailNextProcess) {
-                            nativeLocalizer->shouldFailNextProcess = false;
-                            throw std::runtime_error("An injected fault");
-                        }
-                        resultBytes = WireFormat::encodeResult(nativeLocalizer->localizer->process(batch.value()));
-                    } catch (const std::exception &exception) {
-                        nativeLocalizer->isNativeFaulted = true;
-                        nativeLocalizer->nativeFaultMessage = std::string("The native code failed: ") + exception.what();
-                        resultBytes = createFaultResult(batch->cycleID, nativeLocalizer->nativeFaultMessage);
-                    } catch (...) {
-                        nativeLocalizer->isNativeFaulted = true;
-                        nativeLocalizer->nativeFaultMessage = "The native code failed";
-                        resultBytes = createFaultResult(batch->cycleID, nativeLocalizer->nativeFaultMessage);
-                    }
-                }
-            }
-        }
+        resultBytes = processBatchMessage(handle, toBytes(environment, batchMessage));
     } catch (...) {
         try {
             resultBytes = createFaultResult(0, "The native code failed");
@@ -295,10 +299,8 @@ JNIEXPORT jbyteArray JNICALL Java_com_levyishai_gtsamlocalizer_jni_GTSAMLocalize
         CycleResult result;
         if (nativeLocalizer != nullptr) {
             std::lock_guard<std::mutex> lock(nativeLocalizer->mutex);
-            if (!nativeLocalizer->isNativeFaulted)
+            if (!isFaulted(*nativeLocalizer))
                 result.estimationReport = nativeLocalizer->localizer->createEstimationReport();
-            else
-                result.estimationReport = EstimationReport{};
         }
         return toJavaBytes(environment, WireFormat::encodeResult(result));
     } catch (...) {

@@ -15,8 +15,9 @@ import java.nio.charset.StandardCharsets;
  * a field cut off in the middle, a record longer than the bytes left, or a count larger than the bytes left can hold throws.
  */
 class WireFormatReader {
+    /** The bytes of a pose: its translation and its quaternion, seven doubles. */
+    static final int POSE_SIZE = 7 * Double.BYTES;
     private static final int RECORD_LENGTH_SIZE = 4;
-    private static final int POSE_SIZE = 7 * 8;
 
     private final byte[] bytes;
     private final int end;
@@ -83,16 +84,12 @@ class WireFormatReader {
         return value;
     }
 
+    /**
+     * @return the pose, or the identity when an older writer did not write it
+     */
     Pose3d readPose() {
-        return readPose(false);
-    }
-
-    Pose3d readPose(boolean isRequired) {
-        if (getRemainingSize() == 0) {
-            if (isRequired)
-                throw new WireFormatException("A pose is missing");
+        if (getRemainingSize() == 0)
             return new Pose3d();
-        }
         if (getRemainingSize() < POSE_SIZE)
             throw new WireFormatException("A pose is cut off");
         final double x = readDouble(0), y = readDouble(0), z = readDouble(0);
