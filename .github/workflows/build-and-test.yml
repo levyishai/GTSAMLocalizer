@@ -31,8 +31,9 @@ env:
   # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower, and the check
   # that results depend on nothing but the inputs.
   ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered:BatchFileScenarioTest.resultsDependOnNothingButTheBatches"
-  # The calibrator's quick tests, for the desktop Linux and macOS builds; its calibrations, minutes long, run on Windows.
-  DESKTOP_TOOLS_TEST_FILTER: "CalibratorPageTest.*:CommandLineTest.*:ConfigOverridesTest.*:LogSegmentTest.*:ResultFilesTest.*:OdometryNoiseModelTest.*"
+  # The calibrator's tests for the desktop Linux and macOS builds: all but the calibrations, minutes long, which run on Windows. The
+  # slow suites are the ones named, so a new suite runs on every platform unless it is added here.
+  DESKTOP_TOOLS_TEST_FILTER: "-AllCalibrationTest.*:CamerasCalibrationTest.*:RobotCalibrationTest.*:TagsCalibrationTest.*"
 
 # Windows and the RoboRIO test the very builds that ship. ARM64 does not ship yet, so its build is the checked one: assertions on, and every
 # Eigen value that was never set starts as NaN, which turns a read of one into a test failure on every platform.
@@ -314,7 +315,7 @@ jobs:
           path: build/linux/tools/gtsamcalibrator
 
   # macOS, one universal build for Apple silicon and Intel Macs: the JNI library and the calibrator. The runner is Apple silicon, so the
-  # tests run the arm64 half.
+  # tests run the arm64 half; the core's and the calibrator's tests then run the Intel half too, under Rosetta.
   macos:
     runs-on: macos-15
     timeout-minutes: 150
@@ -328,7 +329,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Without updating Homebrew itself first, which takes minutes and is not needed for one tool.
       - name: Install the build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
         run: brew install ninja
 
       - name: Restore the build folder
@@ -369,6 +373,13 @@ jobs:
           for binary in build/macos/jni/libgtsamlocalizerjni.dylib build/macos/tools/gtsamcalibrator; do
             lipo "$binary" -verify_arch arm64 x86_64
           done
+
+      # The half Intel Macs run, which nothing above has executed.
+      - name: Test the Intel half under Rosetta
+        run: |
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 build/macos/core/test/gtsamlocalizer_core_tests
+          arch -x86_64 build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
@@ -613,9 +624,11 @@ jobs:
           mkdir release
           cp java/build/vendordep/GTSAMLocalizer.json release/
           cp calibrator/gtsamcalibrator-windowsx86-64/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
-          cp calibrator/gtsamcalibrator-linuxx86-64/gtsamcalibrator "release/gtsamcalibrator-${VERSION}-linuxx86-64"
-          cp calibrator/gtsamcalibrator-osxuniversal/gtsamcalibrator "release/gtsamcalibrator-${VERSION}-osxuniversal"
-          chmod +x release/gtsamcalibrator-*
+          # Archives, because a bare file loses its executable bit, in the artifact and again in the download.
+          for platform in linuxx86-64 osxuniversal; do
+            chmod +x "calibrator/gtsamcalibrator-${platform}/gtsamcalibrator"
+            tar -czf "release/gtsamcalibrator-${VERSION}-${platform}.tar.gz" -C "calibrator/gtsamcalibrator-${platform}" gtsamcalibrator
+          done
           # Each example as a zip, with this release's vendordep.
           python3 scripts/update-example-vendordeps.py java/build/vendordep/GTSAMLocalizer.json
           for example in examples/*/; do

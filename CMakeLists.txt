@@ -59,7 +59,8 @@ else()
     # - -fno-trapping-math: assumes no SIGFPE FP trap handlers (NaN/Inf/rounding unchanged).
     # - -fno-semantic-interposition: enables IPA/inlining across non-inline calls in -fPIC code.
     add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+    # On Linux only: a universal macOS build gives its Intel half the same flags, and an Apple silicon Mac is no Cortex-A76.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
         # The instruction set stays the baseline every ARMv8-A processor runs; only the instruction scheduling is tuned, for the
         # Cortex-A76 class of coprocessors. No shipped library is built this way yet: CI's ARM64 build has no JNI library, so today
         # this changes only the ARM64 test programs.
