@@ -7,7 +7,10 @@ package com.levyishai.gtsamlocalizer.runner;
 public enum FaultCode {
     /** No failure. */
     NONE,
-    /** The native library is missing, cannot load, or has another version than the Java library. A restart cannot fix this. */
+    /**
+     * The native library is missing, cannot load, or has another version than the Java library; or, with a coprocessor, its program has
+     * another version. A restart cannot fix this.
+     */
     NATIVE_LIBRARY_UNAVAILABLE,
     /** The native localizer could not be created from the config. A restart with the same config cannot fix this. */
     CREATE_FAILED,

@@ -40,6 +40,8 @@ namespace gtsamlocalizer::simulator {
         constexpr std::uint64_t QUALITY_SIGNAL_SEED_OFFSET = 0x9E3779B97F4A7C15ULL;
         /** So are the noise formula's slips and collisions. */
         constexpr std::uint64_t SLIP_SEED_OFFSET = 0xD1B54A32D192ED03ULL;
+        /** And the cameras' timing errors. */
+        constexpr std::uint64_t CAPTURE_TIME_SEED_OFFSET = 0x94D049BB133111EBULL;
 
         /** The noise formula's slip and collision in progress. */
         struct SlipState {
@@ -117,12 +119,17 @@ namespace gtsamlocalizer::simulator {
                                              double endTimeSeconds, Random &random, Random &qualitySignalRandom) {
             const gtsam::Point3 trueTranslation = trueMotion.translation();
             const double translationNoise = scenario.odometryTranslationNoiseFloorMeters + scenario.odometryTranslationNoiseFraction * trueTranslation.norm();
-            const gtsam::Point3 measuredTranslation = trueTranslation * (1 + scenario.odometryScaleError) +
-                                                      gtsam::Point3(random.normal(translationNoise), random.normal(translationNoise),
-                                                                    random.normal(scenario.odometryOffPlaneNoise));
-            const gtsam::Rot3 measuredRotation = trueMotion.rotation() * gtsam::Rot3::Ypr(random.normal(scenario.odometryHeadingNoiseRadians),
-                                                                                         random.normal(scenario.odometryOffPlaneNoise),
-                                                                                         random.normal(scenario.odometryOffPlaneNoise));
+            // One draw per statement: the arguments of a call are evaluated in an order the language leaves to the compiler, so draws
+            // inside one call would simulate different noise on different compilers. Each value is drawn last argument first, the
+            // order in which MSVC and GCC evaluate the calls, which made the published results.
+            const double zNoise = random.normal(scenario.odometryOffPlaneNoise);
+            const double yNoise = random.normal(translationNoise);
+            const double xNoise = random.normal(translationNoise);
+            const gtsam::Point3 measuredTranslation = trueTranslation * (1 + scenario.odometryScaleError) + gtsam::Point3(xNoise, yNoise, zNoise);
+            const double rollNoise = random.normal(scenario.odometryOffPlaneNoise);
+            const double pitchNoise = random.normal(scenario.odometryOffPlaneNoise);
+            const double yawNoise = random.normal(scenario.odometryHeadingNoiseRadians);
+            const gtsam::Rot3 measuredRotation = trueMotion.rotation() * gtsam::Rot3::Ypr(yawNoise, pitchNoise, rollNoise);
 
             OdometryStep step;
             step.startTimeSeconds = startTimeSeconds;
@@ -148,18 +155,23 @@ namespace gtsamlocalizer::simulator {
         }
 
         gtsam::Pose3 addPlanarNoise(const gtsam::Pose3 &pose, double positionNoiseMeters, double headingNoiseRadians, Random &random) {
-            return pose * gtsam::Pose3(gtsam::Rot3::Yaw(random.normal(headingNoiseRadians)),
-                                       gtsam::Point3(random.normal(positionNoiseMeters), random.normal(positionNoiseMeters), 0));
+            // One draw per statement, last argument first, as in createNoisyOdometryStep.
+            const double yNoise = random.normal(positionNoiseMeters);
+            const double xNoise = random.normal(positionNoiseMeters);
+            const double headingNoise = random.normal(headingNoiseRadians);
+            return pose * gtsam::Pose3(gtsam::Rot3::Yaw(headingNoise), gtsam::Point3(xNoise, yNoise, 0));
         }
 
         /**
          * Takes a frame at the capture time, with pixel noise and any injected faults, and its candidate: a pose from an independent solve.
          */
         std::optional<PendingDelivery> captureFrame(const ScenarioConfig &scenario, const SimulatedCamera::Config &camera, const gtsam::Pose3 &truePose,
-                                                    double captureTimeSeconds, Random &random, SimulationResult &result) {
+                                                    double captureTimeSeconds, Random &random, Random &captureTimeRandom,
+                                                    SimulationResult &result) {
             TagFrame frame;
             frame.cameraID = camera.cameraID;
-            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds;
+            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds +
+                                       captureTimeRandom.normal(camera.captureTimeStandardDeviationSeconds);
 
             for (const auto &[tagID, tag] : scenario.trueLayout.tags) {
                 const std::optional<std::array<Eigen::Vector2d, 4>> corners = SimulatedCamera::detectTag(camera, truePose, tag);
@@ -291,6 +303,7 @@ namespace gtsamlocalizer::simulator {
         Random random(scenario.seed);
         Random qualitySignalRandom(scenario.seed ^ QUALITY_SIGNAL_SEED_OFFSET);
         Random slipRandom(scenario.seed ^ SLIP_SEED_OFFSET);
+        Random captureTimeRandom(scenario.seed ^ CAPTURE_TIME_SEED_OFFSET);
         SlipState slipState;
         const Trajectory trajectory(scenario.trajectory, scenario.shifts);
         Localizer localizer(localizerConfig, map);
@@ -342,7 +355,8 @@ namespace gtsamlocalizer::simulator {
                     if (isInBlackout(scenario, captureTimeSeconds))
                         continue;
                     std::optional<PendingDelivery> delivery = captureFrame(
-                            scenario, scenario.cameras[i], trajectory.getTruePose(captureTimeSeconds), captureTimeSeconds, random, result);
+                            scenario, scenario.cameras[i], trajectory.getTruePose(captureTimeSeconds), captureTimeSeconds, random, captureTimeRandom,
+                            result);
                     if (delivery.has_value())
                         pendingDeliveries.push_back(std::move(delivery.value()));
                 }

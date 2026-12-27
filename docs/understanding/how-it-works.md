@@ -15,7 +15,8 @@ flowchart LR
     H --> I[Pose, covariance, health]
     A --> J[Candidates: recovery only]
     J --> K{Lost, or asked to?}
-    K -- agree --> L[Rebuild from the candidates, replay the last seconds]
+    K -- yes --> M{Candidates agree?}
+    M -- yes --> L[Rebuild from the candidates, replay the last seconds]
     L --> H
 ```
 
@@ -24,14 +25,14 @@ flowchart LR
 Every input is checked before it reaches the solver: times must be finite and in order, poses must be real rotations, standard
 deviations positive, corners finite and on any sensible image. A bad input is dropped and counted in the result's
 `inputProblemCounts`, so it can never fault the solver. A gap in the odometry of up to 2 s is bridged by a step with a large
-uncertainty; a longer jump in its clock starts the estimate over, from the next reset or recovery.
+uncertainty; after a longer jump in its clock the localizer has no pose until the next reset or recovery.
 
 ## 2. Odometry joins the poses
 
 The robot's pose is an unknown every 20 ms (a time grid at `poseKeyRateHertz`, 50 Hz), whatever rate the odometry arrives at. The
 odometry steps between two grid poses are composed into one motion, with its uncertainty growing step by step, and that motion is the
-factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the floor does
-not move that way and the sensors see those directions poorly.
+factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the
+floor does not move that way and the sensors see those directions poorly.
 
 The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Older poses are folded into a single factor on what remains
 (the oldest pose in the window, and any estimated quantity they saw).
@@ -40,14 +41,17 @@ The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Olde
 
 A frame's capture time (plus the camera's time offset, when one is set or estimated) usually falls between two grid poses. The pose at
 that moment is the earlier grid pose moved by the odometry up to the capture time, so a frame is never applied at the wrong time, even
-when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s.
+when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s. When a camera's timestamps scatter,
+[`captureTimeStandardDeviationSeconds`](../using/cameras.md#time) lets a frame count less along the direction a timing error would
+move its corners.
 
 ## 4. The gate
 
 Before a frame joins the graph, its corners are predicted from the current estimate and compared with the detected ones. The comparison
 accounts for how sure the pose is right now: right after a reset, when the pose is uncertain, a frame that disagrees by many pixels can
-still be right; when the pose is sure, the same disagreement is a blunder. A frame whose disagreement is beyond what happens by chance
-one time in a thousand is rejected, and its report says so. Each frame's report (accepted, or rejected and why) is in the result.
+still be right; when the pose is sure, the same disagreement is a blunder. A frame whose disagreement chance alone would produce less
+than once in a thousand frames is rejected, and its report says so. Each frame's report (accepted, or rejected and why) is in the
+result.
 
 This is what stops a flipped detection, a misread tag ID or a reflection from moving the pose.
 
@@ -59,15 +63,15 @@ disagree, the robust loss limits the rest, and the position error stays under a 
 
 ## 5. Corners become factors
 
-Each accepted corner becomes a factor: "this point of this tag, projected through this camera's lens from this pose, lands at this pixel,
-give or take the camera's pixel noise" (1 px by default). The projection uses the camera's full calibration, so lens distortion is
-modeled, not ignored. A robust loss (Huber) limits how hard any one corner can pull, so a corner that slips past the gate still cannot
-drag the pose.
+An accepted frame's corners become one factor (one per tag while tags are learned), which says of each corner: "this point of this
+tag, projected through this camera's lens from this pose, lands at this pixel, give or take the camera's pixel noise" (1 px by
+default). The projection uses the camera's full calibration, so lens distortion is modeled, not ignored. A robust loss (Huber) limits
+how hard any one corner can pull, so a corner that slips past the gate still cannot drag the pose.
 
 ## 6. The smoother update
 
-The new factors go to GTSAM's incremental smoother, which updates only the part of the window they touch. The result's pose is at the
-newest odometry time: the newest grid pose, moved by the odometry since. Its covariance is computed every 0.1 s
+The new factors go to the smoother (GTSAM's iSAM2, over the window), which updates only the part of the window they touch. The
+result's pose is at the newest odometry time: the newest grid pose, moved by the odometry since. Its covariance is computed every 0.1 s
 (`covarianceIntervalSeconds`), and the field-frame standard deviations in x, y and heading come from it.
 
 ## 7. Health
@@ -103,7 +107,7 @@ rejects them; five seconds later the health is LOST, and the candidates rebuild 
 Each loop's result has the pose and its time, the covariance and the standard deviations, the health, a report for every frame,
 recovery events with their evidence, and counts of dropped inputs. With an asynchronous runner the result is a loop or more old when
 read, and `GTSAMSmartPoseProvider` moves it forward by the odometry since. When anything is being learned, the result also carries an
-estimation report once a second.
+[estimation report](../using/learning.md#watching-it-learn) once a second.
 
-The solver reads no clock, file or random number, so the same inputs give the same outputs, bit for bit, on the same build. That is what
-lets AdvantageKit replay a match exactly; see [logging and replay](../using/logging-and-replay.md).
+The solver is deterministic, which is what lets AdvantageKit replay a match exactly; see
+[logging and replay](../using/logging-and-replay.md).

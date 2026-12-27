@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GTSAMSmartPoseProviderTest {
@@ -122,5 +123,46 @@ class GTSAMSmartPoseProviderTest {
 
         assertTrue(poseProvider.getPoseAt(createResult(true, 0.95, new Pose3d()), 0.5).isEmpty());
         assertTrue(poseProvider.getPoseAt(createResult(true, 0.95, new Pose3d()), 0.92).isPresent());
+    }
+
+    @Test
+    void aHistoryThatIsNegativeOrNotFiniteIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(-1.0));
+        assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(Double.NaN));
+    }
+
+    @Test
+    void aTimeThatIsNotFiniteHasNoPose() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addReset(1, new PoseReset(0.5, new Pose3d(), STANDARD_DEVIATIONS));
+
+        assertTrue(poseProvider.getPoseAt(null, Double.NaN).isEmpty());
+        assertTrue(poseProvider.getPoseAt(null, Double.POSITIVE_INFINITY).isEmpty());
+    }
+
+    /**
+     * Steps overlapping by 10 microseconds, less than the tolerance the localizer's odometry history has too, follow each other, so the
+     * history is kept.
+     */
+    @Test
+    void stepsOverlappingWithinTheToleranceKeepTheHistory() {
+        final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(1.0);
+        poseProvider.addOdometry(new OdometryStep(0.0, 0.02, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(0.02, 0.04, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(0.04 - 1e-5, 0.06, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addReset(1, new PoseReset(0.02, new Pose3d(1, 2, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        assertEquals(1.10, poseProvider.getNewestPose(null).orElseThrow().getX(), 1e-3);
+    }
+
+    @Test
+    void aResetOlderThanTheNewestOneIsIgnored() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addReset(2, new PoseReset(0.5, new Pose3d(1, 2, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        poseProvider.addReset(1, new PoseReset(0.6, new Pose3d(9, 9, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addReset(2, new PoseReset(0.4, new Pose3d(8, 8, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        assertEquals(1, poseProvider.getPoseAt(null, 0.5).orElseThrow().getX(), 1e-9);
     }
 }

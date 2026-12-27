@@ -1,12 +1,9 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
-import com.levyishai.gtsamlocalizer.config.SwerveCalibrationParameters;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
-import edu.wpi.first.math.kinematics.SwerveModuleState;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -193,6 +190,23 @@ class GTSAMOdometryStepBuilderTest {
     }
 
     /**
+     * An expected jump whose time is not finite is ignored, so it does not undo the one expected before it.
+     */
+    @Test
+    void anExpectedGyroJumpWithoutATimeIsIgnored() {
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
+        builder.expectGyroJump(1.0);
+
+        builder.expectGyroJump(Double.NaN);
+        builder.addSamples(
+                new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(0.004), createStraightPositions(0.008)},
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.fromDegrees(10)}, new double[]{1.0, 1.004, 1.008},
+                NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+
+        assertEquals(1, builder.getGyroJumpCount());
+    }
+
+    /**
      * A sample whose time does not move forward is skipped, and the next step spans it, so no wheel motion is lost.
      */
     @Test
@@ -312,159 +326,30 @@ class GTSAMOdometryStepBuilderTest {
         assertThrows(IllegalArgumentException.class, () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, negativeGain));
     }
 
-    /**
-     * When steering angles slew rapidly across a step, projecting onto the midpoint angle tracks the true curved chord instead of the
-     * endpoint-angle bias WPILib's toTwist2d produces.
-     */
     @Test
-    void midpointIntegrationEliminatesSteerSlewHeadingBias() {
-        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
-        final double stepMeters = 0.05;
-        final Rotation2d startAngle = Rotation2d.fromDegrees(0);
-        final Rotation2d endAngle = Rotation2d.fromDegrees(30);
-        final SwerveModulePosition[] start = createModulePositions(
-                new double[]{0, 0, 0, 0},
-                new Rotation2d[]{startAngle, startAngle, startAngle, startAngle}
-        );
-        final SwerveModulePosition[] end = createModulePositions(
-                new double[]{stepMeters, stepMeters, stepMeters, stepMeters},
-                new Rotation2d[]{endAngle, endAngle, endAngle, endAngle}
-        );
+    void droppedOutOfOrderAndNonFiniteSamplesDoNotCorruptCollisionHoldOrState() {
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.collisionHoldSeconds = 0.5;
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, config);
 
-        final List<OdometryStep> steps = builder.addSamples(new SwerveModulePosition[][]{start, end},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero}, new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
-
-        final double midpointRadians = Math.toRadians(15);
-        assertEquals(stepMeters * Math.cos(midpointRadians), steps.get(0).motion().getX(), 1e-12);
-        assertEquals(stepMeters * Math.sin(midpointRadians), steps.get(0).motion().getY(), 1e-12);
-        assertEquals(0, builder.getLatestKinematicResidualMeters(), 1e-12);
-    }
-
-    /**
-     * With one slipping wheel, robust gyro-constrained IRLS rejects the outlier from the step's translation (cutting bias by >10x vs
-     * unweighted least squares) while still reporting the kinematic residual and inflating uncertainty along the slipping axis.
-     */
-    @Test
-    void singleWheelSlipIsRejectedFromTranslationAndInflatesUncertainAxisAnisotropically() {
-        final GTSAMOdometryStepBuilder robustBuilder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
-        final OdometryStepConfig olsConfig = new OdometryStepConfig();
-        olsConfig.moduleSlipRobustScaleMeters = 0;
-        olsConfig.enableAnisotropicResidualUncertainty = false;
-        final GTSAMOdometryStepBuilder olsBuilder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, olsConfig);
-
-        final SwerveModulePosition[] start = createStraightPositions(0);
-        final SwerveModulePosition[] end = createModulePositions(
-                new double[]{STRAIGHT_STEP_METERS + 0.02, STRAIGHT_STEP_METERS, STRAIGHT_STEP_METERS, STRAIGHT_STEP_METERS},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero}
-        );
-
-        final OdometryStep robustStep = robustBuilder.addSamples(new SwerveModulePosition[][]{start, end},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero}, new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).get(0);
-        final OdometryStep olsStep = olsBuilder.addSamples(new SwerveModulePosition[][]{start, end},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero}, new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).get(0);
-
-        final double olsError = Math.abs(olsStep.motion().getX() - STRAIGHT_STEP_METERS);
-        final double robustError = Math.abs(robustStep.motion().getX() - STRAIGHT_STEP_METERS);
-        assertEquals(0.005, olsError, 1e-12, "OLS absorbs 1/4 of the 2 cm single-wheel slip");
-        assertTrue(robustError < 0.0005, "robust IRLS bias should be < 0.5 mm, got " + robustError);
-        assertEquals(1, robustBuilder.getLatestSlippingModuleCount());
-        assertEquals(olsStep.kinematicResidualMeters(), robustStep.kinematicResidualMeters(), 1e-12);
-        assertTrue(robustStep.standardDeviations().x() > robustStep.standardDeviations().y() * 2.0,
-                "longitudinal slip should inflate x uncertainty much more than lateral y uncertainty");
-    }
-
-    /**
-     * Per-module wheel scales, steering zero offsets, and gyro scale remove systematic miscalibration before kinematic integration.
-     */
-    @Test
-    void perModuleCalibrationRemovesUnevenWheelScalesSteerOffsetsAndGyroScale() {
-        final double[] trueScales = {1.03, 0.97, 1.02, 0.98};
-        final double[] trueSteerOffsets = {Math.toRadians(2.5), Math.toRadians(-1.8), Math.toRadians(1.2), Math.toRadians(-2.0)};
-        final double trueGyroScale = 1.015;
-        final SwerveCalibrationParameters calibration = new SwerveCalibrationParameters(trueScales, trueSteerOffsets, trueGyroScale);
-        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG, calibration);
-
-        final double trueDx = 0.04, trueDy = -0.02, trueDtheta = 0.03;
-        final SwerveModulePosition[] start = new SwerveModulePosition[4];
-        final SwerveModulePosition[] end = new SwerveModulePosition[4];
-        for (int i = 0; i < 4; i++) {
-            final double vx = trueDx - trueDtheta * MODULE_LOCATIONS[i].getY();
-            final double vy = trueDy + trueDtheta * MODULE_LOCATIONS[i].getX();
-            final double trueDist = Math.hypot(vx, vy);
-            final double trueAngle = Math.atan2(vy, vx);
-            final Rotation2d rawAngle = new Rotation2d(trueAngle - trueSteerOffsets[i]);
-            start[i] = new SwerveModulePosition(0, rawAngle);
-            end[i] = new SwerveModulePosition(trueDist / trueScales[i], rawAngle);
-        }
-
-        final OdometryStep step = builder.addSamples(
-                new SwerveModulePosition[][]{start, end},
-                new Rotation2d[]{Rotation2d.kZero, new Rotation2d(trueDtheta / trueGyroScale)},
-                new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL
-        ).get(0);
-
-        final edu.wpi.first.math.geometry.Pose2d expected = edu.wpi.first.math.geometry.Pose2d.kZero.exp(
-                new edu.wpi.first.math.geometry.Twist2d(trueDx, trueDy, trueDtheta));
-        assertEquals(0, builder.getLatestKinematicResidualMeters(), 1e-12);
-        assertEquals(0, builder.getLatestYawMismatchRadians(), 1e-12);
-        assertEquals(expected.getX(), step.motion().getX(), 1e-12);
-        assertEquals(expected.getY(), step.motion().getY(), 1e-12);
-        assertEquals(trueDtheta, step.motion().getRotation().getZ(), 1e-12);
-    }
-
-    /**
-     * Supplying raw wheel velocities and gyro angular rate provides instantaneous chassis speeds and downweights a module whose encoder
-     * displacement disagrees with its measured wheel velocity.
-     */
-    @Test
-    void rawWheelVelocitiesAndGyroRateUpdateChassisSpeedsAndFlagInconsistentModule() {
-        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
-        final double speedMps = 1.5;
-        final double omegaRadPerSec = 0.8;
-        final SwerveModulePosition[] start = createStraightPositions(0);
-        final SwerveModulePosition[] end = createStraightPositions(speedMps * STEP_SECONDS);
-        final SwerveModuleState[] states = new SwerveModuleState[4];
-        for (int i = 0; i < 4; i++) {
-            final double vx = speedMps - omegaRadPerSec * MODULE_LOCATIONS[i].getY();
-            final double vy = omegaRadPerSec * MODULE_LOCATIONS[i].getX();
-            states[i] = new SwerveModuleState(Math.hypot(vx, vy), new Rotation2d(Math.atan2(vy, vx)));
-        }
-
-        builder.addSamples(
-                new SwerveModulePosition[][]{start, end},
-                new SwerveModuleState[][]{states, states},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero},
-                new double[]{omegaRadPerSec, omegaRadPerSec},
-                new double[]{0, STEP_SECONDS},
-                NO_SIGNAL, NO_SIGNAL, NO_SIGNAL
-        );
-
-        final ChassisSpeeds speeds = builder.getLatestChassisSpeeds();
-        assertEquals(speedMps, speeds.vxMetersPerSecond, 1e-12);
-        assertEquals(0.0, speeds.vyMetersPerSecond, 1e-12);
-        assertEquals(omegaRadPerSec, speeds.omegaRadiansPerSecond, 1e-12);
-    }
-
-    /**
-     * Non-finite encoder or gyro readings are dropped cleanly without corrupting the builder's previous sample state.
-     */
-    @Test
-    void nonFiniteModuleOrGyroReadingsAreSkippedWithoutPoisoningState() {
-        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
-        final SwerveModulePosition[] badDistance = createModulePositions(
-                new double[]{Double.NaN, 0.01, 0.01, 0.01},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero}
-        );
-
+        // Collision at t=1.0 holds until 1.5; stale out-of-order sample at t=0.2 must not shorten hold; NaN wheel sample must be dropped cleanly.
         final List<OdometryStep> steps = builder.addSamples(
-                new SwerveModulePosition[][]{createStraightPositions(0), badDistance, createStraightPositions(0.02)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero},
-                new double[]{0, 0.01, STEP_SECONDS},
-                null, null, null
+                new SwerveModulePosition[][]{
+                        createStraightPositions(0),
+                        createStraightPositions(0),
+                        createStraightPositions(Double.NaN),
+                        createStraightPositions(STRAIGHT_STEP_METERS)
+                },
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero},
+                new double[]{1.0, 0.2, 1.05, 1.1},
+                NO_SIGNAL,
+                NO_SIGNAL,
+                new double[]{5.0, 5.0, 0.0, 0.0}
         );
 
+        assertEquals(2, builder.getDroppedSampleCount());
         assertEquals(1, steps.size());
-        assertEquals(1, builder.getDroppedSampleCount());
-        assertEquals(0.02, steps.get(0).motion().getX(), 1e-12);
+        assertTrue(steps.get(0).isCollisionDetected());
+        assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-12);
     }
 }

@@ -35,6 +35,11 @@ namespace gtsamlocalizer::tools {
         std::optional<PoseStandardDeviations> calculateStandardDeviations(const OdometryStep &step) const;
 
         /**
+         * Gives every step of the batch that carries quality signals its standard deviations by this formula. The other steps keep theirs.
+         */
+        void applyTo(CycleBatch &batch) const;
+
+        /**
          * @return the values as JSON, with OdometryStepConfig's field names
          */
         nlohmann::json toJson() const;

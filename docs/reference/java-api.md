@@ -1,8 +1,8 @@
 # Java API
 
 The full Javadoc is at **[levyishai.github.io/GTSAMLocalizer/javadoc](https://levyishai.github.io/GTSAMLocalizer/javadoc/)**, built from
-the main branch. Everything is in `com.levyishai.gtsamlocalizer` and its packages. This page is a map of the classes a robot program
-uses.
+the main branch, so it can be ahead of an installed release. Everything is in `com.levyishai.gtsamlocalizer` and its packages. This
+page is a map of the classes a robot program uses.
 
 ## Running the localizer
 
@@ -10,14 +10,18 @@ uses.
 | --- | --- | --- |
 | `GTSAMLocalizerRunner` | `runner` | The interface robot code talks to: `start`, `submit`, `getStatus`, the map exports, `startWritingBatches`, `close`. |
 | `GTSAMAsyncRunner` | `runner` | Solves on a thread of its own; the robot loop never waits. |
+| `GTSAMCoprocessorRunner` | `runner` | Solves on a coprocessor, over NetworkTables ([solving on a coprocessor](../using/coprocessor.md)). |
 | `GTSAMInlineRunner` | `runner` | Solves on the calling thread: for robots whose solve fits the loop, and for replays. |
-| `RunnerStatus` | `runner` | The newest result and its bytes, solve times, stall, overload, queue depth, drops and faults. |
+| `RunnerStatus`, `FaultCode` | `runner` | The newest result and its bytes, solve times, stall, overload, queue depth, drops and faults. |
+| `SubmitReport` | `runner` | What happened to a submitted batch: taken whole, without its frames, or dropped. |
 | `GTSAMFallbackPolicy`, `FallbackDecision`, `FallbackReason` | `runner` | Whether to use the localizer or another pose source this loop. |
 | `GTSAMSmartPoseProvider` | (root) | The pose now, or at any recent time, from the newest result and the odometry since. |
 | `GTSAMLocalizer` | (root) | The native localizer itself, which the runners hold. Robot code rarely uses it directly; `calculateMapHash` is here. |
 | `GTSAMLocalizerVersion` | (root) | `VERSION`, to log at startup. |
 
 ## Inputs
+
+All in the root package.
 
 | Class | What it is |
 | --- | --- |
@@ -55,5 +59,6 @@ for AdvantageKit (`WireFormat.decodeResult`). `wireformat.BatchFileWriter` write
 
 ## Threads
 
-A runner's methods may be called from the robot's main loop. `GTSAMFallbackPolicy`, `GTSAMSmartPoseProvider` and
-`GTSAMOdometryStepBuilder` are not thread-safe: call each from one thread.
+Call all of a runner's methods from one thread, normally the robot's main loop. `GTSAMCoprocessorRunner` completes the futures of its
+exports inside `getStatus()`, so never wait for one on that thread. `GTSAMFallbackPolicy`, `GTSAMSmartPoseProvider` and
+`GTSAMOdometryStepBuilder` are not thread-safe either: call each from one thread.

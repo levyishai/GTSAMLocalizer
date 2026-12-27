@@ -5,12 +5,9 @@ import com.levyishai.gtsamlocalizer.GTSAMLocalizerException;
 import com.levyishai.gtsamlocalizer.jni.NativeLibrary;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
-import com.levyishai.gtsamlocalizer.wireformat.BatchFileWriter;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 
-import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
@@ -19,20 +16,15 @@ import java.util.function.Function;
  * result and the recent solve times. It is not thread-safe; a runner hands others a {@link Snapshot}.
  */
 class LocalizerWorker implements AutoCloseable {
-    /** How many recent solves the solve-time statistics cover: 5 seconds of a 50 Hz loop. */
-    private static final int SOLVE_TIME_WINDOW = 250;
-
-    private final double[] recentSolveTimesSeconds = new double[SOLVE_TIME_WINDOW];
+    private final SolveTimeWindow solveTimes = new SolveTimeWindow();
+    private final BatchFileRecorder batchFile = new BatchFileRecorder();
     private GTSAMLocalizer localizer = null;
     private byte[] configMessage = null;
     private byte[] mapMessage = null;
-    private BatchFileWriter batchFileWriter = null;
-    private String batchFileError = "";
     private GTSAMLocalizerResult latestResult = null;
     private byte[] latestResultMessage = null;
     private FaultCode faultCode = FaultCode.NONE;
     private String faultMessage = "";
-    private int solveCount = 0;
 
     /**
      * The worker's state at one moment, to hand to another thread.
@@ -60,8 +52,8 @@ class LocalizerWorker implements AutoCloseable {
         }
         try {
             localizer = new GTSAMLocalizer(configMessage, mapMessage);
-            writeToBatchFile(configMessage);
-            writeToBatchFile(mapMessage);
+            batchFile.write(configMessage);
+            batchFile.write(mapMessage);
         } catch (GTSAMLocalizerException exception) {
             setFault(FaultCode.CREATE_FAILED, exception.getMessage());
         } catch (Throwable throwable) {
@@ -76,13 +68,15 @@ class LocalizerWorker implements AutoCloseable {
     void process(byte[] batchMessage) {
         if (localizer == null || faultCode != FaultCode.NONE)
             return;
-        writeToBatchFile(batchMessage);
+        batchFile.write(batchMessage);
         try {
             final long startNanos = System.nanoTime();
             final byte[] resultMessage = localizer.processMessage(batchMessage);
-            recordSolveTime((System.nanoTime() - startNanos) / 1e9);
+            solveTimes.add((System.nanoTime() - startNanos) / 1e9);
             latestResult = WireFormat.decodeResult(resultMessage);
             latestResultMessage = resultMessage;
+            if (latestResult.isCreationFault())
+                setFault(FaultCode.CREATE_FAILED, latestResult.faultMessage());
         } catch (RuntimeException exception) {
             setFault(FaultCode.NATIVE_CALL_FAILED, exception.toString());
         } catch (Throwable throwable) {
@@ -115,17 +109,10 @@ class LocalizerWorker implements AutoCloseable {
      * in the file, so a file started later would replay from a fresh localizer.
      */
     void startWritingBatches(Path path) {
-        closeBatchFile();
-        try {
-            batchFileWriter = new BatchFileWriter(path);
-            batchFileError = "";
-            if (localizer != null) {
-                writeToBatchFile(configMessage);
-                writeToBatchFile(mapMessage);
-            }
-        } catch (IOException exception) {
-            batchFileWriter = null;
-            batchFileError = exception.toString();
+        batchFile.start(path);
+        if (localizer != null) {
+            batchFile.write(configMessage);
+            batchFile.write(mapMessage);
         }
     }
 
@@ -140,20 +127,15 @@ class LocalizerWorker implements AutoCloseable {
     }
 
     Snapshot createSnapshot() {
-        final int count = Math.min(solveCount, SOLVE_TIME_WINDOW);
-        final double[] solveTimesSeconds = Arrays.copyOf(recentSolveTimesSeconds, count);
-        Arrays.sort(solveTimesSeconds);
-        final double meanSolveTimeSeconds = count == 0 ? 0 : Arrays.stream(solveTimesSeconds).sum() / count;
-        final double p99SolveTimeSeconds = count == 0 ? 0 : solveTimesSeconds[(int) Math.ceil(0.99 * count) - 1];
-        final double maximumSolveTimeSeconds = count == 0 ? 0 : solveTimesSeconds[count - 1];
-        return new Snapshot(latestResult, latestResultMessage, meanSolveTimeSeconds, p99SolveTimeSeconds, maximumSolveTimeSeconds, faultCode,
-                faultMessage, batchFileError);
+        final SolveTimeWindow.Statistics statistics = solveTimes.createStatistics();
+        return new Snapshot(latestResult, latestResultMessage, statistics.meanSeconds(), statistics.p99Seconds(), statistics.maximumSeconds(),
+                faultCode, faultMessage, batchFile.getError());
     }
 
     @Override
     public void close() {
         closeLocalizer();
-        closeBatchFile();
+        batchFile.close();
     }
 
     private <T> T callLocalizer(Function<GTSAMLocalizer, T> call, T valueWithoutLocalizer) {
@@ -166,37 +148,10 @@ class LocalizerWorker implements AutoCloseable {
         }
     }
 
-    private void recordSolveTime(double seconds) {
-        recentSolveTimesSeconds[solveCount % SOLVE_TIME_WINDOW] = seconds;
-        solveCount++;
-    }
-
-    private void writeToBatchFile(byte[] message) {
-        if (batchFileWriter == null)
-            return;
-        try {
-            batchFileWriter.writeMessage(message);
-        } catch (IOException exception) {
-            batchFileError = exception.toString();
-            closeBatchFile();
-        }
-    }
-
     private void closeLocalizer() {
         if (localizer == null)
             return;
         localizer.close();
         localizer = null;
-    }
-
-    private void closeBatchFile() {
-        if (batchFileWriter == null)
-            return;
-        try {
-            batchFileWriter.close();
-        } catch (IOException exception) {
-            batchFileError = exception.toString();
-        }
-        batchFileWriter = null;
     }
 }

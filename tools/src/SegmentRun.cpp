@@ -123,9 +123,13 @@ namespace gtsamlocalizer::tools {
              * Evaluates every frame and path sample up to the time.
              */
             void evaluateUpTo(const Localizer &localizer, double timeSeconds) {
-                while (!pendingFrames.empty() && pendingFrames.front().frame.captureTimeSeconds <= timeSeconds) {
-                    evaluateFrame(localizer, pendingFrames.front());
-                    pendingFrames.pop_front();
+                for (auto frame = pendingFrames.begin(); frame != pendingFrames.end();) {
+                    if (frame->frame.captureTimeSeconds <= timeSeconds) {
+                        evaluateFrame(localizer, *frame);
+                        frame = pendingFrames.erase(frame);
+                    } else {
+                        ++frame;
+                    }
                 }
                 if (!nextSampleTimeSeconds.has_value())
                     return;
@@ -205,13 +209,8 @@ namespace gtsamlocalizer::tools {
 
         for (const CycleBatch &loggedBatch : segment.batches) {
             CycleBatch batch = loggedBatch;
-            if (options.odometryNoise.has_value()) {
-                for (OdometryStep &step : batch.odometry) {
-                    const std::optional<PoseStandardDeviations> standardDeviations = options.odometryNoise->calculateStandardDeviations(step);
-                    if (standardDeviations.has_value())
-                        step.standardDeviations = standardDeviations.value();
-                }
-            }
+            if (options.odometryNoise.has_value())
+                options.odometryNoise->applyTo(batch);
             if (options.shouldReplaceResets) {
                 batch.resets.clear();
                 batch.shouldReinit = false;

@@ -4,12 +4,13 @@
 #include "gtsamlocalizer/LocalizerConfig.h"
 #include "gtsamlocalizer/LocalizerTypes.h"
 #include "gtsamlocalizer/OdometryChain.h"
+#include "gtsamlocalizer/OrderedFixedLagSmoother.h"
 
-#include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
 
 #include <array>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -29,10 +30,19 @@ namespace gtsamlocalizer {
     class LocalizerCore {
     public:
         /**
-         * @param config    the config
-         * @param carryOver what an earlier graph learned about the estimated quantities, or nothing to start from the config
+         * Builds a graph's smoother from its lag, in seconds, and its iSAM2 parameters. It is a seam for tests: the localizer itself
+         * never gives one, and a test gives one to check or record every update of the smoother.
          */
-        explicit LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver = std::nullopt);
+        using SmootherFactory = std::function<std::unique_ptr<OrderedFixedLagSmoother>(double, const gtsam::ISAM2Params &)>;
+
+        /**
+         * @param config          the config
+         * @param carryOver       what an earlier graph learned about the estimated quantities, or nothing to start from the config
+         * @param smootherFactory builds the smoother of every graph the core starts, or nothing for the smoother itself. A factory can
+         *                        give a smoother that also checks or records its updates.
+         */
+        explicit LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver = std::nullopt,
+                               SmootherFactory smootherFactory = nullptr);
 
         /**
          * Adds a batch's odometry, resets and tag frames, and runs one smoother update.
@@ -162,15 +172,29 @@ namespace gtsamlocalizer {
         /**
          * @return the covariance of a frame's predicted pixels, which the chi-square gate measures the residuals against
          */
-        Eigen::MatrixXd calculateInnovationCovariance(int cameraID, const std::vector<const TagObservation *> &tags,
+        Eigen::MatrixXd calculateInnovationCovariance(int cameraID, double keyTimeSeconds, const std::vector<const TagObservation *> &tags,
                                                       const Eigen::MatrixXd &residualsByPose, const Eigen::MatrixXd &residualsByTag,
+                                                      bool hasVariableTag,
                                                       const FactorSlot<gtsam::Pose3> &mountSlot, const Eigen::MatrixXd &residualsByMount,
                                                       const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
                                                       const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
-                                                      const Eigen::MatrixXd &residualsByTimeOffset);
+                                                      const Eigen::MatrixXd &residualsByTime) const;
 
-        void recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals, const gtsam::Pose3 &fieldToCamera,
-                                   double timeSeconds);
+        /**
+         * @return the covariance of the pose at a key's time that the gate measures a frame against
+         */
+        gtsam::Matrix6 getGatePoseCovariance(double keyTimeSeconds) const;
+
+        /**
+         * @return the pose covariance at a time, from the cached one and the odometry since
+         */
+        gtsam::Matrix6 getPoseCovarianceAt(double timeSeconds) const;
+
+        /** Recalculates the lens model's valid radius of each camera whose intrinsics are estimated, which move with the estimate. */
+        void updateCameraMaximumNormalizedRadii();
+
+        void recordTagObservations(const std::vector<const TagObservation *> &tags, const double *tagSquaredErrors,
+                                   const gtsam::Pose3 &fieldToCamera, double timeSeconds);
 
         void updateSmoother();
 
@@ -195,15 +219,17 @@ namespace gtsamlocalizer {
 
         const LocalizerConfig config;
         const double keyPeriodSeconds;
+        const SmootherFactory smootherFactory;
         EstimatedQuantities quantities;
         std::optional<EstimationReport> estimationReport;
         double lastEstimationReportTimeSeconds = -std::numeric_limits<double>::infinity();
         std::map<int, std::array<Eigen::Vector3d, 4>> tagCornersInTagFrame;
         std::map<int, double> cameraMaximumNormalizedRadii;
+        gtsam::SharedNoiseModel planarNoise;
 
         OdometryChain odometryChain;
         double latestCycleTimeSeconds = 0;
-        std::unique_ptr<gtsam::IncrementalFixedLagSmoother> smoother;
+        std::unique_ptr<OrderedFixedLagSmoother> smoother;
         gtsam::NonlinearFactorGraph newFactors;
         gtsam::Values newValues;
         gtsam::FixedLagSmoother::KeyTimestampMap newTimestamps;
@@ -219,6 +245,7 @@ namespace gtsamlocalizer {
         gtsam::Pose3 lastKeyEstimate;
         gtsam::Matrix6 initialCovariance = gtsam::Matrix6::Identity();
         bool hasKeyCovariance = false;
+        bool isKeyCovarianceStale = false;
         gtsam::Matrix6 keyCovariance = gtsam::Matrix6::Zero();
         double keyCovarianceTimeSeconds = 0;
         double lastAcceptedFrameTimeSeconds = 0;

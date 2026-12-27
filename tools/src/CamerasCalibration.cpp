@@ -256,30 +256,51 @@ namespace gtsamlocalizer::tools {
                 return tagIDs;
             }
 
-            void placeOtherTags(const std::vector<RunResult> &evaluations) {
-                std::map<int, std::vector<TagSighting>> sightingsByTag;
-                for (const size_t index : activeSegments())
-                    for (const TagSighting &sighting : evaluations[index].sightings)
-                        sightingsByTag[sighting.tag.tagID].push_back(sighting);
+            static std::map<int, std::vector<TagSighting>> groupByTag(const std::vector<TagSighting> &sightings,
+                                                                      std::map<int, std::vector<TagSighting>> sightingsByTag = {}) {
+                for (const TagSighting &sighting : sightings)
+                    sightingsByTag[sighting.tag.tagID].push_back(sighting);
+                return sightingsByTag;
+            }
+
+            /**
+             * @param warnings gets a warning for every tag whose sightings disagree or cannot place it
+             * @return the tags placed from their sightings, with the given camera values
+             */
+            std::map<int, TagConfig> placeOtherTagsFromSightings(const std::map<int, std::vector<TagSighting>> &sightingsByTag,
+                                                                 const std::map<int, CameraValues> &cameraValues,
+                                                                 std::vector<std::string> &warnings) const {
+                std::map<int, TagConfig> placed;
                 for (const auto &[tagID, sightings] : sightingsByTag) {
                     const double sizeMeters = getTagSize(startConfigs.front(), tagID);
                     double agreeingFraction = 1;
-                    const std::optional<gtsam::Pose3> pose = placeTag(sightings, createFixedConfig(startConfigs.front(), values, {}, 0), sizeMeters,
-                                                                      3, &agreeingFraction);
+                    const std::optional<gtsam::Pose3> pose = placeTag(sightings, createFixedConfig(startConfigs.front(), cameraValues, {}, 0),
+                                                                      sizeMeters, 3, &agreeingFraction);
                     if (pose.has_value() && agreeingFraction < 0.5)
-                        addWarning("Tag " + std::to_string(tagID) + "'s sightings disagree on its orientation (" +
+                        warnings.push_back("Tag " + std::to_string(tagID) + "'s sightings disagree on its orientation (" +
                                    format("%.0f", agreeingFraction * 100) + "% agree with its placement): a tag seen steeply from one side "
                                    "can be read flipped, so check the tag's pose in the report");
                     if (!pose.has_value()) {
-                        result.warnings.push_back("Tag " + std::to_string(tagID) + " was seen " + std::to_string(sightings.size()) +
-                                                  " times but could not be placed from its sightings, so it is left out");
+                        warnings.push_back("Tag " + std::to_string(tagID) + " was seen " + std::to_string(sightings.size()) +
+                                           " times but could not be placed from its sightings, so it is left out");
                         continue;
                     }
                     TagConfig tag;
                     tag.fieldToTag = pose.value();
                     tag.sizeMeters = sizeMeters;
-                    otherTags[tagID] = tag;
+                    placed[tagID] = tag;
                 }
+                return placed;
+            }
+
+            void placeOtherTags(const std::vector<RunResult> &evaluations) {
+                std::map<int, std::vector<TagSighting>> sightingsByTag;
+                for (const size_t index : activeSegments())
+                    sightingsByTag = groupByTag(evaluations[index].sightings, std::move(sightingsByTag));
+                std::vector<std::string> warnings;
+                otherTags = placeOtherTagsFromSightings(sightingsByTag, values, warnings);
+                for (const std::string &warning : warnings)
+                    addWarning(warning);
                 log << "Placed " << otherTags.size() << " other tags from their sightings\n";
             }
 
@@ -287,11 +308,12 @@ namespace gtsamlocalizer::tools {
              * @return the config of a stage's estimation: the stage's quantities estimated around the current values with the default priors
              * (and the --priors file's), and the other tags free
              */
-            LocalizerConfig createStageConfig(Stage stage, size_t segmentIndex, const std::map<int, CameraValues> &cameraValues) const {
-                std::map<int, TagConfig> tags = otherTags;
+            LocalizerConfig createStageConfig(Stage stage, size_t segmentIndex, const std::map<int, CameraValues> &cameraValues,
+                                              const std::map<int, TagConfig> &stageOtherTags) const {
+                std::map<int, TagConfig> tags = stageOtherTags;
                 tags.insert(referenceTags.begin(), referenceTags.end());
                 LocalizerConfig config = createFixedConfig(startConfigs[segmentIndex], cameraValues, tags, getLagSeconds(settings, segments[segmentIndex]));
-                if (!otherTags.empty()) {
+                if (!stageOtherTags.empty()) {
                     config.tagEstimation.mode = EstimationMode::ESTIMATE;
                     config.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
                     config.tagEstimation.referenceTagID = result.trustedTagID;
@@ -366,7 +388,7 @@ namespace gtsamlocalizer::tools {
                 const StageResult stageResult = estimateStage(Stage::TIME_OFFSETS);
                 for (const auto &[cameraID, timeOffset] : stageResult.timeOffsets) {
                     const double changeSeconds = timeOffset.value(0) - values.at(cameraID).timeOffsetSeconds;
-                    const double standardDeviationSeconds = std::sqrt(timeOffset.covariance(0, 0));
+                    const double standardDeviationSeconds = std::sqrt(std::max(0.0, timeOffset.covariance(0, 0)));
                     if (std::abs(changeSeconds) < MINIMUM_REPORTED_TIME_OFFSET_SECONDS || std::abs(changeSeconds) < 3 * standardDeviationSeconds)
                         continue;
                     char warning[400];
@@ -386,7 +408,7 @@ namespace gtsamlocalizer::tools {
                 std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
                 for (const size_t index : activeSegments()) {
                     LocalizerConfig runConfig;
-                    const RunResult run = runEstimation(stage, segments[index], index, values, runConfig);
+                    const RunResult run = runEstimation(stage, segments[index], index, values, otherTags, runConfig);
                     if (run.isFaulted || !run.hasStarted) {
                         addWarning("Stage " + getStageName(stage) + " left out " + segments[index].name +
                                    (run.isFaulted ? ": the localizer faulted: " + run.faultMessage : ": the solve never started"));
@@ -419,10 +441,10 @@ namespace gtsamlocalizer::tools {
              * @return the last pass's run
              */
             RunResult runEstimation(Stage stage, const LogSegment &segment, size_t index, std::map<int, CameraValues> segmentValues,
-                                    LocalizerConfig &runConfig) {
+                                    const std::map<int, TagConfig> &stageOtherTags, LocalizerConfig &runConfig) {
                 RunResult run;
                 for (int pass = 0; pass < std::max(1, settings.passCount); pass++) {
-                    runConfig = createStageConfig(stage, index, segmentValues);
+                    runConfig = createStageConfig(stage, index, segmentValues, stageOtherTags);
                     log << "Stage " << getStageName(stage) << ", " << segment.name << ", pass " << pass + 1 << "\n";
                     RunOptions runOptions;
                     runOptions.odometryNoise = settings.odometryNoise;
@@ -445,9 +467,22 @@ namespace gtsamlocalizer::tools {
              * @return an evaluation run of one segment, or a part of one, with the reference tags and the given values
              */
             RunResult evaluateOn(const LogSegment &segment, size_t index, const std::map<int, CameraValues> &cameraValues) const {
+                return evaluateOn(segment, index, cameraValues, {});
+            }
+
+            /**
+             * @return the same evaluation run, which also records every sighting of a tag that is not a reference tag
+             */
+            RunResult evaluateWithSightings(const LogSegment &segment, size_t index, const std::map<int, CameraValues> &cameraValues) const {
+                return evaluateOn(segment, index, cameraValues, findOtherTagIDs(segment));
+            }
+
+            RunResult evaluateOn(const LogSegment &segment, size_t index, const std::map<int, CameraValues> &cameraValues,
+                                 const std::set<int> &sightingTagIDs) const {
                 RunOptions runOptions;
                 runOptions.shouldEvaluate = true;
                 runOptions.odometryNoise = settings.odometryNoise;
+                runOptions.sightingTagIDs = sightingTagIDs;
                 return runSegment(segment, createFixedConfig(startConfigs[index], cameraValues, referenceTags, getLagSeconds(settings, segment)),
                                   runOptions);
             }
@@ -466,8 +501,15 @@ namespace gtsamlocalizer::tools {
                 std::vector<std::map<int, Estimate>> foldTimeOffsets(foldCount), foldIntrinsics(foldCount);
                 for (size_t fold = 0; fold < foldCount; fold++) {
                     log << "Checking: " << folds.segments[fold].name << " alone\n";
+                    std::map<int, TagConfig> foldOtherTags;
+                    if (options.shouldUseOtherTags && !options.heldTags.has_value()) {
+                        const RunResult foldStartEvaluation = evaluateWithSightings(folds.segments[fold], folds.segmentIndices[fold], startValues);
+                        // The whole calibration already warned about its tags, so a fold's warnings are not reported again.
+                        std::vector<std::string> ignoredWarnings;
+                        foldOtherTags = placeOtherTagsFromSightings(groupByTag(foldStartEvaluation.sightings), startValues, ignoredWarnings);
+                    }
                     LocalizerConfig runConfig;
-                    const RunResult run = runEstimation(stage, folds.segments[fold], folds.segmentIndices[fold], startValues, runConfig);
+                    const RunResult run = runEstimation(stage, folds.segments[fold], folds.segmentIndices[fold], startValues, foldOtherTags, runConfig);
                     if (run.isFaulted || !run.hasStarted)
                         continue;
                     std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> mounts, otherTagPoses;
@@ -759,7 +801,7 @@ namespace gtsamlocalizer::tools {
 
             nlohmann::json createPriorsJson() const {
                 nlohmann::json camerasJson = nlohmann::json::object();
-                const LocalizerConfig config = createStageConfig(Stage::JOINT, activeSegments().front(), values);
+                const LocalizerConfig config = createStageConfig(Stage::JOINT, activeSegments().front(), values, otherTags);
                 for (const auto &[cameraID, camera] : config.cameras) {
                     const PoseStandardDeviations &mount = camera.mountPriorStandardDeviations;
                     nlohmann::json cameraJson = {

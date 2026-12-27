@@ -22,6 +22,13 @@ public final class TestFiles {
     }
 
     /**
+     * @param fileName a golden file of the coprocessor's messages, which the core's CoprocessorTest writes
+     */
+    public static byte[] readCoprocessorGoldenFile(String fileName) {
+        return readFile(Path.of(System.getProperty("gtsamlocalizer.coreTestDataDirectory"), "coprocessor", fileName));
+    }
+
+    /**
      * @return the lines of a table in the core's test data that the Java and C++ tests share, without its comment lines
      */
     public static List<String> readSharedTable(String fileName) {

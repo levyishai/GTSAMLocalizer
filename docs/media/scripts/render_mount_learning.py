@@ -122,7 +122,7 @@ def main():
     frames_axes.set_yticks([0, 1])
     frames_axes.set_yticklabels(["mount kept", "mount learned"], fontsize=9)
     frames_axes.set_xlabel("time (s)")
-    frames_axes.set_title(f"camera {CAMERA_ID}'s frames, accepted in blue and rejected in red", fontsize=10, color=style.MUTED, loc="left")
+    frames_axes.set_title(f"camera {CAMERA_ID}'s frames, accepted in green and rejected in red", fontsize=10, color=style.MUTED, loc="left")
     for row, name in [(1, "learning"), (0, "fixed")]:
         frame_times, accepted = camera_frames[name]
         inside = frame_times < arguments.end - 0.05

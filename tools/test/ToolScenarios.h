@@ -68,11 +68,17 @@ namespace gtsamlocalizer::tools::test {
         scenario.durationSeconds = durationSeconds;
         scenario.shouldRecordBatches = true;
         simulator::Random random(77);
-        for (auto &[tagID, tag] : scenario.trueLayout.tags)
-            tag.fieldToTag = tag.fieldToTag * gtsam::Pose3(gtsam::Rot3::Ypr(random.uniform(-2, 2) * DEGREES, random.uniform(-1, 1) * DEGREES,
-                                                                             random.uniform(-1, 1) * DEGREES),
-                                                           gtsam::Point3(random.uniform(-0.04, 0.04), random.uniform(-0.04, 0.04),
-                                                                         random.uniform(-0.02, 0.02)));
+        for (auto &[tagID, tag] : scenario.trueLayout.tags) {
+            // One draw per statement, last argument first, so every compiler draws the same field (see the simulator's
+            // createNoisyOdometryStep).
+            const double z = random.uniform(-0.02, 0.02);
+            const double y = random.uniform(-0.04, 0.04);
+            const double x = random.uniform(-0.04, 0.04);
+            const double roll = random.uniform(-1, 1) * DEGREES;
+            const double pitch = random.uniform(-1, 1) * DEGREES;
+            const double yaw = random.uniform(-2, 2) * DEGREES;
+            tag.fieldToTag = tag.fieldToTag * gtsam::Pose3(gtsam::Rot3::Ypr(yaw, pitch, roll), gtsam::Point3(x, y, z));
+        }
         return scenario;
     }
 

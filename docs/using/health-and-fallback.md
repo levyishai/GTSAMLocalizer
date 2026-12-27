@@ -1,7 +1,7 @@
 # Health, uncertainty and fallback
 
-A localizer that is right most of the time is not enough for a match: robot code also needs to know when it is not. Every result says how
-sure the localizer is, and the library has ready-made helpers to fall back to another estimator and to read the pose at the right time.
+Every result says how sure the localizer is, and the library has ready-made helpers to fall back to another estimator and to read the
+pose at the right time.
 
 ## Health
 
@@ -24,7 +24,8 @@ double yStandardDeviationMeters = result.fieldYStandardDeviationMeters();
 double headingStandardDeviationRadians = result.headingStandardDeviationRadians();
 ```
 
-If the noise settings are right, the true position is within one standard deviation about 68% of the time, and within two about 95%.
+If the noise settings are right, the true position is within one standard deviation about 68% of the time per axis, and within two
+about 95%.
 Typical uses: weigh the pose in another estimator, or hold a shot until the pose is sure enough. The covariance is recalculated every
 0.1 s (`covarianceIntervalSeconds`); `result.covarianceAgeSeconds()` says how old it is.
 
@@ -60,19 +61,21 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 | `USING_LOCALIZER` | Usable, for long enough. |
 | `DISABLED` | Robot code passed `false`, for example from a dashboard switch. |
 | `FAULT` | The localizer or its native library faulted. |
-| `STALL` | A batch has waited longer than the runner's stall limit. |
-| `OVERLOADED` | The runner's queue is full, and whole batches are being dropped. |
+| `STALL` | A batch has waited longer than the runner's stall limit (0.2 s for `GTSAMAsyncRunner`). |
+| `OVERLOADED` | The runner's queue is full (50 batches for `GTSAMAsyncRunner`), and whole batches are being dropped. |
 | `NO_POSE` | No result yet, or one without a pose. |
 | `LOST` | The newest result's health is LOST. |
 | `SWITCHING_BACK` | Usable, but not yet for long enough. |
 
-After a fault, the policy asks for a restart, at most twice over its life (the constructor takes both numbers). A fault a restart cannot
-fix, such as a native library that cannot load, is not restarted. The poses are not blended, so the pose can jump at a switch; log
-`decision.hasChanged()` to see when.
+After a fault, the policy asks for a restart, at most twice over its life.
+`new GTSAMFallbackPolicy(cyclesToSwitchBack, maximumRestarts)` changes the 25 and the 2. A fault a restart cannot fix, such as a native
+library that cannot load, is not restarted. The poses are not blended, so the pose can jump at a switch; log `decision.hasChanged()`
+to see when. The runner's own limits are in the [configuration reference](configuration.md#runner-limits).
 
 ## The pose now
 
-With `GTSAMAsyncRunner`, the newest result is a loop or more old by the time it is read, and the robot has kept moving.
+With `GTSAMAsyncRunner` or `GTSAMCoprocessorRunner`, the newest result is a loop or more old by the time it is read, and the robot has
+kept moving.
 `GTSAMSmartPoseProvider` moves it forward by the odometry since its time:
 
 ```java
@@ -100,12 +103,6 @@ holds the localizer to a wrong pose until frames overrule it.
 
 ## Recovery
 
-When the localizer is LOST, it recovers from **pose candidates**: camera pose solves robot code passes along, such as PhotonVision's
-multi-tag results (see [cameras](cameras.md#pose-candidates)). Three candidates within a second, or two from different cameras, that
-agree to 10 cm and 2° rebuild the estimate from their time, and the last five seconds of inputs are replayed into it. A single-tag
-candidate counts only with a low ambiguity and a heading that agrees with the gyro, which rejects the flipped one of a tag's two
-solutions.
-
-This also gives a first pose to a localizer that starts without a reset: a robot placed anywhere on the field finds itself once a camera
-sees two or more tags within 5 m (a single tag's solve cannot start it). To recover on demand, for example from a button, call `batch.requestReinit()`. Each recovery is in the result's `reinitEvents`, with
-the candidates that agreed.
+When the localizer is LOST, or when a batch calls `requestReinit()` (from a button, say), it rebuilds the estimate from pose candidates
+that agree ([how](../understanding/how-it-works.md#8-recovery); [passing candidates](cameras.md#pose-candidates)). The same path gives
+a first pose to a localizer started without a reset. Each recovery is in the result's `reinitEvents`, with the candidates that agreed.

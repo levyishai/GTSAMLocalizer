@@ -1,7 +1,7 @@
 # The math behind it
 
-This page states the estimation problem the localizer solves and the models it uses. Each section closes with its practical
-consequence. The notation follows Dellaert and Kaess, *Factor Graphs for Robot Perception* (2017).
+This page states the estimation problem the localizer solves and the models it uses. The notation follows Dellaert and Kaess,
+*Factor Graphs for Robot Perception* (2017).
 
 ## The estimation problem
 
@@ -12,10 +12,11 @@ $$
 \hat{x} = \arg\min_x \sum_i \lVert r_i(x) \rVert^2_{\Sigma_i}, \qquad \lVert r \rVert^2_{\Sigma} = r^\top \Sigma^{-1} r .
 $$
 
-GTSAM linearizes the residuals at the current estimate and solves the resulting sparse linear system by Gauss-Newton steps. Its
-incremental solver, iSAM2, maintains the factorization (a Bayes tree) between loops: new factors re-eliminate only the cliques they
-affect, and variables are relinearized when their estimate has moved past a threshold (checked every `relinearizeSkip` updates). The
-localizer factors by QR rather than Cholesky, which stays well conditioned when an uncertain reset is chained to precise odometry.
+GTSAM linearizes the residuals at the current estimate and solves the resulting sparse linear system, one Gauss-Newton step per
+update. Its incremental solver, iSAM2, maintains the factorization (a Bayes tree) between loops: new factors re-eliminate only the
+cliques they affect, and variables are relinearized when their estimate has moved past a threshold (checked every `relinearizeSkip`
+updates). The localizer factors by QR rather than Cholesky, which stays well conditioned when an uncertain reset is chained to precise
+odometry.
 
 **In practice:** every configured standard deviation is a weight. A factor's weight is its inverse covariance, so doubling a standard
 deviation divides its weight by four.
@@ -54,26 +55,28 @@ same as at its start): x forward, y left.
 A corner $p$ of a tag, given in the tag's frame, is expressed in the camera's frame as
 
 $$
-P = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p ,
+X = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p ,
 $$
 
-in the optical convention (z forward, x right, y down). Its normalized coordinates $(x, y) = (P_x / P_z, P_y / P_z)$ pass through
+in the optical convention (z forward, x right, y down). Its normalized coordinates $(x, y) = (X_x / X_z, X_y / X_z)$ pass through
 OpenCV's rational distortion model, the 8-coefficient model PhotonVision calibrates, with $\rho^2 = x^2 + y^2$:
 
 $$
 \begin{aligned}
-k &= \frac{1 + k_1 \rho^2 + k_2 \rho^4 + k_3 \rho^6}{1 + k_4 \rho^2 + k_5 \rho^4 + k_6 \rho^6} \\
-x' &= x k + 2 p_1 x y + p_2 (\rho^2 + 2 x^2) \\
-y' &= y k + p_1 (\rho^2 + 2 y^2) + 2 p_2 x y \\
+\kappa &= \frac{1 + k_1 \rho^2 + k_2 \rho^4 + k_3 \rho^6}{1 + k_4 \rho^2 + k_5 \rho^4 + k_6 \rho^6} \\
+x' &= x \kappa + 2 p_1 x y + p_2 (\rho^2 + 2 x^2) \\
+y' &= y \kappa + p_1 (\rho^2 + 2 y^2) + 2 p_2 x y \\
 u &= f_x x' + c_x, \qquad v = f_y y' + c_y
 \end{aligned}
 $$
 
 The residual is the predicted pixel $(u, v)$ minus the detected one, with an isotropic noise of the camera's pixel standard deviation.
 Every quantity in the chain (the robot's pose, the mount, the tag's pose, the intrinsics and the camera's time offset) can be a variable
-of the factor, so one factor serves localization, field learning and calibration, with analytic Jacobians for each. The distortion model
-is used only within the radius where the distorted radius still increases with $\rho$; past it the rational model folds back, and a
-frame whose corners the estimate places there, or behind the camera, is rejected as out of view.
+of the factor, so one factor serves localization, field learning and calibration, with analytic Jacobians for each. A frame's corners
+form one factor (one per tag when tags are estimated); when its whitened rows $[A \mid b]$ outnumber its columns, they are compressed
+by QR to as many rows as columns before they reach the smoother, which loses nothing. The distortion model is used only within the
+radius where the distorted radius still increases with $\rho$; past it the rational model folds back, and a frame whose corners the
+estimate places there, or behind the camera, is rejected as out of view.
 
 **In practice:** the calibration must be the one for the resolution the camera runs at.
 
@@ -82,7 +85,7 @@ frame whose corners the estimate places there, or behind the camera, is rejected
 Each corner's residual, whitened by its standard deviation, enters through the Huber M-estimator instead of its square:
 
 $$
-\rho(e) = \begin{cases} \tfrac{1}{2} e^2 & |e| \le c \\ c\,|e| - \tfrac{1}{2} c^2 & |e| > c \end{cases}, \qquad c = 1.345 ,
+\ell(e) = \begin{cases} \tfrac{1}{2} e^2 & |e| \le c \\ c\,|e| - \tfrac{1}{2} c^2 & |e| > c \end{cases}, \qquad c = 1.345 ,
 $$
 
 applied to the norm of the corner's 2-vector and solved by iteratively reweighted least squares. Within $c$ it is least squares;
@@ -102,15 +105,17 @@ S = H P H^\top + \sigma^2 I + \sum_q H_q \Sigma_q H_q^\top ,
 $$
 
 where the sum runs over the frame's estimated quantities $q$ (an estimated tag, mount, intrinsics or time offset) with their marginal
-covariances; correlations between them are neglected. The frame is rejected when
+covariances; correlations between them are neglected. A camera's [capture-time noise](#capture-time-noise) adds one more term. The
+frame is rejected when
 
 $$
-d^2 = (z - \bar{z})^\top S^{-1} (z - \bar{z}) > \chi^2_{k}(0.999), \qquad k = 8 \times \text{the number of tags in the frame} .
+d^2 = (z - \bar{z})^\top S^{-1} (z - \bar{z}) > \chi^2_{n}(0.999), \qquad n = 8 \times \text{the number of tags in the frame} .
 $$
 
-$P$ is the newest grid pose's marginal covariance, recomputed at most every `covarianceIntervalSeconds`. Because it is part of $S$,
-the gate widens when the pose is uncertain (after a reset, or a long time without frames) and narrows when it is well determined; an
-uncertain estimated tag likewise widens the gate for its own frames.
+$P$ is the newest grid pose's marginal covariance, recomputed at most every `covarianceIntervalSeconds`, and propagated through the
+odometry from its own time after an uncertain step, such as a bridged gap. Because it is part of $S$, the gate widens when the pose is
+uncertain (after a reset, or a long time without frames) and narrows when it is well determined; an uncertain estimated tag likewise
+widens the gate for its own frames.
 
 **In practice:** `frameGateProbability` sets the quantile: closer to 1 accepts more, lower rejects more.
 
@@ -123,7 +128,8 @@ the field-frame standard deviations rotate its translation block into the field 
 R^\top$.
 
 When the noise models are right, the true position lies within one standard deviation about 68% of the time per axis, and within two
-about 95%; the library's tests check this in simulation.
+about 95%. `ScenarioTest.reportedUncertaintyMatchesTheRealError` checks this in simulation
+([71.1% and 96.5%](../results/simulation.md#uncertainty)).
 
 **In practice:** the standard deviations can weight the pose in another estimator, or gate an action until the pose is well enough
 determined.
@@ -149,15 +155,23 @@ quality signals:
 
 $$
 \begin{aligned}
-\sigma_{\text{translation}} &= f \left( a \sqrt{\Delta t} + b \, L + g \, r + m \, |\delta\psi| \right) \\
-\sigma_{\text{rotation}} &= f \left( a_\theta \sqrt{\Delta t} + b_\theta \, |\Delta\theta| + j \right)
+\sigma_{\text{translation}} &= \phi \left( a \sqrt{\Delta t} + b \, L + g \, e_k + m \, |\delta\psi| \right) \\
+\sigma_{\text{rotation}} &= \phi \left( a_\theta \sqrt{\Delta t} + b_\theta \, |\Delta\theta| + \sigma_{\text{jump}} \right)
 \end{aligned}
 $$
 
-with $\Delta t$ the step's duration, $L$ its length, $r$ the kinematic residual of the least-squares chassis fit to the module
-displacements, $\delta\psi$ the wheels' yaw change minus the gyro's, $\Delta\theta$ the step's rotation, $j$ a term applied only
-to a step across a gyro reset, and $f$ the collision factor while a collision is flagged (1 otherwise). The floor terms grow with
-$\sqrt{\Delta t}$, as for a random walk, so the variance accumulated over an interval does not depend on the odometry rate.
+with $\Delta t$ the step's duration, $L$ its length, $e_k$ the kinematic residual of the least-squares chassis fit to the module
+displacements, $\delta\psi$ the wheels' yaw change minus the gyro's, $\Delta\theta$ the step's rotation, $\sigma_{\text{jump}}$ a
+term applied only to a step across a gyro reset, and $\phi$ the collision factor while a collision is flagged (1 otherwise). The
+floor terms grow with $\sqrt{\Delta t}$, as for a random walk, so the variance accumulated over an interval does not depend on the
+odometry rate.
+
+| Symbol | `OdometryStepConfig` field |
+| --- | --- |
+| $a$, $b$ | `translationStandardDeviationFloorMetersPerSquareRootSecond`, `translationStandardDeviationPerMeter` |
+| $g$, $m$ | `kinematicResidualGain`, `yawMismatchGainMetersPerRadian` |
+| $a_\theta$, $b_\theta$ | `rotationStandardDeviationFloorRadiansPerSquareRootSecond`, `rotationStandardDeviationPerRadian` |
+| $\sigma_{\text{jump}}$, $\phi$ | `gyroJumpRotationStandardDeviationRadians`, `collisionStandardDeviationFactor` |
 
 **In practice:** the coefficients are fitted from logs by
 `gtsamcalibrator odometry --fit-noise` or `robot --fit-noise` (see
@@ -170,9 +184,8 @@ An estimated quantity has a prior factor at its configured value, with the confi
 
 Without further constraints, a map of tags is not observable as a whole: a common rigid motion of every tag and every robot pose leaves
 every reprojection residual unchanged. The floor factor removes the out-of-plane part of that freedom, which leaves a common planar
-motion (x, y and yaw). The **gauge** fixes it:
-
-Every estimated tag has a prior at its layout pose, in both gauges.
+motion (x, y and yaw). The **gauge** fixes it. In both gauges every estimated tag has a prior at its layout pose; they differ in what
+else holds the map:
 
 - **AVERAGE:** nothing else, so the map's placement is that of the layout on average.
 - **REFERENCE_TAG:** one tag is also held at its layout pose, entirely or in x, y and yaw only, to 0.1 mm and 0.1 mrad
@@ -190,3 +203,37 @@ noisy step out of it.
 
 **In practice:** a time offset is separable from a mount error only while the robot moves, and best while it turns in place in both
 directions with a tag in view.
+
+## Capture-time noise
+
+A frame's timestamp can also be off at random, by $\epsilon \sim \mathcal{N}(0, \sigma_t^2)$ that all the corners of a factor share.
+To first order the factor's whitened residuals are then $r + \dot{r}\,\epsilon$, where $\dot{r} = \partial r / \partial t$ stacks
+their derivatives by the capture time: each corner's image velocity, whitened, with the Huber weights of the current residuals.
+Marginalizing $\epsilon$ leaves residuals with covariance $I + \sigma_t^2 \dot{r} \dot{r}^\top$, so the factor whitens its rows by
+
+$$
+W = \left(I + \sigma_t^2 \dot{r} \dot{r}^\top\right)^{-1/2} = I - \gamma\,\frac{\dot{r} \dot{r}^\top}{\lVert \dot{r} \rVert^2},
+\qquad \gamma = 1 - \frac{1}{\sqrt{1 + \sigma_t^2 \lVert \dot{r} \rVert^2}},
+$$
+
+a rank-one change to $[A \mid b]$ before its QR compression. Its error is
+
+$$
+\tfrac{1}{2} \lVert W r \rVert^2 = \tfrac{1}{2} \lVert r \rVert^2 - \frac{(\dot{r}^\top r)^2}{2 \left(\dot{r}^\top \dot{r} + \sigma_t^{-2}\right)} ,
+$$
+
+the least over $\epsilon$ of $\tfrac{1}{2} \lVert r + \dot{r}\,\epsilon \rVert^2 + \epsilon^2 / (2 \sigma_t^2)$. For corners beyond the
+Huber threshold, $r$ and $\dot{r}$ carry the weights of the current residuals, as in the reweighted least squares itself.
+
+The frame loses information only along $\dot{r}$: a turning camera keeps what its corners say across the turn, and loses only the
+part a timing error could fake. On a turn, a timing error moves the corners by the same number of pixels at any distance, but the
+sideways step that explains them grows with the tags' distance.
+
+With estimated tags a frame has one factor per tag, and each eliminates its own $\epsilon$: the solve then treats the tags' timing
+errors as independent. The gate always takes one $\epsilon$ for the whole frame: it adds $\sigma_t^2\, \dot{\bar{z}} \dot{\bar{z}}^\top$
+to $S$, with $\dot{\bar{z}}$ the predicted corners' image velocities. When only the pose is uncertain, the gate evaluates $d^2$ by
+the Woodbury identity on the 6×6 $P$ instead of on $S$, and $\dot{\bar{z}}$ is then a seventh column beside $H$'s six, with variance
+$\sigma_t^2$.
+
+**In practice:** set `captureTimeStandardDeviationSeconds` to the timestamps' scatter, and leave it at zero when they are exact (see
+[cameras](../using/cameras.md#time)). Far tags on a fast turn show the difference first.

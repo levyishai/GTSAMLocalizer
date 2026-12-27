@@ -41,10 +41,13 @@ def main():
     has_map = "maps" in run.files
     tags = run["tags"]
 
+    # The errors at GTSAMLocalizer's loop times, each pose against the truth interpolated to that moment: a truth sampled more often than
+    # once a loop would otherwise be compared with a pose up to a loop old.
     start, end = gtsam_times[0], min(truth_times[-1], gtsam_times[-1], other_times[-1])
-    evaluated = truth_times[(truth_times >= start) & (truth_times <= end)]
-    gtsam_errors = np.linalg.norm(wpilog.sample(gtsam_times, gtsam, evaluated)[:, :2] - wpilog.sample(truth_times, truth, evaluated)[:, :2], axis=1)
-    other_errors = np.linalg.norm(wpilog.sample(other_times, other, evaluated)[:, :2] - wpilog.sample(truth_times, truth, evaluated)[:, :2], axis=1)
+    evaluated = gtsam_times[(gtsam_times >= start) & (gtsam_times <= end)]
+    true_positions = wpilog.interpolate(truth_times, truth, evaluated)[:, :2]
+    gtsam_errors = np.linalg.norm(wpilog.sample(gtsam_times, gtsam, evaluated)[:, :2] - true_positions, axis=1)
+    other_errors = np.linalg.norm(wpilog.sample(other_times, other, evaluated)[:, :2] - true_positions, axis=1)
     settled = evaluated >= start + SETTLE_SECONDS
     gtsam_rms = np.sqrt(np.mean(gtsam_errors[settled] ** 2))
     other_rms = np.sqrt(np.mean(other_errors[settled] ** 2))
@@ -52,10 +55,12 @@ def main():
           f"{arguments.other_name} {other_rms * 100:.2f} cm (max {other_errors[settled].max() * 100:.1f})")
     if has_wheels:
         wheels_times, wheels = run["wheels_times"], run["wheels"]
-        wheels_errors = np.linalg.norm(wpilog.sample(wheels_times, wheels, evaluated)[:, :2] - wpilog.sample(truth_times, truth, evaluated)[:, :2],
-                                       axis=1)
-        print(f"wheels alone: {np.sqrt(np.mean(wheels_errors[settled] ** 2)) * 100:.2f} cm RMS (max {wheels_errors[settled].max() * 100:.1f}, "
-              f"{wheels_errors[-1] * 100:.1f} at the end)")
+        wheels_errors = np.linalg.norm(wpilog.sample(wheels_times, wheels, evaluated)[:, :2] - true_positions, axis=1)
+        # The wheels' pose is logged less often than the estimators', so its numbers are taken at its own times, as theirs are.
+        own = (wheels_times >= start + SETTLE_SECONDS) & (wheels_times <= end)
+        own_errors = np.linalg.norm(wheels[own, :2] - wpilog.interpolate(truth_times, truth, wheels_times[own])[:, :2], axis=1)
+        print(f"wheels alone: {np.sqrt(np.mean(own_errors ** 2)) * 100:.2f} cm RMS (max {own_errors.max() * 100:.1f}, "
+              f"{own_errors[-1] * 100:.1f} at the end)")
 
     figure = style.create_figure()
     grid = GridSpec(2, 2, figure=figure, width_ratios=[2.15, 1], height_ratios=[0.11, 1], left=0.05, right=0.98, bottom=0.08, top=0.97,

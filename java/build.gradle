@@ -9,6 +9,7 @@ plugins {
 group = 'com.levyishai'
 version = file('../version.txt').text.trim()
 
+// The one place that names the WPILib version: scripts/fetch-wpilib-native.py reads this line for the coprocessor program's libraries.
 def wpilibVersion = '2026.2.1'
 // The version is <year>.<minor>.<patch>, the year being the FRC season's, with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release; the
 // year must be the WPILib release's the library builds against.
@@ -58,6 +59,7 @@ def wpilibLibraries = [
         "edu.wpi.first.wpimath:wpimath-java:$wpilibVersion",
         "edu.wpi.first.wpiunits:wpiunits-java:$wpilibVersion",
         "edu.wpi.first.wpiutil:wpiutil-java:$wpilibVersion",
+        "edu.wpi.first.ntcore:ntcore-java:$wpilibVersion",
         "edu.wpi.first.apriltag:apriltag-java:$wpilibVersion",
         'org.ejml:ejml-simple:0.44.0',
         'us.hebi.quickbuf:quickbuf-runtime:1.4',
@@ -65,10 +67,21 @@ def wpilibLibraries = [
         'com.fasterxml.jackson.core:jackson-databind:2.19.2'
 ]
 
+// NetworkTables' native libraries for this computer, for the coprocessor runner's tests (WPILib's names for the platforms).
+def isArm64Host = System.getProperty('os.arch') in ['aarch64', 'arm64']
+def hostPlatform = System.getProperty('os.name').startsWith('Windows') ? 'windowsx86-64' :
+        System.getProperty('os.name').startsWith('Mac') ? 'osxuniversal' : isArm64Host ? 'linuxarm64' : 'linuxx86-64'
+configurations {
+    testNatives
+}
+
 dependencies {
     wpilibLibraries.each {
         compileOnly it
         testImplementation it
+    }
+    ['ntcore:ntcore-cpp', 'wpinet:wpinet-cpp', 'wpiutil:wpiutil-cpp'].each {
+        testNatives "edu.wpi.first.$it:$wpilibVersion:$hostPlatform@zip"
     }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.1'
@@ -101,8 +114,8 @@ public final class GTSAMLocalizerVersion {
 sourceSets.main.java.srcDir(generateVersion)
 
 // Packaging as a WPILib vendordep: the jar, one zip of the JNI library per platform in the layout GradleRIO unpacks, and the vendordep
-// file. The native folders hold what CMake built (-PwindowsNativeDirectory and -ProborioNativeDirectory override them); a platform whose
-// library is not there is left out of the zips and the vendordep.
+// file. The native folders hold what CMake built (-PwindowsNativeDirectory, -ProborioNativeDirectory, -PlinuxNativeDirectory and
+// -PmacosNativeDirectory override them); a platform whose library is not there is left out of the zips and the vendordep.
 def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
 // Where releases are published: a Maven repository and the vendordeps, on the repository's GitHub Pages (-PsiteUrl for another). A
 // vendordep checks for updates at its year's newest full release, or a pre-release at its year's newest version of any kind, so a team on
@@ -114,7 +127,12 @@ def nativePlatforms = [
         [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',
          directory : file(project.findProperty('windowsNativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')],
         [classifier: 'linuxathena', folder: 'linux/athena/shared', file: 'libgtsamlocalizerjni.so',
-         directory : file(project.findProperty('roborioNativeDirectory') ?: '../build/roborio/jni')]
+         directory : file(project.findProperty('roborioNativeDirectory') ?: '../build/roborio/jni')],
+        // Desktop Linux and macOS, for simulation and replay on those laptops; WPILib's names for the platforms.
+        [classifier: 'linuxx86-64', folder: 'linux/x86-64/shared', file: 'libgtsamlocalizerjni.so',
+         directory : file(project.findProperty('linuxNativeDirectory') ?: '../build/linux/jni')],
+        [classifier: 'osxuniversal', folder: 'osx/universal/shared', file: 'libgtsamlocalizerjni.dylib',
+         directory : file(project.findProperty('macosNativeDirectory') ?: '../build/macos/jni')]
 ]
 def packagedPlatforms = nativePlatforms.findAll { new File(it.directory, it.file).exists() }
 def nativeZips = packagedPlatforms.collect { platform ->
@@ -238,12 +256,32 @@ tasks.register('jniSoak', JavaExec) {
     environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
 }
 
+def testNativeDirectory = layout.buildDirectory.dir('test-natives')
+def extractTestNatives = tasks.register('extractTestNatives', Sync) {
+    from(configurations.testNatives.collect { zipTree(it) }) {
+        include '**/shared/*'
+        exclude '**/*.pdb'
+        eachFile { path = name }
+    }
+    includeEmptyDirs = false
+    into testNativeDirectory
+}
+
 test {
     useJUnitPlatform()
-    systemProperty 'java.library.path', nativeDirectory.absolutePath
+    dependsOn extractTestNatives
+    // The coprocessor program to test the coprocessor runner against, when it was built (-PcoprocessorProgram=<path>). Without it those
+    // tests are skipped, unless -PrequireCoprocessorProgram makes a missing program a failure, as CI does where it builds the program.
+    if (project.hasProperty('coprocessorProgram'))
+        systemProperty 'gtsamlocalizer.coprocessorProgram', file(project.property('coprocessorProgram')).absolutePath
+    systemProperty 'gtsamlocalizer.requireCoprocessorProgram', project.hasProperty('requireCoprocessorProgram')
+    systemProperty 'java.library.path', nativeDirectory.absolutePath + File.pathSeparator + testNativeDirectory.get().asFile.absolutePath
     systemProperty 'gtsamlocalizer.coreTestDataDirectory', file('../core/test/data').absolutePath
     systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
-    environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
+    environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + testNativeDirectory.get().asFile.absolutePath + File.pathSeparator +
+            System.getenv('PATH')
+    environment 'LD_LIBRARY_PATH', testNativeDirectory.get().asFile.absolutePath
+    environment 'DYLD_LIBRARY_PATH', testNativeDirectory.get().asFile.absolutePath
     testLogging {
         events 'failed'
         exceptionFormat 'full'

@@ -1,0 +1,19 @@
+[Unit]
+Description=GTSAMLocalizer coprocessor: runs the robot's localizer over NetworkTables
+After=network-online.target
+Wants=network-online.target
+# No limit on how often it is started again: on a robot, a service that gave up stays down until someone logs in.
+StartLimitIntervalSec=0
+
+[Service]
+# install.sh writes the team number and the localizer's name here.
+EnvironmentFile=/etc/gtsamlocalizer-coprocessor.conf
+ExecStart=/opt/gtsamlocalizer-coprocessor/gtsamlocalizer-coprocessor --team ${TEAM} --name ${NAME}
+Restart=always
+RestartSec=1
+# The solver gets the CPU first, ahead of other services.
+Nice=-5
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target

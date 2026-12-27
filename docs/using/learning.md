@@ -1,6 +1,6 @@
 # Learning the field and the cameras
 
-Real fields are not built exactly to their layout: a tag mounted by hand is often a few centimeters and a degree or two off, and a degree
+Real fields are not built exactly to their layout: a tag mounted by hand can be a few centimeters and a degree or two off, and a degree
 of a tag's yaw moves the robot's estimate by about 7 cm at 4 m. The localizer can learn where the tags really are, and how the cameras
 are mounted, from ordinary driving: the same measurements that constrain the robot's pose also constrain anything marked as unknown.
 
@@ -30,22 +30,19 @@ runner.start(config, "");
 ```
 
 Drive past every tag from several distances and angles, slowly; a tag seen only from far away or from one side keeps most of its prior.
-Learning costs solver time (see [performance](../results/performance.md)), so it is meant for practice and calibration time, not for
-matches.
+Learning is for practice and calibration time, not for matches: it [costs solver time](../results/performance.md#what-drives-the-cost).
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/learning-the-field.mp4"></video>
 <figcaption>A simulated drive on a field whose tags are off the official layout, with one tag measured (a reference-tag gauge). The
-close-ups follow, from above and at their true scale, the six tags the official layout puts farthest off: each learned position (blue)
-moves from the official one (×) toward where the tag really is (green).</figcaption>
+close-ups follow, from above and at their true scale, the six tags the official layout puts farthest off: each learned position (green)
+moves from the official one (×) toward where the tag really is (blue).</figcaption>
 </figure>
 
 ### Gauges
 
 Moving every tag and the robot together changes nothing the cameras see, so something must pin the learned map in place. That is the
-**gauge**:
-
-In both gauges, every estimated tag keeps a prior at its layout pose.
+**gauge**. In both gauges every estimated tag keeps a prior at its layout pose; they differ in what else holds the map:
 
 - **`AVERAGE`** (the default): nothing else holds the map, so it sits where the layout is on average. One badly mounted tag barely
   moves anything. The map's shape is learned; its place as a whole follows the layout's average, which on a real field can itself be a
@@ -88,14 +85,15 @@ Two more exports are for people:
 
 ## Learning a camera's mount
 
-A camera's mount is learned the same way, while the robot drives in view of tags whose poses are right: set its `mountMode` to
-`ESTIMATE`. Its prior says how far the configured mount may be off, in the camera's own frame:
+Prefer the offline [calibration](../calibration/calibrating-a-robot.md), which finds the mounts from a log and checks them on data they
+were not fitted on. To learn a mount live, drive in view of tags whose poses are right, with its `mountMode` set to `ESTIMATE`. Its
+prior says how far the configured mount may be off, in the camera's own frame:
 
 ```java
 CameraConfig camera = config.cameras.get(0);
 camera.mountMode = EstimationMode.ESTIMATE;
 camera.timeOffsetMode = EstimationMode.ESTIMATE;
-// x, y and z in meters, then roll, pitch and yaw in radians; the default is 1 cm and 1 degree.
+// x, y and z in meters, then roll, pitch and yaw in radians: wider than the default of 1 cm and 1 degree, for a mount measured by hand.
 camera.mountPriorStandardDeviations = new PoseStandardDeviations(0.02, 0.02, 0.02,
         Math.toRadians(2), Math.toRadians(2), Math.toRadians(2));
 runner.start(config, "");
@@ -115,10 +113,8 @@ frames.</figcaption>
 </figure>
 
 Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: an estimated mount costs solver time in every
-cycle (see [performance](../results/performance.md)). `gtsamcalibrator` finds the same mounts offline from a log, and checks them on
-data it was not fitted on (see [calibrating a robot](../calibration/calibrating-a-robot.md)). The
-[advanced example](../getting-started/examples.md#advanced) does both live steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`,
-and a dashboard button that saves the calibration JSON.
+loop (see [performance](../results/performance.md)). The [advanced example](../getting-started/examples.md#advanced) does both live
+steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`, and a dashboard button that saves the calibration JSON.
 
 ## Watching it learn
 

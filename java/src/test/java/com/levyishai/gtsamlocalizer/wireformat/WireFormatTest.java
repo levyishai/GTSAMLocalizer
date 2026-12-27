@@ -5,6 +5,7 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -17,6 +18,24 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * ones, and the native result reads back into every field.
  */
 class WireFormatTest {
+    /**
+     * @return the message with its root record cut to the given number of bytes of fields, as a writer that stopped there would leave it
+     */
+    private static byte[] cutRootRecord(byte[] message, int keptSize) {
+        final int rootRecordLengthOffset = 3, recordLengthSize = 4;
+        final byte[] cut = Arrays.copyOf(message, rootRecordLengthOffset + recordLengthSize + keptSize);
+        for (int i = 0; i < recordLengthSize; i++)
+            cut[rootRecordLengthOffset + i] = (byte) (keptSize >>> (8 * i));
+        return cut;
+    }
+
+    private static int indexOf(byte[] bytes, byte[] part) {
+        for (int offset = 0; offset + part.length <= bytes.length; offset++)
+            if (Arrays.equals(bytes, offset, offset + part.length, part, 0, part.length))
+                return offset;
+        throw new AssertionError("The bytes do not hold the part");
+    }
+
     @Test
     void configMatchesTheNativeGoldenFile() {
         assertArrayEquals(TestFiles.readGoldenFile("config.bin"), WireFormat.encodeConfig(DistinctValues.createDistinctConfig()));
@@ -104,5 +123,45 @@ class WireFormatTest {
         final byte[] message = TestFiles.readGoldenFile("result.bin");
         final byte[] trailing = Arrays.copyOf(message, message.length + 1);
         assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(trailing));
+    }
+
+    @Test
+    void emptyRootRecordIsRefused() {
+        final byte[] emptyResult = new byte[]{4, 1, 0, 0, 0, 0, 0};
+
+        assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(emptyResult));
+    }
+
+    @Test
+    void resultCutInsideItsPoseIsRefused() {
+        // The cycle ID, whether there is a pose, the pose's time, and its x and y.
+        final byte[] cut = cutRootRecord(TestFiles.readGoldenFile("result.bin"), 8 + 1 + 8 + 8 + 8);
+
+        final WireFormatException exception = assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(cut));
+        assertEquals("Pose fields are cut off", exception.getMessage());
+    }
+
+    @Test
+    void resultCutInsideItsCovarianceIsRefused() {
+        // The cycle ID, whether there is a pose, the pose's time, the pose, whether there is a covariance, and two of its 36 values.
+        final byte[] cut = cutRootRecord(TestFiles.readGoldenFile("result.bin"), 8 + 1 + 8 + 7 * 8 + 1 + 2 * 8);
+
+        final WireFormatException exception = assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(cut));
+        assertEquals("Covariance is cut off", exception.getMessage());
+    }
+
+    /**
+     * A text is decoded strictly: bytes that are not UTF-8 are refused, not replaced. Here the fault message's first byte becomes one that
+     * starts no UTF-8 sequence.
+     */
+    @Test
+    void textThatIsNotValidUtf8IsRefused() {
+        final byte[] message = TestFiles.readGoldenFile("result.bin");
+        final byte[] faultMessage = WireFormat.decodeResult(message).faultMessage().getBytes(StandardCharsets.UTF_8);
+        final int faultMessageOffset = indexOf(message, faultMessage);
+        message[faultMessageOffset] = (byte) 0xFF;
+
+        final WireFormatException exception = assertThrows(WireFormatException.class, () -> WireFormat.decodeResult(message));
+        assertEquals("A string is not valid UTF-8", exception.getMessage());
     }
 }

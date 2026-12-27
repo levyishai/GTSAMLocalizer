@@ -18,6 +18,7 @@ import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
 import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
+import com.levyishai.gtsamlocalizer.runner.GTSAMCoprocessorRunner;
 import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
 import com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
@@ -54,7 +55,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  */
 public class Localization {
     private final Drivetrain drivetrain;
-    private final GTSAMLocalizerRunner runner = new GTSAMAsyncRunner();
+    private final GTSAMLocalizerRunner runner = LocalizationConstants.SHOULD_USE_COPROCESSOR ?
+            new GTSAMCoprocessorRunner(NetworkTableInstance.getDefault()) : new GTSAMAsyncRunner();
     private final GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
     private final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(LocalizationConstants.POSE_HISTORY_SECONDS);
     private final GTSAMOdometryStepBuilder odometryStepBuilder;

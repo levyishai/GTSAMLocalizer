@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <tuple>
 
 namespace gtsamlocalizer {
     namespace {
@@ -124,6 +125,12 @@ namespace gtsamlocalizer {
 
     ReinitManager::AgreeingSet ReinitManager::findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const LocalizerConfig::Reinit &config) {
         AgreeingSet largestSet;
+        // An eligible set beats one that is not; then the set with more candidates, then the one seen by more cameras.
+        const auto getRank = [&](const AgreeingSet &agreeingSet) {
+            const bool isEligible = agreeingSet.candidateCount >= config.minimumAgreeingCandidates ||
+                                    (agreeingSet.cameraCount >= 2 && agreeingSet.candidateCount >= 2);
+            return std::make_tuple(isEligible, agreeingSet.candidateCount, agreeingSet.cameraCount);
+        };
 
         for (const PoseCandidate &center : candidates) {
             AgreeingSet set;
@@ -149,9 +156,9 @@ namespace gtsamlocalizer {
                 cosSum += std::cos(other.fieldToRobot.rotation().yaw());
             }
 
-            if (set.candidateCount <= largestSet.candidateCount)
-                continue;
             set.cameraCount = static_cast<int>(cameras.size());
+            if (!(getRank(set) > getRank(largestSet)))
+                continue;
             set.meanX /= set.candidateCount;
             set.meanY /= set.candidateCount;
             set.meanYawRadians = std::atan2(sinSum, cosSum);
@@ -211,6 +218,6 @@ namespace gtsamlocalizer {
         for (int row = 0; row < 3; row++)
             for (int column = 0; column < 3; column++)
                 planarCovariance(row, column) = covariance(indices[row], indices[column]);
-        return std::sqrt(planarDifference.dot(planarCovariance.ldlt().solve(planarDifference)));
+        return std::sqrt(std::max(0.0, planarDifference.dot(planarCovariance.ldlt().solve(planarDifference))));
     }
 }
