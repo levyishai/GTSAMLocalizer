@@ -188,6 +188,7 @@ namespace gtsamlocalizer::tools {
 
 Usage: gtsamcalibrator <command> [options] <batch files...>
        gtsamcalibrator <command> --help
+       gtsamcalibrator gui [--port <port>] [--no-browser]
 
 The commands read batch files, which the library's runners write (usually while replaying a log), so they need no robot code and change
 nothing in it. A calibration command prints a report and writes its result as JSON; a person reviews the values and puts them into the
@@ -205,6 +206,11 @@ Calibration commands:
 Other commands:
   benchmark  Runs the batch files through the localizer at full speed and reports the time per cycle and the memory.
   inspect    Lists what a batch file holds: its localizers, cameras, tags, rates, and which inputs a calibration needs are missing.
+
+The page:
+  gui        Opens the calibrator as a page in the web browser: the same commands as a form, with file pickers, the report as it
+             runs and the result files. It is also what the calibrator does when opened without arguments, as from a file manager.
+             It serves the page on this computer only (127.0.0.1); --port picks the port, --no-browser only prints the address.
 
 Run gtsamcalibrator <command> --help for a command's options, the logs it needs and what it writes.
 )";
@@ -448,6 +454,14 @@ turns in place, and whether the steps carry the quality signals. Use it to check
             return std::nullopt;
         }
         return options;
+    }
+
+    std::vector<std::string> getOptionNames(Command command) {
+        std::vector<std::string> names;
+        for (const auto &[name, specification] : getOptionSpecifications())
+            if (std::find(specification.commands.begin(), specification.commands.end(), command) != specification.commands.end())
+                names.push_back(name);
+        return names;
     }
 
     std::string getHelpText(std::optional<Command> command) {

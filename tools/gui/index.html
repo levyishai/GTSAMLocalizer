@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gtsamcalibrator</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2026; --muted: #5d6573; --line: #dde1e7; --accent: #3a56d4; --accent-text: #ffffff;
+  --ok: #1f8a4c; --bad: #c8382f; --warn: #a86a00; --console: #101318; --console-text: #dfe3ea; --chip: #eef1f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171b; --panel: #1d2026; --text: #e6e8ec; --muted: #9aa1ad; --line: #30343c; --accent: #6f86ff; --accent-text: #0d1017;
+    --ok: #4cc47e; --bad: #ff6b61; --warn: #f2b94a; --console: #0c0e12; --console-text: #dfe3ea; --chip: #262a31;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { padding: 18px 24px 10px; }
+header h1 { margin: 0; font-size: 20px; }
+header p { margin: 4px 0 0; color: var(--muted); }
+main { display: grid; grid-template-columns: minmax(320px, 520px) minmax(0, 1fr); gap: 16px; padding: 8px 24px 24px; }
+@media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+section h2 { margin: 0 0 10px; font-size: 15px; }
+.commands { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.command { text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); padding: 8px 10px; cursor: pointer; }
+.command b { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
+.command span { color: var(--muted); font-size: 12.5px; }
+.command.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.summary { color: var(--muted); margin: 10px 0 0; }
+.field { margin: 10px 0; }
+.field label.name { display: block; font-weight: 600; font-size: 13.5px; }
+.field .help { color: var(--muted); font-size: 12.5px; margin: 2px 0 4px; }
+.required { color: var(--bad); margin-left: 3px; }
+.row { display: flex; gap: 6px; align-items: center; }
+input[type=text], input[type=number], select { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+button { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--chip); color: var(--text); padding: 6px 10px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; padding: 8px 16px; }
+button:disabled { opacity: 0.55; cursor: default; }
+.list { margin: 4px 0; padding: 0; list-style: none; }
+.list li { display: flex; gap: 6px; align-items: center; padding: 3px 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; word-break: break-all; }
+.list li span { flex: 1; }
+.flag { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.flag input { margin-top: 3px; }
+.cli { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--chip); border-radius: 6px; padding: 8px; word-break: break-all; }
+.status { font-weight: 600; margin: 0 0 8px; }
+.status.ok { color: var(--ok); } .status.bad { color: var(--bad); } .status.running { color: var(--warn); }
+pre.console { background: var(--console); color: var(--console-text); border-radius: 8px; padding: 10px 12px; margin: 0; height: 52vh; overflow: auto; font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+pre.console .err { color: #ff8a80; }
+.files li button { font-size: 12.5px; padding: 3px 8px; }
+dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); width: min(720px, 92vw); padding: 14px; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.browser { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
+.browser div { padding: 5px 10px; cursor: pointer; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.browser div:hover { background: var(--chip); }
+.browser .dir::before { content: "\1F4C1  "; }
+.browser .file::before { content: "\1F4C4  "; }
+.browser .chosen { background: var(--chip); outline: 1px solid var(--accent); }
+.muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>gtsamcalibrator <span class="muted" id="version"></span></h1>
+  <p>Calibrates a robot from batch files: pick a command, add the logs, set what you need, and run. Fields marked <span class="required">*</span> are required.</p>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>1. Command</h2>
+      <div class="commands" id="commands"></div>
+      <p class="summary" id="command-summary"></p>
+    </section>
+    <section>
+      <h2>2. Batch files<span class="required">*</span></h2>
+      <div class="help muted">The logs to read. A name with * or ? (such as <code>logs/*.batches</code>) takes every matching file of its folder.</div>
+      <ul class="list" id="batch-files"></ul>
+      <div class="row"><input type="text" id="batch-input" placeholder="Path or pattern"><button id="batch-add">Add</button><button id="batch-browse">Browse…</button></div>
+    </section>
+    <section>
+      <h2>3. Options</h2>
+      <div id="options"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>4. Run</h2>
+      <div class="cli" id="cli"></div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="run">Run</button><span class="muted" id="run-hint"></span></div>
+    </section>
+    <section>
+      <p class="status" id="status">Not run yet.</p>
+      <pre class="console" id="console"></pre>
+    </section>
+    <section id="results" hidden>
+      <h2>Results</h2>
+      <ul class="list files" id="files"></ul>
+      <pre class="console" id="viewer" hidden style="height:36vh"></pre>
+    </section>
+  </div>
+</main>
+<dialog id="browser-dialog">
+  <div class="row"><button id="browser-up">Up</button><input type="text" id="browser-path"><button id="browser-go">Go</button></div>
+  <div class="browser" id="browser-list"></div>
+  <div class="row"><span class="muted" id="browser-hint" style="flex:1"></span><button id="browser-cancel">Cancel</button><button class="primary" id="browser-choose">Choose</button></div>
+</dialog>
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const state = { commands: [], command: null, batchFiles: [], values: {}, lists: {}, since: 0, running: false };
+const $ = (id) => document.getElementById(id);
+
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "X-Calibrator-Token": TOKEN, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+}
+
+function element(tag, properties = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(properties)) {
+    if (key === "text") node.textContent = value;
+    else if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) node.append(child);
+  return node;
+}
+
+function renderCommands() {
+  const container = $("commands");
+  container.replaceChildren(...state.commands.map((command) => element("button", {
+    class: "command" + (state.command === command ? " selected" : ""),
+    onclick: () => { state.command = command; renderAll(); },
+  }, [element("b", { text: command.name }), element("span", { text: command.title })])));
+  $("command-summary").textContent = state.command ? state.command.description : "";
+}
+
+function renderBatchFiles() {
+  $("batch-files").replaceChildren(...state.batchFiles.map((file, index) => element("li", {}, [
+    element("span", { text: file }),
+    element("button", { text: "Remove", onclick: () => { state.batchFiles.splice(index, 1); renderAll(); } }),
+  ])));
+}
+
+function optionKey(option) { return state.command.name + "--" + option.name; }
+
+function renderOptions() {
+  const container = $("options");
+  if (!state.command) { container.replaceChildren(element("p", { class: "muted", text: "Pick a command first." })); return; }
+  if (state.command.options.length === 0) { container.replaceChildren(element("p", { class: "muted", text: "This command has no options." })); return; }
+  container.replaceChildren(...state.command.options.map((option) => {
+    const key = optionKey(option);
+    const help = element("div", { class: "help", text: option.help });
+    if (option.kind === "flag") {
+      const box = element("input", { type: "checkbox", id: key, onchange: (event) => { state.values[key] = event.target.checked; renderCli(); } });
+      box.checked = Boolean(state.values[key]);
+      return element("div", { class: "flag" }, [box, element("label", { for: key }, [element("b", { text: "--" + option.name }), help])]);
+    }
+    const field = element("div", { class: "field" }, [element("label", { class: "name", text: "--" + option.name + (option.placeholder ? " <" + option.placeholder + ">" : "") }), help]);
+    if (option.repeatable) {
+      const items = state.lists[key] || (state.lists[key] = []);
+      field.append(element("ul", { class: "list" }, items.map((item, index) => element("li", {}, [
+        element("span", { text: item }), element("button", { text: "Remove", onclick: () => { items.splice(index, 1); renderAll(); } })]))));
+      const input = element("input", { type: "text", placeholder: option.placeholder || "" });
+      const add = () => { if (input.value.trim()) { items.push(input.value.trim()); renderAll(); } };
+      const row = element("div", { class: "row" }, [input, element("button", { text: "Add", onclick: add })]);
+      if (option.kind === "file") row.append(element("button", { text: "Browse…", onclick: () => browse("file", option.extensions, (path) => { items.push(path); renderAll(); }) }));
+      field.append(row);
+      return field;
+    }
+    let input;
+    if (option.kind === "choice") {
+      input = element("select", { onchange: (event) => { state.values[key] = event.target.value; renderCli(); } },
+        [element("option", { value: "", text: "(default)" }), ...option.choices.map((choice) => element("option", { value: choice, text: choice }))]);
+      input.value = state.values[key] || "";
+    } else {
+      input = element("input", { type: option.kind === "number" ? "number" : "text", step: "any", placeholder: option.default || "",
+        oninput: (event) => { state.values[key] = event.target.value; renderCli(); } });
+      input.value = state.values[key] || "";
+    }
+    const row = element("div", { class: "row" }, [input]);
+    if (option.kind === "file" || option.kind === "folder")
+      row.append(element("button", { text: "Browse…", onclick: () => browse(option.kind, option.extensions, (path) => { state.values[key] = path; renderAll(); }) }));
+    field.append(row);
+    return field;
+  }));
+}
+
+function buildArguments() {
+  if (!state.command) return [];
+  const args = [state.command.name];
+  for (const option of state.command.options) {
+    const key = optionKey(option);
+    if (option.kind === "flag") { if (state.values[key]) args.push("--" + option.name); continue; }
+    if (option.repeatable) { for (const item of state.lists[key] || []) args.push("--" + option.name, item); continue; }
+    const value = (state.values[key] || "").trim();
+    if (value) args.push("--" + option.name, value);
+  }
+  return args.concat(state.batchFiles);
+}
+
+function quote(argument) { return /^[\w\-.:\/\\=*?]+$/.test(argument) ? argument : '"' + argument.replace(/"/g, '\\"') + '"'; }
+
+function renderCli() {
+  const args = buildArguments();
+  $("cli").textContent = args.length ? "gtsamcalibrator " + args.map(quote).join(" ") : "Pick a command.";
+  const missing = !state.command ? "Pick a command." : state.batchFiles.length === 0 ? "Add at least one batch file." : "";
+  $("run").disabled = Boolean(missing) || state.running;
+  $("run-hint").textContent = state.running ? "Running…" : missing;
+}
+
+function renderAll() { renderCommands(); renderBatchFiles(); renderOptions(); renderCli(); }
+
+function appendOutput(text, isError) {
+  const consoleElement = $("console");
+  const atBottom = consoleElement.scrollTop + consoleElement.clientHeight >= consoleElement.scrollHeight - 8;
+  consoleElement.append(element("span", { class: isError ? "err" : "", text }));
+  if (atBottom) consoleElement.scrollTop = consoleElement.scrollHeight;
+}
+
+async function run() {
+  const args = buildArguments();
+  $("console").replaceChildren();
+  $("results").hidden = true;
+  $("viewer").hidden = true;
+  state.running = true;
+  state.since = 0;
+  renderCli();
+  setStatus("Running " + args[0] + "…", "running");
+  try {
+    await api("/api/run", { arguments: args });
+    poll();
+  } catch (error) {
+    state.running = false;
+    setStatus("Could not start: " + error.message, "bad");
+    renderCli();
+  }
+}
+
+async function poll() {
+  try {
+    const job = await api("/api/job?since=" + state.since);
+    for (const chunk of job.output) appendOutput(chunk.text, chunk.isError);
+    state.since = job.next;
+    if (job.isRunning) { setTimeout(poll, 300); return; }
+    state.running = false;
+    const meaning = { 0: "Done.", 1: "The command failed; the output says why.", 2: "The command line is wrong; the output says why.",
+                      3: "The command stopped on an unexpected problem." }[job.exitCode] || "Exit code " + job.exitCode + ".";
+    setStatus(meaning, job.exitCode === 0 ? "ok" : "bad");
+    renderCli();
+    showFiles(job.files || []);
+  } catch (error) {
+    setStatus("Lost the calibrator: " + error.message + " (is its window still open?)", "bad");
+    state.running = false;
+    renderCli();
+  }
+}
+
+function setStatus(text, kind) { const status = $("status"); status.textContent = text; status.className = "status " + kind; }
+
+function showFiles(files) {
+  if (files.length === 0) return;
+  $("results").hidden = false;
+  $("files").replaceChildren(...files.map((file) => element("li", {}, [
+    element("span", { text: file }),
+    element("button", { text: "View", onclick: () => view(file) }),
+    element("button", { text: "Show in folder", onclick: () => api("/api/reveal", { path: file }) }),
+  ])));
+}
+
+async function view(path) {
+  const file = await api("/api/file?path=" + encodeURIComponent(path));
+  let text = file.text;
+  if (path.toLowerCase().endsWith(".json")) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (ignored) {} }
+  const viewer = $("viewer");
+  viewer.hidden = false;
+  viewer.textContent = text;
+  viewer.scrollTop = 0;
+}
+
+let browserState = null;
+async function browse(kind, extensions, onChoose) {
+  browserState = { kind, extensions: extensions || [], onChoose, chosen: null, path: browserState ? browserState.path : "" };
+  $("browser-hint").textContent = kind === "folder" ? "Open a folder, then Choose." : "Pick a file" + (extensions && extensions.length ? " (" + extensions.join(", ") + ")" : "") + ".";
+  await openFolder(browserState.path);
+  $("browser-dialog").showModal();
+}
+
+async function openFolder(path) {
+  try {
+    const listing = await api("/api/browse?path=" + encodeURIComponent(path));
+    browserState.path = listing.path;
+    browserState.chosen = null;
+    $("browser-path").value = listing.path;
+    const entries = listing.entries.filter((entry) => entry.isDirectory || browserState.kind !== "folder" && (browserState.extensions.length === 0
+      || browserState.extensions.some((extension) => entry.name.toLowerCase().endsWith(extension))));
+    $("browser-list").replaceChildren(...entries.map((entry) => {
+      const row = element("div", { class: entry.isDirectory ? "dir" : "file", text: entry.name });
+      row.addEventListener("click", () => {
+        if (entry.isDirectory) { openFolder(entry.path); return; }
+        browserState.chosen = entry.path;
+        for (const other of $("browser-list").children) other.classList.remove("chosen");
+        row.classList.add("chosen");
+      });
+      row.addEventListener("dblclick", () => { if (!entry.isDirectory) choose(entry.path); });
+      return row;
+    }));
+  } catch (error) {
+    $("browser-hint").textContent = error.message;
+  }
+}
+
+function choose(path) {
+  const chosen = path || (browserState.kind === "folder" ? browserState.path : browserState.chosen);
+  if (!chosen) return;
+  $("browser-dialog").close();
+  browserState.onChoose(chosen);
+}
+
+$("browser-up").onclick = async () => { const listing = await api("/api/browse?path=" + encodeURIComponent(browserState.path)); openFolder(listing.parent); };
+$("browser-go").onclick = () => openFolder($("browser-path").value);
+$("browser-cancel").onclick = () => $("browser-dialog").close();
+$("browser-choose").onclick = () => choose(null);
+$("batch-add").onclick = () => { const value = $("batch-input").value.trim(); if (value) { state.batchFiles.push(value); $("batch-input").value = ""; renderAll(); } };
+$("batch-browse").onclick = () => browse("file", [".batches"], (path) => { state.batchFiles.push(path); renderAll(); });
+$("run").onclick = run;
+
+(async () => {
+  const description = await api("/api/describe");
+  $("version").textContent = description.version;
+  state.commands = description.commands;
+  state.command = state.commands[0];
+  renderAll();
+  const job = await api("/api/job?since=0");
+  if (job.isRunning) { state.running = true; renderCli(); setStatus("Running…", "running"); poll(); }
+})();
+</script>
+</body>
+</html>

@@ -68,4 +68,7 @@ namespace gtsamlocalizer::tools {
     std::string getHelpText(std::optional<Command> command);
 
     std::string getCommandName(Command command);
+
+    /** The options a command takes, by name without the dashes, in alphabetical order. */
+    std::vector<std::string> getOptionNames(Command command);
 }
