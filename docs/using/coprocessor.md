@@ -94,7 +94,7 @@ The status says so, and [`GTSAMFallbackPolicy`](health-and-fallback.md) acts on 
 | The config cannot create a localizer | A fault, `CREATE_FAILED`, with the reason | Uses the other pose source for good |
 
 Batches robot code submits before the program has started its localizer wait on the robot, up to 500 of them (ten seconds of a 50 Hz
-loop), and are sent once it has, a few loops' worth per loop. A coprocessor that boots a little after the robot therefore still gets
+loop), and are sent once it has, up to 50 each time the status is read. A coprocessor that boots a little after the robot therefore still gets
 the first batches, with their reset. When more than 500 would have to wait, the first ones could not all be kept, so none is sent: the
 status stays stalled, and once the program is there, the fault in the table asks for a restart. That restart counts as one of the
 policy's restarts.
