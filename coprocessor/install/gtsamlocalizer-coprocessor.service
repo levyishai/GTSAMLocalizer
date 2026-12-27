@@ -2,6 +2,8 @@
 Description=GTSAMLocalizer coprocessor: runs the robot's localizer over NetworkTables
 After=network-online.target
 Wants=network-online.target
+# No limit on how often it is started again: on a robot, a service that gave up stays down until someone logs in.
+StartLimitIntervalSec=0
 
 [Service]
 # install.sh writes the team number and the localizer's name here.

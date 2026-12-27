@@ -52,6 +52,17 @@
       "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
     },
     {
+      "name": "arm64-coprocessor",
+      "displayName": "Linux ARM64, the coprocessor program as it ships: no tests and no JNI library, from the sources the arm64 build downloaded",
+      "inherits": "arm64",
+      "binaryDir": "${sourceDir}/build/arm64-coprocessor",
+      "cacheVariables": {
+        "GTSAMLOCALIZER_BUILD_TESTS": "OFF",
+        "GTSAMLOCALIZER_BUILD_JNI": "OFF",
+        "FETCHCONTENT_SOURCE_DIR_GTSAM": "${sourceDir}/build/arm64/_deps/gtsam-src"
+      }
+    },
+    {
       "name": "linux",
       "displayName": "Desktop Linux (x86-64), for simulation, replay and the calibrator",
       "inherits": "cross",
