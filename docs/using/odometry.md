@@ -46,8 +46,18 @@ List<OdometryStep> steps = stepBuilder.addSamples(
 ```
 
 It builds a step between each pair of consecutive samples, including the last sample of the previous call. It copies the samples, so
-robot code may reuse its arrays. A sample whose time is not a number, or does not move forward, is skipped. It is not thread-safe:
-call it from one thread, such as the odometry thread, and hand the steps to the main loop through a thread-safe queue.
+robot code may reuse its arrays. It is not thread-safe: call it from one thread, such as the odometry thread, and hand the steps to
+the main loop through a thread-safe queue.
+
+A sample is skipped, and the next step spans it, when:
+
+- its time is not finite, or is not after the time of the sample before it;
+- a wheel position or the gyro's rotation is missing or not finite;
+- it does not hold one position per module.
+
+`getDroppedSampleCount()` counts the skipped samples. A skipped sample does not extend the collision hold either. Nothing else drops
+a sample: a gyro jump, a collision and the [slip rejection](#the-slip-rejection) change how a step is built, and every valid sample
+still ends one.
 
 Each step's rotation comes from the gyro, and its translation from the rigid motion that fits the module displacements best, like
 WPILib's swerve odometry. Each step also carries four **quality signals**, which the localizer does not use but `gtsamcalibrator` does:
