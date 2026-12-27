@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <iosfwd>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,6 +48,11 @@ namespace gtsamlocalizer::tools {
      */
     std::optional<OdometryCalibrationResult> calibrateOdometry(const std::vector<LogSegment> &segments,
                                                                const std::vector<LocalizerConfig> &startConfigs, std::string &errorMessage);
+
+    /**
+     * Gives the configs the calibrated odometry scale, for the calibrations after this one. A scale that is not confirmed is left out.
+     */
+    void applyOdometryScale(const std::optional<OdometryCalibrationResult> &odometry, std::vector<LocalizerConfig> &configs, std::ostream &log);
 
     /**
      * @return the segment's stretches of turning in place, as the odometry calibration takes them

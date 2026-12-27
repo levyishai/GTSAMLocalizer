@@ -8,7 +8,7 @@ ready to paste.
 ## Before you start
 
 1. **Download `gtsamcalibrator`** from the [releases page](https://github.com/levyishai/GTSAMLocalizer/releases): the `.exe` for
-   Windows, or the `.tar.gz` for Linux or macOS, which holds the one program.
+   Windows, or the `.tar.gz` for Linux or macOS, which holds the program and its licenses.
     - It is not code-signed, so Windows and macOS may warn the first time. On macOS,
       `xattr -d com.apple.quarantine gtsamcalibrator` lets a downloaded copy run.
     - To verify it: the release lists each file's SHA-256 sum, and `gh attestation verify <file> -R levyishai/GTSAMLocalizer` checks
@@ -17,9 +17,13 @@ ready to paste.
       command line each run uses. On Windows, opening the program from File Explorer does the same.
 2. **Build the odometry steps with [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder)**, or fill the steps' quality
    signals yourself: the calibrations that use the odometry need them.
-3. **Write a batch file from each log.** In a replay of the log, call `runner.startWritingBatches(path)` right after `runner.start(...)`
-   (see [logging and replay](../using/logging-and-replay.md#batch-files)). Check what a file holds with
-   `gtsamcalibrator inspect <file>`.
+3. **Get a batch file of each drive.** With AdvantageKit, make it from the log: in a replay, call `runner.startWritingBatches(path)`
+   right after `runner.start(...)` (see [logging and replay](../using/logging-and-replay.md#batch-files)). Without it, the robot writes
+   the file while it drives: with a USB stick in the RoboRIO, call `runner.startWritingBatches(Path.of("/U/home.batches"))` right after
+   `runner.start(...)`, for the calibration drive only. It takes about 5 MB a minute at 250 odometry samples a second. Turn the robot
+   off, and copy the file from the stick. Check what a file holds with `gtsamcalibrator inspect <file>`.
+4. **Pass the cameras' pose solves as [pose candidates](../using/cameras.md#pose-candidates).** The cameras' calibration starts from
+   one, of a frame that sees the trusted tag.
 
 The results go to `gtsamcalibrator-output` in the folder the calibrator is run from, which is its own folder when it is opened from
 File Explorer (`--output` for another): a `.json` result and a `-report.txt`.
@@ -62,7 +66,7 @@ the other half's values as with the old ones). It ends with Java lines to paste,
 A camera that is not calibrated keeps its old values, and the report says why: usually too few frames of the tag.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
 <figcaption>A simulated home log, with one camera's configured mount 2.2 cm and 1.9° off. Every frame in which that camera saw the trusted
 tag: the corners predicted with the configured mount miss by 25 px RMS; with the calibrated mount, by 0.5 px, the detection noise.</figcaption>
 </figure>
@@ -100,6 +104,9 @@ gtsamcalibrator swerve match.batches
 - **The result:** per module, the factor to multiply its wheel radius by, and the change of its steering offset in degrees and
   rotations, each with its standard deviation and whether it is confirmed. The values go into the drivetrain's own constants; the
   report spells out the offset's sign. The library has nowhere to put them.
+- **Steering angles older than the distances** look like steering offsets while the robot turns more one way. The command measures such
+  a lag, warns of it, and does not confirm offsets it moves. The fix is in how the robot code reads the signals: all of them at the
+  same time, in one synchronized read.
 - **With `odometry`:** the factors' mean is 1, so the two results do not overlap. Apply either first.
 - **What to expect:** modules that agree lower the kinematic residual, which the [noise formula](../using/odometry.md#the-noise-formula)
   and the [slip rejection](../using/odometry.md#the-slip-rejection) read. A step's motion is fitted to all modules, which already
@@ -120,7 +127,8 @@ gtsamcalibrator robot home.batches --tag 8 --tag-height 0.55 --fit-noise
 The logs need driving with tags in view, at different speeds, with the slips and bumps the robot meets in a match. The report gives each
 value with its standard deviation, says which quality signals helped and which to drop, compares the predicted error with the actual
 one, and checks the values on each half of the logs. It ends with `OdometryStepConfig` lines to paste. A value the logs cannot determine
-keeps its old value, and the report says so.
+keeps its old value, and the report says so: on logs without slips, for example, the two gains that widen the noise in a slip stay as
+they are.
 
 ## On a field: the tags
 
@@ -150,7 +158,10 @@ fitted on at least as well as the old values. `swerve` differs in both. Its part
 other: their difference counts through each value's spread over the log, which has to leave the value certain enough. And its
 values, which may be nothing but noise, have to fit the data they were not fitted on better than the old values, in more windows
 than chance gives.
-**Not confirmed** comes with the reason, such as a camera that moved between logs or a half that saw too little. A check of this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.
+
+**Not confirmed** comes with the reason, such as a camera that moved between logs or a half that saw too little. The Java lines are
+printed all the same, under a comment that says they are not confirmed: do not paste those before a better log confirms them. A check of
+this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.
 
 ## Results into robot code
 

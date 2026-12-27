@@ -115,7 +115,8 @@ namespace gtsamlocalizer::tools {
                         excludeSegment(i, "the localizer faulted: " + startEvaluations[i].faultMessage);
                     else if (!startEvaluations[i].hasStarted)
                         excludeSegment(i, isReferenceSeen(segments[i])
-                                          ? "no pose candidate could start the solve (a multi-tag solve, or a single tag's with a low ambiguity)"
+                                          ? "no pose candidate of a frame that sees " + describeReference() + " could start the solve (a multi-tag solve, "
+                                            "or a single tag's with a low ambiguity)"
                                           : "no camera sees " + describeReference() + " in it");
                 }
                 if (activeSegments().empty()) {
@@ -297,6 +298,9 @@ namespace gtsamlocalizer::tools {
                 std::map<int, std::vector<TagSighting>> sightingsByTag;
                 for (const size_t index : activeSegments())
                     sightingsByTag = groupByTag(evaluations[index].sightings, std::move(sightingsByTag));
+                for (const auto &[tagID, sightings] : sightingsByTag)
+                    for (const TagSighting &sighting : sightings)
+                        camerasByOtherTag[tagID].insert(sighting.cameraID);
                 std::vector<std::string> warnings;
                 otherTags = placeOtherTagsFromSightings(sightingsByTag, values, warnings);
                 for (const std::string &warning : warnings)
@@ -356,6 +360,7 @@ namespace gtsamlocalizer::tools {
                 const std::vector<RunResult> evaluations = evaluate(proposed, false);
                 const std::map<int, double> rmsProposed = calculateRmsByCamera(evaluations);
                 std::map<int, double> rmsAfter = rmsBefore;
+                std::set<int> keptCameras;
                 for (auto &[cameraID, calibration] : result.cameras) {
                     StageDecision decision;
                     decision.stage = getStageName(stage);
@@ -371,13 +376,23 @@ namespace gtsamlocalizer::tools {
                     if (decision.isKept) {
                         values[cameraID] = proposed[cameraID];
                         rmsAfter[cameraID] = decision.rmsAfterPixels;
+                        keptCameras.insert(cameraID);
                         recordKeptEstimates(stageResult, cameraID, calibration);
                     }
                     calibration.stages.push_back(decision);
                 }
+                // A tag only rejected cameras see was solved together with their rejected mounts, so its pose goes with them.
                 for (const auto &[tagID, otherTag] : stageResult.otherTags)
-                    otherTags[tagID].fieldToTag = otherTag.first;
+                    if (isSeenByAny(tagID, keptCameras))
+                        otherTags[tagID].fieldToTag = otherTag.first;
                 return rmsAfter;
+            }
+
+            bool isSeenByAny(int otherTagID, const std::set<int> &cameraIDs) const {
+                const auto cameras = camerasByOtherTag.find(otherTagID);
+                return cameras != camerasByOtherTag.end() && std::any_of(cameras->second.begin(), cameras->second.end(), [&](int cameraID) {
+                    return cameraIDs.count(cameraID) > 0;
+                });
             }
 
             /**
@@ -745,9 +760,28 @@ namespace gtsamlocalizer::tools {
                 }
                 for (const size_t index : activeSegments())
                     result.usedSegments.push_back(segments[index].name);
-                for (const auto &[tagID, tag] : otherTags)
-                    result.otherTags[tagID] = tag.fieldToTag;
+                collectOtherTags();
                 result.priors = createPriorsJson();
+            }
+
+            /**
+             * Reports the other tags that a calibrated camera sees. The others are only as right as the start values of the cameras that see
+             * them.
+             */
+            void collectOtherTags() {
+                std::set<int> calibratedCameras;
+                for (const auto &[cameraID, calibration] : result.cameras)
+                    if (calibration.isCalibrated)
+                        calibratedCameras.insert(cameraID);
+                std::string leftOutTags;
+                for (const auto &[tagID, tag] : otherTags) {
+                    if (isSeenByAny(tagID, calibratedCameras))
+                        result.otherTags[tagID] = tag.fieldToTag;
+                    else
+                        leftOutTags += (leftOutTags.empty() ? "" : ", ") + std::to_string(tagID);
+                }
+                if (!leftOutTags.empty())
+                    addWarning("Other tags left out, since no calibrated camera sees them: " + leftOutTags);
             }
 
             /**
@@ -838,6 +872,8 @@ namespace gtsamlocalizer::tools {
             /** The tags held as they are, whose residuals judge each stage: the trusted tag, or the held tags. */
             std::map<int, TagConfig> referenceTags;
             std::map<int, TagConfig> otherTags;
+            /** The cameras whose sightings each of the other tags was placed from. */
+            std::map<int, std::set<int>> camerasByOtherTag;
             std::map<int, CameraValues> values, startValues;
             std::set<size_t> excluded;
         };
@@ -851,10 +887,11 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
+         * @param unconfirmedReason why no camera is confirmed, when the cameras were checked together with something else
          * @return each calibrated camera's values as Java lines for the library's CameraConfig: the mount as the WPILib Transform3d robot
-         * code passes on, and the time offset and the intrinsics only when they were estimated
+         * code passes on, and the time offset and the intrinsics only when they were estimated. A camera that is not confirmed says so.
          */
-        std::string formatCamerasRobotCode(const CamerasCalibrationResult &result) {
+        std::string formatCamerasRobotCode(const CamerasCalibrationResult &result, const std::string &unconfirmedReason) {
             std::ostringstream out;
             bool hasCalibratedCamera = false;
             for (const auto &[cameraID, camera] : result.cameras) {
@@ -864,10 +901,15 @@ namespace gtsamlocalizer::tools {
                     out << "\nFor the robot code, ready to paste (cameraConfig is the camera's CameraConfig; the Transform3d is its robot-to-camera "
                            "transform wherever the robot code keeps it):\n";
                 hasCalibratedCamera = true;
+                out << "    // camera " << cameraID;
+                if (!unconfirmedReason.empty())
+                    out << ", " << unconfirmedReason;
+                else if (!result.validation.empty() && !camera.isConfirmed)
+                    out << ", " << camera.confirmation;
                 char line[400];
                 std::snprintf(line, sizeof(line),
-                              "    // camera %d\n    cameraConfig.robotToCamera = new Transform3d(new Translation3d(%.6f, %.6f, %.6f), "
-                              "new Rotation3d(%.6f, %.6f, %.6f));\n", cameraID, camera.mount.x(), camera.mount.y(), camera.mount.z(),
+                              "\n    cameraConfig.robotToCamera = new Transform3d(new Translation3d(%.6f, %.6f, %.6f), "
+                              "new Rotation3d(%.6f, %.6f, %.6f));\n", camera.mount.x(), camera.mount.y(), camera.mount.z(),
                               camera.mount.rotation().roll(), camera.mount.rotation().pitch(), camera.mount.rotation().yaw());
                 out << line;
                 if (camera.timeOffsetStandardDeviationSeconds.has_value()) {
@@ -936,7 +978,7 @@ namespace gtsamlocalizer::tools {
         return CamerasCalibrator(segments, startConfigs, options, settings, log).calibrate(errorMessage);
     }
 
-    std::string formatCamerasReport(const CamerasCalibrationResult &result, bool shouldPrintRobotCode) {
+    std::string formatCamerasReport(const CamerasCalibrationResult &result, bool shouldPrintRobotCode, const std::string &unconfirmedReason) {
         std::ostringstream out;
         if (result.heldTagCount > 0)
             out << "Cameras, against the " << result.heldTagCount << " tags of the learned field, held as they are\n";
@@ -956,7 +998,7 @@ namespace gtsamlocalizer::tools {
             if (camera.mountCovariance.has_value()) {
                 const gtsam::Matrix &covariance = camera.mountCovariance.value();
                 char line[200];
-                std::snprintf(line, sizeof(line), "    std dev:   x %.4f, y %.4f, z %.4f m, roll %.3f, pitch %.3f, yaw %.3f deg\n",
+                std::snprintf(line, sizeof(line), "    std dev:   x %.4f, y %.4f, z %.4f m, roll %.3f, pitch %.3f, yaw %.3f deg, along the camera's own axes\n",
                               std::sqrt(covariance(3, 3)), std::sqrt(covariance(4, 4)), std::sqrt(covariance(5, 5)),
                               std::sqrt(covariance(0, 0)) * DEGREES_PER_RADIAN, std::sqrt(covariance(1, 1)) * DEGREES_PER_RADIAN,
                               std::sqrt(covariance(2, 2)) * DEGREES_PER_RADIAN);
@@ -969,9 +1011,13 @@ namespace gtsamlocalizer::tools {
             if (camera.intrinsicsCovariance.has_value())
                 out << "  focal length: " << format("%.2f", camera.intrinsics(0)) << ", " << format("%.2f", camera.intrinsics(1)) << " px (from "
                     << format("%.2f", camera.startIntrinsics(0)) << ", " << format("%.2f", camera.startIntrinsics(1)) << ")\n";
-            out << "  residuals: " << format("%.3f", camera.startRmsPixels) << " px at the start, "
-                << format("%.3f", camera.finalRmsPixels) << " px now\n";
-            out << "  coverage: " << camera.frameCount << " frames, " << format("%.2f", camera.minimumDistanceMeters) << " to "
+            if (std::isfinite(camera.finalRmsPixels))
+                out << "  residuals: " << format("%.3f", camera.startRmsPixels) << " px at the start, "
+                    << format("%.3f", camera.finalRmsPixels) << " px now\n";
+            if (camera.frameCount == 0)
+                out << "  coverage: no accepted frames of the trusted tag\n";
+            else
+                out << "  coverage: " << camera.frameCount << " frames, " << format("%.2f", camera.minimumDistanceMeters) << " to "
                 << format("%.2f", camera.maximumDistanceMeters) << " m, view angles " << format("%.0f", camera.minimumViewAngleRadians * DEGREES_PER_RADIAN)
                 << " to " << format("%.0f", camera.maximumViewAngleRadians * DEGREES_PER_RADIAN) << " deg, turned in place in view "
                 << format("%.0f", camera.inPlaceTurnLeftRadians * DEGREES_PER_RADIAN) << " deg left and "
@@ -984,7 +1030,7 @@ namespace gtsamlocalizer::tools {
                 out << "  check: " << camera.confirmation << "\n";
         }
         if (shouldPrintRobotCode)
-            out << formatCamerasRobotCode(result);
+            out << formatCamerasRobotCode(result, unconfirmedReason);
         if (!result.otherTags.empty()) {
             out << "\nOther tags, placed relative to tag " << result.trustedTagID << ":\n";
             for (const auto &[tagID, pose] : result.otherTags)

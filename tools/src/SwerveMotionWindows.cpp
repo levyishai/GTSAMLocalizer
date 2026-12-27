@@ -69,6 +69,7 @@ namespace gtsamlocalizer::tools {
 
             void reset() {
                 window.moduleDisplacementsMeters.assign(moduleCount, Eigen::Vector2d::Zero());
+                window.moduleDisplacementsPerSteeringLag.assign(moduleCount, Eigen::Vector2d::Zero());
                 window.gyroYawChangeRadians = 0;
                 drivenMeters = 0;
                 stepCount = 0;
@@ -96,7 +97,10 @@ namespace gtsamlocalizer::tools {
                     const double directionChangeRadians = steeringChangeRadians + step.gyroYawChangeRadians;
                     const double directionRadians = window.gyroYawChangeRadians + reading.startSteeringAngleRadians + directionChangeRadians / 2;
                     const double chordMeters = reading.driveDistanceChangeMeters * getChordFactor(directionChangeRadians);
-                    window.moduleDisplacementsMeters[i] += chordMeters * Eigen::Vector2d(std::cos(directionRadians), std::sin(directionRadians));
+                    const Eigen::Vector2d direction(std::cos(directionRadians), std::sin(directionRadians));
+                    const double steeringRateRadiansPerSecond = steeringChangeRadians / (step.endTimeSeconds - step.startTimeSeconds);
+                    window.moduleDisplacementsMeters[i] += chordMeters * direction;
+                    window.moduleDisplacementsPerSteeringLag[i] += chordMeters * steeringRateRadiansPerSecond * Eigen::Vector2d(-direction.y(), direction.x());
                     stepDrivenMeters += std::abs(reading.driveDistanceChangeMeters);
                 }
                 window.gyroYawChangeRadians += step.gyroYawChangeRadians;

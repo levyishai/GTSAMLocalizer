@@ -126,9 +126,12 @@ namespace gtsamlocalizer::tools {
 
     /**
      * @param shouldPrintRobotCode whether the report ends with the calibrated values as Java lines, ready to paste into robot code
+     * @param unconfirmedReason    why the cameras are not confirmed, when they were checked together with something else: the Java lines
+     *                             say it
      * @return the result as the report's text
      */
-    std::string formatCamerasReport(const CamerasCalibrationResult &result, bool shouldPrintRobotCode = true);
+    std::string formatCamerasReport(const CamerasCalibrationResult &result, bool shouldPrintRobotCode = true,
+                                    const std::string &unconfirmedReason = "");
 
     /**
      * @return the result as cameras.json, which --apply reads

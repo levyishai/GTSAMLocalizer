@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <sstream>
@@ -195,4 +196,42 @@ TEST(CamerasCalibrationTest, aCameraWithTooFewFramesKeepsItsStartValues) {
             EXPECT_FALSE(stage.isKept) << cameraID << " " << stage.stage;
     }
     EXPECT_NE(std::string::npos, formatCamerasReport(result.value()).find("its values stay at the start"));
+}
+
+/**
+ * A camera that never sees the trusted tag is not calibrated, and a tag only it sees is left out: it would be placed by a mount the result
+ * does not hold.
+ */
+TEST(CamerasCalibrationTest, aTagOnlyAnUncalibratedCameraSeesIsLeftOut) {
+    constexpr int UNCALIBRATED_CAMERA_ID = 1, ITS_TAG_ID = 3;
+    const simulator::ScenarioConfig scenario = createHomeScenario(30);
+    LocalizerConfig robotConfig = createHomeRobotConfig(scenario);
+    for (auto &[cameraID, camera] : robotConfig.cameras)
+        camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+    LogSegment segment = createSegment(simulator::Simulation::run(scenario, robotConfig), robotConfig, "home");
+    size_t itsTagCount = 0;
+    for (CycleBatch &batch : segment.batches) {
+        for (TagFrame &frame : batch.tagFrames) {
+            const bool isUncalibrated = frame.cameraID == UNCALIBRATED_CAMERA_ID;
+            frame.tags.erase(std::remove_if(frame.tags.begin(), frame.tags.end(), [&](const TagObservation &tag) {
+                return isUncalibrated ? tag.tagID == HOME_TRUSTED_TAG_ID : tag.tagID == ITS_TAG_ID;
+            }), frame.tags.end());
+            for (const TagObservation &tag : frame.tags)
+                itsTagCount += tag.tagID == ITS_TAG_ID ? 1 : 0;
+        }
+    }
+    ASSERT_GT(itsTagCount, 50u);
+    CamerasOptions options;
+    options.shouldValidate = false;
+    std::ostringstream log;
+    std::string errorMessage;
+
+    const std::optional<CamerasCalibrationResult> result = calibrateCameras({segment}, {robotConfig}, options, CalibrationSettings(), log, errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage << "\n" << log.str();
+    EXPECT_FALSE(result->cameras.at(UNCALIBRATED_CAMERA_ID).isCalibrated);
+    EXPECT_TRUE(result->cameras.at(0).isCalibrated);
+    EXPECT_EQ(0u, result->otherTags.count(ITS_TAG_ID));
+    EXPECT_EQ(1u, result->otherTags.count(5)) << "a tag the calibrated cameras see stays";
+    EXPECT_TRUE(hasWarningAbout(result.value(), "no calibrated camera sees them: 3"));
 }

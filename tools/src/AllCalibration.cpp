@@ -17,11 +17,7 @@ namespace gtsamlocalizer::tools {
                                                                              std::vector<LocalizerConfig> &configs, std::string &errorMessage,
                                                                              std::ostream &log) {
             std::optional<OdometryCalibrationResult> odometry = calibrateOdometry(segments, configs, errorMessage);
-            if (odometry.has_value()) {
-                log << "Odometry scale " << odometry->odometryScale << "\n";
-                for (LocalizerConfig &config : configs)
-                    config.odometryScale = odometry->odometryScale;
-            }
+            applyOdometryScale(odometry, configs, log);
             return odometry;
         }
 
@@ -428,12 +424,15 @@ namespace gtsamlocalizer::tools {
 
     std::string formatAllReport(const AllCalibrationResult &result) {
         std::ostringstream out;
+        const std::string unconfirmedReason = result.validation.has_value() && !result.validation->isConfirmed ? result.validation->confirmation : "";
         out << (result.odometry.has_value() ? formatOdometryReport(result.odometry.value())
                                             : "warning: the odometry scale was not calibrated, so the batch files' own is used: " +
                                               result.odometryErrorMessage + "\n");
+        if (result.odometry.has_value() && !result.odometry->isConfirmed)
+            out << "warning: the odometry scale is not confirmed, so the batch files' own is used\n";
         out << "\n=== Stage 1: the cameras against the trusted tag ===\n" << formatCamerasReport(result.cameras, false);
         out << "\n=== Stage 2: the tags with those cameras ===\n" << formatTagsReport(result.tags);
-        out << "\n=== The result: the cameras and the tags solved together ===\n" << formatCamerasReport(result.refinedCameras);
+        out << "\n=== The result: the cameras and the tags solved together ===\n" << formatCamerasReport(result.refinedCameras, true, unconfirmedReason);
         out << "\n" << formatTagsReport(result.refinedTags);
         if (result.validation.has_value())
             out << "\nChecked on " << result.validation->folds << ": " << result.validation->confirmation << "\n";
@@ -443,9 +442,13 @@ namespace gtsamlocalizer::tools {
     nlohmann::json toJson(const AllCalibrationResult &result) {
         const nlohmann::json cameras = toJson(result.refinedCameras);
         const nlohmann::json tags = toJson(result.refinedTags);
+        nlohmann::json warnings = cameras.at("warnings");
+        for (const nlohmann::json &warning : tags.at("warnings"))
+            if (std::find(warnings.begin(), warnings.end(), warning) == warnings.end())
+                warnings.push_back(warning);
         nlohmann::json json = {{"cameras", cameras.at("cameras")}, {"tags", tags.at("tags")}, {"gauge", tags.at("gauge")},
                                {"stages", {{"cameras", toJson(result.cameras)}, {"tags", toJson(result.tags)}}},
-                               {"warnings", cameras.at("warnings")}};
+                               {"warnings", warnings}};
         if (result.validation.has_value())
             json["validation"] = toJson(result.validation.value());
         if (result.odometry.has_value()) {

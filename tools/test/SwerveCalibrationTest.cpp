@@ -43,6 +43,12 @@ namespace {
         double gyroScale = 1;
         /** How much later than the gyro each module is read, in ticks. */
         std::vector<int> moduleDelayTicks = {0, 0, 0, 0};
+        /** How much later than its distance each module's steering angle is read, in ticks. */
+        int steeringDelayTicks = 0;
+        /** Added to the turn rate all through, so the robot turns more one way. */
+        double turnRateBiasRadiansPerSecond = 0;
+        /** Whether the driving directions are the field's, as a driver steers: the modules then turn against the robot's own turn. */
+        bool isFieldRelative = false;
         double speedMetersPerSecond = 1.2;
         double turnRateRadiansPerSecond = 1.5;
         /** The robot turns during this part of every TURN_PERIOD_SECONDS, from its start, and drives without turning for the rest. */
@@ -81,10 +87,13 @@ namespace {
         motion.steeringAnglesRadians.assign(moduleCount, {0});
         for (int tick = 0; tick < tickCount; tick++) {
             const double timeSeconds = tick * TICK_SECONDS;
-            const double forwardSpeed = drive.speedMetersPerSecond * std::cos(0.5 * timeSeconds);
-            const double sidewaysSpeed = 0.7 * drive.speedMetersPerSecond * std::sin(0.8 * timeSeconds + 1);
+            const double directedXSpeed = drive.speedMetersPerSecond * std::cos(0.5 * timeSeconds);
+            const double directedYSpeed = 0.7 * drive.speedMetersPerSecond * std::sin(0.8 * timeSeconds + 1);
+            const double directionYawRadians = drive.isFieldRelative ? motion.yawRadians.back() : 0;
+            const double forwardSpeed = std::cos(directionYawRadians) * directedXSpeed + std::sin(directionYawRadians) * directedYSpeed;
+            const double sidewaysSpeed = -std::sin(directionYawRadians) * directedXSpeed + std::cos(directionYawRadians) * directedYSpeed;
             const bool isTurning = std::fmod(timeSeconds, TURN_PERIOD_SECONDS) < drive.turningFraction * TURN_PERIOD_SECONDS;
-            const double turnRate = isTurning ? drive.turnRateRadiansPerSecond * std::sin(0.33 * timeSeconds) : 0;
+            const double turnRate = isTurning ? drive.turnRateRadiansPerSecond * std::sin(0.33 * timeSeconds) + drive.turnRateBiasRadiansPerSecond : 0;
             motion.yawRadians.push_back(motion.yawRadians.back() + turnRate * TICK_SECONDS);
             for (size_t i = 0; i < moduleCount; i++) {
                 const double velocityX = forwardSpeed - turnRate * drive.locations[i].yMeters;
@@ -120,7 +129,7 @@ namespace {
             for (size_t i = 0; i < moduleCount; i++) {
                 const double offsetChangeRadians = i == 0 && timeSeconds >= drive.firstModuleOffsetChangeTimeSeconds ? drive.firstModuleOffsetChangeRadians : 0;
                 const double noiseRadians = random.normal(drive.steeringNoiseRadians);
-                const double trueAngleRadians = motion.steeringAnglesRadians[i][static_cast<size_t>(tick - drive.moduleDelayTicks[i])];
+                const double trueAngleRadians = motion.steeringAnglesRadians[i][static_cast<size_t>(tick - drive.moduleDelayTicks[i] - drive.steeringDelayTicks)];
                 reportedAnglesRadians[i] = wrapAngle(trueAngleRadians - drive.steeringOffsetsRadians[i] - offsetChangeRadians + noiseRadians);
             }
         };
@@ -335,6 +344,38 @@ TEST(SwerveCalibrationTest, modulesReadLaterThanTheGyroBarelyMoveTheValues) {
     std::cout << "factor error " << statistics.meanFactorError << ", offset error " << statistics.meanOffsetErrorRadians / DEGREES << " deg\n";
     EXPECT_LT(std::abs(statistics.meanFactorError), 0.001);
     EXPECT_LT(std::abs(statistics.meanOffsetErrorRadians), 0.15 * DEGREES);
+}
+
+/**
+ * Steering angles one 20 ms sample older than the distances, on a robot that turns twice as much one way, look like an offset all modules
+ * share: the lag is found to 2 ms and no steering offset is confirmed, while the wheel radius factors, which the lag barely reaches, are.
+ * The same drive without the lag is confirmed.
+ */
+TEST(SwerveCalibrationTest, steeringReadLaterThanTheDistancesIsNotConfirmedAsAnOffset) {
+    for (std::uint64_t seed = 1; seed <= 20; seed++) {
+        SwerveDrive drive;
+        drive.seed = seed;
+        drive.isFieldRelative = true;
+        drive.turnRateBiasRadiansPerSecond = 0.35;
+        const SwerveCalibrationResult synchronized = calibrate(drive);
+        EXPECT_GT(synchronized.leftTurns, 1.7 * synchronized.rightTurns);
+        EXPECT_LT(synchronized.leftTurns, 4 * synchronized.rightTurns);
+        EXPECT_TRUE(synchronized.isConfirmed) << "seed " << seed << ": " << formatSwerveReport(synchronized);
+        drive.steeringDelayTicks = 20;
+
+        const SwerveCalibrationResult late = calibrate(drive);
+
+        if (seed == 1)
+            std::cout << formatSwerveReport(late);
+        EXPECT_FALSE(late.isConfirmed);
+        EXPECT_NEAR(0, synchronized.steeringLag.lagSeconds, 0.002) << "seed " << seed;
+        EXPECT_NEAR(0.020, late.steeringLag.lagSeconds, 0.002) << "seed " << seed;
+        EXPECT_FALSE(late.warnings.empty());
+        for (const SwerveModuleResult &module : late.modules) {
+            EXPECT_FALSE(module.steeringOffsetChangeRadians.isConfirmed) << "seed " << seed;
+            EXPECT_TRUE(module.wheelRadiusFactor.isConfirmed) << "seed " << seed << ": " << module.wheelRadiusFactor.confirmation;
+        }
+    }
 }
 
 /**

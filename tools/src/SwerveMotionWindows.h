@@ -17,6 +17,11 @@ namespace gtsamlocalizer::tools {
     struct SwerveMotionWindow {
         /** Each module's displacement as its sensors read it, in meters, in the order of the module locations. */
         std::vector<Eigen::Vector2d> moduleDisplacementsMeters;
+        /**
+         * How each module's displacement changes with every second the steering angles are older than the distances they are paired with:
+         * a module that steers has turned farther by the time of its distance.
+         */
+        std::vector<Eigen::Vector2d> moduleDisplacementsPerSteeringLag;
         /** The gyro's yaw change over the window, in radians. */
         double gyroYawChangeRadians = 0;
     };

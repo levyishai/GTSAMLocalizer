@@ -69,6 +69,25 @@ TEST(ResultFilesTest, aResultsValuesAreApplied) {
 }
 
 /**
+ * An odometry scale the calibration did not confirm is not applied, with a note.
+ */
+TEST(ResultFilesTest, anUnconfirmedOdometryScaleIsNotApplied) {
+    for (const bool isConfirmed : {true, false}) {
+        LocalizerConfig config = createConfig();
+        const double ownScale = config.odometryScale;
+        std::optional<OdometryNoiseModel> odometryNoise;
+        std::vector<std::string> notes;
+        std::string errorMessage;
+
+        ASSERT_TRUE(applyResult({{"odometryScale", {{"value", 0.98}, {"confirmed", isConfirmed}}}}, config, odometryNoise, notes, errorMessage))
+                << errorMessage;
+
+        EXPECT_DOUBLE_EQ(isConfirmed ? 0.98 : ownScale, config.odometryScale);
+        EXPECT_NE(isConfirmed, hasNote(notes, "odometryScale is not confirmed")) << ::testing::PrintToString(notes);
+    }
+}
+
+/**
  * A camera the result did not calibrate (too few frames, say) keeps the config's values, with a note: its estimate rests on too little.
  */
 TEST(ResultFilesTest, aCameraThatWasNotCalibratedIsNotApplied) {

@@ -120,4 +120,39 @@ namespace gtsamlocalizer::tools::test {
         EXPECT_EQ(values.at("yawMismatchGainMetersPerRadian").get<double>(), 0);
         EXPECT_EQ(values.at("gyroJumpRotationStandardDeviationRadians").get<double>(), start.gyroJumpRotationStandardDeviationRadians);
     }
+
+    /**
+     * On logs without a slip the kinematic residual and the yaw mismatch are the sensors' noise, which says nothing of what a slip does:
+     * both gains stay as they were, and the lines to paste say when the fit is not confirmed.
+     */
+    TEST(OdometryNoiseFitTest, withoutASlipTheSlipGainsAreKept) {
+        simulator::ScenarioConfig scenario = createNoiseScenario(180);
+        simulator::ScenarioConfig::NoiseFormula &formula = scenario.odometryNoiseFormula;
+        formula.kinematicResidualGain = 0;
+        formula.collisionsPerSecond = 0;
+        formula.slipsPerSecond = 2;
+        formula.slipKinematicResidualMetersPerSecond = 0.05;
+        formula.slipYawMismatchRadiansPerSecond = 0.1;
+        const LocalizerConfig config = simulator::Simulation::createLocalizerConfig(scenario);
+        const simulator::SimulationResult run = simulator::Simulation::run(scenario, config);
+        CalibrationSettings settings;
+        OdometryNoiseModel start = getTrueModel(formula);
+        start.kinematicResidualGain = 5;
+        start.yawMismatchGainMetersPerRadian = 3;
+        settings.odometryNoise = start;
+        std::string errorMessage;
+
+        const std::optional<NoiseFitResult> result = fitOdometryNoise({createSegment(run, config, "noise")}, {config}, settings, std::cout,
+                                                                      errorMessage);
+
+        ASSERT_TRUE(result.has_value()) << errorMessage;
+        const std::string report = formatNoiseFitReport(result.value());
+        std::cout << report;
+        for (const char *name : {"kinematicResidualGain", "yawMismatchGainMetersPerRadian"}) {
+            const NoiseCoefficient &coefficient = findCoefficient(result.value(), name);
+            EXPECT_EQ(coefficient.decision, NoiseCoefficient::Decision::KEPT_NOT_FITTED) << name;
+            EXPECT_EQ(coefficient.value, coefficient.startValue) << name;
+        }
+        EXPECT_EQ(result->isConfirmed, report.find("    // not confirmed") == std::string::npos);
+    }
 }

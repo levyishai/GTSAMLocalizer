@@ -358,8 +358,8 @@ estimated, starting from the batch file's layout. Something must pin the whole m
   reference   one tag, --tag, is held at its layout pose (with --hold planar, only its x, y and yaw; with --hold full, its whole pose).
               A small heading error in that tag turns the whole map, so it suits a tag whose pose was measured.
 
-The logs: drive past every tag from several distances and angles, slowly. Tags seen only from far away or at one angle keep their layout
-pose and are reported as not tightened.
+The logs: drive past every tag from several distances and angles, slowly. Tags seen only from far away or at one angle stay close to their
+layout pose and are reported as not tightened.
 
 Result: tags.json (every tag's start pose, estimate and standard deviation, and its deviation from the layout, with large ones flagged),
 map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib AprilTag field layout that robot code and PhotonVision load).

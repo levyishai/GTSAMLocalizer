@@ -29,8 +29,8 @@ namespace gtsamlocalizer::tools {
         constexpr size_t MAXIMUM_REQUEST_BYTES = 1 << 20;
         /** How long the server waits for a connection before checking whether it should stop, in milliseconds. */
         constexpr int ACCEPT_POLL_MILLISECONDS = 200;
-        /** How long a connection may stay silent before it is closed, in milliseconds. */
-        constexpr int READ_WAIT_MILLISECONDS = 5000;
+        /** How long a whole request may take to arrive before its connection is closed. */
+        constexpr std::chrono::milliseconds READ_TIME_LIMIT(5000);
         /** Connections beyond this many at once are closed unanswered: a browser opens a handful. */
         constexpr size_t MAXIMUM_OPEN_CONNECTIONS = 64;
         /**
@@ -274,8 +274,10 @@ namespace gtsamlocalizer::tools {
         char buffer[8192];
         HttpRequest request;
         RequestState state = RequestState::INCOMPLETE;
+        const auto readDeadline = std::chrono::steady_clock::now() + READ_TIME_LIMIT;
         while (state == RequestState::INCOMPLETE && text.size() <= MAXIMUM_REQUEST_BYTES) {
-            if (!waitReadable(connection, READ_WAIT_MILLISECONDS))
+            const auto timeLeft = std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - std::chrono::steady_clock::now());
+            if (timeLeft.count() <= 0 || !waitReadable(connection, static_cast<int>(timeLeft.count())))
                 break;
             const auto count = recv(connection, buffer, sizeof(buffer), 0);
             if (count <= 0)

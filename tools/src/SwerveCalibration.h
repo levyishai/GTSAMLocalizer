@@ -45,6 +45,21 @@ namespace gtsamlocalizer::tools {
         double residualMeters = NAN;
     };
 
+    /**
+     * Whether the steering angles are as old as the distances they are paired with. Angles read earlier look like a steering offset while
+     * the modules steer, one way or the other with the way they steer, and logs that steer more one way leave a part of it in the values.
+     */
+    struct SwerveSteeringLag {
+        /** How much older the angles are than the distances, fitted together with the values, in seconds. NaN when the driving tells nothing. */
+        double lagSeconds = NAN;
+        double standardDeviationSeconds = INFINITY;
+        /** The most any module's steering offset changes with a second of lag, in radians: what the lag, or not knowing it, costs. */
+        double offsetChangePerSecondRadians = INFINITY;
+
+        /** @return whether the angles are clearly older or newer than the distances */
+        bool isClear() const;
+    };
+
     struct SwerveCalibrationResult {
         std::vector<SwerveModuleResult> modules;
         size_t windowCount = 0;
@@ -73,6 +88,7 @@ namespace gtsamlocalizer::tools {
          * of their eighths do not determine the values; no value is confirmed then.
          */
         bool hasBlockSpread = false;
+        SwerveSteeringLag steeringLag;
         std::vector<std::string> usedSegments;
         std::vector<std::string> warnings;
         bool isConfirmed = false;
@@ -99,7 +115,8 @@ namespace gtsamlocalizer::tools {
      *
      * The result is confirmed when every value is certain enough and the values of each of the logs' two parts (alternating eighths),
      * solved alone, lower the kinematic residual in more of the other part's windows than chance gives. Values that are noise, as those
-     * of a drivetrain with nothing to correct are, lower it in half of them at most.
+     * of a drivetrain with nothing to correct are, lower it in half of them at most. The steering offsets are confirmed only when a
+     * lag between the steering angles and the distances, which the driving tells from an offset, does not move them.
      *
      * @param segments     segments of one robot, each with its module locations and readings (hasSwerveModuleReadings)
      * @param errorMessage set to the reason when there is no result
