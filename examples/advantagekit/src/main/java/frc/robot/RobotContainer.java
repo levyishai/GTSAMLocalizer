@@ -77,6 +77,9 @@ public class RobotContainer {
                 drive::addLocalizerCameraInputs,
                 new VisionIOPhotonVision(camera0Name, robotToCamera0),
                 new VisionIOPhotonVision(camera1Name, robotToCamera1));
+        // For a Limelight running its own software (read VisionIOLimelight's setup first: it is
+        // not tested with a real one), in place of a camera above:
+        // new VisionIOLimelight(camera0Name, drive::getRotation)
 
         // The ModuleIOTalonFXS implementation provides an example implementation for
         // TalonFXS controller connected to a CANdi with a PWM encoder. The

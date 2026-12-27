@@ -126,9 +126,10 @@ public class Localizer {
       firstTag += cameraInputs.frameTagCounts[frame];
     }
 
-    // The camera's own pose solves, which the localizer uses only to recover when it is lost.
+    // The camera's own pose solves, which the localizer uses only to recover when it is lost. Not
+    // MegaTag 2's: it takes the robot's rotation, so it cannot correct a wrong one.
     for (PoseObservation observation : cameraInputs.poseObservations) {
-      if (observation.type() == PoseObservationType.PHOTONVISION) {
+      if (observation.type() != PoseObservationType.MEGATAG_2) {
         candidatesForNextBatch.add(
             new PoseCandidate(
                 cameraIndex,

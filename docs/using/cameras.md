@@ -25,6 +25,29 @@ calibration cannot be used.
 `pixelStandardDeviation` (1 px by default) is how much a detected corner wanders. It weighs the cameras against the odometry: lower
 it for a sharp, well-calibrated camera, raise it for a blurry or poorly calibrated one.
 
+## Limelight
+
+The localizer takes frames from any vision software that gives each tag's four raw corners, the capture time and the calibration. For a
+Limelight there are two ways:
+
+- **PhotonVision on the Limelight.** PhotonVision has images for several Limelight models (see
+  [its installation page](https://docs.photonvision.org/en/latest/docs/quick-start/quick-install.html)). It is then a camera like any
+  other, and everything on this page applies.
+- **Limelight's own software.** The [AdvantageKit example](../getting-started/examples.md#advantagekit) has an IO for it,
+  `VisionIOLimelight`.
+
+> [!WARNING]
+> `VisionIOLimelight` has never run with a real Limelight. Limelight does not document the order of the corners, whether their pixels
+> are raw, the format of its calibration file, or whether every frame is published; the IO takes them from results and calibration files
+> that teams published. Its Javadoc lists each of these and how to check them. Do so before you trust the pose.
+
+It needs three things set up:
+
+1. The JSON results and the corners, turned on in the Output tab of every pipeline you use.
+2. The camera's calibration file, made at the pipeline's resolution, in the robot project as
+   `src/main/deploy/limelight/<name>.cal`.
+3. The camera's pose on the robot in both places: the web interface, for the MegaTag poses, and `robotToCamera`, for the localizer.
+
 ## The mount
 
 `robotToCamera` is the camera's pose relative to the robot's origin (the point the odometry tracks, normally the center of the robot on
