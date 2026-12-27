@@ -39,7 +39,7 @@ https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 ```
 
 To pin a version, use its own address, such as
-`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-3.json`. The newest commit of `main` is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-4.json`. The newest commit of `main` is at
 `https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json`, as a development build that only CI has tested. See
 [installation](https://levyishai.github.io/GTSAMLocalizer/getting-started/installation/).
 

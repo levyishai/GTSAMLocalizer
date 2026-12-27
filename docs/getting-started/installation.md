@@ -43,7 +43,7 @@ full release.
 https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json
 ```
 
-For example `GTSAMLocalizer-26.0.0-alpha-3.json`. Every version is listed on the
+For example `GTSAMLocalizer-26.0.0-alpha-4.json`. Every version is listed on the
 [releases page](https://github.com/levyishai/GTSAMLocalizer/releases), with its vendordep attached.
 
 **The development build** (the newest commit of the main branch):
