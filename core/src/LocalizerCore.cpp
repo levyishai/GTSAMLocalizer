@@ -35,6 +35,10 @@ namespace gtsamlocalizer {
          */
         constexpr double STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS = 0.05;
         constexpr double STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS = 0.05;
+        /** Where the yaw, x and y are in a pose's tangent vector, whose order is roll, pitch, yaw, x, y, z. */
+        constexpr int YAW_TANGENT_INDEX = 2;
+        constexpr int X_TANGENT_INDEX = 3;
+        constexpr int Y_TANGENT_INDEX = 4;
 
         gtsam::Key getPoseKey(int64_t keyIndex) {
             return gtsam::symbol_shorthand::X(static_cast<std::uint64_t>(keyIndex));
@@ -213,19 +217,16 @@ namespace gtsamlocalizer {
     gtsam::Matrix6 LocalizerCore::getPoseCovarianceAt(double timeSeconds) const {
         const gtsam::Matrix6 &baseCovariance = hasKeyCovariance ? keyCovariance : initialCovariance;
         const double referenceTimeSeconds = hasKeyCovariance ? keyCovarianceTimeSeconds : getKeyTimeSeconds(firstKeyIndex);
-        if (isKeyCovarianceStale && timeSeconds > referenceTimeSeconds && odometryChain.covers(referenceTimeSeconds) &&
-            odometryChain.covers(timeSeconds)) {
-            const gtsam::Matrix6 adjoint = scaleMotion(odometryChain.getMotion(referenceTimeSeconds, timeSeconds)).inverse().AdjointMap();
-            return gtsam::Matrix6(adjoint * baseCovariance * adjoint.transpose() +
-                                  odometryChain.getMotionCovariance(referenceTimeSeconds, timeSeconds));
-        }
-        const double keyTimeSeconds = getKeyTimeSeconds(lastKeyIndex);
-        if (timeSeconds > keyTimeSeconds && odometryChain.covers(keyTimeSeconds) && odometryChain.covers(timeSeconds)) {
-            const gtsam::Matrix6 adjoint = scaleMotion(odometryChain.getMotion(keyTimeSeconds, timeSeconds)).inverse().AdjointMap();
-            return gtsam::Matrix6(adjoint * baseCovariance * adjoint.transpose() +
-                                  odometryChain.getMotionCovariance(keyTimeSeconds, timeSeconds));
-        }
-        return baseCovariance;
+        const auto canPropagateFrom = [&](double fromTimeSeconds) {
+            return timeSeconds > fromTimeSeconds && odometryChain.covers(fromTimeSeconds) && odometryChain.covers(timeSeconds);
+        };
+        // A stale covariance whose own time the odometry history no longer covers is propagated from the newest key, like a fresh one.
+        const double fromTimeSeconds = isKeyCovarianceStale && canPropagateFrom(referenceTimeSeconds) ? referenceTimeSeconds
+                                                                                                     : getKeyTimeSeconds(lastKeyIndex);
+        if (!canPropagateFrom(fromTimeSeconds))
+            return baseCovariance;
+        const gtsam::Matrix6 adjoint = scaleMotion(odometryChain.getMotion(fromTimeSeconds, timeSeconds)).inverse().AdjointMap();
+        return gtsam::Matrix6(adjoint * baseCovariance * adjoint.transpose() + odometryChain.getMotionCovariance(fromTimeSeconds, timeSeconds));
     }
 
     void LocalizerCore::updateCameraMaximumNormalizedRadii() {
@@ -406,8 +407,9 @@ namespace gtsamlocalizer {
             const double keyTimeSeconds = getKeyTimeSeconds(keyIndex);
             const gtsam::Pose3 motion = odometryChain.getMotion(previousKeyTimeSeconds, keyTimeSeconds);
             const gtsam::Matrix6 motionCovariance = odometryChain.getMotionCovariance(previousKeyTimeSeconds, keyTimeSeconds);
-            if (std::max(motionCovariance(3, 3), motionCovariance(4, 4)) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS, 2) ||
-                motionCovariance(2, 2) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS, 2))
+            if (std::max(motionCovariance(X_TANGENT_INDEX, X_TANGENT_INDEX), motionCovariance(Y_TANGENT_INDEX, Y_TANGENT_INDEX)) >
+                std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS, 2) ||
+                motionCovariance(YAW_TANGENT_INDEX, YAW_TANGENT_INDEX) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS, 2))
                 isKeyCovarianceStale = true;
             const gtsam::SharedNoiseModel motionNoise = gtsam::noiseModel::Gaussian::Covariance(motionCovariance);
 

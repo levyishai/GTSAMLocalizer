@@ -59,7 +59,7 @@ public final class WireFormat {
     private static final int DOUBLE_SIZE = 8;
     private static final int INT32_SIZE = 4;
     private static final int COUNT_SIZE = 4;
-    private static final int POSE_SIZE = 7 * DOUBLE_SIZE;
+    private static final int POSE_SIZE = WireFormatReader.POSE_SIZE;
     /*
      * The smallest size of each kind of list element in a result: its record's length and its version 1 fields, which every writer writes.
      * A list's count is bounded by the bytes left divided by it, as on the native side.
@@ -273,12 +273,11 @@ public final class WireFormat {
         if (hasPose && reader.getRemainingSize() < DOUBLE_SIZE + POSE_SIZE)
             throw new WireFormatException("Pose fields are cut off");
         final double poseTimeSeconds = reader.readDouble(0);
-        final Pose3d fieldToRobot = reader.readPose(hasPose);
+        final Pose3d fieldToRobot = reader.readPose();
         final boolean hasCovariance = reader.readBool(false);
         final int covarianceElementCount = GTSAMLocalizerResult.COVARIANCE_SIZE * GTSAMLocalizerResult.COVARIANCE_SIZE;
         final int covarianceByteSize = covarianceElementCount * DOUBLE_SIZE;
-        if ((hasCovariance && reader.getRemainingSize() < covarianceByteSize) ||
-                (reader.getRemainingSize() > 0 && reader.getRemainingSize() < covarianceByteSize))
+        if (reader.getRemainingSize() < covarianceByteSize && (hasCovariance || reader.getRemainingSize() > 0))
             throw new WireFormatException("Covariance is cut off");
         final List<Double> covariance = readDoubles(reader, covarianceElementCount);
         final double covarianceAgeSeconds = reader.readDouble(0);
