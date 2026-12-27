@@ -34,10 +34,6 @@ env:
   # The calibrator's tests for the desktop Linux and macOS builds: all but the calibrations, minutes long, which run on Windows. The
   # slow suites are the ones named, so a new suite runs on every platform unless it is added here.
   DESKTOP_TOOLS_TEST_FILTER: "-AllCalibrationTest.*:CamerasCalibrationTest.*:RobotCalibrationTest.*:TagsCalibrationTest.*"
-  # macOS leaves out two more. Their limits are set close to the noise the simulator draws when GCC or MSVC builds it; Clang evaluates
-  # the random draws within one expression in another order, so a macOS build simulates another noise, which misses those limits
-  # narrowly (a wheel scale error of 0.11% against 0.1%).
-  MACOS_TOOLS_TEST_FILTER: "-AllCalibrationTest.*:CamerasCalibrationTest.*:RobotCalibrationTest.*:TagsCalibrationTest.*:OdometryCalibrationTest.theWheelScaleComesFromTurningInPlace:OdometryCalibrationTest.turningOneWayIsNotConfirmed"
 
 # Windows and the RoboRIO test the very builds that ship. The ARM64 tests run a checked build: assertions on, and every Eigen value that
 # was never set starts as NaN, which turns a read of one into a test failure on every platform. The ARM64 coprocessor program, which
@@ -446,7 +442,7 @@ jobs:
         run: |
           build/macos/core/test/gtsamlocalizer_core_tests
           build/macos/simulator/test/gtsamlocalizer_simulator_tests
-          build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$MACOS_TOOLS_TEST_FILTER"
+          build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
 
       - name: Test the Java side
         working-directory: java
@@ -463,7 +459,7 @@ jobs:
         run: |
           arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
           arch -x86_64 build/macos/core/test/gtsamlocalizer_core_tests
-          arch -x86_64 build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$MACOS_TOOLS_TEST_FILTER"
+          arch -x86_64 build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
