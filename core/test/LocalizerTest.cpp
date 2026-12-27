@@ -1094,3 +1094,15 @@ TEST(LocalizerTest, invalidMapStateValuesAndAsymmetricCovarianceAreRefused) {
     asymmetricCovariance.covariance(0, 5) = 1e9;
     EXPECT_FALSE(asymmetricCovariance.findError().empty());
 }
+
+/**
+ * The way Eigen splits large products changes their last digits, so it must not follow the caches of the core the process started on: on a
+ * processor with two kinds of cores, a replay would differ from run to run.
+ */
+TEST(LocalizerTest, resultsDoNotDependOnTheProcessorsCaches) {
+    EXPECT_FALSE(Localizer(createConfig()).isFaulted());
+
+    EXPECT_EQ(Eigen::internal::defaultL1CacheSize, Eigen::l1CacheSize());
+    EXPECT_EQ(Eigen::internal::defaultL2CacheSize, Eigen::l2CacheSize());
+    EXPECT_EQ(Eigen::internal::defaultL3CacheSize, Eigen::l3CacheSize());
+}
