@@ -216,7 +216,7 @@ TEST(EstimatedQuantitiesTest, carryOverKeepsWhatIsKnownAboutTagsRelativeToEachOt
 
     gtsam::ISAM2Params parameters;
     parameters.factorization = gtsam::ISAM2Params::QR;
-    gtsam::IncrementalFixedLagSmoother smoother(2.0, parameters);
+    gtsam::ISAM2 smoother(parameters);
     gtsam::NonlinearFactorGraph factors;
     gtsam::Values values;
     gtsam::FixedLagSmoother::KeyTimestampMap timestamps;
@@ -224,7 +224,7 @@ TEST(EstimatedQuantitiesTest, carryOverKeepsWhatIsKnownAboutTagsRelativeToEachOt
     // A precise measurement of the second tag relative to the first, as many frames seeing both would give.
     factors.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(firstTagKey, secondTagKey, config.tags[1].fieldToTag.between(config.tags[2].fieldToTag),
                                                                gtsam::noiseModel::Isotropic::Sigma(6, 0.001));
-    smoother.update(factors, values, timestamps);
+    smoother.update(factors, values);
     quantities.readEstimates(smoother);
 
     const EstimatedQuantities::CarryOver carryOver = quantities.createCarryOver(&smoother);
@@ -237,7 +237,7 @@ TEST(EstimatedQuantitiesTest, carryOverKeepsWhatIsKnownAboutTagsRelativeToEachOt
     };
     const double relativeStandardDeviation = calculateRelativeStandardDeviation(covariance);
     const double ownStandardDeviation = std::sqrt(covariance(4, 4));
-    const gtsam::Matrix smootherCovariance = smoother.getISAM2().jointMarginalCovariance({firstTagKey, secondTagKey}).fullMatrix();
+    const gtsam::Matrix smootherCovariance = smoother.jointMarginalCovariance({firstTagKey, secondTagKey}).fullMatrix();
 
     EXPECT_LT(relativeStandardDeviation, 0.002);
     EXPECT_GT(ownStandardDeviation, 0.05);
@@ -318,6 +318,68 @@ TEST(BayesTreeCovarianceTest, matchesISAM2MarginalAndJointCovariance) {
     ASSERT_TRUE(BayesTreeCovariance::calculateMarginalCovariances(isam, mixedKeys, actualMixedDiags));
     for (const gtsam::Key key : mixedKeys) {
         EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualMixedDiags.at(key), 1e-10));
+    }
+}
+
+/**
+ * A root clique whose only variable is queried, with a child that holds another queried variable and depends on the root's alone: the
+ * child passes its part of the solve up to the root, and the root must add it to its own. Elimination never leaves such a root, since
+ * it merges that child into it, but removing a variable from a root clique does, as the smoother does with every pose that expires.
+ */
+TEST(BayesTreeCovarianceTest, addsWhatAChildPassesUpToARootOfOneVariable) {
+    using gtsam::symbol_shorthand::T;
+    using gtsam::symbol_shorthand::X;
+
+    gtsam::ISAM2Params params;
+    params.factorization = gtsam::ISAM2Params::QR;
+    gtsam::ISAM2 isam(params);
+
+    gtsam::NonlinearFactorGraph graph;
+    gtsam::Values values;
+    const auto priorNoise = gtsam::noiseModel::Diagonal::Sigmas((gtsam::Vector6() << 0.05, 0.05, 0.1, 0.2, 0.2, 0.05).finished());
+    const auto measNoise = gtsam::noiseModel::Isotropic::Sigma(6, 0.03);
+    values.insert(T(0), gtsam::Pose3(gtsam::Rot3::Yaw(0.3), gtsam::Point3(4, 2, 1)));
+    graph.addPrior(T(0), values.at<gtsam::Pose3>(T(0)), priorNoise);
+    for (uint64_t i = 0; i < 2; i++) {
+        values.insert(X(i), gtsam::Pose3(gtsam::Rot3::Yaw(0.1 * static_cast<double>(i)), gtsam::Point3(static_cast<double>(i), 0.5, 0)));
+        graph.addPrior(X(i), values.at<gtsam::Pose3>(X(i)), priorNoise);
+        graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(i), T(0), values.at<gtsam::Pose3>(X(i)).between(values.at<gtsam::Pose3>(T(0))),
+                                                                 measNoise);
+    }
+    gtsam::FastMap<gtsam::Key, int> groups;
+    groups[X(0)] = 0;
+    groups[X(1)] = 0;
+    groups[T(0)] = 1;
+    isam.update(graph, values, gtsam::FactorIndices{}, groups);
+
+    // The root holds the tag and, before it, the pose that elimination merged into it. Without that pose, the tag is alone.
+    ASSERT_EQ(1u, isam.roots().size());
+    ASSERT_EQ(2u, isam.roots().front()->conditional()->nrFrontals());
+    const gtsam::Key mergedPose = isam.roots().front()->conditional()->front();
+    ASSERT_NE(T(0), mergedPose);
+    const gtsam::Key childPose = mergedPose == X(0) ? X(1) : X(0);
+    isam.marginalizeLeaves(gtsam::FastList<gtsam::Key>{mergedPose});
+
+    const gtsam::ISAM2::sharedClique root = isam.roots().front();
+    ASSERT_EQ(1u, root->conditional()->nrFrontals());
+    ASSERT_EQ(T(0), root->conditional()->front());
+    ASSERT_EQ(1u, root->children.size());
+    ASSERT_EQ(childPose, root->children.front()->conditional()->front());
+    ASSERT_EQ(1u, root->children.front()->conditional()->nrParents());
+
+    for (const gtsam::KeyVector &queryKeys : {gtsam::KeyVector{T(0), childPose}, gtsam::KeyVector{childPose, T(0)}}) {
+        const std::optional<gtsam::Matrix> actualJoint = BayesTreeCovariance::calculateJointCovariance(isam, queryKeys);
+        ASSERT_TRUE(actualJoint.has_value());
+        EXPECT_TRUE(gtsam::assert_equal(isam.jointMarginalCovariance(queryKeys).fullMatrix(), *actualJoint, 1e-10));
+
+        std::map<gtsam::Key, gtsam::Matrix> actualDiags;
+        ASSERT_TRUE(BayesTreeCovariance::calculateMarginalCovariances(isam, queryKeys, actualDiags));
+        for (const gtsam::Key key : queryKeys) {
+            EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualDiags.at(key), 1e-10));
+            const std::optional<gtsam::Matrix> actualSingle = BayesTreeCovariance::calculateSingleKeyCovariance(isam, key);
+            ASSERT_TRUE(actualSingle.has_value());
+            EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), *actualSingle, 1e-10));
+        }
     }
 }
 

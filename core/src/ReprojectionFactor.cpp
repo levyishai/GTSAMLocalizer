@@ -49,11 +49,7 @@ namespace gtsamlocalizer {
         if (!needPointJacobian)
             return pixel;
 
-        // cameraToOptical = [0 -1 0; 0 0 -1; 1 0 0], so J * R = [J.col(2), -J.col(0), -J.col(1)].
-        Eigen::Matrix<double, 2, 3> pixelByCornerInCamera;
-        pixelByCornerInCamera.col(0) = pixelByOpticalPoint.col(2);
-        pixelByCornerInCamera.col(1) = -pixelByOpticalPoint.col(0);
-        pixelByCornerInCamera.col(2) = -pixelByOpticalPoint.col(1);
+        const Eigen::Matrix<double, 2, 3> pixelByCornerInCamera = multiplyByCameraToOpticalRotation(pixelByOpticalPoint);
 
         if (needMount)
             jacobians->robotToCamera.noalias() = pixelByCornerInCamera * cornerInCameraByMount;

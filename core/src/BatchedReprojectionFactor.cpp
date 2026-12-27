@@ -11,26 +11,15 @@
 #include <cmath>
 #include <utility>
 
+// linearize() calls Eigen::internal::householder_qr_inplace_unblocked, which is not part of Eigen's public interface and may change
+// with any release. It is checked against the Eigen that GTSAM bundles.
+static_assert(EIGEN_WORLD_VERSION == 3 && EIGEN_MAJOR_VERSION == 4 && EIGEN_MINOR_VERSION == 0,
+              "BatchedReprojectionFactor::linearize() uses Eigen::internal::householder_qr_inplace_unblocked, checked with Eigen 3.4.0. "
+              "With another Eigen, check that it still exists, still takes (matrix, coefficients, temporary of one scalar per column), "
+              "and still leaves R in the upper triangle with the reflectors below it, then update this version.");
+
 namespace gtsamlocalizer {
     namespace {
-        inline Eigen::Matrix<double, 2, 3> multiplyByCameraToOpticalRotation(const CameraModel::PointJacobian &pixelByOptical) {
-            // cameraToOptical = [0 -1 0; 0 0 -1; 1 0 0], so J * R = [J.col(2), -J.col(0), -J.col(1)].
-            Eigen::Matrix<double, 2, 3> out;
-            out.col(0) = pixelByOptical.col(2);
-            out.col(1) = -pixelByOptical.col(0);
-            out.col(2) = -pixelByOptical.col(1);
-            return out;
-        }
-
-        // Computes J * [p]_x where [p]_x = [0, -pz, py; pz, 0, -px; -py, px, 0].
-        inline Eigen::Matrix<double, 2, 3> multiplyBySkew(const Eigen::Matrix<double, 2, 3> &J, const Eigen::Vector3d &p) {
-            Eigen::Matrix<double, 2, 3> out;
-            out.col(0) = J.col(1) * p.z() - J.col(2) * p.y();
-            out.col(1) = J.col(2) * p.x() - J.col(0) * p.z();
-            out.col(2) = J.col(0) * p.y() - J.col(1) * p.x();
-            return out;
-        }
-
         inline double huberLoss(double d, double k) {
             return d <= k ? 0.5 * d * d : k * (d - 0.5 * k);
         }
@@ -84,19 +73,19 @@ namespace gtsamlocalizer {
             Ab(row, ctx.totalCols) = -scale * residual.x();
             Ab(row + 1, ctx.totalCols) = -scale * residual.y();
 
-            const Eigen::Matrix<double, 2, 3> pixelByCam = scale * multiplyByCameraToOpticalRotation(pixelByOptical);
+            const Eigen::Matrix<double, 2, 3> pixelByCam = scale * ReprojectionFactor::multiplyByCameraToOpticalRotation(pixelByOptical);
             const Eigen::Matrix<double, 2, 3> pixelByKey = pixelByCam * ctx.keyToCamRotT;
             const Eigen::Vector3d pKey = ctx.keyToCamRot * pCam + ctx.keyToCamTrans;
-            Ab.template block<2, 3>(row, ctx.poseCol) = multiplyBySkew(pixelByKey, pKey);
+            Ab.template block<2, 3>(row, ctx.poseCol) = ReprojectionFactor::multiplyBySkew(pixelByKey, pKey);
             Ab.template block<2, 3>(row, ctx.poseCol + 3) = -pixelByKey;
 
             if (ctx.isTagVar) {
                 const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * ctx.pointRot;
-                Ab.template block<2, 3>(row, ctx.tagCol) = -multiplyBySkew(pixelByTag, corner.point);
+                Ab.template block<2, 3>(row, ctx.tagCol) = -ReprojectionFactor::multiplyBySkew(pixelByTag, corner.point);
                 Ab.template block<2, 3>(row, ctx.tagCol + 3) = pixelByTag;
             }
             if (ctx.isMountVar) {
-                Ab.template block<2, 3>(row, ctx.mountCol) = multiplyBySkew(pixelByCam, pCam);
+                Ab.template block<2, 3>(row, ctx.mountCol) = ReprojectionFactor::multiplyBySkew(pixelByCam, pCam);
                 Ab.template block<2, 3>(row, ctx.mountCol + 3) = -pixelByCam;
             }
             if (ctx.isIntrVar) {
@@ -173,9 +162,9 @@ namespace gtsamlocalizer {
                 }
             }
         }
-        // Uses compile-time-sized std::array containers (matching GTSAM's own JacobianFactor constructors)
-        // so fillOffsets unrolls completely and avoids a GCC 13 AArch64 pointer-provenance miscompilation
-        // in VerticalBlockMatrix's iterator-range constructor.
+        // The column sizes are given as a std::array as long as the number of keys, as GTSAM's own JacobianFactor constructors
+        // give theirs: they then need no container on the heap, and the loop that fills the block offsets has a length known
+        // when compiling.
         gtsam::VerticalBlockMatrix makeVerticalBlockMatrix(const std::array<size_t, 5> &colDims, size_t numKeys,
                                                            Eigen::Index rows) {
             switch (numKeys) {

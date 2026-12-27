@@ -10,6 +10,7 @@
 #include <gtsam/nonlinear/Values.h>
 
 #include <array>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -29,10 +30,18 @@ namespace gtsamlocalizer {
     class LocalizerCore {
     public:
         /**
-         * @param config    the config
-         * @param carryOver what an earlier graph learned about the estimated quantities, or nothing to start from the config
+         * Builds a graph's smoother from its lag, in seconds, and its iSAM2 parameters.
          */
-        explicit LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver = std::nullopt);
+        using SmootherFactory = std::function<std::unique_ptr<OrderedFixedLagSmoother>(double, const gtsam::ISAM2Params &)>;
+
+        /**
+         * @param config          the config
+         * @param carryOver       what an earlier graph learned about the estimated quantities, or nothing to start from the config
+         * @param smootherFactory builds the smoother of every graph the core starts, or nothing for the smoother itself. A factory can
+         *                        give a smoother that also checks or records its updates.
+         */
+        explicit LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver = std::nullopt,
+                               SmootherFactory smootherFactory = nullptr);
 
         /**
          * Adds a batch's odometry, resets and tag frames, and runs one smoother update.
@@ -203,6 +212,7 @@ namespace gtsamlocalizer {
 
         const LocalizerConfig config;
         const double keyPeriodSeconds;
+        const SmootherFactory smootherFactory;
         EstimatedQuantities quantities;
         std::optional<EstimationReport> estimationReport;
         double lastEstimationReportTimeSeconds = -std::numeric_limits<double>::infinity();

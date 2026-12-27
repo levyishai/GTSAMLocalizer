@@ -5,7 +5,8 @@
 #include "gtsamlocalizer/MapState.h"
 #include "gtsamlocalizer/ReprojectionFactor.h"
 
-#include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
+#include <gtsam/nonlinear/FixedLagSmoother.h>
+#include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/Marginals.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
@@ -18,8 +19,8 @@ namespace gtsamlocalizer {
      * The quantities that live as long as the localizer, unlike robot poses: tag poses, camera mounts, intrinsics and time offsets, and the
      * odometry scale. Each is a constant (FIXED) or a variable with a prior (ESTIMATE).
      * <p>
-     * Variables stay in the smoother for good, because their timestamps are refreshed on every update, so the fixed-lag smoother never
-     * marginalizes them. When the graph is rebuilt (after a reset, a reinit or a clock change), what was learned carries over as one joint
+     * Variables stay in the smoother for good: it marginalizes only robot poses, which it tells by their keys' symbol. When the graph is
+     * rebuilt (after a reset, a reinit or a clock change), what was learned carries over as one joint
      * prior: the marginal of all the variables together. Separate priors per variable would lose what is known about the tags relative to
      * each other, which is far more than what is known about each one alone.
      */
@@ -75,22 +76,16 @@ namespace gtsamlocalizer {
         const gtsam::KeyVector &getKeys() const;
 
         /**
-         * Adds every variable, with its prior, to a new smoother's first update.
+         * Adds every variable, with its prior, to a new smoother's first update. The smoother keeps them from then on: they are not poses,
+         * so they never leave its window.
          */
         void addTo(gtsam::NonlinearFactorGraph &factors, gtsam::Values &values, gtsam::FixedLagSmoother::KeyTimestampMap &timestamps,
                    double timeSeconds) const;
 
         /**
-         * Keeps every variable inside the smoother's window.
-         */
-        void refreshTimestamps(gtsam::FixedLagSmoother::KeyTimestampMap &timestamps, double timeSeconds) const;
-
-        /**
          * Reads the variables' estimates after a smoother update.
          */
-        void readEstimates(const gtsam::IncrementalFixedLagSmoother &smoother);
-
-        void readEstimates(const gtsam::ISAM2 &isam);
+        void readEstimates(const gtsam::ISAM2 &smoother);
 
         gtsam::Pose3 getTagPose(int tagID) const;
 
@@ -122,9 +117,7 @@ namespace gtsamlocalizer {
          * Recalculates every variable's covariance from the smoother, all at once from their joint marginal, which costs far less than
          * one marginal per variable. The caller does it once per report interval, since the estimated quantities change slowly.
          */
-        void updateCovariances(const gtsam::IncrementalFixedLagSmoother &smoother);
-
-        void updateCovariances(const gtsam::ISAM2 &isam);
+        void updateCovariances(const gtsam::ISAM2 &smoother);
 
         void recordTagObservation(int tagID, double timeSeconds, double distanceMeters, double viewAngleRadians, double squaredPixelErrorSum,
                                   int pixelValueCount);
@@ -133,18 +126,14 @@ namespace gtsamlocalizer {
          * @param smoother the smoother, or null before there is one
          * @return what a rebuilt graph starts from: the joint marginal of all the variables in the smoother at their current estimates
          */
-        CarryOver createCarryOver(const gtsam::IncrementalFixedLagSmoother *smoother) const;
-
-        CarryOver createCarryOver(const gtsam::ISAM2 &isam) const;
+        CarryOver createCarryOver(const gtsam::ISAM2 *smoother) const;
 
         /**
          * @param smoother    the smoother, or null before there is one
          * @param timeSeconds the robot time now, the end of the map's time span
          * @return every quantity's current value, with the joint covariance of the estimated ones
          */
-        MapState createMapState(const gtsam::IncrementalFixedLagSmoother *smoother, double timeSeconds) const;
-
-        MapState createMapState(const gtsam::ISAM2 &isam, double timeSeconds) const;
+        MapState createMapState(const gtsam::ISAM2 *smoother, double timeSeconds) const;
 
         /**
          * @param solution    the variables' values from a solve apart from the smoother, which must hold every variable
@@ -172,16 +161,12 @@ namespace gtsamlocalizer {
         /**
          * @return whether the smoother has the variables, which it has after its first update
          */
-        CarryOver createCarryOverInternal(const gtsam::ISAM2 *isam) const;
-
-        MapState createMapStateInternal(const gtsam::ISAM2 *isam, double timeSeconds) const;
-
-        bool isInSmoother(const gtsam::ISAM2 *isam) const;
+        bool isInSmoother(const gtsam::ISAM2 *smoother) const;
 
         /**
          * @return the joint covariance of all the variables, in the order of their keys, each in its own tangent space
          */
-        gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &isam) const;
+        gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &smoother) const;
 
         /**
          * @return the joint marginal as one matrix, in the order of the keys, each in its own tangent space

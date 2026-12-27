@@ -32,8 +32,11 @@ namespace gtsamlocalizer {
          */
         constexpr double CAPTURE_VELOCITY_HALF_WINDOW_SECONDS = 0.05;
 
+        /**
+         * The smoother tells the robot poses, which leave its window, from every other variable by their keys' symbol.
+         */
         gtsam::Key getPoseKey(int64_t keyIndex) {
-            return gtsam::symbol_shorthand::X(static_cast<std::uint64_t>(keyIndex));
+            return gtsam::Symbol(OrderedFixedLagSmoother::POSE_SYMBOL, static_cast<std::uint64_t>(keyIndex));
         }
 
         std::array<Eigen::Vector3d, 4> createTagCornersInTagFrame(double sizeMeters) {
@@ -46,42 +49,9 @@ namespace gtsamlocalizer {
             };
         }
 
-        // Multiply 2x3 optical-frame Jacobian by cameraToOptical = [0 -1 0; 0 0 -1; 1 0 0].
-        inline Eigen::Matrix<double, 2, 3> multiplyByCameraToOpticalRotation(const CameraModel::PointJacobian &pixelByOptical) {
-            Eigen::Matrix<double, 2, 3> out;
-            out.col(0) = pixelByOptical.col(2);
-            out.col(1) = -pixelByOptical.col(0);
-            out.col(2) = -pixelByOptical.col(1);
-            return out;
-        }
-
-        // Compute J * [p]_x where [p]_x = [0, -pz, py; pz, 0, -px; -py, px, 0].
-        inline Eigen::Matrix<double, 2, 3> multiplyBySkew(const Eigen::Matrix<double, 2, 3> &J, const Eigen::Vector3d &p) {
-            Eigen::Matrix<double, 2, 3> out;
-            out.col(0) = J.col(1) * p.z() - J.col(2) * p.y();
-            out.col(1) = J.col(2) * p.x() - J.col(0) * p.z();
-            out.col(2) = J.col(0) * p.y() - J.col(1) * p.x();
-            return out;
-        }
-
-        gtsam::ISAM2Params createSmootherParameters(int relinearizeSkip, bool hasEstimatedIntrinsics) {
+        gtsam::ISAM2Params createSmootherParameters(int relinearizeSkip) {
             gtsam::ISAM2Params parameters;
             parameters.relinearizeSkip = relinearizeSkip;
-            if (hasEstimatedIntrinsics) {
-                // Camera intrinsics mix pixel-scale entries (fx, fy, cx, cy ~ 500-1000 px, linear in the projection model)
-                // with small dimensionless distortion coefficients; using a scalar 0.1 threshold triggers frequent full-graph
-                // relinearization on sub-pixel focal/principal-point updates.
-                gtsam::ISAM2ThresholdMap thresholds;
-                thresholds['x'] = gtsam::Vector6::Constant(0.1);
-                thresholds['t'] = gtsam::Vector6::Constant(0.1);
-                thresholds['c'] = gtsam::Vector6::Constant(0.1);
-                thresholds['d'] = gtsam::Vector1::Constant(0.1);
-                thresholds['s'] = gtsam::Vector1::Constant(0.1);
-                CameraModel::Intrinsics kThresh;
-                kThresh << 2.0, 2.0, 2.0, 2.0, 0.05, 0.05, 0.01, 0.01, 0.05, 0.05, 0.05, 0.05;
-                thresholds['k'] = kThresh;
-                parameters.relinearizeThreshold = thresholds;
-            }
             // Reuses the slots of removed factors, so the factor list does not grow during a long run.
             parameters.findUnusedFactorSlots = true;
             // QR instead of Cholesky: GTSAM's Cholesky rejects a pivot far below its diagonal entry, which a very uncertain reset chained
@@ -92,9 +62,11 @@ namespace gtsamlocalizer {
         }
     }
 
-    LocalizerCore::LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver)
+    LocalizerCore::LocalizerCore(const LocalizerConfig &config, std::optional<EstimatedQuantities::CarryOver> carryOver,
+                                 SmootherFactory smootherFactory)
             : config(config),
               keyPeriodSeconds(1.0 / config.poseKeyRateHertz),
+              smootherFactory(std::move(smootherFactory)),
               quantities(carryOver.has_value() ? EstimatedQuantities(config, std::move(carryOver.value())) : EstimatedQuantities(config)),
               planarNoise(gtsam::noiseModel::Diagonal::Sigmas(
                       gtsam::Vector3(config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians,
@@ -154,12 +126,11 @@ namespace gtsamlocalizer {
     EstimatedQuantities::CarryOver LocalizerCore::createCarryOver() {
         // What the last cycles added and did not solve yet is part of what was learned.
         updateSmoother();
-        return smoother != nullptr ? quantities.createCarryOver(smoother->getISAM2()) : quantities.createCarryOver(nullptr);
+        return quantities.createCarryOver(smoother != nullptr ? &smoother->getISAM2() : nullptr);
     }
 
     MapState LocalizerCore::exportMap() const {
-        return smoother != nullptr ? quantities.createMapState(smoother->getISAM2(), getCurrentTimeSeconds())
-                                   : quantities.createMapState(nullptr, getCurrentTimeSeconds());
+        return quantities.createMapState(smoother != nullptr ? &smoother->getISAM2() : nullptr, getCurrentTimeSeconds());
     }
 
     EstimationReport LocalizerCore::createEstimationReport() const {
@@ -351,7 +322,9 @@ namespace gtsamlocalizer {
         const int configuredSkip = std::max(1, config.relinearizeSkip);
         const int relinearizeSkip = quantities.hasVariables() ? std::max(1, static_cast<int>(std::lround(
                 configuredSkip * keyPeriodSeconds / std::max(keyPeriodSeconds, config.estimationUpdateIntervalSeconds)))) : configuredSkip;
-        smoother = std::make_unique<OrderedFixedLagSmoother>(config.smootherLagSeconds, createSmootherParameters(relinearizeSkip, hasEstimatedIntrinsics));
+        const gtsam::ISAM2Params smootherParameters = createSmootherParameters(relinearizeSkip);
+        smoother = smootherFactory ? smootherFactory(config.smootherLagSeconds, smootherParameters)
+                                   : std::make_unique<OrderedFixedLagSmoother>(config.smootherLagSeconds, smootherParameters);
         hasUpdatedSmoother = false;
         newFactors = gtsam::NonlinearFactorGraph();
         newValues.clear();
@@ -567,55 +540,98 @@ namespace gtsamlocalizer {
             tagSqErrors = heapTagSqErrors.data();
         }
 
-        const bool useFixedMapWoodburyPath = !hasVariableTag && !isMountVar && !isIntrVar && !isTimeVar;
-        if (useFixedMapWoodburyPath) {
-            // Zero-allocation O(6^3) Woodbury chi-square gate for any number of fixed tags (100% of MATCH frames).
-            gtsam::Matrix6 HtH = gtsam::Matrix6::Zero();
-            gtsam::Vector6 Htr = gtsam::Vector6::Zero();
-            double totalSqError = 0.0;
+        // With nothing estimated in the frame, only the pose is uncertain, so the gate needs H^T H and H^T r alone, whatever the
+        // number of tags (every frame of a fixed map). Otherwise it needs the rows themselves, for the other covariances.
+        const bool isOnlyPoseUncertain = !hasVariableTag && !isMountVar && !isIntrVar && !isTimeVar;
+        gtsam::Matrix6 HtH = gtsam::Matrix6::Zero();
+        gtsam::Vector6 Htr = gtsam::Vector6::Zero();
+        double totalSqError = 0.0;
 
-            for (size_t tagIndex = 0; tagIndex < knownTags.size(); tagIndex++) {
-                const TagObservation *tag = knownTags[tagIndex];
-                const gtsam::Pose3 fieldToTag = quantities.getTagPose(tag->tagID);
-                const gtsam::Pose3 camToTag = fieldToCamera.between(fieldToTag);
-                const gtsam::Matrix3 Rct = camToTag.rotation().matrix();
-                const Eigen::Vector3d tct = camToTag.translation();
-                const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
+        Eigen::Vector3d camAngularVel = Eigen::Vector3d::Zero();
+        Eigen::Vector3d camLinearVel = Eigen::Vector3d::Zero();
+        if (isTimeVar) {
+            const gtsam::Vector6 vCam = robotToCamera.inverse().AdjointMap() * measurementTemplate.captureVelocity;
+            camAngularVel = vCam.head<3>();
+            camLinearVel = vCam.tail<3>();
+        }
+        const int rowCount = isOnlyPoseUncertain ? 0 : pixelValueCount;
+        Eigen::VectorXd residuals(rowCount);
+        Eigen::MatrixXd residualsByPose(rowCount, 6);
+        Eigen::MatrixXd residualsByTag(hasVariableTag ? rowCount : 0, 6);
+        Eigen::MatrixXd residualsByMount(isMountVar ? rowCount : 0, 6);
+        Eigen::MatrixXd residualsByIntrinsics(isIntrVar ? rowCount : 0, CameraModel::INTRINSICS_DIMENSION);
+        Eigen::MatrixXd residualsByTimeOffset(isTimeVar ? rowCount : 0, 1);
 
-                double tagSqErr = 0.0;
-                for (int pair = 0; pair < 4; pair += 2) {
-                    const Eigen::Vector3d pCam0 = Rct * cornersInTag[pair] + tct;
-                    const Eigen::Vector3d pCam1 = Rct * cornersInTag[pair + 1] + tct;
-                    const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
-                    const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
-                    if (!CameraModel::canProject(opt0, maxRadius) || !CameraModel::canProject(opt1, maxRadius)) {
-                        report.decision = FrameDecision::REJECTED_OUT_OF_VIEW;
-                        return report;
-                    }
-                    Eigen::Vector2d pix0, pix1;
-                    CameraModel::PointJacobian jPt0, jPt1;
-                    cameraModel.project2(opt0, opt1, pix0, pix1, &jPt0, &jPt1);
+        int row = 0;
+        for (size_t tagIndex = 0; tagIndex < knownTags.size(); tagIndex++) {
+            const TagObservation *tag = knownTags[tagIndex];
+            const gtsam::Pose3 fieldToTag = quantities.getTagPose(tag->tagID);
+            const bool isThisTagVar = hasVariableTag && quantities.getTagSlot(tag->tagID).isVariable();
+            const gtsam::Pose3 camToTag = fieldToCamera.between(fieldToTag);
+            const gtsam::Matrix3 Rct = camToTag.rotation().matrix();
+            const Eigen::Vector3d tct = camToTag.translation();
+            const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
 
-                    auto accumCorner = [&](int cIdx, const Eigen::Vector3d &pCam, const Eigen::Vector2d &pred,
-                                           const CameraModel::PointJacobian &jPt) {
-                        const Eigen::Vector2d res(pred.x() - tag->cornersPixels[cIdx * 2],
-                                                  pred.y() - tag->cornersPixels[cIdx * 2 + 1]);
-                        const Eigen::Matrix<double, 2, 3> jKey = multiplyByCameraToOpticalRotation(jPt) * keyToCamRotT;
-                        const Eigen::Vector3d pKey = keyToCamRot * pCam + keyToCamTrans;
-                        Eigen::Matrix<double, 2, 6> H;
-                        H.leftCols<3>() = multiplyBySkew(jKey, pKey);
-                        H.rightCols<3>() = -jKey;
+            double tagSqErr = 0.0;
+            for (int pair = 0; pair < 4; pair += 2) {
+                const Eigen::Vector3d pCam0 = Rct * cornersInTag[pair] + tct;
+                const Eigen::Vector3d pCam1 = Rct * cornersInTag[pair + 1] + tct;
+                const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
+                const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
+                if (!CameraModel::canProject(opt0, maxRadius) || !CameraModel::canProject(opt1, maxRadius)) {
+                    report.decision = FrameDecision::REJECTED_OUT_OF_VIEW;
+                    return report;
+                }
+                Eigen::Vector2d pix0, pix1;
+                CameraModel::PointJacobian jPt0, jPt1;
+                CameraModel::IntrinsicsJacobian jIntr0, jIntr1;
+                cameraModel.project2(opt0, opt1, pix0, pix1, &jPt0, &jPt1,
+                                     isIntrVar ? &jIntr0 : nullptr, isIntrVar ? &jIntr1 : nullptr);
+
+                auto addCorner = [&](int cIdx, const Eigen::Vector3d &pCam, const Eigen::Vector2d &pred,
+                                     const CameraModel::PointJacobian &jPt, const CameraModel::IntrinsicsJacobian *jIntr) {
+                    const Eigen::Vector2d res(pred.x() - tag->cornersPixels[cIdx * 2],
+                                              pred.y() - tag->cornersPixels[cIdx * 2 + 1]);
+                    tagSqErr += res.squaredNorm();
+
+                    const Eigen::Matrix<double, 2, 3> pixelByCam = ReprojectionFactor::multiplyByCameraToOpticalRotation(jPt);
+                    const Eigen::Matrix<double, 2, 3> pixelByKey = pixelByCam * keyToCamRotT;
+                    const Eigen::Vector3d pKey = keyToCamRot * pCam + keyToCamTrans;
+                    Eigen::Matrix<double, 2, 6> H;
+                    H.leftCols<3>() = ReprojectionFactor::multiplyBySkew(pixelByKey, pKey);
+                    H.rightCols<3>() = -pixelByKey;
+                    if (isOnlyPoseUncertain) {
                         HtH.noalias() += H.transpose() * H;
                         Htr.noalias() += H.transpose() * res;
-                        tagSqErr += res.squaredNorm();
-                    };
-                    accumCorner(pair, pCam0, pix0, jPt0);
-                    accumCorner(pair + 1, pCam1, pix1, jPt1);
-                }
-                tagSqErrors[tagIndex] = tagSqErr;
-                totalSqError += tagSqErr;
-            }
+                        return;
+                    }
 
+                    residuals.segment<2>(row) = res;
+                    residualsByPose.block<2, 6>(row, 0) = H;
+                    if (isThisTagVar) {
+                        const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * Rct;
+                        residualsByTag.block<2, 3>(row, 0) = -ReprojectionFactor::multiplyBySkew(pixelByTag, cornersInTag[cIdx]);
+                        residualsByTag.block<2, 3>(row, 3) = pixelByTag;
+                    }
+                    if (isMountVar) {
+                        residualsByMount.block<2, 3>(row, 0) = ReprojectionFactor::multiplyBySkew(pixelByCam, pCam);
+                        residualsByMount.block<2, 3>(row, 3) = -pixelByCam;
+                    }
+                    if (isIntrVar)
+                        residualsByIntrinsics.block<2, CameraModel::INTRINSICS_DIMENSION>(row, 0) = *jIntr;
+                    if (isTimeVar)
+                        residualsByTimeOffset.block<2, 1>(row, 0).noalias() = pixelByCam * (pCam.cross(camAngularVel) - camLinearVel);
+                    row += 2;
+                };
+                addCorner(pair, pCam0, pix0, jPt0, isIntrVar ? &jIntr0 : nullptr);
+                addCorner(pair + 1, pCam1, pix1, jPt1, isIntrVar ? &jIntr1 : nullptr);
+            }
+            tagSqErrors[tagIndex] = tagSqErr;
+            totalSqError += tagSqErr;
+        }
+
+        if (isOnlyPoseUncertain) {
+            // Zero-allocation O(6^3) Woodbury chi-square gate: r^T S^-1 r by the 6 by 6 pose covariance instead of the frame's S.
             const double pixelVariance = camera.pixelStandardDeviation * camera.pixelStandardDeviation;
             const double invPixelVariance = 1.0 / pixelVariance;
             const gtsam::Matrix6 poseCovariance = isKeyCovarianceStale ? getPoseCovarianceAt(getKeyTimeSeconds(keyIndex))
@@ -628,95 +644,21 @@ namespace gtsamlocalizer {
                 const gtsam::Vector6 u = L.transpose() * Htr;
                 report.chiSquare = invPixelVariance * (totalSqError - invPixelVariance * u.dot(M.llt().solve(u)));
             } else {
-                // Fallback for non-positive-definite poseCovariance via eigendecomposition / LDLT.
+                // A pose covariance that is not positive definite has no Cholesky factor, so the identity is solved in its form
+                // without one, (I + P H^T H / sigma^2) y = P H^T r, by LU, which needs no symmetry or definiteness.
                 const gtsam::Matrix6 A = gtsam::Matrix6::Identity() + invPixelVariance * (poseCovariance * HtH);
                 const gtsam::Vector6 y = A.lu().solve(poseCovariance * Htr);
                 report.chiSquare = invPixelVariance * (totalSqError - invPixelVariance * Htr.dot(y));
             }
-            report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
             report.rmsPixelError = std::sqrt(totalSqError / pixelValueCount);
         } else {
-            Eigen::Vector3d camAngularVel = Eigen::Vector3d::Zero();
-            Eigen::Vector3d camLinearVel = Eigen::Vector3d::Zero();
-            if (isTimeVar) {
-                const gtsam::Vector6 vCam = robotToCamera.inverse().AdjointMap() * measurementTemplate.captureVelocity;
-                camAngularVel = vCam.head<3>();
-                camLinearVel = vCam.tail<3>();
-            }
-
-            Eigen::VectorXd residuals(pixelValueCount);
-            Eigen::MatrixXd residualsByPose(pixelValueCount, 6);
-            Eigen::MatrixXd residualsByTag(hasVariableTag ? pixelValueCount : 0, 6);
-            Eigen::MatrixXd residualsByMount(isMountVar ? pixelValueCount : 0, 6);
-            Eigen::MatrixXd residualsByIntrinsics(isIntrVar ? pixelValueCount : 0, CameraModel::INTRINSICS_DIMENSION);
-            Eigen::MatrixXd residualsByTimeOffset(isTimeVar ? pixelValueCount : 0, 1);
-
-            int row = 0;
-            for (size_t tagIndex = 0; tagIndex < knownTags.size(); tagIndex++) {
-                const TagObservation *tag = knownTags[tagIndex];
-                const gtsam::Pose3 fieldToTag = quantities.getTagPose(tag->tagID);
-                const bool isThisTagVar = hasVariableTag && quantities.getTagSlot(tag->tagID).isVariable();
-                const gtsam::Pose3 camToTag = fieldToCamera.between(fieldToTag);
-                const gtsam::Matrix3 Rct = camToTag.rotation().matrix();
-                const Eigen::Vector3d tct = camToTag.translation();
-                const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
-
-                double tagSqErr = 0.0;
-                for (int pair = 0; pair < 4; pair += 2) {
-                    const Eigen::Vector3d pCam0 = Rct * cornersInTag[pair] + tct;
-                    const Eigen::Vector3d pCam1 = Rct * cornersInTag[pair + 1] + tct;
-                    const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
-                    const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
-                    if (!CameraModel::canProject(opt0, maxRadius) || !CameraModel::canProject(opt1, maxRadius)) {
-                        report.decision = FrameDecision::REJECTED_OUT_OF_VIEW;
-                        return report;
-                    }
-                    Eigen::Vector2d pix0, pix1;
-                    CameraModel::PointJacobian jPt0, jPt1;
-                    CameraModel::IntrinsicsJacobian jIntr0, jIntr1;
-                    cameraModel.project2(opt0, opt1, pix0, pix1, &jPt0, &jPt1,
-                                         isIntrVar ? &jIntr0 : nullptr, isIntrVar ? &jIntr1 : nullptr);
-
-                    auto writeCorner = [&](int cIdx, const Eigen::Vector3d &pCam, const Eigen::Vector2d &pred,
-                                           const CameraModel::PointJacobian &jPt, const CameraModel::IntrinsicsJacobian *jIntr) {
-                        const Eigen::Vector2d res(pred.x() - tag->cornersPixels[cIdx * 2],
-                                                  pred.y() - tag->cornersPixels[cIdx * 2 + 1]);
-                        residuals.segment<2>(row) = res;
-                        tagSqErr += res.squaredNorm();
-
-                        const Eigen::Matrix<double, 2, 3> pixelByCam = multiplyByCameraToOpticalRotation(jPt);
-                        const Eigen::Matrix<double, 2, 3> pixelByKey = pixelByCam * keyToCamRotT;
-                        const Eigen::Vector3d pKey = keyToCamRot * pCam + keyToCamTrans;
-                        residualsByPose.block<2, 3>(row, 0) = multiplyBySkew(pixelByKey, pKey);
-                        residualsByPose.block<2, 3>(row, 3) = -pixelByKey;
-                        if (isThisTagVar) {
-                            const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * Rct;
-                            residualsByTag.block<2, 3>(row, 0) = -multiplyBySkew(pixelByTag, cornersInTag[cIdx]);
-                            residualsByTag.block<2, 3>(row, 3) = pixelByTag;
-                        }
-                        if (isMountVar) {
-                            residualsByMount.block<2, 3>(row, 0) = multiplyBySkew(pixelByCam, pCam);
-                            residualsByMount.block<2, 3>(row, 3) = -pixelByCam;
-                        }
-                        if (isIntrVar)
-                            residualsByIntrinsics.block<2, CameraModel::INTRINSICS_DIMENSION>(row, 0) = *jIntr;
-                        if (isTimeVar)
-                            residualsByTimeOffset.block<2, 1>(row, 0).noalias() = pixelByCam * (pCam.cross(camAngularVel) - camLinearVel);
-                        row += 2;
-                    };
-                    writeCorner(pair, pCam0, pix0, jPt0, isIntrVar ? &jIntr0 : nullptr);
-                    writeCorner(pair + 1, pCam1, pix1, jPt1, isIntrVar ? &jIntr1 : nullptr);
-                }
-                tagSqErrors[tagIndex] = tagSqErr;
-            }
-
             const Eigen::MatrixXd innovationCov = calculateInnovationCovariance(
                     frame.cameraID, getKeyTimeSeconds(keyIndex), knownTags, residualsByPose, residualsByTag, hasVariableTag,
                     mountSlot, residualsByMount, intrinsicsSlot, residualsByIntrinsics, timeOffsetSlot, residualsByTimeOffset);
             report.chiSquare = residuals.dot(innovationCov.ldlt().solve(residuals));
-            report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
             report.rmsPixelError = std::sqrt(residuals.squaredNorm() / pixelValueCount);
         }
+        report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
         if (!(report.chiSquare <= report.chiSquareThreshold)) {
             report.decision = FrameDecision::REJECTED_CHI_SQUARE;
             return report;
@@ -825,7 +767,7 @@ namespace gtsamlocalizer {
         if (smoother == nullptr || (newFactors.empty() && newValues.empty()))
             return;
 
-        // OrderedFixedLagSmoother keeps persistent quantity keys alive permanently, so no per-update timestamp churn is needed.
+        // The estimated quantities need no timestamps here: the smoother keeps every key that is not a pose.
         smoother->update(newFactors, newValues, newTimestamps);
         newFactors = gtsam::NonlinearFactorGraph();
         newValues.clear();

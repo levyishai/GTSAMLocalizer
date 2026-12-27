@@ -88,6 +88,31 @@ namespace gtsamlocalizer {
                                                            Jacobians *jacobians = nullptr,
                                                            uint8_t jacobianMask = JACOBIAN_ALL);
 
+        /**
+         * @param pixelByOpticalPoint the derivative of a pixel by its point in the optical frame
+         * @return the derivative of the pixel by the same point in the camera frame: J R, with the rotation from the camera frame to the
+         * optical frame R = [0 -1 0; 0 0 -1; 1 0 0]
+         */
+        static Eigen::Matrix<double, 2, 3> multiplyByCameraToOpticalRotation(const CameraModel::PointJacobian &pixelByOpticalPoint) {
+            Eigen::Matrix<double, 2, 3> product;
+            product.col(0) = pixelByOpticalPoint.col(2);
+            product.col(1) = -pixelByOpticalPoint.col(0);
+            product.col(2) = -pixelByOpticalPoint.col(1);
+            return product;
+        }
+
+        /**
+         * @return J [p]x, with the cross product matrix [p]x = [0 -pz py; pz 0 -px; -py px 0], which is how a rotation's derivative
+         * comes out of the derivative J by the point p it turns
+         */
+        static Eigen::Matrix<double, 2, 3> multiplyBySkew(const Eigen::Matrix<double, 2, 3> &J, const Eigen::Vector3d &p) {
+            Eigen::Matrix<double, 2, 3> product;
+            product.col(0) = J.col(1) * p.z() - J.col(2) * p.y();
+            product.col(1) = J.col(2) * p.x() - J.col(0) * p.z();
+            product.col(2) = J.col(0) * p.y() - J.col(1) * p.x();
+            return product;
+        }
+
         ReprojectionFactor(gtsam::Key robotPoseKey, const Measurement &measurement,
                            const FactorSlot<gtsam::Pose3> &tagPose, const FactorSlot<gtsam::Pose3> &robotToCamera,
                            const FactorSlot<CameraModel::Intrinsics> &intrinsics, const FactorSlot<double> &timeOffsetSeconds,
