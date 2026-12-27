@@ -151,6 +151,7 @@ jobs:
     timeout-minutes: 150
     env:
       GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
+      VERSION: ${{ needs.version.outputs.version }}
     container:
       image: wpilib/roborio-cross-ubuntu:2025-22.04
       options: --user root
@@ -208,6 +209,17 @@ jobs:
       # The RoboRIO 2026 image has glibc 2.24 and libstdc++ 6.0.30 (GLIBCXX 3.4.30).
       - name: Check the JNI library
         run: bash scripts/check-jni-library.sh build/roborio/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.24 3.4.30
+
+      # No test loads this library, so the version it reports to the Java side, which refuses another, is read from the file: the
+      # run's version, and on a release no development build's.
+      - name: Check the JNI library's version
+        run: |
+          library=build/roborio/jni/libgtsamlocalizerjni.so
+          grep -aqF "$VERSION" "$library" || { echo "::error::${library} does not hold the version ${VERSION}"; exit 1; }
+          if [ -z "$GTSAMLOCALIZER_DEV_SUFFIX" ] && grep -aqF -- "${VERSION}-dev-" "$library"; then
+            echo "::error::${library} holds a development build's version, and this run builds ${VERSION}"
+            exit 1
+          fi
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
@@ -630,7 +642,8 @@ jobs:
   # A push to main publishes the development build the same way, with these differences. Its Maven artifacts replace the development
   # build before it in the site's repository, and its vendordep goes to vendordeps/GTSAMLocalizer-dev.json and nowhere else
   # (scripts/publish-vendordep.py); no release's file is touched. The site's commit replaces the commit of the push before it, when
-  # that is the branch's newest, so the branch holds one development build per release at most and not one per push. Then the tag dev
+  # that is the branch's newest (scripts/push-site.py), so the branch holds one development build per release at most and not one per
+  # push. Then the tag dev
   # moves to the commit (the release tags' protection covers v* only), and the one GitHub pre-release under it, never the latest, gets
   # the new files and notes, and loses the old files. The site is pushed first: until the release follows, it shows the build before,
   # whose files are whole.
@@ -667,10 +680,15 @@ jobs:
       - uses: actions/checkout@v4
 
       # IS_DEV_BUILD: the development build's steps run, on a pull request as a dry run. PUBLISHES_DEV_BUILD: they publish, on a push to
-      # main whose commit is still the branch's newest; a run of an older commit, started again by hand, must not put an older build
-      # over a newer one, so it publishes the documentation only, as it always did.
+      # main, unless the development build already published is of a newer commit, or of another line of commits. A run started again
+      # by hand long after its push is such a run: it publishes nothing, the documentation neither, so nothing on the site goes
+      # backwards. A run that a newer push waits behind still publishes its build: the tag dev, which is moved last, is then at an
+      # older commit.
       - name: Check the version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           echo "This run built ${VERSION}; version.txt holds ${BASE_VERSION}"
           if [ "$IS_RELEASE" = "true" ] && [ "$GITHUB_REF_NAME" != "v${BASE_VERSION}" ]; then
             echo "::error::The tag ${GITHUB_REF_NAME} does not match version.txt, which says ${BASE_VERSION}: tag v${BASE_VERSION}"
@@ -685,12 +703,19 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             is_dev_build=true
           elif [ "$IS_MAIN_PUSH" = "true" ]; then
-            newest=$(git ls-remote origin refs/heads/main | cut -f1)
-            if [ "$newest" = "$GITHUB_SHA" ]; then
+            published=$(git ls-remote origin "refs/tags/${DEV_TAG}" | cut -f1)
+            relation=ahead
+            if [ -n "$published" ]; then
+              relation=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${published}...${GITHUB_SHA}" --jq .status)
+            fi
+            echo "The development build published is of ${published:-no commit}; this run's commit is ${relation} of it"
+            if [ "$relation" = "ahead" ] || [ "$relation" = "identical" ]; then
               is_dev_build=true
               publishes_dev_build=true
             else
-              echo "::warning::main is at ${newest:0:7} now, so the development build of ${GITHUB_SHA:0:7} is not published"
+              message="The development build published is of ${published:0:7}, which ${GITHUB_SHA:0:7} is not newer than, so this run publishes nothing: no development build and no documentation"
+              echo "::warning::${message}"
+              { echo "## Nothing was published"; echo; echo "${message}."; } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
           echo "IS_DEV_BUILD=${is_dev_build}" >> "$GITHUB_ENV"
@@ -855,36 +880,15 @@ jobs:
 
       # A release adds a commit. A push to main replaces the branch's newest commit when that is a push to main's too, so the Maven
       # artifacts of a development build that was replaced do not stay in the branch's history, which every clone downloads. A
-      # release's commit is never replaced, and neither is one this checkout does not hold the parent of.
+      # release's commit is never replaced, and neither is a person's, nor one this checkout does not hold the parent of (see the
+      # script, which the tests run against a remote of their own).
       - name: Push the site
-        if: env.IS_RELEASE == 'true' || env.IS_MAIN_PUSH == 'true'
-        working-directory: site
+        if: env.IS_RELEASE == 'true' || env.PUBLISHES_DEV_BUILD == 'true'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then echo "The site has not changed"; exit 0; fi
           if [ "$IS_RELEASE" = "true" ]; then
-            message="Publish GTSAMLocalizer ${BASE_VERSION}"
-          elif [ "$PUBLISHES_DEV_BUILD" = "true" ]; then
-            message="Development build ${VERSION} and its documentation"
+            python3 scripts/push-site.py site release --message "Publish GTSAMLocalizer ${BASE_VERSION}"
           else
-            message="The documentation of ${GITHUB_SHA:0:7}"
-          fi
-          newest=$(git rev-parse HEAD)
-          newest_message=$(git log -1 --format=%s)
-          replaces=false
-          if [ "$IS_MAIN_PUSH" = "true" ] && git rev-parse --verify --quiet "HEAD^" > /dev/null && ! grep -qs "$newest" "$(git rev-parse --git-dir)/shallow"; then
-            case "$newest_message" in "Development build "* | "The documentation of "*) replaces=true ;; esac
-          fi
-          if [ "$replaces" = "true" ]; then
-            echo "Replacing the commit \"${newest_message}\""
-            git commit --quiet --amend -m "$message"
-            test "$(git rev-parse HEAD^)" = "$(git rev-parse "${newest}^")"
-            git push --force-with-lease="gh-pages:${newest}" origin HEAD:gh-pages
-          else
-            git commit --quiet -m "$message"
-            git push origin HEAD:gh-pages
+            python3 scripts/push-site.py site main --message "Development build ${VERSION} and its documentation"
           fi
 
       # The files of a GitHub release: a version's, or the development build's, which carry its version in their names the same way.

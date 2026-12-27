@@ -49,8 +49,9 @@ A published version never changes: CI refuses to publish a version twice, and re
 
 ## Development builds
 
-Every commit of the main branch that passes CI is published as the development build, which replaces the one before it. It holds what
-a release holds, built the same way, and differs in three things:
+Each push to the main branch that passes CI is published as the development build, which replaces the one before it; of pushes that
+follow each other within one CI run's time, the ones in between may be skipped. It holds what a release holds, built the same way,
+and differs in three things:
 
 - **It is tested by CI only.** No release testing is done on it, and it may break or change with the next commit. For a robot at an
   event, use a release.
