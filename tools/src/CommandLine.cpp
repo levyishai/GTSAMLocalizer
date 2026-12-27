@@ -16,8 +16,8 @@ namespace gtsamlocalizer::tools {
         const std::vector<Command> CALIBRATION_COMMANDS = {Command::ODOMETRY, Command::CAMERAS, Command::ROBOT, Command::TAGS, Command::ALL};
 
         const std::map<std::string, Command> COMMAND_NAMES = {
-                {"odometry", Command::ODOMETRY}, {"cameras", Command::CAMERAS}, {"robot", Command::ROBOT}, {"tags", Command::TAGS},
-                {"all", Command::ALL}, {"benchmark", Command::BENCHMARK}, {"inspect", Command::INSPECT}
+                {"odometry", Command::ODOMETRY}, {"swerve", Command::SWERVE}, {"cameras", Command::CAMERAS}, {"robot", Command::ROBOT},
+                {"tags", Command::TAGS}, {"all", Command::ALL}, {"benchmark", Command::BENCHMARK}, {"inspect", Command::INSPECT}
         };
 
         /** One option: which commands take it, and how its value is read into the options. */
@@ -133,7 +133,7 @@ namespace gtsamlocalizer::tools {
         const std::map<std::string, OptionSpecification> &getOptionSpecifications() {
             static const std::vector<Command> solvingCommands = join(CALIBRATION_COMMANDS, {Command::BENCHMARK});
             static const std::map<std::string, OptionSpecification> specifications = {
-                    {"output", {join(CALIBRATION_COMMANDS, {Command::BENCHMARK}), [](const std::string &value, Options &options) {
+                    {"output", {join(CALIBRATION_COMMANDS, {Command::BENCHMARK, Command::SWERVE}), [](const std::string &value, Options &options) {
                         options.outputDirectory = value;
                         return std::string();
                     }}},
@@ -198,6 +198,7 @@ robot code.
 Calibration commands:
   odometry   The wheel scale (the wheel radius error), from spinning in place, with the gyro as the reference. No camera is needed.
              --fit-noise also fits the odometry noise formula, from logs with tags.
+  swerve     Per-module wheel radius scales and steering zero offsets (and gyro scale/bias with reference poses) from raw swerve CSV logs.
   cameras    The camera mounts and time offsets (and with --refine-intrinsics the lens calibration), against one trusted tag whose height,
              roll and pitch are known.
   robot      odometry, then cameras with its result: the usual calibration of a robot at home, on the same logs.
@@ -361,6 +362,26 @@ computer's; a robot's processor is slower. A localizer that faults is reported, 
   --apply, --lag, --maximum-tag-distance   As for the calibration commands.
 )";
 
+        const char *const SWERVE_HELP = R"(gtsamcalibrator swerve [options] <swerve-log.csv...>
+
+Calibrates each swerve module's individual wheel radius scale and steering encoder zero offset from raw swerve + gyro CSV logs, using
+Cauchy-weighted Levenberg-Marquardt on midpoint kinematic consistency. When the CSV also includes tag-anchored reference poses
+(ref_x_m,ref_y_m,ref_yaw_rad), the gyro's scale factor and constant bias are jointly estimated too, separating gyro scale error from the
+common wheel radius scale.
+
+The CSV logs:
+  # module: x,y                                   (one line per module, in meters in robot frame, before the header)
+  timestamp_s,gyro_yaw_rad,collision,m0_dist_m,m0_angle_rad,...[,ref_x_m,ref_y_m,ref_yaw_rad]
+
+Drive straight, strafe, and spin in place both left and right (at least half a turn each way and 2 m of translation) so every module's
+wheel scale and steering offset are individually observable.
+
+Result (swerve.json, swerve-report.txt): per-module wheelRadiusScales, steerZeroOffsetsRadians, gyro scale/bias (when estimated),
+uncertainties, before/after RMS kinematic residual, and confirmation status.
+
+  --output <directory>   Where swerve.json and swerve-report.txt are written (default: gtsamcalibrator-output).
+)";
+
         const char *const INSPECT_HELP = R"(gtsamcalibrator inspect [options] <batch files...>
 
 Lists what each batch file holds: its localizers (a file has one per localizer the robot code created), their cameras and layout, the
@@ -479,6 +500,8 @@ turns in place, and whether the steps carry the quality signals. Use it to check
         switch (command.value()) {
             case Command::ODOMETRY:
                 return std::string(ODOMETRY_HELP) + SHARED_OPTIONS_HELP;
+            case Command::SWERVE:
+                return SWERVE_HELP;
             case Command::CAMERAS:
                 return std::string(CAMERAS_HELP) + SHARED_OPTIONS_HELP;
             case Command::ROBOT:
