@@ -7,29 +7,32 @@ the formulation, because it determines how the localizer behaves.
 
 ## Why not a Kalman filter on pose solves
 
-The common FRC pipeline has each camera solve a whole robot pose from every frame (a PnP solve on the tag corners), and a Kalman-style
-estimator, such as WPILib's `SwerveDrivePoseEstimator`, blends those poses into the odometry, with standard deviations tuned by hand by
-tag count and distance. GTSAMLocalizer works differently:
+The common FRC pipeline has each camera solve a whole robot pose from every frame (a PnP solve on the tag corners, through the camera's
+calibrated lens model), and a Kalman-style estimator, such as WPILib's `SwerveDrivePoseEstimator`, fuses those poses with the odometry,
+each at its capture time, weighted by standard deviations set by hand by tag count and distance. GTSAMLocalizer replaces both steps:
 
-**A frame refines the pose; it never has to produce one.** A pose solve has to recover all six degrees of freedom from one frame, often
-from the four corners of a single tag a few meters away. That is fragile: depth is hard to judge, a small turn and a small sideways
-shift look almost the same, and a single tag can fit two different poses. The localizer never asks a frame for a pose. It compares the
-corners a camera saw with where the current estimate says they should be, and corrects the estimate by what those pixels actually
-show, mostly the direction to the tag. The odometry, the floor, the other cameras and the earlier frames supply the rest, so even a
-distant tag helps, and there are no standard deviations to tune by tag count or distance.
+**A pose solve rests on one frame.** It has to recover all six degrees of freedom from that frame alone, often from the four corners of
+a single tag a few meters away. Depth is hard to judge there, a small turn and a small sideways shift look almost the same, and a single
+tag can fit two different poses. The solve's error is therefore far from Gaussian: it grows quickly with distance, depends on the
+viewing angle, and sometimes jumps to the other pose. The filter can only trust it less, through standard deviations chosen by hand.
 
-**Mounts, lenses and tag positions are learned, not assumed.** Camera mounts, lens calibrations, camera clocks, tag positions and the
-wheel scale come from a tape measure, CAD and the field drawings, and are often a centimeter or a degree off. A filter takes them as
-given, so each such error becomes a bias in every pose of every match. Here they can be unknowns like the pose itself: the localizer
-estimates them while it runs, and [`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from logs and checks each
-result on data it was not fitted on. A quantity is learned only as well as the driving shows it: a mount needs views from several
-distances and angles, a clock offset needs the robot turning.
+**A frame refines the pose; it never has to produce one.** The localizer compares the corners a camera saw with where the current
+estimate says they should be, and corrects the estimate by what those pixels show, mostly the direction to the tag. The odometry, the
+floor, the other cameras and the earlier frames supply the rest, so even a distant tag helps. Each corner is weighted by its pixel
+noise, and a far tag already counts less, so there are no standard deviations to set by tag count or distance.
 
-**Late frames count at the moment they were taken.** A frame arrives 30 to 100 ms after its capture. It is attached to the pose at its
-capture time, and its correction carries forward through the odometry to the present.
+**The last two seconds are solved together.** A pose solve passes on only its pose, so what the corners of different frames show
+together is lost. Here every corner in the window constrains the poses jointly, through the odometry between them: a tag seen from two
+places as the robot moves, or tags seen by two cameras, pin down what each frame alone leaves loose. A late frame joins the pose at its
+capture time and is weighed with everything else in the window, rather than applied once as a correction carried forward.
 
-**The lens is modeled at each corner.** The full distortion model PhotonVision calibrates is applied to every detected corner, so corners
-near the edge of a wide-angle image get the weight they deserve, instead of distorting a pose solve.
+**Mounts, lenses and tag positions can be estimated from the data.** Camera mounts, lens calibrations, camera clocks, tag positions and
+the wheel scale come from a tape measure, CAD and the field drawings, and are often a centimeter or a degree off. The usual pipeline
+takes them as given, so each such error biases every pose, whatever the tuning. Here each can be an unknown like the pose itself:
+[`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from a log and checks each result on data it was not fitted
+on, and the localizer can [estimate them while it runs](../using/learning.md). Each is held at its configured value unless set to be
+estimated, and is measured only as well as the driving shows it (a mount needs views from several distances and angles, a clock offset
+needs the robot turning); one held at a wrong value still biases the result.
 
 **Bad frames are caught against the estimate.** Each frame is compared with the corners the estimate predicts, allowing for how sure
 the estimate is. Frames that disagree more than chance allows are rejected, and a robust loss limits how hard the rest can pull.

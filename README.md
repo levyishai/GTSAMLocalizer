@@ -59,7 +59,7 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels, and the check of the Linux JNI library. |
+| `scripts/` | Local publishing, the release's vendordep channels and notes, and the check of the Linux JNI library. |
 
 ## Building and testing
 
@@ -96,10 +96,11 @@ git push origin v26.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
-release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the example projects, their SHA-256 sums and build
-attestations. A published version never changes: a tag whose version is already published fails, and release tags cannot be moved or
-deleted. Every push to `main` also publishes the documentation, and every pull request runs all of it as a dry run, keeping the site it
-would publish as the `site-preview` artifact.
+release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the example projects, their
+SHA-256 sums and build attestations. Its notes list the pull requests merged since the previous version, with their authors. A
+published version never changes: a tag whose version is already published fails, and release tags cannot be moved or deleted. Every
+push to `main` also publishes the documentation, and every pull request runs all of it as a dry run, keeping the site it would publish
+as the `site-preview` artifact.
 
 ## License
 
