@@ -67,6 +67,17 @@ namespace gtsamlocalizer {
                                 IntrinsicsJacobian *jacobianWrtIntrinsics = nullptr) const;
 
         /**
+         * Projects two points in the optical frame simultaneously. Uses 128-bit FP64 NEON SIMD on AArch64 and a portable scalar
+         * path on other architectures, producing results identical to two calls to {@link project} within IEEE-754 FMA rounding.
+         */
+        void project2(const Eigen::Vector3d &point0, const Eigen::Vector3d &point1,
+                      Eigen::Vector2d &pixel0, Eigen::Vector2d &pixel1,
+                      PointJacobian *jacobianWrtPoint0 = nullptr,
+                      PointJacobian *jacobianWrtPoint1 = nullptr,
+                      IntrinsicsJacobian *jacobianWrtIntrinsics0 = nullptr,
+                      IntrinsicsJacobian *jacobianWrtIntrinsics1 = nullptr) const;
+
+        /**
          * Finds how far from the optical axis the lens model can be used. A distortion polynomial fitted to the image only describes the lens
          * inside the image: further out, the distorted radius stops growing and folds back, so a point far outside the view would project
          * into the image, or to an absurd pixel. The limit is where the distorted radius stops growing, and at most

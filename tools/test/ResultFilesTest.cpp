@@ -125,3 +125,15 @@ TEST(ResultFilesTest, textThatIsNotUtf8IsWrittenAnyway) {
     ASSERT_NO_THROW(text = dumpJson(json));
     EXPECT_NE(std::string::npos, text.find("log.batches"));
 }
+
+TEST(ResultFilesTest, nonStringCreatedByToolDoesNotThrow) {
+    LocalizerConfig config = createConfig();
+    std::optional<OdometryNoiseModel> odometryNoise;
+    std::vector<std::string> notes;
+    std::string errorMessage;
+    const nlohmann::json result = {{"createdBy", {{"tool", 123}}}, {"odometryScale", {{"value", 1.01}}}};
+
+    ASSERT_NO_THROW(EXPECT_TRUE(applyResult(result, config, odometryNoise, notes, errorMessage)));
+    EXPECT_DOUBLE_EQ(1.01, config.odometryScale);
+    EXPECT_TRUE(hasNote(notes, "not written by gtsamcalibrator"));
+}

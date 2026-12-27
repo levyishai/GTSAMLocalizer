@@ -127,10 +127,101 @@ TEST(CalibrationTest, theAverageGaugeMovesTheHeldTagWithTheOthers) {
         tag.isHeld = tagID == 1;
     }
 
-    alignToLayoutAverage(tags);
+    alignToLayoutAverage(tags, TagsOptions());
 
     for (const auto &[tagID, tag] : tags.tags) {
         EXPECT_LT(tag.start.between(tag.value).translation().norm(), 1e-9) << "tag " << tagID;
         EXPECT_TRUE(tags.map.tags.at(tagID).fieldToTag.equals(tag.value, 1e-12)) << "tag " << tagID;
     }
+}
+
+TEST(CalibrationTest, identicalRankDeficientEstimatesAreNotFlaggedInconsistent) {
+    const double angle = 3.14159265358979323846 / 6.0;
+    const Eigen::Vector2d firstDirection(1.0, 0.0);
+    const Eigen::Vector2d secondDirection(std::cos(angle), std::sin(angle));
+    const Eigen::Matrix2d identity = Eigen::Matrix2d::Identity();
+    Estimate first, second;
+    first.value = second.value = Eigen::Vector2d(0.0, 10.0);
+    first.priorValue = second.priorValue = Eigen::Vector2d::Zero();
+    first.priorStandardDeviations = second.priorStandardDeviations = Eigen::Vector2d(1.0, 1.0);
+    first.covariance = (identity + 1.5 * firstDirection * firstDirection.transpose()).inverse();
+    second.covariance = (identity + 1.5 * secondDirection * secondDirection.transpose()).inverse();
+
+    const Consistency consistency = checkConsistency(std::vector<Estimate>{first, second});
+
+    EXPECT_TRUE(consistency.isConsistent) << "chi2=" << consistency.chiSquare << " dof=" << consistency.degreesOfFreedom;
+    EXPECT_FALSE(consistency.isChecked) << "two non-collinear rank-1 estimates in 2D have 0 overlapping DOF";
+}
+
+/**
+ * The same estimates with the rounding of a solver on them: the directions the data did not tell stay out of the rank, so the estimates
+ * are still not reported as disagreeing.
+ */
+TEST(CalibrationTest, rankDeficientEstimatesWithRoundingNoiseAreNotFlaggedInconsistent) {
+    const double angle = 3.14159265358979323846 / 6.0;
+    const Eigen::Vector2d firstDirection(1.0, 0.0);
+    const Eigen::Vector2d secondDirection(std::cos(angle), std::sin(angle));
+    const Eigen::Matrix2d identity = Eigen::Matrix2d::Identity();
+    Eigen::Matrix2d firstNoise, secondNoise;
+    firstNoise << 3e-8, -2e-8, -2e-8, 5e-8;
+    secondNoise << -4e-8, 1e-8, 1e-8, 2e-8;
+    Estimate first, second;
+    first.value = second.value = Eigen::Vector2d(0.0, 10.0);
+    first.priorValue = second.priorValue = Eigen::Vector2d::Zero();
+    first.priorStandardDeviations = second.priorStandardDeviations = Eigen::Vector2d(1.0, 1.0);
+    first.covariance = (identity + 1.5 * firstDirection * firstDirection.transpose()).inverse() + firstNoise;
+    second.covariance = (identity + 1.5 * secondDirection * secondDirection.transpose()).inverse() + secondNoise;
+
+    const Consistency consistency = checkConsistency(std::vector<Estimate>{first, second});
+
+    EXPECT_TRUE(consistency.isConsistent) << "chi-square " << consistency.chiSquare << " for " << consistency.degreesOfFreedom;
+    EXPECT_FALSE(consistency.isChecked);
+}
+
+TEST(CalibrationTest, splitInHalvesHandlesZeroCycleTimes) {
+    LogSegment segment;
+    segment.name = "zero-cycle-times";
+    for (int i = 0; i < 10; i++) {
+        CycleBatch batch;
+        batch.cycleID = i + 1;
+        batch.cycleTimeSeconds = 0;
+        OdometryStep step;
+        step.startTimeSeconds = i * 0.02;
+        step.endTimeSeconds = (i + 1) * 0.02;
+        batch.odometry.push_back(step);
+        segment.batches.push_back(batch);
+    }
+
+    const auto [first, second] = splitInHalves(segment);
+
+    EXPECT_EQ(5u, first.batches.size());
+    EXPECT_EQ(5u, second.batches.size());
+}
+
+TEST(CalibrationTest, alignToLayoutAverageRecomputesFlagsAndKeepsTheHeldTag) {
+    TagsCalibrationResult tags;
+    const gtsam::Pose3 offset(gtsam::Rot3(), gtsam::Point3(0.10, 0, 0));
+    const std::vector<std::pair<int, gtsam::Point3>> layout = {{1, {0, 0, 0.5}}, {2, {4, 0, 0.5}}, {3, {4, 3, 0.5}}};
+    for (const auto &[tagID, position] : layout) {
+        TagCalibration &tag = tags.tags[tagID];
+        tag.tagID = tagID;
+        tag.start = gtsam::Pose3(gtsam::Rot3(), position);
+        tag.value = offset * tag.start;
+        tag.isSeen = tagID != 1;
+        tag.isTightened = tagID != 1;
+        tag.isHeld = tagID == 1;
+        tag.isFlagged = true;
+        tag.covariance = gtsam::Matrix6::Identity() * 1e-6;
+    }
+
+    alignToLayoutAverage(tags, TagsOptions());
+
+    for (const auto &[tagID, tag] : tags.tags) {
+        EXPECT_EQ(tagID == 1, tag.isHeld) << "tag " << tagID;
+        EXPECT_FALSE(tag.isFlagged) << "tag " << tagID;
+    }
+    // The held tag is moved with the rest and still reported as held, not as never seen.
+    const std::string report = formatTagsReport(tags);
+    EXPECT_NE(std::string::npos, report.find("tag  1:")) << report;
+    EXPECT_NE(std::string::npos, report.find("HELD")) << report;
 }

@@ -8,12 +8,18 @@ import com.levyishai.gtsamlocalizer.TestFiles;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import com.levyishai.gtsamlocalizer.result.Health;
+import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
+import edu.wpi.first.math.geometry.Pose3d;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
@@ -187,7 +193,7 @@ class RunnerTest {
      * A config or batch that cannot be encoded is robot code's mistake, and must show as a fault, never as an exception in the loop.
      */
     @Test
-    void unencodableInputIsAFaultNotAnException() {
+    void unencodableInputIsAFaultNotAnException() throws InterruptedException {
         final GTSAMLocalizerConfig badConfig = new GTSAMLocalizerConfig();
         final CameraConfig camera = new CameraConfig();
         camera.intrinsics = new double[8];
@@ -201,7 +207,9 @@ class RunnerTest {
 
                 runner.start(new GTSAMLocalizerConfig(), "");
                 assertTrue(runner.submit(badBatch).wasBatchDropped());
-                assertEquals(FaultCode.UNEXPECTED_EXCEPTION, runner.getStatus().faultCode());
+                // The threaded runner's fault is set by its solver thread.
+                waitUntil(() -> runner.getStatus().faultCode() == FaultCode.UNEXPECTED_EXCEPTION);
+                assertTrue(runner.getStatus().faultMessage().startsWith("A batch could not be encoded"), runner.getStatus().faultMessage());
             }
         }
     }
@@ -274,6 +282,98 @@ class RunnerTest {
 
             assertNull(runner.getStatus().latestResult());
             assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
+        }
+    }
+
+    @Test
+    void invalidConfigDoesNotTriggerFallbackRestarts() {
+        final GTSAMLocalizerConfig badConfig = new GTSAMLocalizerConfig();
+        final CameraConfig camera = new CameraConfig();
+        camera.intrinsics[0] = 0; // invalid fx=0
+        badConfig.cameras.put(0, camera);
+        final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
+        try (GTSAMInlineRunner runner = new GTSAMInlineRunner()) {
+            runner.start(badConfig, "");
+            for (long cycle = 1; cycle <= 5; cycle++) {
+                runner.submit(TestBatches.createDrivingBatch(cycle, 1));
+                final FallbackDecision decision = policy.update(true, runner.getStatus());
+                assertFalse(decision.shouldRestart());
+            }
+            assertEquals(FaultCode.CREATE_FAILED, runner.getStatus().faultCode());
+            assertEquals(0, policy.getRestartCount());
+        }
+    }
+
+    /**
+     * A map the localizer cannot be created from is as unfixable as such a config. No map text reaches the native localizer in that state,
+     * since a map that cannot be read is replaced by the config's layout, so the result is built here with the native fault message.
+     */
+    @Test
+    void invalidMapDoesNotTriggerFallbackRestarts() {
+        final GTSAMLocalizerResult invalidMapResult = new GTSAMLocalizerResult(1, false, 0, new Pose3d(), false, Collections.nCopies(36, 0.0),
+                0, 0, 0, 0, Health.LOST, 0, true, "Invalid map: tag 8 has an invalid pose", List.of(), List.of(), 0, Optional.empty(),
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+        final RunnerStatus status = new RunnerStatus(invalidMapResult, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "");
+        final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
+
+        assertTrue(invalidMapResult.isCreationFault());
+        assertFalse(policy.update(true, status).shouldRestart());
+        assertEquals(0, policy.getRestartCount());
+    }
+
+    @Test
+    void overloadClearsOnceTheQueueDrains() throws InterruptedException {
+        try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 2, 3, System::nanoTime)) {
+            runner.start(new GTSAMLocalizerConfig(), "");
+            runner.injectSolverDelay(0.2);
+            for (long cycle = 1; cycle <= 6; cycle++)
+                runner.submit(TestBatches.createDrivingBatch(cycle, 1));
+            assertTrue(runner.getStatus().isOverloaded());
+
+            waitUntil(() -> runner.getStatus().queueDepth() == 0);
+            assertFalse(runner.getStatus().isOverloaded());
+        }
+    }
+
+    @Test
+    void closedInlineRunnerIgnoresTheBatchWriter(@TempDir Path folder) {
+        final Path batchPath = folder.resolve("should-not-exist.batches");
+        final GTSAMInlineRunner runner = new GTSAMInlineRunner();
+        runner.close();
+
+        runner.startWritingBatches(batchPath);
+        runner.submit(TestBatches.createDrivingBatch(1, 1));
+
+        assertFalse(Files.exists(batchPath));
+        assertEquals(1, runner.getStatus().droppedBatchCount());
+    }
+
+    /**
+     * A new start drops the batches still queued, which are the newest, and not the batch being solved. That batch's wait still counts
+     * towards the stall, by its own submit time.
+     */
+    @Test
+    void startDropsQueuedBatchesAndKeepsTheStallOfTheBatchBeingSolved() throws Exception {
+        final AtomicLong clockNanos = new AtomicLong();
+        try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(0.2, 5, 50, clockNanos::get)) {
+            runner.start(new GTSAMLocalizerConfig(), "");
+            runner.getWarnings().get(WAIT_TIMEOUT_MILLISECONDS, TimeUnit.MILLISECONDS);
+            runner.injectSolverDelay(1);
+            runner.submit(TestBatches.createDrivingBatch(1, 1));
+            // The solver thread takes the first batch off the queue at once, and then holds it for the injected delay.
+            Thread.sleep(200);
+            clockNanos.set(TimeUnit.MILLISECONDS.toNanos(100));
+            runner.submit(TestBatches.createDrivingBatch(2, 1));
+            runner.submit(TestBatches.createDrivingBatch(3, 1));
+            clockNanos.set(TimeUnit.MILLISECONDS.toNanos(300));
+            assertEquals(3, runner.getStatus().queueDepth());
+
+            runner.start(new GTSAMLocalizerConfig(), "");
+
+            assertEquals(1, runner.getStatus().queueDepth());
+            assertTrue(runner.getStatus().isStalled());
+            waitUntil(() -> runner.getStatus().queueDepth() == 0);
+            assertFalse(runner.getStatus().isStalled());
         }
     }
 }
