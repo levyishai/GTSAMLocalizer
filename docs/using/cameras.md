@@ -1,7 +1,8 @@
 # Cameras
 
 The localizer works from each camera frame's raw tag corners, projected through the camera's lens model from the robot's pose at the
-frame's capture time. Four things about a camera matter: its calibration, its pose on the robot, its clock, and how far it sees tags.
+frame's capture time. What matters about a camera: its calibration, its pose on the robot, its clock, how far it sees tags, and its
+own pose solves, which are used only to recover.
 
 ## Calibration
 
@@ -45,27 +46,23 @@ batch.addTagFrame(new TagFrame(cameraID, captureTimeSeconds, tags, robotToCamera
 
 ## Time
 
-Each frame carries its capture time, on the robot clock. PhotonVision's `result.getTimestampSeconds()` is the capture time in FPGA time
-once PhotonVision's time sync with the robot is running, which it does by default. The localizer places the frame at that time, plus the
-camera's `timeOffsetSeconds`.
+Each frame carries its capture time, on the robot clock. PhotonVision's `result.getTimestampSeconds()` is that, in FPGA time, once its
+time sync with the robot runs, which it does by default. Two settings correct a camera's timing:
 
-A camera whose frames are consistently a few milliseconds late or early (a clock that drifts, an exposure the timestamp does not
-account for) puts its tags where the robot was a moment ago, which shows when the robot turns. `gtsamcalibrator` measures each camera's
-time offset; set it in `timeOffsetSeconds`.
+| Setting | For | How to find it |
+| --- | --- | --- |
+| `timeOffsetSeconds` | Frames that are late or early by the same amount every time. The pose lags in turns while that camera sees tags. | [`gtsamcalibrator`](../calibration/calibrating-a-robot.md) measures it. |
+| `captureTimeStandardDeviationSeconds` | Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags. | Re-solve a log's batch file with a few values (see [logging and replay](logging-and-replay.md#two-ways-to-replay)), as [this run](../results/simulation.md#when-timestamps-scatter) does. |
 
-Timestamps can also scatter from frame to frame: the driver's clock, the exposure, a rolling shutter's readout. A timing error moves
-every corner of a frame by the corner's image velocity times the error, so on a turn it looks like the robot stepping sideways: turning
-at 2 rad/s, a 5 ms error is 0.01 rad, 6 cm at 6 m. With the gyro holding the heading, the pose would move by that much.
-`captureTimeStandardDeviationSeconds` tells the localizer how far the timestamps scatter. It then takes each frame's timing error as
-noise its corners share: the frame counts less only along the direction a timing error moves its corners, and the frame gate allows
-for it.
+A timing error moves every corner of a frame by the corner's image velocity times the error. Turning at 2 rad/s, 5 ms is 0.01 rad,
+which is 6 cm at 6 m; since the gyro holds the heading, the localizer reads it as that sideways step. With
+`captureTimeStandardDeviationSeconds` set, a frame counts less only along the direction a timing error moves its corners, and the
+frame gate allows for it ([the math](../understanding/math.md#capture-time-noise)).
 
-Leave it at zero when the timestamps are exact, as in a simulation that renders each frame at its own timestamp: a timing noise that
-is not there costs the frames information on every fast turn. In the C++ simulator, with cameras whose timestamps scatter by 8 ms, on
-a robot turning back and forth 5 to 7 m from the only tags it sees, setting it to 8 ms brought the RMS error from 1.3 to 0.6 cm and the
-largest change of the error within one cycle from 1.7 to 0.4 cm, and kept the 27% of the frames the gate otherwise rejected
-(`ScenarioTest.timingNoiseOfFarTagFramesIsTakenWhenItIsModeled`). Re-solving a log's batch files with another value (see
-[Logging and replay](logging-and-replay.md)) shows what it does on the same inputs.
+Leave it at zero when the timestamps are exact: a timing noise that is not there costs the frames information on every fast turn.
+PhotonVision's simulation is not such a case as it ships: it stamps a frame up to 20 ms after the pose it rendered (see
+[its timestamps](../results/simulation.md#photonvisions-simulated-timestamps)). In the C++ simulator, modeling an 8 ms scatter halved
+the error far from the tags and kept the 27% of the frames the gate otherwise rejected ([result](../results/simulation.md#timing)).
 
 ## Far tags
 
@@ -85,7 +82,7 @@ static double estimateTagDistanceMeters(double[] cornersPixels, double[] cameraM
     return tagSizeMeters / (2 * Math.tan(widestEdgeRadians / 2));
 }
 
-/** The unit ray from the camera through a corner. */
+/** The unit ray from the camera through a corner. The lens's distortion is ignored, which is enough for a cutoff. */
 static double[] getRay(double[] cornersPixels, int corner, double[] cameraMatrix) {
     double x = (cornersPixels[corner * 2] - cameraMatrix[2]) / cameraMatrix[0];
     double y = (cornersPixels[corner * 2 + 1] - cameraMatrix[5]) / cameraMatrix[4];
@@ -94,18 +91,20 @@ static double[] getRay(double[] cornersPixels, int corner, double[] cameraMatrix
 }
 ```
 
-The angle, unlike the tag's size in pixels, does not grow toward the edge of the image: a wide camera's pixels would show a tag at its
-image edge at about 0.7 of its distance. When robot code leaves out a far tag, it should also leave out that frame's camera pose solve,
-if it passes pose candidates: the localizer checks a candidate against its frame's tags.
+A distance taken from the tag's size in pixels reads short toward the image's edge, about 0.7 of the true distance at the edge of a
+wide lens; the angle does not. When robot code leaves out a far tag, it should also leave out that frame's camera pose solve, if it
+passes pose candidates: the localizer checks a candidate against its frame's tags.
 
 > [!TIP]
-> A frame report says why each frame was accepted or rejected, and the estimation report gives each tag's pixel error by distance.
-> Look at them before choosing a cutoff.
+> A frame report says why each frame was accepted or rejected. Each tag's pixel error by distance is in the estimation report, which
+> exists only while something is estimated (see [watching it learn](learning.md#watching-it-learn)). Look at them before choosing a
+> cutoff.
 
 ## Pose candidates
 
 A camera's own pose solve, such as PhotonVision's multi-tag result, can be passed as a `PoseCandidate`. Candidates never correct the
-pose; they are used only for [recovery](health-and-fallback.md#recovery), when the localizer is lost or at startup without a reset.
+pose; they are used only for [recovery](../understanding/how-it-works.md#8-recovery), when the localizer is lost or at startup without
+a reset.
 
 ```java
 result.getMultiTagResult().ifPresent(multiTag -> {
