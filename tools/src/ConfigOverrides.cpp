@@ -1,5 +1,7 @@
 #include "ConfigOverrides.h"
 
+#include "OdometryRebuild.h"
+
 #include <cmath>
 #include <map>
 #include <stdexcept>
@@ -156,6 +158,17 @@ namespace gtsamlocalizer::tools {
             }
         }
 
+        /**
+         * The step builder's settings are not the localizer's: they are checked here, so a mistake in them shows with the others, and
+         * read where the odometry steps are built again (--rebuild-odometry).
+         */
+        void checkOdometrySteps(const nlohmann::json &json) {
+            OdometryStepConfig checkedConfig;
+            std::string errorMessage;
+            if (!applyOdometryStepOverrides(json, checkedConfig, errorMessage))
+                throw OverrideError(errorMessage);
+        }
+
         void applyOverrides(const nlohmann::json &overrides, LocalizerConfig &config, OverrideScope scope) {
             requireObject(overrides, "The --priors file");
             const std::map<std::string, double *> positiveNumbers = {
@@ -195,6 +208,8 @@ namespace gtsamlocalizer::tools {
                     applyTagEstimation(value, config.tagEstimation, scope);
                 } else if (name == "cameras") {
                     applyCameras(value, config);
+                } else if (name == ODOMETRY_STEPS_FIELD) {
+                    checkOdometrySteps(value);
                 } else {
                     throwUnknownField(name);
                 }

@@ -9,6 +9,7 @@
 #include "LogSegment.h"
 #include "OdometryCalibration.h"
 #include "OdometryNoiseFit.h"
+#include "OdometryRebuild.h"
 #include "ResultFiles.h"
 #include "RobotCalibration.h"
 #include "TagsCalibration.h"
@@ -124,6 +125,35 @@ namespace gtsamlocalizer::tools {
             std::optional<OdometryNoiseModel> odometryNoise;
         };
 
+        /**
+         * Refuses step builder settings that nothing would use, before a long run. A calibration has one setting, so its segments' odometry
+         * steps are built again here, once; the benchmark builds them again for each setting it compares.
+         */
+        bool prepareOdometryRebuild(const Options &options, Inputs &inputs, std::string &errorMessage) {
+            if (!options.shouldRebuildOdometry) {
+                for (size_t i = 0; i < inputs.priorsSettings.size(); i++) {
+                    if (inputs.priorsSettings[i].contains(ODOMETRY_STEPS_FIELD)) {
+                        errorMessage = options.priorsFiles[i] + ": " + ODOMETRY_STEPS_FIELD + " changes how the odometry steps are built, " +
+                                       "which needs --rebuild-odometry";
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (options.command == Command::BENCHMARK)
+                return true;
+            const std::optional<OdometryStepConfig> stepConfig = readOdometryStepConfig(inputs.priorOverrides, errorMessage);
+            if (!stepConfig.has_value())
+                return false;
+            for (LogSegment &segment : inputs.segments) {
+                const std::optional<OdometryRebuildSummary> summary = rebuildOdometry(segment, stepConfig.value(), errorMessage);
+                if (!summary.has_value())
+                    return false;
+                std::cout << describeRebuild(segment, summary.value()) << "\n";
+            }
+            return true;
+        }
+
         bool loadInputs(const Options &options, Inputs &inputs, std::string &errorMessage) {
             for (size_t i = 0; i < options.batchFiles.size(); i++) {
                 for (size_t j = 0; j < i; j++) {
@@ -195,7 +225,7 @@ namespace gtsamlocalizer::tools {
                 errorMessage = "The batch files hold no localizer";
                 return false;
             }
-            return true;
+            return prepareOdometryRebuild(options, inputs, errorMessage);
         }
 
         CalibrationSettings createSettings(const Options &options, const Inputs &inputs) {
@@ -207,8 +237,13 @@ namespace gtsamlocalizer::tools {
         }
 
         nlohmann::json createToolJson(const Options &options) {
-            return {{"tool", "gtsamcalibrator"}, {"version", LIBRARY_VERSION}, {"command", getCommandName(options.command.value())},
-                    {"batchFiles", options.batchFiles}, {"applied", options.applyFiles}};
+            nlohmann::json json = {{"tool", "gtsamcalibrator"}, {"version", LIBRARY_VERSION},
+                                   {"command", getCommandName(options.command.value())}, {"batchFiles", options.batchFiles},
+                                   {"applied", options.applyFiles}};
+            // Only when asked for, so a result made without it reads as it always did.
+            if (options.shouldRebuildOdometry)
+                json["rebuiltOdometry"] = true;
+            return json;
         }
 
         /**
@@ -364,6 +399,22 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
+         * Builds a segment's odometry steps again for one of the benchmark's settings: with the step builder's settings of its --priors
+         * file, or the defaults for the batch files' own config.
+         *
+         * @param message set to the report's line about it, or to the reason when the steps cannot be built again
+         */
+        bool rebuildOdometryForSetting(LogSegment &segment, const std::optional<nlohmann::json> &overrides, std::string &message) {
+            const std::optional<OdometryStepConfig> stepConfig = readOdometryStepConfig(overrides, message);
+            const std::optional<OdometryRebuildSummary> summary =
+                    stepConfig.has_value() ? rebuildOdometry(segment, stepConfig.value(), message) : std::nullopt;
+            if (!summary.has_value())
+                return false;
+            message = describeRebuild(segment, summary.value());
+            return true;
+        }
+
+        /**
          * Benchmarks the batch files' own config, and then each --priors file's setting, with a table of them at the end.
          */
         int runBenchmark(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
@@ -374,6 +425,8 @@ namespace gtsamlocalizer::tools {
             std::vector<BenchmarkResult> results;
             for (const auto &[name, overrides] : settings) {
                 std::vector<LogSegment> segments = inputs.segments;
+                if (settings.size() > 1)
+                    report << "=== Setting: " << name << " ===\n";
                 for (size_t i = 0; i < segments.size(); i++) {
                     LocalizerConfig config = inputs.startConfigs[i];
                     if (options.lagSeconds.has_value())
@@ -381,6 +434,15 @@ namespace gtsamlocalizer::tools {
                     std::string ignoredError;
                     if (overrides.has_value())
                         applyConfigOverrides(overrides.value(), config, ignoredError, OverrideScope::BENCHMARK);
+                    if (options.shouldRebuildOdometry) {
+                        std::string rebuildLine;
+                        if (!rebuildOdometryForSetting(segments[i], overrides, rebuildLine)) {
+                            std::cerr << "error: " << rebuildLine << "\n";
+                            return 1;
+                        }
+                        report << rebuildLine << "\n";
+                        std::cout << rebuildLine << "\n";
+                    }
                     if (inputs.odometryNoise.has_value())
                         for (CycleBatch &batch : segments[i].batches)
                             inputs.odometryNoise->applyTo(batch);
@@ -388,8 +450,6 @@ namespace gtsamlocalizer::tools {
                     if (!options.applyFiles.empty())
                         segments[i].mapText.clear();
                 }
-                if (settings.size() > 1)
-                    report << "=== Setting: " << name << " ===\n";
                 results.push_back(benchmarkSegments(segments));
                 report << results.back().report;
                 std::cout << results.back().report << std::flush;

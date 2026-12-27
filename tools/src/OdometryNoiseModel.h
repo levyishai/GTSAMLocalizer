@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gtsamlocalizer/LocalizerTypes.h"
+#include "gtsamlocalizer/OdometryStepConfig.h"
 
 #include <nlohmann/json.hpp>
 
@@ -9,9 +10,9 @@
 
 namespace gtsamlocalizer::tools {
     /**
-     * The odometry noise formula of the Java library's GTSAMOdometryStepBuilder, with the fields and defaults of its OdometryStepConfig, so
-     * the tools can recalculate a step's standard deviations from its quality signals and fit the formula's values. A shared table in the
-     * core's test data keeps the two formulas equal.
+     * The values of the odometry noise formula, with the fields and defaults of OdometryStepConfig, so the tools can recalculate a step's
+     * standard deviations from its quality signals and fit the formula's values. The formula itself is the core's, in OdometryStepConfig,
+     * which the step builder uses too.
      */
     struct OdometryNoiseModel {
         double translationStandardDeviationFloorMetersPerSquareRootSecond = 0.003;
@@ -22,6 +23,9 @@ namespace gtsamlocalizer::tools {
         double rotationStandardDeviationPerRadian = 0.01;
         double gyroJumpRotationStandardDeviationRadians = 2 * 3.14159265358979323846 / 180;
         double collisionStandardDeviationFactor = 10;
+
+        /** @return a step builder's config with these values, and the defaults for the thresholds and options the formula does not use */
+        OdometryStepConfig toStepConfig() const;
 
         double calculateTranslationStandardDeviationMeters(double durationSeconds, double lengthMeters, double kinematicResidualMeters,
                                                            double yawMismatchRadians, bool isCollision) const;

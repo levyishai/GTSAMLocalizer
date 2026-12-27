@@ -30,7 +30,9 @@ namespace gtsamlocalizer::tools {
      *   }
      * }
      * </pre>
-     * Under "cameras", "all" applies to every camera before the cameras named by their ID. What is estimated is the tool's mode's choice, so
+     * Under "cameras", "all" applies to every camera before the cameras named by their ID. "odometrySteps" holds the step builder's
+     * settings, by OdometryStepConfig's field names, for building the odometry steps again (see OdometryRebuild.h); it is checked here and
+     * changes nothing in the config. What is estimated is the tool's mode's choice, so
      * the estimation modes cannot be set here, and neither can the layout or the cameras' values, which come from the batch file and from
      * earlier results. Every standard deviation, rate and threshold must be above zero (an interval or a wait may be zero, and a
      * probability is below one).

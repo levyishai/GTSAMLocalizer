@@ -49,6 +49,11 @@ namespace gtsamlocalizer::tools {
             return createNumber("maximum-tag-distance", "meters", help);
         }
 
+        OptionDescription createRebuildOdometryOption() {
+            return createFlag("rebuild-odometry", "Builds the odometry steps again from their module readings, with the priors file's "
+                                                  "odometrySteps settings.");
+        }
+
         OptionDescription createIgnoreOtherTagsOption() {
             return createFlag("ignore-other-tags", "Uses the trusted tag only.");
         }
@@ -60,7 +65,8 @@ namespace gtsamlocalizer::tools {
                     createJsonFile("priors", "file.json", "Changes priors and solver settings, by the Java config's field names."),
                     createNumber("lag", "seconds", "The smoother's window during the solves, at least 3 s (default: each whole log)."),
                     createMaximumTagDistanceOption("Leaves out tags estimated, from their size in the image, to be farther than this from "
-                                                   "their camera.")};
+                                                   "their camera."),
+                    createRebuildOdometryOption()};
         }
 
         std::vector<OptionDescription> createTrustedTagOptions() {
@@ -125,7 +131,8 @@ namespace gtsamlocalizer::tools {
                   createApplyOption(),
                   createJsonFile("priors", "file.json", "A setting to compare: the logs' config changed by this file. Each one is run."),
                   createNumber("lag", "seconds", "The smoother's window (default: the logs' own)."),
-                  createMaximumTagDistanceOption("Leaves out tags estimated to be farther than this from their camera.")}},
+                  createMaximumTagDistanceOption("Leaves out tags estimated to be farther than this from their camera."),
+                  createRebuildOdometryOption()}},
                 {Command::INSPECT, "Inspect", "What the batch files hold, and which inputs a calibration needs are missing.",
                  {createMaximumTagDistanceOption("Counts the tags as a calibration with this option would see them.")}},
         };

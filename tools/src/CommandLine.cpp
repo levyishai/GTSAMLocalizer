@@ -146,6 +146,7 @@ namespace gtsamlocalizer::tools {
                         return std::string();
                     }}},
                     {"lag", {solvingCommands, readPositiveNumber(&Options::lagSeconds)}},
+                    {"rebuild-odometry", {solvingCommands, setFlag(&Options::shouldRebuildOdometry), false}},
                     {"maximum-tag-distance", {join(solvingCommands, {Command::INSPECT}), readPositiveNumber(&Options::maximumTagDistanceMeters)}},
                     {"tag", {{Command::CAMERAS, Command::ROBOT, Command::TAGS, Command::ALL}, [](const std::string &value, Options &options) {
                         const std::optional<double> number = parseNumber(value);
@@ -234,6 +235,12 @@ Options for every calibration command:
                                A batch file holds only the tags the robot code passed on, so this can only tighten a cutoff the robot
                                code already has; to loosen it, write the batch file again from the log with the robot code's cutoff
                                raised.
+  --rebuild-odometry           Builds every odometry step again before solving, from the gyro and module readings the steps of a
+                               swerve drive carry, with the module locations of the batch file's config. The step builder's settings
+                               are OdometryStepConfig's defaults, changed by "odometrySteps" in the --priors file, by its field names,
+                               for example {"odometrySteps": {"isMidpointSteeringAngleEnabled": true}}: a log is solved with an option
+                               the robot code did not run with. Each step keeps its times and its gyro jump and collision flags, and
+                               gets the noise formula's standard deviations with those settings.
 
 Every result is checked on logs it was not fitted on when there are several (or on the other half of a single log), and is reported as
 confirmed or not confirmed, with the reason. Each value comes with its standard deviation and whether the data tightened it.
@@ -359,6 +366,9 @@ computer's; a robot's processor is slower. A localizer that faults is reported, 
                          here may also set smootherLagSeconds and the tag gauge. May be given more than once; each file is run, after
                          the batch files' own config, and the report ends with a table of them.
   --apply, --lag, --maximum-tag-distance   As for the calibration commands.
+  --rebuild-odometry     As for the calibration commands, for each setting with the "odometrySteps" of its --priors file, and with
+                         OdometryStepConfig's defaults for the batch files' own config, so a step builder option is compared on the
+                         logs as they are.
 )";
 
         const char *const INSPECT_HELP = R"(gtsamcalibrator inspect [options] <batch files...>

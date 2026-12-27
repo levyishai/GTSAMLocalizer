@@ -10,6 +10,7 @@ add_executable(gtsamlocalizer_tools_tests
         OdometryCalibrationTest.cpp
         OdometryNoiseFitTest.cpp
         OdometryNoiseModelTest.cpp
+        OdometryRebuildTest.cpp
         ResultFilesTest.cpp
         RobotCalibrationTest.cpp
         SegmentRunTest.cpp

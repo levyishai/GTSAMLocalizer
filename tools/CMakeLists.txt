@@ -36,6 +36,7 @@ add_library(gtsamlocalizer_tools STATIC
         src/OdometryCalibration.cpp
         src/OdometryNoiseFit.cpp
         src/OdometryNoiseModel.cpp
+        src/OdometryRebuild.cpp
         src/ResultFiles.cpp
         src/RobotCalibration.cpp
         src/SegmentRun.cpp

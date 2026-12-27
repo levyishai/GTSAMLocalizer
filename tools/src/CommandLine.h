@@ -42,6 +42,8 @@ namespace gtsamlocalizer::tools {
         bool shouldIgnoreOtherTags = false;
 
         bool shouldFitNoise = false;
+        /** Whether the odometry steps are built again from their raw readings before anything is solved. */
+        bool shouldRebuildOdometry = false;
 
         std::optional<TagGauge> gauge;
         std::optional<ReferenceTagHold> referenceTagHold;

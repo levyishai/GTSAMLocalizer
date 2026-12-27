@@ -72,6 +72,10 @@ can be used for that.
 - Every module's readings: the change of its drive distance and its steering angle at the step's start and end, as a list of
   `SwerveModuleReading` in the order of the module locations.
 
+From the readings the offline tools can also build a log's steps again with other settings of the step builder
+([`--rebuild-odometry`](../calibration/gtsamcalibrator.md#building-the-odometry-steps-again)), so an option can be tried on a
+recorded match before it is turned on in robot code.
+
 They cost batch file size only: 24 bytes per module on each step, so with four modules 96 bytes on a step of 154. At 250 steps a
 second that is 1.4 MB a minute, and at 50 steps a second 0.3 MB a minute.
 

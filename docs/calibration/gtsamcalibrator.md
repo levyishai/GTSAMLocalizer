@@ -53,9 +53,43 @@ command or read a file. The page views and reveals only the files its last comma
 | `--priors <file>` | Changes priors and solver settings, by the Java config's field names, such as `{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}`. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused. |
 | `--lag <seconds>` | The smoother's window during the solves, at least 3 s. The default holds each whole log, so the batch solve at the end of each run uses all of it; a shorter window uses less memory on very long logs. |
 | `--maximum-tag-distance <m>` | Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has. |
+| `--rebuild-odometry` | Builds every odometry step again before solving, from the [raw readings](../using/odometry.md#the-raw-readings) the steps of a swerve drive carry. See [building the odometry steps again](#building-the-odometry-steps-again). |
 
 Every value comes with its standard deviation and whether the data tightened it, and every result is checked on data it was not fitted on
 (see [what confirmed means](calibrating-a-robot.md#what-confirmed-means)). The reports print the priors the estimates used.
+
+## Building the odometry steps again
+
+`--rebuild-odometry` builds every odometry step of the batch files again before anything is solved, with the step builder the robot
+code runs. A log can so be solved with a [step builder option](../using/odometry.md#the-midpoint-steering-angle) the robot did not
+run with, to see what the option would have done on that match.
+
+It needs what `GTSAMOdometryStepBuilder` records: the gyro's yaw change and each module's readings on every step, and the swerve
+module locations in the config (`config.swerveModuleLocations`). A file without module locations, or without a single step that
+carries readings, is refused. A step without readings, such as one robot code built another way, is kept as logged, and the report
+counts both kinds.
+
+The step builder's settings are `OdometryStepConfig`'s defaults, changed by `odometrySteps` in the `--priors` file, by the Java
+class's field names:
+
+```json
+{"odometrySteps": {"isMidpointSteeringAngleEnabled": true, "moduleSlipRejectionSpeedMetersPerSecond": 0.5}}
+```
+
+`odometrySteps` without `--rebuild-odometry` is refused, since nothing would use it. With `benchmark`, each `--priors` file is a
+setting, so two files compare two options on the same logs.
+
+What a rebuilt step keeps, and what it gets:
+
+- **Kept:** its times, its raw readings, and its gyro jump and collision flags. What decided the flags (the calls of
+  `expectGyroJump`, and the gyro's tilt and acceleration) is not in a batch file, so the thresholds in `odometrySteps` change nothing.
+- **Built again:** its motion, its kinematic residual, its wheel yaw change and its standard deviations.
+- **The standard deviations** are the noise formula's with the settings given. A batch file does not hold the robot code's own noise
+  values, so give them under `odometrySteps`, or apply a result that has them (`--apply` with an `odometryNoise`), when they are not
+  the defaults.
+
+With the settings the robot ran with, the rebuilt steps are the logged ones up to rounding: the computer's sine and cosine may differ
+from the robot's in the last bit.
 
 ## odometry
 
@@ -135,6 +169,7 @@ many frames), the slowest loops, and the peak memory. Times are the computer's; 
 | `--output <folder>` | Also writes the report there. |
 | `--lag <seconds>` | The smoother's window (default: the batch files' own). The calibrations' 3 s minimum does not apply. |
 | `--apply`, `--maximum-tag-distance` | As for the calibration commands. |
+| `--rebuild-odometry` | As for the calibration commands, for each setting with the `odometrySteps` of its `--priors` file, and with the defaults for the batch files' own config. |
 
 It exits with an error when a localizer faults, since its times are then not those of a working localizer.
 

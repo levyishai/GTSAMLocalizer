@@ -38,22 +38,30 @@ namespace gtsamlocalizer::tools {
         };
     }
 
+    OdometryStepConfig OdometryNoiseModel::toStepConfig() const {
+        OdometryStepConfig config;
+        config.translationStandardDeviationFloorMetersPerSquareRootSecond = translationStandardDeviationFloorMetersPerSquareRootSecond;
+        config.translationStandardDeviationPerMeter = translationStandardDeviationPerMeter;
+        config.kinematicResidualGain = kinematicResidualGain;
+        config.yawMismatchGainMetersPerRadian = yawMismatchGainMetersPerRadian;
+        config.rotationStandardDeviationFloorRadiansPerSquareRootSecond = rotationStandardDeviationFloorRadiansPerSquareRootSecond;
+        config.rotationStandardDeviationPerRadian = rotationStandardDeviationPerRadian;
+        config.gyroJumpRotationStandardDeviationRadians = gyroJumpRotationStandardDeviationRadians;
+        config.collisionStandardDeviationFactor = collisionStandardDeviationFactor;
+        return config;
+    }
+
+    /** A step whose times are out of order, which the localizer drops, counts as one of no duration. */
     double OdometryNoiseModel::calculateTranslationStandardDeviationMeters(double durationSeconds, double lengthMeters,
                                                                          double kinematicResidualMeters, double yawMismatchRadians,
                                                                          bool isCollision) const {
-        return (isCollision ? collisionStandardDeviationFactor : 1) * (
-                translationStandardDeviationFloorMetersPerSquareRootSecond * std::sqrt(std::max(0.0, durationSeconds)) +
-                translationStandardDeviationPerMeter * lengthMeters +
-                kinematicResidualGain * kinematicResidualMeters +
-                yawMismatchGainMetersPerRadian * yawMismatchRadians);
+        return toStepConfig().calculateTranslationStandardDeviationMeters(std::max(0.0, durationSeconds), lengthMeters, kinematicResidualMeters,
+                                                                          yawMismatchRadians, isCollision);
     }
 
     double OdometryNoiseModel::calculateRotationStandardDeviationRadians(double durationSeconds, double rotationRadians, bool isGyroJump,
                                                                        bool isCollision) const {
-        return (isCollision ? collisionStandardDeviationFactor : 1) * (
-                rotationStandardDeviationFloorRadiansPerSquareRootSecond * std::sqrt(std::max(0.0, durationSeconds)) +
-                rotationStandardDeviationPerRadian * std::abs(rotationRadians) +
-                (isGyroJump ? gyroJumpRotationStandardDeviationRadians : 0));
+        return toStepConfig().calculateRotationStandardDeviationRadians(std::max(0.0, durationSeconds), rotationRadians, isGyroJump, isCollision);
     }
 
     /**
