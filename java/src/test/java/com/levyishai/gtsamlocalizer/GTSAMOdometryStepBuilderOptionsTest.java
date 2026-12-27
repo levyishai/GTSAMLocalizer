@@ -2,6 +2,7 @@ package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import org.junit.jupiter.api.Test;
@@ -166,5 +167,49 @@ class GTSAMOdometryStepBuilderOptionsTest {
         assertEquals(endAngleStep.motion(), midpointStep.motion());
         assertEquals(endAngleStep.standardDeviations(), midpointStep.standardDeviations());
         assertEquals(endAngleStep.kinematicResidualMeters(), midpointStep.kinematicResidualMeters(), 0);
+    }
+
+    /**
+     * The readings are the samples' own differences, whatever the step makes of them: here the gyro is set by 2 radians during the step,
+     * so the step's rotation is the wheels', and the gyro's reading still holds the jump.
+     */
+    @Test
+    void everyStepCarriesWhatTheGyroAndEachModuleRead() {
+        final SwerveModulePosition[] start = createEqualPositions(1, 0.25);
+        final SwerveModulePosition[] end = createEqualPositions(1.02, 0.5);
+        end[2] = new SwerveModulePosition(0.99, new Rotation2d(-0.75));
+
+        final OdometryStep step = createStep(new OdometryStepConfig(), start, end, 2);
+
+        assertTrue(step.isGyroJump());
+        assertEquals(2, step.gyroYawChangeRadians(), 1e-12);
+        assertEquals(MODULE_LOCATIONS.length, step.moduleReadings().size());
+        assertEquals(new SwerveModuleReading(1.02 - 1, 0.25, 0.5), step.moduleReadings().get(0));
+        assertEquals(new SwerveModuleReading(0.99 - 1, 0.25, -0.75), step.moduleReadings().get(2));
+    }
+
+    @Test
+    void moduleReadingsCanBeLeftOutWithoutChangingTheStep() {
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.shouldRecordModuleReadings = false;
+        final SwerveModulePosition[] start = createEqualPositions(1, 0.25);
+        final SwerveModulePosition[] end = createEqualPositions(1.02, 0.5);
+
+        final OdometryStep stepWithout = createStep(config, start, end, 0.01);
+        final OdometryStep stepWith = createStep(new OdometryStepConfig(), start, end, 0.01);
+
+        assertTrue(stepWithout.moduleReadings().isEmpty());
+        assertEquals(0.01, stepWithout.gyroYawChangeRadians(), 1e-12);
+        assertEquals(stepWith.motion(), stepWithout.motion());
+        assertEquals(stepWith.standardDeviations(), stepWithout.standardDeviations());
+    }
+
+    @Test
+    void aHandMadeStepHasNoReadings() {
+        final OdometryStep step = new OdometryStep(0, STEP_SECONDS, new Transform3d(),
+                new PoseStandardDeviations(1, 1, 1, 1, 1, 1), 0.01, 0.001, false, false);
+
+        assertTrue(Double.isNaN(step.gyroYawChangeRadians()));
+        assertTrue(step.moduleReadings().isEmpty());
     }
 }

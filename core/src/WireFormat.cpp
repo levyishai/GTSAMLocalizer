@@ -31,6 +31,9 @@ namespace gtsamlocalizer {
         constexpr size_t CAMERA_CONFIG_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + POSE_SIZE + 2 * INTRINSICS_SIZE + 3 * DOUBLE_SIZE + 3 +
                                               STANDARD_DEVIATIONS_SIZE;
         constexpr size_t ODOMETRY_STEP_SIZE = RECORD_LENGTH_SIZE + 2 * DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
+        /** These two are plain values, not records: a module's x and y, and its distance change and two steering angles. */
+        constexpr size_t SWERVE_MODULE_LOCATION_SIZE = 2 * DOUBLE_SIZE;
+        constexpr size_t SWERVE_MODULE_READING_SIZE = 3 * DOUBLE_SIZE;
         constexpr size_t POSE_RESET_SIZE = RECORD_LENGTH_SIZE + DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
         constexpr size_t TAG_FRAME_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + DOUBLE_SIZE + COUNT_SIZE + 1;
         constexpr size_t TAG_OBSERVATION_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + TAG_CORNERS_SIZE;
@@ -500,6 +503,50 @@ namespace gtsamlocalizer {
                     &config.maximumSpeedMetersPerSecond, &config.maximumAngularSpeedRadiansPerSecond};
         }
 
+        void writeModuleLocations(Writer &writer, const std::vector<SwerveModuleLocation> &moduleLocations) {
+            writer.writeCount(moduleLocations.size());
+            for (const SwerveModuleLocation &location : moduleLocations) {
+                writer.writeDouble(location.xMeters);
+                writer.writeDouble(location.yMeters);
+            }
+        }
+
+        /**
+         * The count missing at the record's end, from a writer before the locations, reads as none.
+         */
+        std::vector<SwerveModuleLocation> readModuleLocations(Reader &reader) {
+            const uint32_t count = reader.readCount(SWERVE_MODULE_LOCATION_SIZE);
+            std::vector<SwerveModuleLocation> moduleLocations(count);
+            for (SwerveModuleLocation &location : moduleLocations) {
+                location.xMeters = reader.readDouble(location.xMeters);
+                location.yMeters = reader.readDouble(location.yMeters);
+            }
+            return moduleLocations;
+        }
+
+        void writeModuleReadings(Writer &writer, const std::vector<SwerveModuleReading> &moduleReadings) {
+            writer.writeCount(moduleReadings.size());
+            for (const SwerveModuleReading &reading : moduleReadings) {
+                writer.writeDouble(reading.driveDistanceChangeMeters);
+                writer.writeDouble(reading.startSteeringAngleRadians);
+                writer.writeDouble(reading.endSteeringAngleRadians);
+            }
+        }
+
+        /**
+         * The count missing at the record's end, from a writer before the readings, reads as none.
+         */
+        std::vector<SwerveModuleReading> readModuleReadings(Reader &reader) {
+            const uint32_t count = reader.readCount(SWERVE_MODULE_READING_SIZE);
+            std::vector<SwerveModuleReading> moduleReadings(count);
+            for (SwerveModuleReading &reading : moduleReadings) {
+                reading.driveDistanceChangeMeters = reader.readDouble(reading.driveDistanceChangeMeters);
+                reading.startSteeringAngleRadians = reader.readDouble(reading.startSteeringAngleRadians);
+                reading.endSteeringAngleRadians = reader.readDouble(reading.endSteeringAngleRadians);
+            }
+            return moduleReadings;
+        }
+
         void writePoseCandidate(Writer &writer, const PoseCandidate &candidate) {
             writer.writeRecord([&] {
                 writer.writeInt32(candidate.cameraID);
@@ -773,6 +820,7 @@ namespace gtsamlocalizer {
             for (const double *value : getConfigNumbers(numbersSource))
                 writer.writeDouble(*value);
             writeReinit(writer, config.reinit);
+            writeModuleLocations(writer, config.swerveModuleLocations);
         });
         return writer.takeBytes();
     }
@@ -804,6 +852,7 @@ namespace gtsamlocalizer {
             for (double *value : getConfigNumbers(config))
                 *value = reader.readDouble(*value);
             config.reinit = readReinit(reader);
+            config.swerveModuleLocations = readModuleLocations(reader);
             return config;
         });
     }
@@ -838,6 +887,8 @@ namespace gtsamlocalizer {
                     writer.writeDouble(step.kinematicResidualMeters);
                     writer.writeBool(step.isCollisionDetected);
                     writer.writeBool(step.isGyroJump);
+                    writer.writeDouble(step.gyroYawChangeRadians);
+                    writeModuleReadings(writer, step.moduleReadings);
                 });
             }
             writer.writeCount(batch.resets.size());
@@ -877,6 +928,8 @@ namespace gtsamlocalizer {
                 step.kinematicResidualMeters = stepReader.readDouble(step.kinematicResidualMeters);
                 step.isCollisionDetected = stepReader.readBool(step.isCollisionDetected);
                 step.isGyroJump = stepReader.readBool(step.isGyroJump);
+                step.gyroYawChangeRadians = stepReader.readDouble(step.gyroYawChangeRadians);
+                step.moduleReadings = readModuleReadings(stepReader);
                 batch.odometry.push_back(step);
             }
             const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);

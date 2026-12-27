@@ -5,6 +5,7 @@ import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
+import com.levyishai.gtsamlocalizer.SwerveModuleReading;
 import com.levyishai.gtsamlocalizer.TagFrame;
 import com.levyishai.gtsamlocalizer.TagObservation;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
@@ -24,6 +25,7 @@ import com.levyishai.gtsamlocalizer.result.ReinitEvent;
 import com.levyishai.gtsamlocalizer.result.TagObservationStatistics;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Transform3d;
+import edu.wpi.first.math.geometry.Translation2d;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -107,6 +109,11 @@ public final class WireFormat {
                     config.maximumStandardDeviation, config.maximumOdometryGapSeconds, config.maximumSpeedMetersPerSecond,
                     config.maximumAngularSpeedRadiansPerSecond});
             writeReinit(writer, config.reinit);
+            writer.writeCount(config.swerveModuleLocations.length);
+            for (Translation2d moduleLocation : config.swerveModuleLocations) {
+                writer.writeDouble(moduleLocation.getX());
+                writer.writeDouble(moduleLocation.getY());
+            }
         });
         return writer.toByteArray();
     }
@@ -141,6 +148,13 @@ public final class WireFormat {
                     writer.writeDouble(step.kinematicResidualMeters());
                     writer.writeBool(step.isCollisionDetected());
                     writer.writeBool(step.isGyroJump());
+                    writer.writeDouble(step.gyroYawChangeRadians());
+                    writer.writeCount(step.moduleReadings().size());
+                    for (SwerveModuleReading reading : step.moduleReadings()) {
+                        writer.writeDouble(reading.driveDistanceChangeMeters());
+                        writer.writeDouble(reading.startSteeringAngleRadians());
+                        writer.writeDouble(reading.endSteeringAngleRadians());
+                    }
                 });
             }
             writer.writeCount(batch.getResets().size());

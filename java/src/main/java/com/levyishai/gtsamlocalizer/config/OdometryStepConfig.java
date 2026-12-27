@@ -1,8 +1,8 @@
 package com.levyishai.gtsamlocalizer.config;
 
 /**
- * The settings of {@link com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder}: the odometry noise formula, and when a step counts as a
- * gyro jump or a collision.
+ * The settings of {@link com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder}: the odometry noise formula, when a step counts as a
+ * gyro jump or a collision, and the builder's options.
  * <p>
  * Each step's translation standard deviation is
  * {@code factor * (floor * sqrt(duration) + perMeter * length + residualGain * kinematicResidual + mismatchGain * yawMismatch)}, and its
@@ -55,6 +55,12 @@ public class OdometryStepConfig {
      * fitted again.
      */
     public boolean isMidpointSteeringAngleEnabled = false;
+    /**
+     * Whether every step carries what each module read over it: the change of its drive distance and its steering angle at the step's
+     * start and end. The localizer does not use the readings; they are saved in batch files for the offline tools that calibrate the
+     * modules, and add 24 bytes per module to each step there. Turning it off leaves the steps' motion and uncertainty as they are.
+     */
+    public boolean shouldRecordModuleReadings = true;
 
     /**
      * @param durationSeconds         the step's duration, in seconds

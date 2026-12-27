@@ -141,6 +141,12 @@ namespace {
         config.reinit.cooldownSeconds = values.nextDouble();
         config.reinit.positionStandardDeviationMeters = values.nextDouble();
         config.reinit.headingStandardDeviationRadians = values.nextDouble();
+        for (int i = 0; i < 2; i++) {
+            SwerveModuleLocation location;
+            location.xMeters = values.nextDouble();
+            location.yMeters = values.nextDouble();
+            config.swerveModuleLocations.push_back(location);
+        }
         return config;
     }
 
@@ -169,6 +175,15 @@ namespace {
             step.kinematicResidualMeters = values.nextDouble();
             step.isCollisionDetected = i == 0;
             step.isGyroJump = i == 1;
+            step.gyroYawChangeRadians = values.nextDouble();
+            // Only the first step has module readings, so the golden file holds a step with them and a step without.
+            for (int module = 0; module < (i == 0 ? 2 : 0); module++) {
+                SwerveModuleReading reading;
+                reading.driveDistanceChangeMeters = values.nextDouble();
+                reading.startSteeringAngleRadians = values.nextDouble();
+                reading.endSteeringAngleRadians = values.nextDouble();
+                step.moduleReadings.push_back(reading);
+            }
             batch.odometry.push_back(step);
         }
         PoseReset reset;
@@ -524,16 +539,18 @@ TEST(WireFormatTest, fieldsAppendedByANewerWriterAreSkipped) {
 }
 
 /**
- * Fields an older writer did not write get their defaults, so new code reads old logs. Here the config's last field, the reinit settings,
- * is missing.
+ * Fields an older writer did not write get their defaults, so new code reads old logs. Here the config's last two fields, the reinit
+ * settings and the swerve module locations, are missing.
  */
 TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     const LocalizerConfig config = createDistinctConfig();
     const std::vector<uint8_t> original = WireFormat::encodeConfig(config);
-    // The reinit record: its length, a boolean, 13 doubles and an integer.
+    // The reinit record: its length, a boolean, 13 doubles and an integer. The module locations: their count and two doubles each.
     const size_t reinitRecordSize = 4 + 1 + 13 * 8 + 4;
-    std::vector<uint8_t> older(original.begin(), original.end() - static_cast<std::ptrdiff_t>(reinitRecordSize));
-    writeUint32(older, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - static_cast<uint32_t>(reinitRecordSize));
+    const size_t moduleLocationsSize = 4 + config.swerveModuleLocations.size() * 2 * 8;
+    const size_t missingSize = reinitRecordSize + moduleLocationsSize;
+    std::vector<uint8_t> older(original.begin(), original.end() - static_cast<std::ptrdiff_t>(missingSize));
+    writeUint32(older, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - static_cast<uint32_t>(missingSize));
     std::string errorMessage;
 
     const std::optional<LocalizerConfig> decoded = WireFormat::decodeConfig(older.data(), older.size(), errorMessage);
@@ -541,11 +558,12 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     ASSERT_TRUE(decoded.has_value()) << errorMessage;
     LocalizerConfig expected = config;
     expected.reinit = LocalizerConfig::Reinit();
+    expected.swerveModuleLocations.clear();
     EXPECT_EQ(WireFormat::encodeConfig(expected), WireFormat::encodeConfig(decoded.value()));
 }
 
 /**
- * Odometry steps from a writer before the quality signals, as in older batch files, read with the signals unknown.
+ * Odometry steps from a writer before the quality signals and the raw readings, as in older batch files, read with both unknown.
  */
 TEST(WireFormatTest, odometryStepsWithoutQualitySignalsReadAsUnknown) {
     CycleBatch batch;
@@ -554,12 +572,15 @@ TEST(WireFormatTest, odometryStepsWithoutQualitySignalsReadAsUnknown) {
     step.kinematicResidualMeters = 0.25;
     step.isCollisionDetected = true;
     step.isGyroJump = true;
+    step.gyroYawChangeRadians = 0.75;
+    step.moduleReadings.assign(4, SwerveModuleReading{0.5, 0.25, 0.125});
     batch.odometry.push_back(step);
     const std::vector<uint8_t> original = WireFormat::encodeBatch(batch);
-    // The step's record length follows the root record's length, the cycle ID, the cycle time and the odometry count. The quality signals
-    // are the record's last two doubles and two booleans.
+    // The step's record length follows the root record's length, the cycle ID, the cycle time and the odometry count. The record ends with
+    // the quality signals, two doubles and two booleans, then the raw readings: the gyro's double, the module count and three doubles
+    // per module.
     const size_t stepRecordOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4;
-    const size_t qualitySignalsSize = 2 * 8 + 2;
+    const size_t qualitySignalsSize = 2 * 8 + 2 + 8 + 4 + step.moduleReadings.size() * 3 * 8;
     const size_t stepEnd = stepRecordOffset + 4 + readUint32(original, stepRecordOffset);
     std::vector<uint8_t> older(original.begin(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd - qualitySignalsSize));
     older.insert(older.end(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd), original.end());
@@ -575,6 +596,81 @@ TEST(WireFormatTest, odometryStepsWithoutQualitySignalsReadAsUnknown) {
     EXPECT_TRUE(std::isnan(decoded->odometry.front().kinematicResidualMeters));
     EXPECT_FALSE(decoded->odometry.front().isCollisionDetected);
     EXPECT_FALSE(decoded->odometry.front().isGyroJump);
+    EXPECT_TRUE(std::isnan(decoded->odometry.front().gyroYawChangeRadians));
+    EXPECT_TRUE(decoded->odometry.front().moduleReadings.empty());
+}
+
+/**
+ * A step written before the raw readings, with its quality signals, keeps the signals and reads the readings as unknown.
+ */
+TEST(WireFormatTest, odometryStepsWithoutRawReadingsKeepTheirQualitySignals) {
+    CycleBatch batch;
+    OdometryStep step;
+    step.wheelYawChangeRadians = 0.5;
+    step.kinematicResidualMeters = 0.25;
+    step.isGyroJump = true;
+    step.gyroYawChangeRadians = 0.75;
+    step.moduleReadings.assign(4, SwerveModuleReading{0.5, 0.25, 0.125});
+    batch.odometry.push_back(step);
+    const std::vector<uint8_t> original = WireFormat::encodeBatch(batch);
+    const size_t stepRecordOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4;
+    const size_t rawReadingsSize = 8 + 4 + step.moduleReadings.size() * 3 * 8;
+    const size_t stepEnd = stepRecordOffset + 4 + readUint32(original, stepRecordOffset);
+    std::vector<uint8_t> older(original.begin(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd - rawReadingsSize));
+    older.insert(older.end(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd), original.end());
+    writeUint32(older, stepRecordOffset, readUint32(original, stepRecordOffset) - static_cast<uint32_t>(rawReadingsSize));
+    writeUint32(older, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - static_cast<uint32_t>(rawReadingsSize));
+    std::string errorMessage;
+
+    const std::optional<CycleBatch> decoded = WireFormat::decodeBatch(older.data(), older.size(), errorMessage);
+
+    ASSERT_TRUE(decoded.has_value()) << errorMessage;
+    ASSERT_EQ(1u, decoded->odometry.size());
+    EXPECT_EQ(0.5, decoded->odometry.front().wheelYawChangeRadians);
+    EXPECT_EQ(0.25, decoded->odometry.front().kinematicResidualMeters);
+    EXPECT_TRUE(decoded->odometry.front().isGyroJump);
+    EXPECT_TRUE(std::isnan(decoded->odometry.front().gyroYawChangeRadians));
+    EXPECT_TRUE(decoded->odometry.front().moduleReadings.empty());
+}
+
+/**
+ * The batch and config golden files as they were before steps carried raw readings and the config carried the swerve module locations
+ * are kept, and still read: every value they hold is where it was, and what they do not hold is unknown.
+ */
+TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
+    const std::vector<uint8_t> olderBatch = readFile(getTestDataPath("wireformat/batch-without-raw-readings.bin"));
+    const std::vector<uint8_t> olderConfig = readFile(getTestDataPath("wireformat/config-without-module-locations.bin"));
+    std::string errorMessage;
+
+    const std::optional<CycleBatch> batch = WireFormat::decodeBatch(olderBatch.data(), olderBatch.size(), errorMessage);
+    ASSERT_TRUE(batch.has_value()) << errorMessage;
+    const std::optional<LocalizerConfig> config = WireFormat::decodeConfig(olderConfig.data(), olderConfig.size(), errorMessage);
+    ASSERT_TRUE(config.has_value()) << errorMessage;
+
+    EXPECT_EQ(1234567890123LL, batch->cycleID);
+    ASSERT_EQ(2u, batch->odometry.size());
+    // The older file's values count up by one from the cycle time's 1.5, a pose taking four counts.
+    EXPECT_EQ(2.5, batch->odometry[0].startTimeSeconds);
+    EXPECT_EQ(14.5, batch->odometry[0].wheelYawChangeRadians);
+    EXPECT_EQ(15.5, batch->odometry[0].kinematicResidualMeters);
+    EXPECT_TRUE(batch->odometry[0].isCollisionDetected);
+    EXPECT_EQ(16.5, batch->odometry[1].startTimeSeconds);
+    EXPECT_TRUE(batch->odometry[1].isGyroJump);
+    for (const OdometryStep &step : batch->odometry) {
+        EXPECT_TRUE(std::isnan(step.gyroYawChangeRadians));
+        EXPECT_TRUE(step.moduleReadings.empty());
+    }
+    EXPECT_EQ(1u, batch->resets.size());
+    EXPECT_EQ(2u, batch->tagFrames.size());
+    EXPECT_EQ(2u, batch->poseCandidates.size());
+    EXPECT_TRUE(batch->shouldReinit);
+
+    EXPECT_TRUE(config->swerveModuleLocations.empty());
+    // Encoding it again gives the older bytes and an empty list of module locations: nothing else moved.
+    std::vector<uint8_t> expectedConfig = olderConfig;
+    expectedConfig.insert(expectedConfig.end(), {0, 0, 0, 0});
+    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 4);
+    EXPECT_EQ(expectedConfig, WireFormat::encodeConfig(config.value()));
 }
 
 /**

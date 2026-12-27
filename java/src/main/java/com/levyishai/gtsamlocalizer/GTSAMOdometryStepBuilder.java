@@ -24,7 +24,8 @@ import java.util.List;
  *     <li>a collision or airtime: the gyro's horizontal acceleration spikes, or its pitch or roll pass a bound. The uncertainty is then
  *     multiplied for the step and a short time after it.</li>
  * </ul>
- * Every step carries these signals too, so the offline tools can fit the formula's values and calibrate the wheel scale.
+ * Every step carries these signals too, so the offline tools can fit the formula's values and calibrate the wheel scale. It also carries
+ * what the gyro and each module read over the step, for the offline tools that calibrate the modules; the localizer uses neither.
  * <p>
  * The step's rotation comes from the gyro, like WPILib's swerve odometry, except on a gyro jump: when the gyro is set (as a pose reset
  * usually does), the step across the jump takes its rotation from the wheels instead, with a larger uncertainty, so the jump never reaches
@@ -194,7 +195,9 @@ public class GTSAMOdometryStepBuilder {
                 wheelTwist.dtheta,
                 latestKinematicResidualMeters,
                 isCollision,
-                isGyroJump
+                isGyroJump,
+                gyroYawChangeRadians,
+                config.shouldRecordModuleReadings ? createModuleReadings(wheelPositions) : List.of()
         );
     }
 
@@ -226,6 +229,18 @@ public class GTSAMOdometryStepBuilder {
                 rotationStandardDeviationRadians,
                 rotationStandardDeviationRadians
         );
+    }
+
+    private List<SwerveModuleReading> createModuleReadings(SwerveModulePosition[] wheelPositions) {
+        final List<SwerveModuleReading> moduleReadings = new ArrayList<>(wheelPositions.length);
+        for (int i = 0; i < wheelPositions.length; i++) {
+            moduleReadings.add(new SwerveModuleReading(
+                    wheelPositions[i].distanceMeters - previousWheelPositions[i].distanceMeters,
+                    previousWheelPositions[i].angle.getRadians(),
+                    wheelPositions[i].angle.getRadians()
+            ));
+        }
+        return moduleReadings;
     }
 
     private boolean isCollision(int sampleIndex, double[] pitchDegrees, double[] rollDegrees, double[] horizontalAccelerationsG) {

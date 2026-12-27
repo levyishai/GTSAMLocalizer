@@ -5,6 +5,7 @@ import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
+import com.levyishai.gtsamlocalizer.SwerveModuleReading;
 import com.levyishai.gtsamlocalizer.TagFrame;
 import com.levyishai.gtsamlocalizer.TagObservation;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
@@ -27,6 +28,7 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Quaternion;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
+import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 
 import java.util.ArrayList;
@@ -119,6 +121,11 @@ class DistinctValues {
         config.reinit.cooldownSeconds = values.nextDouble();
         config.reinit.positionStandardDeviationMeters = values.nextDouble();
         config.reinit.headingStandardDeviationRadians = values.nextDouble();
+        config.swerveModuleLocations = new Translation2d[2];
+        for (int i = 0; i < config.swerveModuleLocations.length; i++) {
+            final double xMeters = values.nextDouble();
+            config.swerveModuleLocations[i] = new Translation2d(xMeters, values.nextDouble());
+        }
         return config;
     }
 
@@ -130,8 +137,14 @@ class DistinctValues {
             final Pose3d motion = values.nextPose();
             final PoseStandardDeviations standardDeviations = values.nextStandardDeviations();
             final double wheelYawChangeRadians = values.nextDouble(), kinematicResidualMeters = values.nextDouble();
+            final double gyroYawChangeRadians = values.nextDouble();
+            final List<SwerveModuleReading> moduleReadings = new ArrayList<>();
+            for (int module = 0; module < (i == 0 ? 2 : 0); module++) {
+                final double driveDistanceChangeMeters = values.nextDouble(), startSteeringAngleRadians = values.nextDouble();
+                moduleReadings.add(new SwerveModuleReading(driveDistanceChangeMeters, startSteeringAngleRadians, values.nextDouble()));
+            }
             batch.addOdometry(new OdometryStep(startTimeSeconds, endTimeSeconds, new Transform3d(motion.getTranslation(), motion.getRotation()),
-                    standardDeviations, wheelYawChangeRadians, kinematicResidualMeters, i == 0, i == 1));
+                    standardDeviations, wheelYawChangeRadians, kinematicResidualMeters, i == 0, i == 1, gyroYawChangeRadians, moduleReadings));
         }
         final double resetTimeSeconds = values.nextDouble();
         final Pose3d resetPose = values.nextPose();
