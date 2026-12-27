@@ -1696,7 +1696,8 @@
 <h1 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h1>
 <p>Three complete robot projects, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. They are in the repository's
 <a href="https://github.com/levyishai/GTSAMLocalizer/tree/main/examples"><code>examples/</code></a> folder, and each release attaches them as zips with
-that release's vendordep. CI builds all three against every change to the library, and runs the advanced example's simulated drive.</p>
+that release's vendordep. CI builds all three against every change to the library, and runs the advanced example's simulated drive and the AdvantageKit
+example's tests.</p>
 <table>
 <thead>
 <tr>
@@ -1718,7 +1719,7 @@ that release's vendordep. CI builds all three against every change to the librar
 </tr>
 <tr>
 <td><a href="#advantagekit">AdvantageKit</a></td>
-<td>The localizer behind an AdvantageKit IO layer, with both replay modes.</td>
+<td>The advanced example's features behind an AdvantageKit IO layer, with an IO that solves on the robot, one that solves on a coprocessor, and both replay modes.</td>
 <td>Your robot code uses AdvantageKit.</td>
 </tr>
 </tbody>
@@ -1768,8 +1769,21 @@ the template's files:</p>
 <li>Its IO layer logs the runner's status, with the newest result's bytes, as an input. In a replay, the logged status is read back, so
   the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged results, and
   writes a batch file for <code>gtsamcalibrator</code>. See <a href="../../using/logging-and-replay/">logging and replay</a>.</li>
-<li><code>Drive.getPose()</code> is the localizer's pose while it is usable, and the template's estimator's otherwise.</li>
+<li><code>Drive.getPose()</code> is the localizer's pose while it is usable, brought forward to the newest odometry by <code>GTSAMSmartPoseProvider</code>,
+  and the template's estimator's otherwise.</li>
+<li><strong>A coprocessor:</strong> <code>RobotContainer</code> creates one localizer IO for a real or simulated robot: <code>LocalizerIOReal</code>, which solves on a
+  thread of the robot's own, or, with <code>SHOULD_USE_COPROCESSOR</code> in <code>LocalizerConstants</code>, <code>LocalizerIOCoprocessor</code>, which sends the
+  batches to the coprocessor program (see <a href="../../using/coprocessor/">solving on a coprocessor</a>). Both log the same inputs, so both
+  replay modes read a log of either unchanged.</li>
+<li><strong>Quality signals:</strong> the gyro IO also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's odometry
+  thread with the yaw, and they go to the step builder with the odometry samples, so collisions and tipping are flagged in a replay
+  too. The simulated robot has no gyro IO, so it passes none.</li>
+<li><strong>Maps and camera mounts:</strong> as in the advanced example, with <code>SHOULD_LEARN_FIELD</code> and <code>SHOULD_LEARN_CAMERA_MOUNTS</code>, and dashboard
+  buttons that save the learned map and the calibration JSON. The files are read and written in the IO, and the map the localizer
+  started from is a logged input, so a replay touches no file.</li>
 </ul>
+<p>Its tests check, without a robot, that the gyro's signals reach the step builder, that the Pigeon's IO samples them with the yaw on
+Phoenix's simulated device, and that the coprocessor IO reports a stall while no coprocessor answers.</p>
 
 
 

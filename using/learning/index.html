@@ -1824,7 +1824,9 @@ moves from the official one (×) toward where the tag really is (blue).</figcapt
 </code></pre></div>
 <p><code>exportMap</code> returns a <code>CompletableFuture</code>, since the solver's thread produces the map. The library never reads or writes a map file
 itself: robot code does, and should log the map text it loaded, so a replay loads the same map. The
-<a href="../../getting-started/examples/#advanced">advanced example</a> does both. <code>GTSAMLocalizer.calculateMapHash(mapText)</code> gives
+<a href="../../getting-started/examples/#advanced">advanced example</a> does both, and the
+<a href="../../getting-started/examples/#advantagekit">AdvantageKit example</a> does both behind its IO layer, with the map text as a logged
+input. <code>GTSAMLocalizer.calculateMapHash(mapText)</code> gives
 a short hash to log.</p>
 <p>Two more exports are for people:</p>
 <ul>

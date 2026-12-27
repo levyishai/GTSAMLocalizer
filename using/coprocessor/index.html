@@ -1764,7 +1764,9 @@ service. To remove it:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">GTSAMLocalizerRunner</span><span class="w"> </span><span class="n">runner</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GTSAMCoprocessorRunner</span><span class="p">(</span><span class="n">NetworkTableInstance</span><span class="p">.</span><span class="na">getDefault</span><span class="p">());</span>
 </code></pre></div>
 <p>The rest is as with any runner: <code>start</code> with the config and the map, <code>submit</code> one batch per loop, and read <code>getStatus</code> every loop. The
-<a href="../../getting-started/examples/#advanced">advanced example</a> switches to it with <code>SHOULD_USE_COPROCESSOR</code> in <code>LocalizationConstants</code>.</p>
+<a href="../../getting-started/examples/#advanced">advanced example</a> switches to it with <code>SHOULD_USE_COPROCESSOR</code> in <code>LocalizationConstants</code>.
+The <a href="../../getting-started/examples/#advantagekit">AdvantageKit example</a> has it as an IO of its own, <code>LocalizerIOCoprocessor</code>, which
+<code>RobotContainer</code> creates instead of <code>LocalizerIOReal</code> with <code>SHOULD_USE_COPROCESSOR</code> in <code>LocalizerConstants</code>.</p>
 <p>Two things differ from the other runners:</p>
 <ul>
 <li><strong>The exports, the estimation report and the warnings are answered in <code>getStatus</code>.</strong> Their futures complete during a later call to
