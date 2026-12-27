@@ -1,6 +1,6 @@
 # Examples
 
-Three complete robot projects, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. The documentation's
+Three complete robot projects for WPILib 2027, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. The documentation's
 [examples page](https://levyishai.github.io/GTSAMLocalizer/getting-started/examples/) describes each one.
 
 | Folder | Shows |

@@ -5,7 +5,7 @@ Everything in the [basic example](../basic/), and what a competition robot needs
 - **Simulation** (`simulation/VisionSimulation.java`): Phoenix's drivetrain simulation and PhotonLib's camera simulation. The simulated
   robot really drives 2% farther than its wheels report, so its odometry drifts and the cameras have something to correct. Run it with
   **WPILib: Simulate Robot Code**, and open AdvantageScope on the simulator: `Localization/TruePose`, `LocalizerPose`, `DrivetrainPose`
-  and `RobotPose` are published to NetworkTables.
+  and `RobotPose` are published to NetworkTables, under `Telemetry`.
 - **Fallback**: the drivetrain's own estimator keeps running, fed with the cameras' multi-tag pose solves, and `GTSAMFallbackPolicy`
   picks the pose the robot uses each loop (`Localization.getRobotPose()`). The dashboard's `Localization/Use Localizer` switch turns the
   localizer's pose off, for the drivetrain's estimator alone.

@@ -1,8 +1,9 @@
 # AdvantageKit example
 
 AdvantageKit's TalonFX swerve template, with the vision subsystem of AdvantageKit's vision template, and GTSAMLocalizer behind an IO
-layer. The template's own files keep their headers; the changes for the localizer are marked in them with `GTSAMLocalizer`. The
-template's NavX gyro option is left out, with its Studica vendordep; a robot with a NavX can add both back from the template.
+layer. The template's own files keep their headers; the changes for the localizer are marked in them with `GTSAMLocalizer`. Two
+parts of the template are left out: PathPlanner, which has no version for this WPILib yet, and the NavX gyro option. Autonomous routines
+are the template's characterization ones; add your own to `RobotContainer`'s chooser, which offers them on the Driver Station.
 
 - `subsystems/localizer/Localizer.java` builds every batch on the robot loop's thread from logged inputs: the template's odometry samples
   (timestamped by its odometry thread) and each camera's raw tag corners, pose solves and calibration, which `VisionIOPhotonVision` now
@@ -16,10 +17,10 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   read its logs unchanged. The documentation's [coprocessor page](https://levyishai.github.io/GTSAMLocalizer/using/coprocessor/) has
   the program's installation, and how to run it against the simulation.
 - **A Limelight**: `VisionIOLimelight` reads a Limelight that runs its own software, in place of a `VisionIOPhotonVision`. It has never
-  run with a real Limelight, and Limelight does not document everything it relies on: its Javadoc lists what to turn on in the web
-  interface, where the calibration file goes (`src/main/deploy/limelight/<name>.cal`), what is not certain, and how to check it. A
+  run with a real Limelight, and WPILib's Limelight driver, which it reads, does not document everything it relies on: its Javadoc lists
+  what to set up in the web interface, what is not certain, and how to check it. A
   Limelight that runs PhotonVision uses `VisionIOPhotonVision` as any other camera.
-- **Quality signals**: `GyroIOPigeon2` also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's
+- **Quality signals**: `GyroIOPigeon` also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's
   odometry thread with the yaw. They go to the step builder with the odometry samples, so collisions and tipping are flagged, in a
   replay too (`Localizer/WasCollisionDetected`). The simulated robot has no gyro IO, so it passes none.
 - **Maps**: the localizer starts from `src/main/deploy/gtsam/map.txt` when it exists, and the dashboard's `Localizer/Save Map` button
@@ -37,15 +38,16 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
 - `Drive.getPose()` is the localizer's pose, brought forward to the newest odometry by `GTSAMSmartPoseProvider`, while
   `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise. `Localizer/Pose` logs the pose brought forward
   whether it is used or not, so it lines up with `Odometry/Estimator` in AdvantageScope.
-- The dashboard's `Localizer/Use Localizer` switch turns the localizer's pose off, for the template's estimator alone. It is read
-  through AdvantageKit's `LoggedNetworkBoolean`, so a replay sees the value the robot saw.
+- The dashboard's `Localizer/Use Localizer` switch turns the localizer's pose off, for the template's estimator alone. It is a
+  WPILib tunable, which AdvantageKit logs, so a replay sees the value the robot saw.
 - `Drive.periodic` runs before `Vision.periodic`, so each batch carries the frames read in the previous loop. A frame still attaches at
   its own capture time, so this costs one loop of correction latency, not accuracy, and a replay runs in the same order.
 
 In simulation (`Constants.simMode = SIM`), the cameras render from the wheels' own odometry, which is where the simulated robot really is.
+It starts in front of the blue alliance's tags.
 To replay a log, set `simMode` to `REPLAY`.
 
 `./gradlew test` checks the IO layer without a robot: the gyro's signals reach the step builder and flag a collision, the Pigeon's IO
-samples them with the yaw on Phoenix's simulated device, the Limelight's IO reads results in the form a Limelight publishes them, the
+samples them with the yaw on Phoenix's simulated device, the Limelight's IO reads results in the form WPILib's driver receives them, the
 inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal` warns about a map it cannot read, and `LocalizerIOCoprocessor`
 reports a stall, which the fallback policy acts on, while no coprocessor answers.
