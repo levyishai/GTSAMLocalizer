@@ -1,0 +1,108 @@
+# Quick start
+
+This page builds the smallest correct use of the library, step by step. The [basic example](examples.md#basic) is the same code in a
+complete robot project on CTRE's generated swerve.
+
+Every robot loop, robot code puts everything that happened since the previous loop into a **batch**: the odometry, the camera frames,
+and any pose reset. The localizer solves it, and robot code reads back the newest result. All times are seconds on the robot clock, the
+FPGA timestamp, which PhotonVision's capture times already use.
+
+## 1. Configure
+
+```java
+GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField));
+
+CameraConfig frontCamera = new CameraConfig();
+frontCamera.robotToCamera = ROBOT_TO_FRONT_CAMERA;    // the camera's pose on the robot, in WPILib's conventions
+config.cameras.put(FRONT_CAMERA_ID, frontCamera);
+```
+
+The config holds the field's tags, each camera, and the solver's settings; the defaults suit a typical robot (see the
+[configuration reference](../using/configuration.md)). Each camera also needs its lens calibration, which PhotonVision reports once it is
+connected:
+
+```java
+Optional<Matrix<N3, N3>> cameraMatrix = photonCamera.getCameraMatrix();
+Optional<Matrix<N8, N1>> distortion = photonCamera.getDistCoeffs();
+if (cameraMatrix.isPresent() && distortion.isPresent())
+    frontCamera.setIntrinsics(cameraMatrix.get().getData(), distortion.get().getData());
+```
+
+Start the localizer once every camera has reported its calibration.
+
+## 2. Start a runner
+
+```java
+GTSAMLocalizerRunner runner = new GTSAMAsyncRunner();
+runner.start(config, "");                    // the text of a saved map, or "" for none
+```
+
+`GTSAMAsyncRunner` solves on a thread of its own, so the robot loop never waits for the solver. `GTSAMInlineRunner` solves on the
+calling thread, for robots whose solve fits in the loop and for replaying logs. Neither throws: a missing native library or an internal
+fault shows in `runner.getStatus()`.
+
+## 3. Every loop, submit a batch
+
+```java
+GTSAMCycleBatch batch = new GTSAMCycleBatch(loopCount, Timer.getFPGATimestamp());
+odometryStepsSinceLastLoop.forEach(batch::addOdometry);
+addCameraFrames(batch);
+if (poseReset != null)                       // the autonomous starting pose, or a driver's reset
+    batch.addReset(poseReset);
+runner.submit(batch);
+```
+
+**Odometry.** An `OdometryStep` is how the robot moved, in its own frame, between two times, with six standard deviations. Each step
+starts where the previous one ended. For swerve, [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder) makes them from the
+module positions and the gyro, ideally at the odometry thread's rate.
+
+**Camera frames.** A `TagFrame` is one frame of one camera: its capture time and each tag's four corners, exactly as PhotonVision
+detects them. The localizer uses the corners, not the camera's pose solve.
+
+```java
+void addCameraFrames(GTSAMCycleBatch batch) {
+    for (PhotonPipelineResult result : photonCamera.getAllUnreadResults()) {
+        List<TagObservation> tags = new ArrayList<>();
+        for (PhotonTrackedTarget target : result.getTargets()) {
+            double[] corners = new double[8];
+            for (int corner = 0; corner < 4; corner++) {
+                corners[corner * 2] = target.getDetectedCorners().get(corner).x;
+                corners[corner * 2 + 1] = target.getDetectedCorners().get(corner).y;
+            }
+            tags.add(new TagObservation(target.getFiducialId(), corners));
+        }
+        if (!tags.isEmpty())
+            batch.addTagFrame(new TagFrame(FRONT_CAMERA_ID, result.getTimestampSeconds(), tags, null));
+    }
+}
+```
+
+The last argument is the camera's pose on the robot for this frame, for a camera on a turret; `null` uses the configured one.
+
+**Pose resets.** A `PoseReset` is a pose robot code knows, such as the autonomous starting pose, with its standard deviations. The
+localizer needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves.
+
+## 4. Use the pose
+
+```java
+RunnerStatus status = runner.getStatus();
+GTSAMLocalizerResult result = status.latestResult();
+if (result != null && result.hasPose()) {
+    Pose3d fieldToRobot = result.fieldToRobot();
+    double xStandardDeviationMeters = result.fieldXStandardDeviationMeters();
+}
+```
+
+The result also has the full covariance, the health (`OK`, `DEGRADED` when no frame was accepted for a while, or `LOST`), and a report
+on every frame. Two helpers make it production-ready, both on the
+[health, uncertainty and fallback](../using/health-and-fallback.md) page:
+
+- `GTSAMFallbackPolicy` decides each loop whether to drive on the localizer or on another pose estimator the robot keeps running.
+- `GTSAMSmartPoseProvider` gives the pose at the newest odometry, since an asynchronous result is a loop or more old when it is read.
+
+## Next
+
+- Calibrate the cameras' mounts and the wheels from a log with [`gtsamcalibrator`](../calibration/calibrating-a-robot.md): mounts measured
+  by hand are usually off by a centimeter or a degree, which costs accuracy at a distance.
+- Log the localizer's inputs with AdvantageKit, so any match can be replayed: [logging and replay](../using/logging-and-replay.md).
+- Learn a field's real tag poses at an event: [learning the field](../using/learning.md).

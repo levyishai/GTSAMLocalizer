@@ -1,0 +1,18 @@
+/* Animations fill the content width and keep their aspect. */
+.md-typeset video {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+/* A figure's caption reads as a caption. */
+.md-typeset figure figcaption {
+  font-size: 0.75rem;
+  color: var(--md-default-fg-color--light);
+}
+
+/* Diagrams drawn as SVG follow the theme's text color. */
+.md-typeset .diagram svg {
+  max-width: 100%;
+  height: auto;
+}

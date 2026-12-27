@@ -60,11 +60,13 @@ else()
     # - -fno-semantic-interposition: enables IPA/inlining across non-inline calls in -fPIC code.
     add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
-        # Portable baseline ARMv8-A (mandates NEON 128-bit FP64 SIMD and fsqrt; runs on RPi 3/4/5, Orange Pi 5, Jetson, SystemCore)
-        # tuned for out-of-order dual-ASIMD Cortex-A76/A78 class coprocessors (GCC's default -moutline-atomics still uses LSE on v8.1+).
+        # The instruction set stays the baseline every ARMv8-A processor runs; only the instruction scheduling is tuned, for the
+        # Cortex-A76 class of coprocessors. No shipped library is built this way yet: CI's ARM64 build has no JNI library, so today
+        # this changes only the ARM64 test programs.
         add_compile_options(-march=armv8-a -mtune=cortex-a76)
     endif()
-    option(GTSAMLOCALIZER_ENABLE_LTO "Enable link-time optimization in Release builds on GCC/Clang" ON)
+    # Off by default, so the shipped RoboRIO library is linked as it always was until link-time optimization is timed on the hardware.
+    option(GTSAMLOCALIZER_ENABLE_LTO "Enable link-time optimization in Release builds on GCC/Clang" OFF)
     if(GTSAMLOCALIZER_ENABLE_LTO AND NOT GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
         include(CheckIPOSupported)
         check_ipo_supported(RESULT gtsamlocalizer_ipo_supported OUTPUT gtsamlocalizer_ipo_error)
@@ -137,5 +139,6 @@ if(GTSAMLOCALIZER_BUILD_TESTS)
     add_subdirectory(simulator/test)
     if(GTSAMLOCALIZER_BUILD_TOOLS)
         add_subdirectory(tools/test)
+        add_subdirectory(tools/docs)
     endif()
 endif()

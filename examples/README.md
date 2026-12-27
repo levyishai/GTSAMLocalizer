@@ -1,0 +1,25 @@
+# Examples
+
+Three complete robot projects, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. The documentation's
+[examples page](https://levyishai.github.io/GTSAMLocalizer/getting-started/examples/) describes each one.
+
+| Folder | Shows |
+| --- | --- |
+| [`basic/`](basic/) | The shortest correct use: odometry from the drivetrain's odometry thread, frames from the cameras, a reset, the pose. |
+| [`advanced/`](advanced/) | Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving and loading a map; a test that drives the simulated robot. |
+| [`advantagekit/`](advantagekit/) | AdvantageKit's TalonFX swerve template, with the localizer behind an IO layer and both replay modes. |
+
+Open a folder in WPILib's VS Code and build it once with an internet connection. Each example's `vendordeps/GTSAMLocalizer.json` is
+the release it was last updated to; `scripts/update-example-vendordeps.py` sets them to another.
+
+## Files from other projects
+
+- `generated/TunerConstants.java` in every example is the file CTRE's Tuner X generates, for a generic robot, as AdvantageKit's
+  TalonFX swerve template ships it (BSD, see each example's `AdvantageKit-License.md`). In `basic/` and `advanced/` it is changed only to
+  create the example's drivetrain. Replace it with your robot's.
+- The AdvantageKit example is AdvantageKit's TalonFX swerve template with the vision subsystem of AdvantageKit's vision template; its
+  files, the Gradle build and `Main.java` included, keep their copyright headers, and the changes for the localizer are marked in them.
+- In `basic/` and `advanced/`, the Gradle build and `Main.java` follow WPILib's templates (BSD, see `WPILib-License.md`).
+- The Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`) is Gradle's, under the Apache License 2.0.
+
+Everything else is under this repository's license, which each example includes as `GTSAMLocalizer-License.md`.

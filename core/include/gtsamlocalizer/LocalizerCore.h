@@ -152,6 +152,15 @@ namespace gtsamlocalizer {
 
         const EstimatedQuantities &getEstimatedQuantities() const;
 
+        /**
+         * @param HtH                the sum over the frame's pixel values of H^T H, with H the derivative of the pixels by the robot pose
+         * @param Htr                the sum of H^T r, with r the residuals
+         * @param squaredResidualSum r^T r
+         * @return the gate's chi-square of a frame when only the robot pose is uncertain: r^T S^-1 r with S = H P H^T + sigma^2 I
+         */
+        static double calculatePoseOnlyChiSquare(const gtsam::Matrix6 &HtH, const gtsam::Vector6 &Htr, double squaredResidualSum,
+                                                 const gtsam::Matrix6 &poseCovariance, double pixelStandardDeviation);
+
     private:
         void tryInitializeFromPendingReset();
 
@@ -180,10 +189,16 @@ namespace gtsamlocalizer {
                                                       const Eigen::MatrixXd &residualsByTimeOffset) const;
 
         /**
-         * @return the cached pose covariance propagated forward through odometry to the target time
+         * @return the covariance of the pose at a key's time that the gate measures a frame against
+         */
+        gtsam::Matrix6 getGatePoseCovariance(double keyTimeSeconds) const;
+
+        /**
+         * @return the pose covariance at a time, from the cached one and the odometry since
          */
         gtsam::Matrix6 getPoseCovarianceAt(double timeSeconds) const;
 
+        /** Recalculates the lens model's valid radius of each camera whose intrinsics are estimated, which move with the estimate. */
         void updateCameraMaximumNormalizedRadii();
 
         void recordTagObservations(const std::vector<const TagObservation *> &tags, const double *tagSquaredErrors,
@@ -218,8 +233,6 @@ namespace gtsamlocalizer {
         double lastEstimationReportTimeSeconds = -std::numeric_limits<double>::infinity();
         std::map<int, std::array<Eigen::Vector3d, 4>> tagCornersInTagFrame;
         std::map<int, double> cameraMaximumNormalizedRadii;
-        std::map<int, CameraModel::Intrinsics> lastIntrinsicsForMaxRadius;
-        bool hasEstimatedIntrinsics = false;
         gtsam::SharedNoiseModel planarNoise;
 
         OdometryChain odometryChain;

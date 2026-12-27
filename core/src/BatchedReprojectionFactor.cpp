@@ -9,14 +9,16 @@
 
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
-// linearize() calls Eigen::internal::householder_qr_inplace_unblocked, which is not part of Eigen's public interface and may change
-// with any release. It is checked against the Eigen that GTSAM bundles.
+// linearize() calls Eigen::internal::householder_qr_inplace_unblocked, which Eigen may change without notice, so it is tied to the one
+// version it was read against.
 static_assert(EIGEN_WORLD_VERSION == 3 && EIGEN_MAJOR_VERSION == 4 && EIGEN_MINOR_VERSION == 0,
-              "BatchedReprojectionFactor::linearize() uses Eigen::internal::householder_qr_inplace_unblocked, checked with Eigen 3.4.0. "
-              "With another Eigen, check that it still exists, still takes (matrix, coefficients, temporary of one scalar per column), "
-              "and still leaves R in the upper triangle with the reflectors below it, then update this version.");
+              "BatchedReprojectionFactor uses Eigen::internal::householder_qr_inplace_unblocked as Eigen 3.4.0 has it. For another Eigen, "
+              "check again that it still takes (matrix, coefficients, temporary of at least the matrix's columns), that it goes through "
+              "the columns in order with no pivoting, and that its reflector k changes only rows k and below, so the first rows of "
+              "[A | b] end as [R | Q^T b]. Then change this version.");
 
 namespace gtsamlocalizer {
     namespace {
@@ -207,6 +209,8 @@ namespace gtsamlocalizer {
               intrinsics(intrinsics),
               timeOffsetSeconds(timeOffsetSeconds),
               corners(std::move(corners)) {
+        if (!(huberThreshold > 0))
+            throw std::invalid_argument("BatchedReprojectionFactor: the Huber threshold must be positive");
         if (!this->robotToCamera.isVariable() && !this->timeOffsetSeconds.isVariable()) {
             const double dt = this->timeOffsetSeconds.constantValue;
             const gtsam::Pose3 keyToCorrectedCapture = (dt == 0.0)
@@ -239,6 +243,10 @@ namespace gtsamlocalizer {
         return keys;
     }
 
+    /**
+     * The rows the corners give, two each. linearize() may return fewer: it compresses them to as many rows as the keys have columns,
+     * which holds the same information.
+     */
     size_t BatchedReprojectionFactor::dim() const {
         return corners.size() * 2;
     }

@@ -66,14 +66,16 @@ namespace gtsamlocalizer::tools {
         void findStretches(const LogSegment &segment, std::vector<SpinStretch> &stretches, bool &hasQualitySignals) {
             constexpr double TIME_TOLERANCE_SECONDS = 1e-4;
             std::optional<SpinStretch> current;
-            double stretchPathLengthMeters = 0;
+            gtsam::Pose3 stretchMotion;
             const auto finish = [&]() {
                 const double durationSeconds = current.has_value() ? current->endTimeSeconds - current->startTimeSeconds : 0;
                 const bool isLongEnough = current.has_value() && durationSeconds > 0 && std::abs(current->gyroYawRadians) >= MINIMUM_STRETCH_RADIANS;
-                if (isLongEnough && stretchPathLengthMeters <= MAXIMUM_STRETCH_SPEED_METERS_PER_SECOND * durationSeconds)
+                // The net displacement, not the path length: a real spin's center wobbles a few centimeters at 0.1 m/s and more, and that
+                // barely changes the wheels' yaw against the gyro's.
+                if (isLongEnough && stretchMotion.translation().head<2>().norm() <= MAXIMUM_STRETCH_SPEED_METERS_PER_SECOND * durationSeconds)
                     stretches.push_back(current.value());
                 current.reset();
-                stretchPathLengthMeters = 0;
+                stretchMotion = gtsam::Pose3();
             };
             for (const CycleBatch &batch : segment.batches) {
                 for (const OdometryStep &step : batch.odometry) {
@@ -101,7 +103,7 @@ namespace gtsamlocalizer::tools {
                     current->endTimeSeconds = std::max(current->endTimeSeconds, step.endTimeSeconds);
                     current->gyroYawRadians += gyroYawRadians;
                     current->wheelYawRadians += step.wheelYawChangeRadians;
-                    stretchPathLengthMeters += step.motion.translation().head<2>().norm();
+                    stretchMotion = stretchMotion * step.motion;
                 }
             }
             finish();

@@ -78,6 +78,8 @@ namespace gtsamlocalizer::tools {
     /** One fold's own estimates of a map's quantities: its tags and cameras, each only where the fold tightened it. */
     struct FoldEstimates {
         bool isUsable = false;
+        /** Why an unusable fold has no estimates, for the report; empty when its own solve failed. */
+        std::string unusableReason;
         std::map<int, std::pair<gtsam::Pose3, Estimate>> tags;
         std::map<int, std::pair<gtsam::Pose3, Estimate>> mounts;
         std::map<int, Estimate> timeOffsets;

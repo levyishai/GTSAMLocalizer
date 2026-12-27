@@ -40,14 +40,16 @@ namespace {
         std::string nativeFaultMessage;
     };
 
+    // The registry is never destroyed: at exit, static destructors would run while a solver thread may still be inside process(), and its
+    // next lookup would read a destroyed map. The process ends anyway, so nothing is lost by leaving it.
     std::mutex &getRegistryMutex() {
-        static std::mutex mutex;
-        return mutex;
+        static std::mutex *const mutex = new std::mutex();
+        return *mutex;
     }
 
     std::map<jlong, std::shared_ptr<NativeLocalizer>> &getActiveLocalizers() {
-        static std::map<jlong, std::shared_ptr<NativeLocalizer>> localizers;
-        return localizers;
+        static auto *const localizers = new std::map<jlong, std::shared_ptr<NativeLocalizer>>();
+        return *localizers;
     }
 
     jlong &getNextHandle() {

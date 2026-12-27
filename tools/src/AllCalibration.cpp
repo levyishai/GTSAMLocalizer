@@ -254,15 +254,16 @@ namespace gtsamlocalizer::tools {
                 std::string foldError;
                 const std::optional<CamerasCalibrationResult> foldCameras = calibrateCameras(
                         foldSegments, foldStartConfigs, trustedTagOptions, settings, foldLog, foldError);
+                // A fold too short to calibrate on its own is not checked, rather than counted against the result.
                 if (!foldCameras.has_value()) {
-                    foldEstimates.emplace_back();
+                    foldEstimates.emplace_back().unusableReason = "not checked: its cameras cannot be calibrated from it alone (" + foldError + ")";
                     continue;
                 }
                 const std::vector<LocalizerConfig> foldCameraConfigs = applyCameras(foldStartConfigs, foldCameras.value());
                 const std::optional<TagsCalibrationResult> foldTags = calibrateTags(
                         foldSegments, foldCameraConfigs, stagedTagsOptions, settings, foldLog, foldError);
                 if (!foldTags.has_value()) {
-                    foldEstimates.emplace_back();
+                    foldEstimates.emplace_back().unusableReason = "not checked: its tags cannot be calibrated from it alone (" + foldError + ")";
                     continue;
                 }
                 const std::vector<LocalizerConfig> foldJointConfigs = createStagedJointConfigs(
