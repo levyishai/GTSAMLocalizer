@@ -13,6 +13,9 @@ the RoboRIO and for Windows x64 only.
 **The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration, or a standard deviation
 of zero for something estimated. The fault message names the problem. A restart with the same config cannot fix it.
 
+**With `GTSAMCoprocessorRunner`,** the faults and the stall each have their own cause: see
+[when something goes wrong](coprocessor.md#when-something-goes-wrong).
+
 ## No pose, or LOST at startup
 
 The localizer needs a first pose: a `PoseReset`, or pose candidates that agree (see [recovery](health-and-fallback.md#recovery)). Until

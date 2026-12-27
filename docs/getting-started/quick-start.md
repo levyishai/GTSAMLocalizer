@@ -38,8 +38,9 @@ runner.start(config, "");                    // the text of a saved map, or "" f
 ```
 
 `GTSAMAsyncRunner` solves on a thread of its own, so the robot loop never waits for the solver. `GTSAMInlineRunner` solves on the
-calling thread, for robots whose solve fits in the loop and for replaying logs. Neither throws: a missing native library or an internal
-fault shows in `runner.getStatus()`.
+calling thread, for robots whose solve fits in the loop and for replaying logs. `GTSAMCoprocessorRunner` sends the batches to a
+[coprocessor](../using/coprocessor.md), which solves them. None of them throws: a missing native library or an internal fault shows in
+`runner.getStatus()`.
 
 ## 3. Every loop, submit a batch
 

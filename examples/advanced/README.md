@@ -15,9 +15,10 @@ Everything in the [basic example](../basic/), and what a competition robot needs
 - **Camera mounts**: with `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS` set, the localizer learns every camera's mount and time
   offset as the robot drives, and the dashboard's `Localization/Save Calibration` button writes them, with their standard deviations, to
   `gtsam/calibration.json` in the robot's operating directory.
-- **A coprocessor**: with `LocalizationConstants.SHOULD_USE_COPROCESSOR` set, a coprocessor running `gtsamlocalizer-coprocessor --team
-  <your team>` solves instead of the robot, through `GTSAMCoprocessorRunner`. To simulate with it, run the program on the computer
-  with `--server 127.0.0.1`.
+- **A coprocessor**: with `LocalizationConstants.SHOULD_USE_COPROCESSOR` set, a coprocessor running the `gtsamlocalizer-coprocessor`
+  program solves instead of the robot, through `GTSAMCoprocessorRunner`. The documentation's
+  [coprocessor page](https://levyishai.github.io/GTSAMLocalizer/using/coprocessor/) has its installation, and how to run it against
+  the simulation.
 
 `./gradlew test` runs `LocalizationSimulationTest`: the simulated robot drives 3 m sideways in real time, and the localizer must find it
 from the cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.

@@ -56,5 +56,6 @@ for AdvantageKit (`WireFormat.decodeResult`). `wireformat.BatchFileWriter` write
 
 ## Threads
 
-A runner's methods may be called from the robot's main loop. `GTSAMFallbackPolicy`, `GTSAMSmartPoseProvider` and
+Call a runner's methods from one thread, normally the robot's main loop. `GTSAMCoprocessorRunner` completes the futures of its exports
+inside `getStatus()`, so never wait for one on that thread. `GTSAMFallbackPolicy`, `GTSAMSmartPoseProvider` and
 `GTSAMOdometryStepBuilder` are not thread-safe: call each from one thread.

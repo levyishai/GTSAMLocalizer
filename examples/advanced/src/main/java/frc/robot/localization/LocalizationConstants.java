@@ -56,8 +56,8 @@ public class LocalizationConstants {
      */
     static final boolean SHOULD_LEARN_CAMERA_MOUNTS = false;
     /**
-     * Whether a coprocessor (a Rubik Pi 3 running gtsamlocalizer-coprocessor --team <your team>) solves instead of the robot, which frees
-     * the robot's CPU. To simulate with it, run the program on the computer too: gtsamlocalizer-coprocessor --server 127.0.0.1.
+     * Whether a coprocessor that runs the gtsamlocalizer-coprocessor program solves instead of the robot, so the robot's CPU does none of
+     * the solving. To simulate with it, run the program on the computer too: gtsamlocalizer-coprocessor --server 127.0.0.1.
      */
     static final boolean SHOULD_USE_COPROCESSOR = false;
     /** The map the localizer starts from, when there is one: a map saved in practice, copied into src/main/deploy/gtsam/. */

@@ -1,9 +1,13 @@
 # Solving on a coprocessor
 
 The localizer can solve on a coprocessor instead of the robot controller: robot code sends each loop's batch over NetworkTables, and a
-small program on the coprocessor sends the result back. The robot's CPU then does none of the solving, which matters most on a RoboRIO
-and while learning the field or the cameras, when a solve takes longest. The program runs on Linux ARM64; it is built and tested for a
-Rubik Pi 3 (Ubuntu 24.04), and runs on any ARM64 Linux with glibc 2.34 or newer.
+small program on the coprocessor sends the result back. The robot's CPU then does none of the solving. How much that saves is not
+measured yet: there are no timings on a robot controller or on a coprocessor (see [performance](../results/performance.md)).
+
+The program runs on ARM64 Linux with glibc 2.36 and the libstdc++ of GCC 12, or newer, as Debian 12 and Ubuntu 24.04 have. CI builds it,
+checks that requirement, starts it on an ARM64 Ubuntu 24.04 runner, and runs the library's tests there. It has not been run on a
+coprocessor board yet. Nothing stops it from running beside PhotonVision on the same board, but the two then share its processor, and
+that has not been tried either.
 
 What changes, and what does not:
 
@@ -12,28 +16,45 @@ What changes, and what does not:
 - **Every input still passes through robot code,** so its log holds them all, and both replay modes work unchanged. A batch file is
   written on the robot.
 - **A result arrives about one loop later,** plus the network's time. `GTSAMSmartPoseProvider` brings it forward to now with the
-  odometry, as it does for the threaded runner.
+  odometry, as it does for `GTSAMAsyncRunner`. The solve times in the status are round trips: from submitting a batch to reading its
+  result.
 - **The coprocessor needs no clock sync:** every time in a batch is the robot's.
 
 ## Set up the coprocessor
 
-1. Install Ubuntu 24.04 on the Rubik Pi 3 and connect it to the robot's network, with a static address on the team's subnet (such as
-   `10.TE.AM.11`).
+1. Connect the coprocessor to the robot's network, with a static address on the team's subnet that nothing else uses (such as
+   `10.TE.AM.12`).
 2. Download `gtsamlocalizer-coprocessor-<version>-linuxarm64.tar.gz` from the
-   [releases page](https://github.com/levyishai/GTSAMLocalizer/releases): the same version as the robot's vendordep, which the program
-   checks.
+   [releases page](https://github.com/levyishai/GTSAMLocalizer/releases). Use the same version as the robot's vendordep: with another,
+   the runner reports `NATIVE_LIBRARY_UNAVAILABLE` and no localizer starts.
 3. Unpack it and install it as a service for your team number:
 
    ```
-   mkdir gtsamlocalizer-coprocessor && tar -xzf gtsamlocalizer-coprocessor-<version>-linuxarm64.tar.gz -C gtsamlocalizer-coprocessor
-   cd gtsamlocalizer-coprocessor
+   tar -xzf gtsamlocalizer-coprocessor-<version>-linuxarm64.tar.gz
+   cd gtsamlocalizer-coprocessor-<version>
    sudo ./install.sh <team number>
    ```
 
    The service starts with the coprocessor, connects to the robot by its team number as WPILib does, and restarts after a failure. Its
    log: `journalctl -u gtsamlocalizer-coprocessor -f`, which says when it connects and when robot code starts a localizer.
 
-To update, install the new version the same way. To remove it: `sudo systemctl disable --now gtsamlocalizer-coprocessor`.
+To update, or to change the team number, run `install.sh` again from the new version's folder: it replaces the program and restarts the
+service. To remove it:
+
+```
+sudo systemctl disable --now gtsamlocalizer-coprocessor
+sudo rm -r /opt/gtsamlocalizer-coprocessor /etc/gtsamlocalizer-coprocessor.conf /etc/systemd/system/gtsamlocalizer-coprocessor.service
+sudo systemctl daemon-reload
+```
+
+The service runs the program with the first and the last of its options; the other two are for a [simulated robot](#simulate-with-it):
+
+| Option | Meaning |
+| --- | --- |
+| `--team <number>` | Connects to the robot of this team number, as WPILib does. |
+| `--server <address>` | Connects to the NetworkTables server at this address instead, such as `127.0.0.1`. |
+| `--port <port>` | The server's NetworkTables port, with `--server`. The default is NetworkTables' own, 5810. |
+| `--name <name>` | The localizer's name, as robot code gives it to the runner. The default is `localizer`. |
 
 ## Use it from robot code
 
@@ -42,11 +63,20 @@ GTSAMLocalizerRunner runner = new GTSAMCoprocessorRunner(NetworkTableInstance.ge
 ```
 
 The rest is as with any runner: `start` with the config and the map, `submit` one batch per loop, and read `getStatus` every loop. The
-[advanced example](../getting-started/examples.md) switches to it with `SHOULD_USE_COPROCESSOR` in `LocalizationConstants`.
+[advanced example](../getting-started/examples.md#advanced) switches to it with `SHOULD_USE_COPROCESSOR` in `LocalizationConstants`.
+
+Two things differ from the other runners:
+
+- **The exports, the estimation report and the warnings are answered in `getStatus`.** Their futures complete during a later call to
+  it, so read a future once it is done and never wait for one on the robot loop. An answer that does not come within two seconds is
+  the empty one.
+- **Each message the runner sends flushes NetworkTables,** so a batch leaves in the loop it was submitted in instead of at
+  NetworkTables' next periodic send.
 
 A robot with more than one localizer gives each a name, the same in robot code and on the coprocessor:
 `new GTSAMCoprocessorRunner(instance, "front", stallLimitSeconds, backlogLimit, System::nanoTime)` and
-`sudo ./install.sh <team number> front`.
+`sudo ./install.sh <team number> front`. The service is for one name; a second localizer needs a second program, started by hand or by
+a service of your own.
 
 ## When something goes wrong
 
@@ -56,16 +86,28 @@ The status says so, and [`GTSAMFallbackPolicy`](health-and-fallback.md) acts on 
 | --- | --- | --- |
 | The coprocessor is off, unplugged, or not yet booted | A stall, once a batch waits for its result longer than the stall limit (0.5 s by default) | Uses the other pose source until results come again |
 | Results fall behind | An overload, once more batches wait than the backlog limit (25 by default) | Uses the other pose source |
-| The coprocessor restarted, which lost the localizer's history | A fault, `NATIVE_CALL_FAILED` | Asks for a restart: robot code starts the localizer again with a reset from the other pose source |
-| The coprocessor runs another library version | A fault, `NATIVE_LIBRARY_UNAVAILABLE` | Uses the other pose source for good; install the same version |
-| The config cannot create a localizer | A fault, `CREATE_FAILED` | Uses the other pose source for good |
+| The program restarted, which lost the localizer's history | A fault, `NATIVE_CALL_FAILED` | Asks for a restart: robot code starts the localizer again with a reset from the other pose source |
+| The program started so long after robot code that the localizer's first batches were dropped | A stall until then, and then a fault, `NATIVE_CALL_FAILED` | The same restart |
+| The program is another library version | A fault, `NATIVE_LIBRARY_UNAVAILABLE`, whose message names both versions | Uses the other pose source for good; install the same version |
+| The config cannot create a localizer | A fault, `CREATE_FAILED`, with the reason | Uses the other pose source for good |
 
-Batches robot code submits before the coprocessor has started its localizer wait on the robot (up to ten seconds of them) and are sent
-once it has, so a coprocessor that boots after the robot still gets the start of autonomous.
+Batches robot code submits before the program has started its localizer wait on the robot, up to 500 of them (ten seconds of a 50 Hz
+loop), and are sent once it has, a few loops' worth per loop. A coprocessor that boots a little after the robot therefore still gets
+the first batches, with their reset. When more than 500 would have to wait, the first ones could not all be kept, so none is sent: the
+status stays stalled, and once the program is there, the fault in the table asks for a restart. That restart counts as one of the
+policy's restarts.
 
 ## Simulate with it
 
 The program also runs on a computer, against robot simulation. Build it from the library's source, with WPILib's NetworkTables libraries
-for the computer (`python scripts/fetch-wpilib-native.py windowsx86-64 build/wpilib`, then CMake with
-`-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=build/wpilib`), and run `gtsamlocalizer-coprocessor --server 127.0.0.1` while the simulation
-runs. The library's own tests do exactly this, and check that its results are the threaded runner's, byte for byte.
+for the computer:
+
+```
+python scripts/fetch-wpilib-native.py windowsx86-64 build/wpilib
+cmake --preset msvc -DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=build/wpilib
+cmake --build --preset msvc-release --target gtsamlocalizer-coprocessor
+```
+
+Then run `gtsamlocalizer-coprocessor --server 127.0.0.1` while the simulation runs. The library's own tests do this on Windows, and
+check that the program's results and exports are `GTSAMInlineRunner`'s, byte for byte. On Linux, fetch `linuxx86-64` and use the `linux`
+preset; that build is not part of CI.

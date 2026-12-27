@@ -72,7 +72,8 @@ fix, such as a native library that cannot load, is not restarted. The poses are 
 
 ## The pose now
 
-With `GTSAMAsyncRunner`, the newest result is a loop or more old by the time it is read, and the robot has kept moving.
+With `GTSAMAsyncRunner` or `GTSAMCoprocessorRunner`, the newest result is a loop or more old by the time it is read, and the robot has
+kept moving.
 `GTSAMSmartPoseProvider` moves it forward by the odometry since its time:
 
 ```java

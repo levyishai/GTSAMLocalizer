@@ -1,7 +1,7 @@
 # C++ API
 
 The core is plain C++17 on GTSAM and Eigen, with no WPILib, so offline tools, simulators and coprocessor programs can run the localizer
-without robot code. The Java API is a thin layer over it. Its headers are in `core/include/gtsamlocalizer/` in the repository; build it
+without robot code, as [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) and the [coprocessor program](../using/coprocessor.md) do. The Java API is a thin layer over it. Its headers are in `core/include/gtsamlocalizer/` in the repository; build it
 with CMake (see the repository's README).
 
 ## One call per loop
@@ -50,6 +50,8 @@ No exception ever leaves the library: an internal failure puts it in a fault sta
 | `MapState.h`, `MapFile.h` | A learned map in memory; `MapFile::serialize` and `parse` for its text, `exportLayoutJson` for a WPILib layout, `exportCalibrationJson` for review. |
 | `CameraModel.h` | The lens model: `createIntrinsics`, projection with its derivatives. |
 | `WireFormat.h`, `BatchFile.h` | The binary format shared with Java, and batch files. |
+| `MessageLocalizer.h` | `MessageLocalizer`: a localizer that takes and gives `WireFormat` messages, which the JNI library and the coprocessor program both run. |
+| `CoprocessorProtocol.h`, `CoprocessorProgram.h` | The messages between robot code and the [coprocessor program](../using/coprocessor.md), and what the program does with them, apart from the network. |
 
 ## Maps
 

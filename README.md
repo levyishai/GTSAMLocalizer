@@ -6,6 +6,7 @@ and calibrate the cameras and the wheels.
 
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and replay on
 Windows, Linux and macOS.
+A separate program can do the solving on an ARM64 coprocessor instead of the robot controller.
 
 **Documentation: [levyishai.github.io/GTSAMLocalizer](https://levyishai.github.io/GTSAMLocalizer/)**
 
@@ -55,11 +56,12 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `core/` | The C++17 solver, on GTSAM and Eigen only, with no WPILib. It also has the binary format (`WireFormat`) shared with Java and batch files. |
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
 | `jni/` | The JNI glue, with no logic: bytes in and out. |
+| `coprocessor/` | The program that solves on a coprocessor for robot code, over NetworkTables, and its service installer. |
 | `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels, and the check of the Linux JNI library. |
+| `scripts/` | Local publishing, the release's vendordep channels, the examples' vendordeps, the checks of the Linux binaries, and the download of WPILib's NetworkTables libraries for the coprocessor program. |
 
 ## Building and testing
 
@@ -83,6 +85,10 @@ also cross-builds the RoboRIO library (the `roborio-windows` preset) and publish
 The `msvc-asan` preset runs everything under AddressSanitizer, and `msvc-checked` with assertions on and every Eigen value that was never
 set starting as NaN.
 
+The coprocessor program is built only when CMake is given WPILib's NetworkTables libraries, which a script fetches:
+`python scripts/fetch-wpilib-native.py windowsx86-64 build/wpilib`, then `-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=build/wpilib` on the
+configure. With it, `gradlew test -PcoprocessorProgram=<the program's path>` also runs the coprocessor runner against the program.
+
 The documentation site builds with `pip install -r docs/requirements.txt` and `mkdocs serve`.
 
 The tests are built to fail when something breaks: the simulator injects known errors (wrong tag positions, a wrong mount, a clock
@@ -100,8 +106,8 @@ git push origin v26.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
-release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the example projects, their SHA-256 sums and build
-attestations. A published version never changes: a tag whose version is already published fails, and release tags cannot be moved or
+release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the coprocessor program,
+the example projects, their SHA-256 sums and build attestations. A published version never changes: a tag whose version is already published fails, and release tags cannot be moved or
 deleted. Every push to `main` also publishes the documentation, and every pull request runs all of it as a dry run, keeping the site it
 would publish as the `site-preview` artifact.
 

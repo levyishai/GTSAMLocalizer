@@ -6,6 +6,7 @@ also learn where a field's tags really are, and calibrate the cameras and the wh
 
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
 Windows.
+A separate program can do the [solving on an ARM64 coprocessor](using/coprocessor.md) instead of the robot controller.
 
 > [!WARNING]
 > **Status: alpha, not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
