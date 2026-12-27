@@ -199,9 +199,9 @@ namespace {
             ASSERT_EQ(referenceIsam.getFactorsUnsafe().nrFactors(), isam.getFactorsUnsafe().nrFactors()) << where;
             // Every variable has a clique and a timestamp, and nothing else has: a pose left behind by a wrong removal has not.
             ASSERT_EQ(keys.size(), isam.nodes().size()) << where;
-            ASSERT_EQ(keys.size(), timestamps().size()) << where;
+            ASSERT_EQ(keys.size(), getTimestamps().size()) << where;
             for (const gtsam::Key key : keys)
-                ASSERT_EQ(1u, timestamps().count(key)) << where << ", " << gtsam::DefaultKeyFormatter(key);
+                ASSERT_EQ(1u, getTimestamps().count(key)) << where << ", " << gtsam::DefaultKeyFormatter(key);
             comparison.largestVariableCount = std::max(comparison.largestVariableCount, keys.size());
 
             const gtsam::Values estimate = calculateEstimate(), referenceEstimate = reference.calculateEstimate();

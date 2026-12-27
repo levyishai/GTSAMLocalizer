@@ -209,13 +209,8 @@ namespace gtsamlocalizer::tools {
 
         for (const CycleBatch &loggedBatch : segment.batches) {
             CycleBatch batch = loggedBatch;
-            if (options.odometryNoise.has_value()) {
-                for (OdometryStep &step : batch.odometry) {
-                    const std::optional<PoseStandardDeviations> standardDeviations = options.odometryNoise->calculateStandardDeviations(step);
-                    if (standardDeviations.has_value())
-                        step.standardDeviations = standardDeviations.value();
-                }
-            }
+            if (options.odometryNoise.has_value())
+                options.odometryNoise->applyTo(batch);
             if (options.shouldReplaceResets) {
                 batch.resets.clear();
                 batch.shouldReinit = false;

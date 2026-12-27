@@ -370,8 +370,8 @@ TEST(CaptureTimeNoiseTest, sevenColumnWoodburyGateEqualsTheDenseOne) {
         CameraModel::PointJacobian pixelByOptical;
         cameraModel.project(Eigen::Vector3d(-cameraPoint.y(), -cameraPoint.z(), cameraPoint.x()), &pixelByOptical);
         G.block<2, 6>(corner * 2, 0) = jacobians.robotPose;
-        G.block<2, 1>(corner * 2, 6) = ReprojectionFactor::calculatePixelVelocity(
-                ReprojectionFactor::multiplyByCameraToOpticalRotation(pixelByOptical), cameraPoint, cameraVelocity);
+        G.block<2, 1>(corner * 2, 6) = ReprojectionFactor::calculatePixelByTimeOffset(
+                ReprojectionFactor::multiplyByCameraToOpticalRotation(pixelByOptical), cameraPoint, cameraVelocity.head<3>(), cameraVelocity.tail<3>());
         residuals.segment<2>(corner * 2) = pixel - frame.corners[corner].pixel;
     }
     Eigen::Matrix<double, 7, 7> positiveDefiniteCovariance = Eigen::Matrix<double, 7, 7>::Zero();

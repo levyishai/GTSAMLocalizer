@@ -7,6 +7,8 @@
 
 #include <deque>
 #include <limits>
+#include <optional>
+#include <unordered_set>
 #include <utility>
 
 namespace gtsamlocalizer {
@@ -18,7 +20,7 @@ namespace gtsamlocalizer {
      * single COLAMD group, allowing COLAMD to place older poses near the root and triggering expensive full batch reorders
      * on marginalization), this smoother maintains:
      * <ul>
-     *   <li>Pure pose-chain mode (no persistent variables): skips building the full-window ordering-constraint map whenever
+     *   <li>Pose-chain mode (no persistent variables): skips building the full-window ordering-constraint map whenever
      *       expiring poses are already leaves in the Bayes tree.</li>
      *   <li>Persistent-variable mode (tags, mounts, intrinsics, time offsets, odometry scale): eliminates affected poses in
      *       strict chronological order below persistent variables, keeping expiring poses as pure leaves so marginalization
@@ -59,10 +61,22 @@ namespace gtsamlocalizer {
             size_t postponedPoseCount = 0;
         };
 
-        OrderedFixedLagSmoother(double smootherLag, const gtsam::ISAM2Params &parameters);
+        /**
+         * @param smootherLagSeconds how long a pose stays in the window after the newest timestamp, in seconds
+         * @param parameters         iSAM2's parameters
+         */
+        OrderedFixedLagSmoother(double smootherLagSeconds, const gtsam::ISAM2Params &parameters);
 
         virtual ~OrderedFixedLagSmoother() = default;
 
+        /**
+         * Adds the factors and the values, and removes the poses that left the window. It is virtual, like {@link #marginalize}, only so
+         * that a test can put a smoother that checks every update in the localizer's place.
+         *
+         * @param newFactors the factors to add
+         * @param newTheta   the first values of the keys the graph does not have yet
+         * @param timestamps the timestamp of every new key, in seconds, and of any pose whose time changed
+         */
         virtual void update(const gtsam::NonlinearFactorGraph &newFactors,
                             const gtsam::Values &newTheta,
                             const KeyTimestampMap &timestamps);
@@ -74,27 +88,28 @@ namespace gtsamlocalizer {
          */
         static bool predictsBatch(size_t reEliminatedExistingCount, size_t variableCount);
 
-        const gtsam::ISAM2 &getISAM2() const { return isam_; }
+        const gtsam::ISAM2 &getISAM2() const { return isam; }
 
         /** @return the result of the last update's iSAM2 update, the one that added the new factors */
-        const gtsam::ISAM2Result &getISAM2Result() const { return isamResult_; }
+        const gtsam::ISAM2Result &getISAM2Result() const { return isamResult; }
 
-        const UpdateSummary &getUpdateSummary() const { return updateSummary_; }
+        const UpdateSummary &getUpdateSummary() const { return updateSummary; }
 
-        const gtsam::NonlinearFactorGraph &getFactors() const { return isam_.getFactorsUnsafe(); }
+        const gtsam::NonlinearFactorGraph &getFactors() const { return isam.getFactorsUnsafe(); }
 
-        const gtsam::Values &getLinearizationPoint() const { return isam_.getLinearizationPoint(); }
+        const gtsam::Values &getLinearizationPoint() const { return isam.getLinearizationPoint(); }
 
-        gtsam::Values calculateEstimate() const { return isam_.calculateEstimate(); }
+        gtsam::Values calculateEstimate() const { return isam.calculateEstimate(); }
 
         template<typename T>
         T calculateEstimate(gtsam::Key key) const {
-            return isam_.calculateEstimate<T>(key);
+            return isam.calculateEstimate<T>(key);
         }
 
-        gtsam::Matrix marginalCovariance(gtsam::Key key) const { return isam_.marginalCovariance(key); }
+        gtsam::Matrix marginalCovariance(gtsam::Key key) const { return isam.marginalCovariance(key); }
 
-        const KeyTimestampMap &timestamps() const { return keyTimestamps_; }
+        /** @return the timestamp of every key the smoother holds, in seconds */
+        const KeyTimestampMap &getTimestamps() const { return keyTimestamps; }
 
     protected:
         /**
@@ -109,7 +124,61 @@ namespace gtsamlocalizer {
             using gtsam::ISAM2::removeVariables;
         };
 
+        /** The group of each key in the ordering CCOLAMD gives iSAM2: a key is eliminated before every key of a higher group. */
+        using OrderingGroups = gtsam::FastMap<gtsam::Key, int>;
+
+        /** The poses an update takes out of the window. */
+        struct ExpiredPoses {
+            /** The poses in the graph, or in the update's new factors, which are marginalized out. */
+            gtsam::KeyVector marginalizableKeys;
+            /** The poses that have a value but are in no factor, which are removed as they are. */
+            gtsam::KeyVector unconnectedKeys;
+        };
+
+        /**
+         * Records the timestamps of new keys, which makes each a pose in the queue or a persistent key, and of poses whose time changed.
+         */
         void addTimestamps(const KeyTimestampMap &timestamps);
+
+        /**
+         * @return whether a factor of the graph, or one of the update's new factors, uses the key
+         */
+        bool isInGraph(gtsam::Key key, const gtsam::KeySet &newFactorKeys) const;
+
+        /**
+         * @return the poses older than the lag, which it takes out of the queue
+         */
+        ExpiredPoses takeExpiredPoses(const gtsam::KeySet &newFactorKeys, const gtsam::Values &newTheta);
+
+        /**
+         * @return the keys iSAM2 must re-eliminate for the expiring poses that are in the tree to become leaves; empty when they already are
+         */
+        std::unordered_set<gtsam::Key> findKeysToReEliminate(const gtsam::KeyVector &marginalizableKeys) const;
+
+        /**
+         * @return the groups of a window of poses only: the expiring poses before every other key of the graph
+         */
+        OrderingGroups createPoseChainGroups(const gtsam::KeySet &newFactorKeys, const gtsam::KeyVector &marginalizableKeys) const;
+
+        /**
+         * @param reEliminatedKeys the keys iSAM2 is told to re-eliminate, which become every key when the whole graph is expected to be
+         * @return the groups of a graph with persistent keys, for what the update is predicted to re-eliminate, or nothing for no groups
+         */
+        std::optional<OrderingGroups> createGroupsWithPersistentKeys(const gtsam::NonlinearFactorGraph &newFactors, const gtsam::Values &newTheta,
+                                                                     const gtsam::KeySet &newFactorKeys,
+                                                                     const gtsam::KeyVector &marginalizableKeys,
+                                                                     gtsam::KeyList &reEliminatedKeys);
+
+        OrderingGroups createBatchGroups(const gtsam::KeySet &newFactorKeys, const gtsam::KeyVector &marginalizableKeys) const;
+
+        OrderingGroups createIncrementalGroups(const gtsam::KeySet &affectedKeys, const gtsam::KeySet &newFactorKeys,
+                                               const gtsam::KeyVector &marginalizableKeys) const;
+
+        /**
+         * After the iSAM2 update: forgets the keys iSAM2 did not use, removes the expired poses that are in no factor, and marginalizes
+         * the others out once they are leaves.
+         */
+        void removeExpiredPoses(ExpiredPoses &expiredPoses);
 
         void enqueuePose(double timestamp, gtsam::Key key);
 
@@ -123,14 +192,16 @@ namespace gtsamlocalizer {
          */
         void moveToLeaves(const gtsam::KeyVector &keys);
 
-        double smootherLag_;
-        double currentTimestamp_ = -std::numeric_limits<double>::max();
-        AccessibleISAM2 isam_;
-        gtsam::ISAM2Result isamResult_;
-        UpdateSummary updateSummary_;
-        KeyTimestampMap keyTimestamps_;
+        double smootherLagSeconds;
+        /** The newest timestamp given so far, in seconds. */
+        double currentTimestamp = -std::numeric_limits<double>::max();
+        AccessibleISAM2 isam;
+        gtsam::ISAM2Result isamResult;
+        UpdateSummary updateSummary;
+        KeyTimestampMap keyTimestamps;
         /** The poses in the window, oldest first. */
-        std::deque<std::pair<double, gtsam::Key>> poseQueue_;
-        gtsam::KeyVector persistentKeys_;
+        std::deque<std::pair<double, gtsam::Key>> poseQueue;
+        /** The keys that never expire, each once, in the order they were first given. */
+        gtsam::KeyVector persistentKeys;
     };
 }

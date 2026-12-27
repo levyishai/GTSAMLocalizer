@@ -61,8 +61,9 @@ public class GTSAMOdometryStepBuilder {
 
     /**
      * Builds the steps between consecutive samples, including the step from the previous call's last sample. All arrays hold one value
-     * per sample, in time order. A sample whose time does not move forward, or is not a number, is skipped, so the next step spans it. The
-     * samples are copied, so the caller may reuse its arrays and positions.
+     * per sample, in time order. A sample is skipped, so the next step spans it, when its time is not finite or does not move forward, when a
+     * wheel position or the gyro rotation is missing or not finite, or when it does not hold one wheel position per module. The samples
+     * are copied, so the caller may reuse its arrays and positions.
      *
      * @param wheelPositions           the module positions of each sample
      * @param gyroRotations            the gyro's yaw at each sample
@@ -78,12 +79,7 @@ public class GTSAMOdometryStepBuilder {
         final int sampleCount = Math.min(wheelPositions.length, Math.min(gyroRotations.length, timestampsSeconds.length));
         wasCollisionDetected = false;
         for (int i = 0; i < sampleCount; i++) {
-            // Reject invalid or out-of-order samples before mutating collision hold or previous-sample state.
-            if (!Double.isFinite(timestampsSeconds[i]) || !isValidSample(wheelPositions[i], gyroRotations[i])) {
-                droppedSampleCount++;
-                continue;
-            }
-            if (previousWheelPositions != null && !(timestampsSeconds[i] > previousTimestampSeconds)) {
+            if (shouldDropSample(wheelPositions[i], gyroRotations[i], timestampsSeconds[i])) {
                 droppedSampleCount++;
                 continue;
             }
@@ -102,7 +98,7 @@ public class GTSAMOdometryStepBuilder {
      * Notes that the gyro is about to be set, as a pose reset usually does, so the first step with a wheel versus gyro mismatch past the
      * smaller threshold in the following moments is taken as the jump.
      *
-     * @param timestampSeconds the time the gyro is set, on the robot clock
+     * @param timestampSeconds the time the gyro is set, on the robot clock; a time that is not finite is ignored
      */
     public void expectGyroJump(double timestampSeconds) {
         if (!Double.isFinite(timestampSeconds))
@@ -132,7 +128,7 @@ public class GTSAMOdometryStepBuilder {
     }
 
     /**
-     * @return how many samples were skipped since this builder was created, because their time did not move forward
+     * @return how many samples were skipped since this builder was created, for any of the reasons {@link #addSamples} lists
      */
     public int getDroppedSampleCount() {
         return droppedSampleCount;
@@ -143,6 +139,29 @@ public class GTSAMOdometryStepBuilder {
      */
     public int getGyroJumpCount() {
         return gyroJumpCount;
+    }
+
+    /**
+     * A sample without a usable time or value would hold every later one back, as no step could be built from it, and a sample whose time
+     * does not move forward cannot end a step. Either is dropped before it changes the collision hold or the previous sample.
+     */
+    private boolean shouldDropSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
+        if (!Double.isFinite(timestampSeconds) || !isValidSample(wheelPositions, gyroRotation))
+            return true;
+        return previousWheelPositions != null && !(timestampSeconds > previousTimestampSeconds);
+    }
+
+    private boolean isValidSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation) {
+        if (wheelPositions == null || wheelPositions.length != moduleLocations.length || gyroRotation == null)
+            return false;
+        if (!Double.isFinite(gyroRotation.getCos()) || !Double.isFinite(gyroRotation.getSin()))
+            return false;
+        for (SwerveModulePosition position : wheelPositions) {
+            if (position == null || position.angle == null || !Double.isFinite(position.distanceMeters) ||
+                    !Double.isFinite(position.angle.getCos()) || !Double.isFinite(position.angle.getSin()))
+                return false;
+        }
+        return true;
     }
 
     private OdometryStep createStep(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
@@ -186,19 +205,6 @@ public class GTSAMOdometryStepBuilder {
             return true;
         // No lower bound: robot code may set the gyro and stamp the call a little after the sample that carries the jump.
         return timestampSeconds <= expectedGyroJumpEndTimestampSeconds && yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
-    }
-
-    private boolean isValidSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation) {
-        if (wheelPositions == null || wheelPositions.length != moduleLocations.length || gyroRotation == null)
-            return false;
-        if (!Double.isFinite(gyroRotation.getCos()) || !Double.isFinite(gyroRotation.getSin()))
-            return false;
-        for (SwerveModulePosition position : wheelPositions) {
-            if (position == null || position.angle == null || !Double.isFinite(position.distanceMeters) ||
-                    !Double.isFinite(position.angle.getCos()) || !Double.isFinite(position.angle.getSin()))
-                return false;
-        }
-        return true;
     }
 
     /**
