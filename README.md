@@ -35,7 +35,7 @@ Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) sco
 In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of a version, such as:
 
 ```
-https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-2.json
+https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-3.json
 ```
 
 Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json` is always the newest one. See
