@@ -1,21 +1,27 @@
 #include "CalibratorPage.h"
 
 #include "CommandDescriptions.h"
-#include "CommandLine.h"
 #include "Commands.h"
 #include "LargeStack.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <random>
 #include <sstream>
 
 #if defined(_WIN32)
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <shellapi.h>
 #else
@@ -32,7 +38,21 @@ namespace gtsamlocalizer::tools {
     namespace {
         /** The largest file the page may view: reports and results are far smaller. */
         constexpr std::uintmax_t MAXIMUM_VIEWED_FILE_BYTES = 8 * 1024 * 1024;
-        constexpr const char *TOKEN_PLACEHOLDER = "__TOKEN__";
+        constexpr int MAXIMUM_PORT = 65535;
+        /** The port a browser leaves out of the Host header. */
+        constexpr int DEFAULT_HTTP_PORT = 80;
+        constexpr const char *TOKEN_QUERY_PARAMETER = "token";
+        constexpr const char *TOKEN_HEADER = "x-calibrator-token";
+
+        constexpr const char *PAGE_HELP = R"(gtsamcalibrator gui [--port <port>] [--no-browser]
+
+Opens the calibrator as a page in the web browser: every command as a form, with file pickers, the command line each run uses, the
+report as it runs and the result files. The page is served on this computer only (127.0.0.1), and only at the address printed here,
+which carries a token made for this run. Close the calibrator's window, or press Ctrl+C in it, to stop it.
+
+  --port <port>   The port to serve on (default: any free one).
+  --no-browser    Prints the address without opening it in the browser.
+)";
 
         HttpResponse createJsonResponse(const nlohmann::json &json, int status = 200) {
             HttpResponse response;
@@ -55,42 +75,80 @@ namespace gtsamlocalizer::tools {
             return std::filesystem::u8path(text);
         }
 
-        /** Starts a program without a shell, so a path cannot be read as a command, and without waiting for it. */
-        void launch(const std::vector<std::string> &arguments) {
-#if defined(_WIN32)
-            std::string commandLine;
-            for (const std::string &argument : arguments)
-                commandLine += (commandLine.empty() ? "" : " ") + argument;
-            STARTUPINFOA startup{};
-            startup.cb = sizeof(startup);
-            PROCESS_INFORMATION process{};
-            if (CreateProcessA(nullptr, commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
-                CloseHandle(process.hThread);
-                CloseHandle(process.hProcess);
-            }
-#else
-            std::vector<char *> argv;
-            std::vector<std::string> copies = arguments;
-            for (std::string &argument : copies)
-                argv.push_back(argument.data());
-            argv.push_back(nullptr);
-            pid_t pid;
-            if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ) == 0) {
-                // A finished opener is collected later by nobody; it is a short-lived helper, so its exit status is not needed.
-                (void) pid;
-            }
-#endif
+        bool isAllDigits(const std::string &text) {
+            return !text.empty() && std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
         }
 
-        void openInBrowser(const std::string &url) {
-#if defined(_WIN32)
-            ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-#elif defined(__APPLE__)
-            launch({"open", url});
-#else
-            launch({"xdg-open", url});
-#endif
+        /** @return the number a text of digits only spells, when it is at most the maximum */
+        std::optional<size_t> parseNumber(const std::string &text, size_t maximum) {
+            if (!isAllDigits(text) || text.size() > std::to_string(maximum).size())
+                return std::nullopt;
+            const unsigned long long number = std::stoull(text);
+            return number <= maximum ? std::optional<size_t>(static_cast<size_t>(number)) : std::nullopt;
         }
+
+#if defined(_WIN32)
+        bool openInBrowser(const std::string &url) {
+            return reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+        }
+
+        /**
+         * Opens the file's folder with the file selected. File Explorer is started by its full path: its bare name would be looked for
+         * in the calibrator's folder and the current one first, where a downloaded folder could hold another program of that name.
+         */
+        bool revealInFileManager(const std::filesystem::path &path) {
+            wchar_t windowsDirectory[MAX_PATH];
+            const UINT length = GetWindowsDirectoryW(windowsDirectory, MAX_PATH);
+            if (length == 0 || length >= MAX_PATH)
+                return false;
+            const std::wstring explorer = std::wstring(windowsDirectory, length) + L"\\explorer.exe";
+            // A Windows path cannot hold a quote, so quoting it is enough.
+            std::wstring commandLine = L"\"" + explorer + L"\" /select,\"" + path.wstring() + L"\"";
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION process{};
+            if (!CreateProcessW(explorer.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
+                return false;
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return true;
+        }
+#else
+        /** Starts a program without a shell, so a path cannot be read as a command, and without waiting for it. */
+        bool launch(std::vector<std::string> arguments) {
+            std::vector<char *> argumentPointers;
+            for (std::string &argument : arguments)
+                argumentPointers.push_back(argument.data());
+            argumentPointers.push_back(nullptr);
+            pid_t process;
+            if (posix_spawnp(&process, argumentPointers[0], nullptr, nullptr, argumentPointers.data(), environ) != 0)
+                return false;
+            // Its exit status is collected once it ends, so it does not stay behind as a finished process nobody waited for.
+            std::thread([process] {
+                int status;
+                waitpid(process, &status, 0);
+            }).detach();
+            return true;
+        }
+
+#if defined(__APPLE__)
+        bool openInBrowser(const std::string &url) {
+            return launch({"open", url});
+        }
+
+        bool revealInFileManager(const std::filesystem::path &path) {
+            return launch({"open", "-R", toUtf8(path)});
+        }
+#else
+        bool openInBrowser(const std::string &url) {
+            return launch({"xdg-open", url});
+        }
+
+        bool revealInFileManager(const std::filesystem::path &path) {
+            return launch({"xdg-open", toUtf8(path.parent_path())});
+        }
+#endif
+#endif
     }
 
     CalibratorPage::CaptureBuffer::CaptureBuffer(CalibratorPage &page, bool isError) : page(page), isError(isError) {
@@ -109,6 +167,18 @@ namespace gtsamlocalizer::tools {
         return count;
     }
 
+    CalibratorPage::OutputCapture::OutputCapture(CalibratorPage &page)
+            : outputBuffer(page, false), errorBuffer(page, true), previousOutput(std::cout.rdbuf(&outputBuffer)),
+              previousError(std::cerr.rdbuf(&errorBuffer)) {
+    }
+
+    CalibratorPage::OutputCapture::~OutputCapture() {
+        std::cout.flush();
+        std::cerr.flush();
+        std::cout.rdbuf(previousOutput);
+        std::cerr.rdbuf(previousError);
+    }
+
     CalibratorPage::CalibratorPage(CommandRunner runner, std::string token) : runner(std::move(runner)), token(std::move(token)) {
     }
 
@@ -121,31 +191,61 @@ namespace gtsamlocalizer::tools {
             commandThread.join();
     }
 
+    std::string CalibratorPage::getAddressPath() const {
+        return std::string("/?") + TOKEN_QUERY_PARAMETER + "=" + token;
+    }
+
     std::string CalibratorPage::createToken() {
         std::random_device device;
         std::ostringstream text;
         for (int i = 0; i < 4; i++)
-            text << std::hex << device();
+            text << std::hex << std::setw(8) << std::setfill('0') << device();
         return text.str();
     }
 
-    void CalibratorPage::setPort(int newPort) {
-        port = newPort;
+    HttpResponse CalibratorPage::handle(const HttpRequest &request) {
+        if (!isForThisComputer(request))
+            return createError(403, "This page only answers itself, on this computer");
+        if (request.path == "/")
+            return answerPageRequest(request);
+        if (request.path.rfind("/api/", 0) == 0)
+            return answerApiRequest(request);
+        return createError(404, "No such page");
     }
 
-    HttpResponse CalibratorPage::handle(const HttpRequest &request) {
-        if (!isAllowed(request))
-            return createError(403, "This page only answers itself, on this computer");
-        if (request.method == "GET" && (request.path == "/" || request.path == "/index.html"))
-            return serveIndex();
-        if (request.path.rfind("/api/", 0) == 0) {
-            const auto header = request.headers.find("x-calibrator-token");
-            if (header == request.headers.end() || header->second != token)
-                return createError(403, "The request does not come from the calibrator's page");
-        }
+    bool CalibratorPage::isForThisComputer(const HttpRequest &request) const {
+        const auto host = request.headers.find("host");
+        if (host == request.headers.end())
+            return false;
+        for (const std::string name : {"127.0.0.1", "localhost"})
+            if (host->second == name + ":" + std::to_string(request.serverPort) ||
+                (request.serverPort == DEFAULT_HTTP_PORT && host->second == name))
+                return true;
+        return false;
+    }
+
+    bool CalibratorPage::isToken(const std::map<std::string, std::string> &values, const std::string &name) const {
+        const auto value = values.find(name);
+        return value != values.end() && value->second == token;
+    }
+
+    HttpResponse CalibratorPage::answerPageRequest(const HttpRequest &request) const {
+        if (request.method != "GET" || !isToken(request.query, TOKEN_QUERY_PARAMETER))
+            return HttpResponse{403, "text/plain; charset=utf-8",
+                                "Open the calibrator's page with the whole address gtsamcalibrator printed: it carries the page's token.\n"};
+        return HttpResponse{200, "text/html; charset=utf-8",
+                            std::string(reinterpret_cast<const char *>(CALIBRATOR_PAGE_HTML), CALIBRATOR_PAGE_HTML_SIZE)};
+    }
+
+    HttpResponse CalibratorPage::answerApiRequest(const HttpRequest &request) {
+        if (!isToken(request.headers, TOKEN_HEADER))
+            return createError(403, "The request does not come from the calibrator's page");
         try {
-            if (request.method == "GET" && request.path == "/api/describe")
-                return HttpResponse{200, "application/json; charset=utf-8", describeCommandsAsJson()};
+            if (request.method == "GET" && request.path == "/api/describe") {
+                HttpResponse response;
+                response.body = describeCommandsAsJson();
+                return response;
+            }
             if (request.method == "POST" && request.path == "/api/run")
                 return startCommand(request);
             if (request.method == "GET" && request.path == "/api/job")
@@ -162,22 +262,6 @@ namespace gtsamlocalizer::tools {
         return createError(404, "No such page");
     }
 
-    bool CalibratorPage::isAllowed(const HttpRequest &request) const {
-        const auto host = request.headers.find("host");
-        if (host == request.headers.end())
-            return false;
-        const std::string suffix = port > 0 ? ":" + std::to_string(port) : "";
-        return host->second == "127.0.0.1" + suffix || host->second == "localhost" + suffix;
-    }
-
-    HttpResponse CalibratorPage::serveIndex() const {
-        std::string page(reinterpret_cast<const char *>(CALIBRATOR_PAGE_HTML), CALIBRATOR_PAGE_HTML_SIZE);
-        const size_t placeholder = page.find(TOKEN_PLACEHOLDER);
-        if (placeholder != std::string::npos)
-            page.replace(placeholder, std::string(TOKEN_PLACEHOLDER).size(), token);
-        return HttpResponse{200, "text/html; charset=utf-8", page};
-    }
-
     HttpResponse CalibratorPage::startCommand(const HttpRequest &request) {
         const nlohmann::json body = nlohmann::json::parse(request.body);
         const std::vector<std::string> arguments = body.at("arguments").get<std::vector<std::string>>();
@@ -192,23 +276,28 @@ namespace gtsamlocalizer::tools {
         exitCode = 0;
         output.clear();
         writtenFiles.clear();
-        startTime = std::filesystem::file_time_type::clock::now();
-        commandThread = std::thread([this, arguments] {
-            CaptureBuffer outputBuffer(*this, false), errorBuffer(*this, true);
-            std::streambuf *const previousOutput = std::cout.rdbuf(&outputBuffer);
-            std::streambuf *const previousError = std::cerr.rdbuf(&errorBuffer);
-            const int code = runner(arguments);
-            std::cout.flush();
-            std::cerr.flush();
-            std::cout.rdbuf(previousOutput);
-            std::cerr.rdbuf(previousError);
-            const std::vector<std::string> files = findWrittenFiles(arguments);
-            std::lock_guard<std::mutex> finishedLock(mutex);
-            exitCode = code;
-            writtenFiles = files;
-            isRunning = false;
-        });
+        commandThread = std::thread([this, arguments] { runCommand(arguments); });
         return createJsonResponse({{"started", true}});
+    }
+
+    void CalibratorPage::runCommand(const std::vector<std::string> &arguments) {
+        int code = 3;
+        std::vector<std::string> files;
+        {
+            const OutputCapture capture(*this);
+            // Nothing may leave the thread: that would end the process.
+            try {
+                code = runner(arguments, files);
+            } catch (const std::exception &exception) {
+                std::cerr << "error: the command stopped on an unexpected problem: " << exception.what() << "\n";
+            } catch (...) {
+                std::cerr << "error: the command stopped on an unexpected problem\n";
+            }
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        exitCode = code;
+        writtenFiles = std::move(files);
+        isRunning = false;
     }
 
     void CalibratorPage::append(const char *text, std::streamsize count, bool isError) {
@@ -220,9 +309,15 @@ namespace gtsamlocalizer::tools {
     }
 
     HttpResponse CalibratorPage::describeJob(const HttpRequest &request) {
-        const auto since = request.query.find("since");
         // The page asks from a character offset into the whole output, so chunks that grew since its last read come back in part.
-        const size_t from = since == request.query.end() ? 0 : static_cast<size_t>(std::stoull(since->second));
+        size_t from = 0;
+        const auto since = request.query.find("since");
+        if (since != request.query.end()) {
+            const std::optional<size_t> offset = parseNumber(since->second, std::numeric_limits<size_t>::max() / 2);
+            if (!offset.has_value())
+                return createError(400, "since must be an offset into the output");
+            from = offset.value();
+        }
         std::lock_guard<std::mutex> lock(mutex);
         nlohmann::json chunks = nlohmann::json::array();
         size_t offset = 0;
@@ -234,24 +329,6 @@ namespace gtsamlocalizer::tools {
         }
         return createJsonResponse({{"isRunning", isRunning}, {"exitCode", exitCode}, {"output", chunks}, {"next", offset},
                                    {"files", writtenFiles}});
-    }
-
-    std::vector<std::string> CalibratorPage::findWrittenFiles(const std::vector<std::string> &arguments) const {
-        std::string errorMessage;
-        const std::optional<Options> options = parseCommandLine(arguments, errorMessage);
-        if (!options.has_value() || !options->command.has_value() || options->shouldShowHelp || options->command == Command::INSPECT)
-            return {};
-        const bool hasDefaultFolder = options->command != Command::BENCHMARK;
-        if (!options->outputDirectory.has_value() && !hasDefaultFolder)
-            return {};
-        const std::filesystem::path folder = std::filesystem::absolute(fromUtf8(options->outputDirectory.value_or(DEFAULT_OUTPUT_DIRECTORY)));
-        std::vector<std::string> files;
-        std::error_code error;
-        for (std::filesystem::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error))
-            if (entry->is_regular_file() && entry->last_write_time() >= startTime)
-                files.push_back(toUtf8(entry->path()));
-        std::sort(files.begin(), files.end());
-        return files;
     }
 
     HttpResponse CalibratorPage::browse(const HttpRequest &request) const {
@@ -283,15 +360,23 @@ namespace gtsamlocalizer::tools {
         return createJsonResponse({{"path", toUtf8(folder)}, {"parent", toUtf8(parent)}, {"entries", entries}});
     }
 
+    bool CalibratorPage::isWrittenFile(const std::string &path) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return std::find(writtenFiles.begin(), writtenFiles.end(), path) != writtenFiles.end();
+    }
+
     HttpResponse CalibratorPage::readFile(const HttpRequest &request) const {
         const auto requested = request.query.find("path");
         if (requested == request.query.end())
             return createError(400, "No file");
+        if (!isWrittenFile(requested->second))
+            return createError(403, requested->second + " is not a file the last command wrote");
         const std::filesystem::path path = fromUtf8(requested->second);
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error))
             return createError(404, requested->second + " is not a file");
-        if (std::filesystem::file_size(path, error) > MAXIMUM_VIEWED_FILE_BYTES)
+        const std::uintmax_t size = std::filesystem::file_size(path, error);
+        if (error || size > MAXIMUM_VIEWED_FILE_BYTES)
             return createError(413, requested->second + " is too large to view here");
         std::ifstream file(path, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -299,62 +384,73 @@ namespace gtsamlocalizer::tools {
     }
 
     HttpResponse CalibratorPage::reveal(const HttpRequest &request) const {
-        const std::filesystem::path path = fromUtf8(nlohmann::json::parse(request.body).at("path").get<std::string>());
+        const std::string requested = nlohmann::json::parse(request.body).at("path").get<std::string>();
+        if (!isWrittenFile(requested))
+            return createError(403, requested + " is not a file the last command wrote");
+        const std::filesystem::path path = fromUtf8(requested);
         std::error_code error;
         if (!std::filesystem::exists(path, error))
-            return createError(404, toUtf8(path) + " does not exist");
-#if defined(_WIN32)
-        // A Windows path cannot hold a quote, so quoting it is enough.
-        launch({"explorer", "/select,\"" + toUtf8(std::filesystem::absolute(path)) + "\""});
-#elif defined(__APPLE__)
-        launch({"open", "-R", toUtf8(path)});
-#else
-        launch({"xdg-open", toUtf8(std::filesystem::is_directory(path) ? path : path.parent_path())});
-#endif
+            return createError(404, requested + " does not exist");
+        if (!revealInFileManager(std::filesystem::absolute(path, error)))
+            return createError(500, "The file manager could not be opened");
         return createJsonResponse({{"revealed", true}});
     }
 
-    int serveCalibratorPage(const std::vector<std::string> &arguments, std::ostream &console) {
-        int port = 0;
-        bool shouldOpenBrowser = true;
+    std::optional<PageOptions> parsePageArguments(const std::vector<std::string> &arguments, std::string &errorMessage) {
+        static const std::string portOption = "--port";
+        PageOptions options;
         for (size_t i = 0; i < arguments.size(); i++) {
-            if (arguments[i] == "--no-browser") {
-                shouldOpenBrowser = false;
-            } else if (arguments[i] == "--port" && i + 1 < arguments.size()) {
-                try {
-                    port = std::stoi(arguments[++i]);
-                } catch (const std::exception &) {
-                    port = -1;
+            const std::string &argument = arguments[i];
+            if (argument == "--help" || argument == "-h") {
+                options.shouldShowHelp = true;
+            } else if (argument == "--no-browser") {
+                options.shouldOpenBrowser = false;
+            } else if (argument == portOption || argument.rfind(portOption + "=", 0) == 0) {
+                const bool isJoined = argument != portOption;
+                if (!isJoined && i + 1 == arguments.size()) {
+                    errorMessage = "--port needs a value";
+                    return std::nullopt;
                 }
-                if (port < 0 || port > 65535) {
-                    console << "error: --port must be a port number, 0 to 65535\n";
-                    return 2;
+                const std::string value = isJoined ? argument.substr(portOption.size() + 1) : arguments[++i];
+                const std::optional<size_t> port = parseNumber(value, MAXIMUM_PORT);
+                if (!port.has_value()) {
+                    errorMessage = "--port must be a port number, 0 to " + std::to_string(MAXIMUM_PORT) + ", not " + value;
+                    return std::nullopt;
                 }
+                options.port = static_cast<int>(port.value());
             } else {
-                console << "error: gui takes only --port <port> and --no-browser, not " << arguments[i] << "\n";
-                return 2;
+                errorMessage = "gui has no option " + argument + "; run gtsamcalibrator gui --help for its options";
+                return std::nullopt;
             }
         }
-        CalibratorPage page([](const std::vector<std::string> &commandLine) {
-            std::string warning;
-            const int code = runOnLargeStack([&] { return runCommandLine(commandLine); }, warning);
-            if (!warning.empty())
-                std::cerr << "warning: " << warning << "\n";
-            return code;
+        return options;
+    }
+
+    int serveCalibratorPage(const std::vector<std::string> &arguments) {
+        std::string errorMessage;
+        const std::optional<PageOptions> options = parsePageArguments(arguments, errorMessage);
+        if (!options.has_value()) {
+            std::cerr << "error: " << errorMessage << "\n";
+            return 2;
+        }
+        if (options->shouldShowHelp) {
+            std::cout << PAGE_HELP;
+            return 0;
+        }
+        CalibratorPage page([](const std::vector<std::string> &commandLine, std::vector<std::string> &writtenFiles) {
+            return runOnLargeStack([&] { return runCommandLine(commandLine, writtenFiles); });
         }, CalibratorPage::createToken());
         HttpServer server([&page](const HttpRequest &request) { return page.handle(request); });
-        std::string errorMessage;
-        if (!server.start(port, errorMessage)) {
-            console << "error: " << errorMessage << "\n";
+        if (!server.start(options->port, errorMessage)) {
+            std::cerr << "error: " << errorMessage << "\n";
             return 1;
         }
-        page.setPort(server.getPort());
-        const std::string url = "http://127.0.0.1:" + std::to_string(server.getPort()) + "/";
-        console << "gtsamcalibrator is open at " << url << "\nIt runs in this window, on this computer only: close the window (or press "
-                   "Ctrl+C) to stop it.\n" << std::flush;
-        if (shouldOpenBrowser)
-            openInBrowser(url);
-        // The server answers on its own thread; this one only keeps the process alive until it is stopped.
+        const std::string url = "http://127.0.0.1:" + std::to_string(server.getPort()) + page.getAddressPath();
+        std::cout << "gtsamcalibrator is open at " << url << "\nIt runs in this window, on this computer only: close the window (or press "
+                     "Ctrl+C) to stop it.\n" << std::flush;
+        if (options->shouldOpenBrowser && !openInBrowser(url))
+            std::cout << "No browser could be opened: open the address in one.\n" << std::flush;
+        // The server answers on its own threads; this one only keeps the process alive until it is stopped.
         while (true)
             std::this_thread::sleep_for(std::chrono::hours(1));
     }

@@ -64,6 +64,17 @@ namespace gtsamlocalizer::tools {
             return true;
         }
 
+        /** Writes one of a command's results, and adds it to the files the command wrote. */
+        bool writeResultFile(const std::filesystem::path &path, const std::string &text, std::vector<std::string> &writtenFiles,
+                             std::string &errorMessage) {
+            if (!writeTextFile(path, text, errorMessage))
+                return false;
+            std::error_code error;
+            const std::filesystem::path absolutePath = std::filesystem::absolute(path, error);
+            writtenFiles.push_back((error ? path : absolutePath).string());
+            return true;
+        }
+
         std::filesystem::path getOutputDirectory(const Options &options) {
             return options.outputDirectory.value_or(DEFAULT_OUTPUT_DIRECTORY);
         }
@@ -204,13 +215,14 @@ namespace gtsamlocalizer::tools {
          * Writes a result and its report to the output folder, and prints the report. The report goes first, so a result that cannot be
          * written still leaves it.
          */
-        int finish(const Options &options, const std::string &name, nlohmann::json result, const std::string &report) {
+        int finish(const Options &options, const std::string &name, nlohmann::json result, const std::string &report,
+                   std::vector<std::string> &writtenFiles) {
             std::cout << report;
             result["createdBy"] = createToolJson(options);
             const std::filesystem::path directory = getOutputDirectory(options);
             std::string errorMessage;
-            if (!writeTextFile(directory / (name + "-report.txt"), report, errorMessage) ||
-                !writeTextFile(directory / (name + ".json"), dumpJson(result) + "\n", errorMessage)) {
+            if (!writeResultFile(directory / (name + "-report.txt"), report, writtenFiles, errorMessage) ||
+                !writeResultFile(directory / (name + ".json"), dumpJson(result) + "\n", writtenFiles, errorMessage)) {
                 std::cerr << "error: " << errorMessage << "\n";
                 return 1;
             }
@@ -218,7 +230,7 @@ namespace gtsamlocalizer::tools {
             return 0;
         }
 
-        int runOdometry(const Options &options, const Inputs &inputs) {
+        int runOdometry(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
             std::string errorMessage;
             const std::optional<OdometryCalibrationResult> result = calibrateOdometry(inputs.segments, inputs.startConfigs, errorMessage);
             if (!options.shouldFitNoise) {
@@ -226,7 +238,7 @@ namespace gtsamlocalizer::tools {
                     std::cerr << "error: " << errorMessage << "\n";
                     return 1;
                 }
-                return finish(options, "odometry", toJson(result.value()), formatOdometryReport(result.value()));
+                return finish(options, "odometry", toJson(result.value()), formatOdometryReport(result.value()), writtenFiles);
             }
 
             // The noise fit, with the scale just calibrated, if it was.
@@ -251,7 +263,7 @@ namespace gtsamlocalizer::tools {
             const std::string check = "\nThe cameras were calibrated with the earlier odometry noise. To check that the fitted noise does not change "
                                       "them, calibrate them again with --apply of this result as well, and compare (robot --fit-noise does this "
                                       "itself).\n";
-            return finish(options, "odometry", json, odometryReport + "\n" + formatNoiseFitReport(noiseFit.value()) + check);
+            return finish(options, "odometry", json, odometryReport + "\n" + formatNoiseFitReport(noiseFit.value()) + check, writtenFiles);
         }
 
         CamerasOptions createCamerasOptions(const Options &options) {
@@ -268,7 +280,7 @@ namespace gtsamlocalizer::tools {
             return camerasOptions;
         }
 
-        int runCameras(const Options &options, const Inputs &inputs) {
+        int runCameras(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
             std::string errorMessage;
             const std::optional<CamerasCalibrationResult> result = calibrateCameras(inputs.segments, inputs.startConfigs, createCamerasOptions(options),
                                                                                     createSettings(options, inputs), std::cout, errorMessage);
@@ -276,10 +288,10 @@ namespace gtsamlocalizer::tools {
                 std::cerr << "error: " << errorMessage << "\n";
                 return 1;
             }
-            return finish(options, "cameras", toJson(result.value()), "\n" + formatCamerasReport(result.value()));
+            return finish(options, "cameras", toJson(result.value()), "\n" + formatCamerasReport(result.value()), writtenFiles);
         }
 
-        int runRobot(const Options &options, const Inputs &inputs) {
+        int runRobot(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
             std::string errorMessage;
             const std::optional<RobotCalibrationResult> result = calibrateRobot(inputs.segments, inputs.startConfigs, createCamerasOptions(options),
                                                                                 createSettings(options, inputs), options.shouldFitNoise, std::cout,
@@ -288,7 +300,7 @@ namespace gtsamlocalizer::tools {
                 std::cerr << "error: " << errorMessage << "\n";
                 return 1;
             }
-            return finish(options, "robot", toJson(result.value()), "\n" + formatRobotReport(result.value()));
+            return finish(options, "robot", toJson(result.value()), "\n" + formatRobotReport(result.value()), writtenFiles);
         }
 
         TagsOptions createTagsOptions(const Options &options) {
@@ -302,11 +314,13 @@ namespace gtsamlocalizer::tools {
         /**
          * Writes the learned map as the localizer loads it, and as a WPILib field layout.
          */
-        bool writeMapFiles(const Options &options, const MapState &map, double fieldLengthMeters, double fieldWidthMeters) {
+        bool writeMapFiles(const Options &options, const MapState &map, double fieldLengthMeters, double fieldWidthMeters,
+                           std::vector<std::string> &writtenFiles) {
             const std::filesystem::path directory = getOutputDirectory(options);
             std::string errorMessage;
-            if (!writeTextFile(directory / "map.txt", MapFile::serialize(map), errorMessage) ||
-                !writeTextFile(directory / "layout.json", MapFile::exportLayoutJson(map, fieldLengthMeters, fieldWidthMeters), errorMessage)) {
+            if (!writeResultFile(directory / "map.txt", MapFile::serialize(map), writtenFiles, errorMessage) ||
+                !writeResultFile(directory / "layout.json", MapFile::exportLayoutJson(map, fieldLengthMeters, fieldWidthMeters), writtenFiles,
+                                 errorMessage)) {
                 std::cerr << "error: " << errorMessage << "\n";
                 return false;
             }
@@ -314,7 +328,7 @@ namespace gtsamlocalizer::tools {
             return true;
         }
 
-        int runTags(const Options &options, const Inputs &inputs) {
+        int runTags(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
             std::string errorMessage;
             const std::optional<TagsCalibrationResult> result = calibrateTags(inputs.segments, inputs.startConfigs, createTagsOptions(options),
                                                                               createSettings(options, inputs), std::cout, errorMessage);
@@ -322,13 +336,13 @@ namespace gtsamlocalizer::tools {
                 std::cerr << "error: " << errorMessage << "\n";
                 return 1;
             }
-            const int exitCode = finish(options, "tags", toJson(result.value()), "\n" + formatTagsReport(result.value()));
-            if (exitCode != 0 || !writeMapFiles(options, result->map, result->fieldLengthMeters, result->fieldWidthMeters))
+            const int exitCode = finish(options, "tags", toJson(result.value()), "\n" + formatTagsReport(result.value()), writtenFiles);
+            if (exitCode != 0 || !writeMapFiles(options, result->map, result->fieldLengthMeters, result->fieldWidthMeters, writtenFiles))
                 return 1;
             return 0;
         }
 
-        int runAll(const Options &options, const Inputs &inputs) {
+        int runAll(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
             std::string errorMessage;
             const CamerasOptions camerasOptions = createCamerasOptions(options);
             const TagsOptions tagsOptions = createTagsOptions(options);
@@ -342,9 +356,9 @@ namespace gtsamlocalizer::tools {
                 std::cerr << "error: " << errorMessage << "\n";
                 return 1;
             }
-            const int exitCode = finish(options, "all", toJson(result.value()), "\n" + formatAllReport(result.value()));
+            const int exitCode = finish(options, "all", toJson(result.value()), "\n" + formatAllReport(result.value()), writtenFiles);
             if (exitCode != 0 || !writeMapFiles(options, result->refinedTags.map, result->refinedTags.fieldLengthMeters,
-                                                result->refinedTags.fieldWidthMeters))
+                                                result->refinedTags.fieldWidthMeters, writtenFiles))
                 return 1;
             return 0;
         }
@@ -352,7 +366,7 @@ namespace gtsamlocalizer::tools {
         /**
          * Benchmarks the batch files' own config, and then each --priors file's setting, with a table of them at the end.
          */
-        int runBenchmark(const Options &options, const Inputs &inputs) {
+        int runBenchmark(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
             std::vector<std::pair<std::string, std::optional<nlohmann::json>>> settings = {{"the batch files' config", std::nullopt}};
             for (size_t i = 0; i < inputs.priorsSettings.size(); i++)
                 settings.emplace_back(options.priorsFiles[i], inputs.priorsSettings[i]);
@@ -401,7 +415,8 @@ namespace gtsamlocalizer::tools {
             }
             std::string errorMessage;
             if (options.outputDirectory.has_value() &&
-                !writeTextFile(std::filesystem::path(options.outputDirectory.value()) / "benchmark-report.txt", report.str(), errorMessage)) {
+                !writeResultFile(std::filesystem::path(options.outputDirectory.value()) / "benchmark-report.txt", report.str(), writtenFiles,
+                                 errorMessage)) {
                 std::cerr << "error: " << errorMessage << "\n";
                 return 1;
             }
@@ -414,7 +429,7 @@ namespace gtsamlocalizer::tools {
             return 0;
         }
 
-        int runCommand(const Options &options) {
+        int runCommand(const Options &options, std::vector<std::string> &writtenFiles) {
             Inputs inputs;
             std::string errorMessage;
             const bool isCalibration = options.command != Command::INSPECT && options.command != Command::BENCHMARK;
@@ -431,17 +446,17 @@ namespace gtsamlocalizer::tools {
                     std::cout << inspectSegments(inputs.segments);
                     return 0;
                 case Command::BENCHMARK:
-                    return runBenchmark(options, inputs);
+                    return runBenchmark(options, inputs, writtenFiles);
                 case Command::ODOMETRY:
-                    return runOdometry(options, inputs);
+                    return runOdometry(options, inputs, writtenFiles);
                 case Command::CAMERAS:
-                    return runCameras(options, inputs);
+                    return runCameras(options, inputs, writtenFiles);
                 case Command::ROBOT:
-                    return runRobot(options, inputs);
+                    return runRobot(options, inputs, writtenFiles);
                 case Command::TAGS:
-                    return runTags(options, inputs);
+                    return runTags(options, inputs, writtenFiles);
                 case Command::ALL:
-                    return runAll(options, inputs);
+                    return runAll(options, inputs, writtenFiles);
             }
             return 1;
         }
@@ -449,9 +464,9 @@ namespace gtsamlocalizer::tools {
         /**
          * Runs the command, turning anything it throws into an error message: a crash would leave nothing to say what went wrong.
          */
-        int run(const Options &options) {
+        int run(const Options &options, std::vector<std::string> &writtenFiles) {
             try {
-                return runCommand(options);
+                return runCommand(options, writtenFiles);
             } catch (const std::exception &exception) {
                 std::cerr << "error: the command stopped on an unexpected problem: " << exception.what() << "\n";
             } catch (...) {
@@ -461,7 +476,7 @@ namespace gtsamlocalizer::tools {
         }
     }
 
-    int runCommandLine(const std::vector<std::string> &arguments) {
+    int runCommandLine(const std::vector<std::string> &arguments, std::vector<std::string> &writtenFiles) {
         std::string errorMessage;
         const std::optional<Options> options = parseCommandLine(arguments, errorMessage);
         if (!options.has_value()) {
@@ -472,6 +487,6 @@ namespace gtsamlocalizer::tools {
             std::cout << getHelpText(options->command);
             return 0;
         }
-        return run(options.value());
+        return run(options.value(), writtenFiles);
     }
 }

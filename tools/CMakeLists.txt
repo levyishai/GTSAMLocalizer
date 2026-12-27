@@ -52,11 +52,11 @@ if(WIN32)
     target_link_libraries(gtsamlocalizer_tools PRIVATE psapi ws2_32 shell32)
 endif()
 
-# The calibrator: one executable whose commands calibrate a robot and a field from batch files.
+# The calibrator: one executable whose commands calibrate a robot and a field from batch files. The solves of long logs need a large
+# stack, which runOnLargeStack (src/LargeStack.h) gives them on every platform.
 add_executable(gtsamcalibrator src/Main.cpp)
 target_link_libraries(gtsamcalibrator PRIVATE gtsamlocalizer_tools)
 if(MSVC)
     # Its code page is UTF-8, so paths in any language reach it whole.
     target_sources(gtsamcalibrator PRIVATE src/gtsamcalibrator.manifest)
 endif()
-# The solves of long logs need a large stack, which runOnLargeStack (src/LargeStack.h) gives them on every platform.
