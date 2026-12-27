@@ -144,6 +144,11 @@ fifth at twice that. The setting is a speed, so it means the same at any odometr
   same amount under hard acceleration, it follows them, and the step is farther off than the fit of all modules (the whole slip
   instead of three quarters of it). When two of four slip alike, it stays between the pairs, as the fit does. A slip of about the
   scale is only partly rejected.
+- **What it does on real matches:** on 32 recorded matches of two swerve robots, replayed offline, odometry was compared with
+  the pose solves of frames with two or more tags, over windows of 0.5 to 3 s. `0.5` lowered the mean difference from 145 to 139 mm:
+  the mean fell in 22 of the matches and rose in the others. Values from 0.4 to 0.7 did about as well, and on neither robot was the
+  best value outside that range. The gain is in hard driving: windows with little wheel current did not change. The pose solves have
+  errors of their own, which are part of both numbers.
 - **Choosing the value:** modules disagree a little on every step, from encoder noise and timing. A value near that ordinary
   disagreement takes weight from good modules; a large one does nothing. `getLatestKinematicResidualMeters()` divided by the
   step's duration, while driving without slipping, shows the ordinary disagreement as a speed.
