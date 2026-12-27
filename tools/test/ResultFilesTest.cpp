@@ -91,6 +91,8 @@ TEST(ResultFilesTest, aCameraThatWasNotCalibratedIsNotApplied) {
 TEST(ResultFilesTest, somethingElseIsRefusedAndChangesNothing) {
     const std::vector<std::pair<nlohmann::json, std::string>> cases = {
             {nlohmann::json{{"smootherLagSeconds", 3}}, "none of cameras"},
+            {nlohmann::json{{"modules", nlohmann::json::array()}, {"kinematicResidualMeters", {{"start", 0.001}}}},
+             "the swerve command's result, which --apply does not take"},
             {nlohmann::json{{"odometryScale", {{"value", 0.9}}}, {"cameras", {{{"id", 0}, {"robotToCamera", {{"value", 3}}}}}}},
              "camera 0.robotToCamera.value"},
             {nlohmann::json{{"cameras", {{{"id", 0}, {"robotToCam", {{"value", toJson(gtsam::Pose3())}}}}}}}, "a field robotToCam"},

@@ -115,7 +115,10 @@ namespace gtsamlocalizer::tools {
                      std::vector<std::string> &notes, std::string &errorMessage) {
         if (!result.is_object() || !(result.contains("cameras") || result.contains("odometryScale") || result.contains("tags") ||
                                      result.contains("odometryNoise"))) {
-            errorMessage = "It is not a result of this tool: it has none of cameras, odometryScale, tags and odometryNoise";
+            const bool isSwerveResult = result.is_object() && result.contains("modules") && result.contains("kinematicResidualMeters");
+            errorMessage = isSwerveResult ? "It is the swerve command's result, which --apply does not take: its values go into the "
+                                            "drivetrain's own constants, and the library has no setting for them"
+                                          : "It is not a result of this tool: it has none of cameras, odometryScale, tags and odometryNoise";
             return false;
         }
         LocalizerConfig changedConfig = config;
