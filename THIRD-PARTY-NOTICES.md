@@ -9,6 +9,7 @@ GTSAMLocalizer itself is under the BSD 3-Clause License (see [LICENSE](LICENSE))
 | [Eigen](https://gitlab.com/libeigen/eigen) | 3.4.0 (the copy GTSAM bundles) | MPL 2.0 | linear algebra, header only |
 | CCOLAMD and SuiteSparse_config | 2.9.6 (the copies GTSAM bundles) | BSD 3-Clause | GTSAM's variable ordering |
 | Cephes Mathematical Library (the part GTSAM bundles) | GTSAM's copy | MIT | one special function GTSAM uses |
+| [FDLIBM](https://www.netlib.org/fdlibm/) (three functions, adapted) | 5.3 | Sun's notice, below | `hypot` and `atan2` of the swerve step builder (`core/src/FdlibmMath.cpp`) |
 
 GTSAM's build is configured without METIS (nested dissection is off), TBB, MKL and Boost, so none of them is in the library. GTSAM's
 sources also hold Spectra (MPL 2.0), which only parts of GTSAM that this library does not use call.
@@ -105,6 +106,20 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## FDLIBM
+
+`core/src/FdlibmMath.cpp` holds FDLIBM's `hypot`, `atan2` and `atan` (`e_hypot.c`, `e_atan2.c` and `s_atan.c`), adapted to read and
+write the words of a number without FDLIBM's macros; the arithmetic is unchanged. FDLIBM's notice:
+
+```
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
 ```
 
 ## Eigen
