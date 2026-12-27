@@ -71,7 +71,8 @@ else()
     add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
         # Linux ARM64 coprocessors: the instruction set stays the baseline every ARMv8-A processor runs, and only the instruction
-        # scheduling is tuned, for the Cortex-A76 class. Other ARM64 systems, such as Apple silicon, keep their compiler's defaults.
+        # scheduling is tuned, for the Cortex-A76 class. The coprocessor program is the one Linux ARM64 binary that ships, and it is
+        # built this way. Other ARM64 systems, such as Apple silicon, keep their compiler's defaults.
         add_compile_options(-march=armv8-a -mtune=cortex-a76)
     endif()
 endif()
@@ -123,6 +124,7 @@ add_subdirectory(simulator)
 if(GTSAMLOCALIZER_BUILD_JNI)
     add_subdirectory(jni)
 endif()
+add_subdirectory(coprocessor)
 # The calibration tools run on a laptop, so they are not built for the robot or a coprocessor.
 if(NOT CMAKE_CROSSCOMPILING)
     set(GTSAMLOCALIZER_BUILD_TOOLS_DEFAULT ON)

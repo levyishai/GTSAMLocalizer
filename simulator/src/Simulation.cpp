@@ -119,12 +119,17 @@ namespace gtsamlocalizer::simulator {
                                              double endTimeSeconds, Random &random, Random &qualitySignalRandom) {
             const gtsam::Point3 trueTranslation = trueMotion.translation();
             const double translationNoise = scenario.odometryTranslationNoiseFloorMeters + scenario.odometryTranslationNoiseFraction * trueTranslation.norm();
-            const gtsam::Point3 measuredTranslation = trueTranslation * (1 + scenario.odometryScaleError) +
-                                                      gtsam::Point3(random.normal(translationNoise), random.normal(translationNoise),
-                                                                    random.normal(scenario.odometryOffPlaneNoise));
-            const gtsam::Rot3 measuredRotation = trueMotion.rotation() * gtsam::Rot3::Ypr(random.normal(scenario.odometryHeadingNoiseRadians),
-                                                                                         random.normal(scenario.odometryOffPlaneNoise),
-                                                                                         random.normal(scenario.odometryOffPlaneNoise));
+            // One draw per statement: the arguments of a call are evaluated in an order the language leaves to the compiler, so draws
+            // inside one call would simulate different noise on different compilers. Each value is drawn last argument first, the
+            // order in which MSVC and GCC evaluate the calls, which made the published results.
+            const double zNoise = random.normal(scenario.odometryOffPlaneNoise);
+            const double yNoise = random.normal(translationNoise);
+            const double xNoise = random.normal(translationNoise);
+            const gtsam::Point3 measuredTranslation = trueTranslation * (1 + scenario.odometryScaleError) + gtsam::Point3(xNoise, yNoise, zNoise);
+            const double rollNoise = random.normal(scenario.odometryOffPlaneNoise);
+            const double pitchNoise = random.normal(scenario.odometryOffPlaneNoise);
+            const double yawNoise = random.normal(scenario.odometryHeadingNoiseRadians);
+            const gtsam::Rot3 measuredRotation = trueMotion.rotation() * gtsam::Rot3::Ypr(yawNoise, pitchNoise, rollNoise);
 
             OdometryStep step;
             step.startTimeSeconds = startTimeSeconds;
@@ -150,8 +155,11 @@ namespace gtsamlocalizer::simulator {
         }
 
         gtsam::Pose3 addPlanarNoise(const gtsam::Pose3 &pose, double positionNoiseMeters, double headingNoiseRadians, Random &random) {
-            return pose * gtsam::Pose3(gtsam::Rot3::Yaw(random.normal(headingNoiseRadians)),
-                                       gtsam::Point3(random.normal(positionNoiseMeters), random.normal(positionNoiseMeters), 0));
+            // One draw per statement, last argument first, as in createNoisyOdometryStep.
+            const double yNoise = random.normal(positionNoiseMeters);
+            const double xNoise = random.normal(positionNoiseMeters);
+            const double headingNoise = random.normal(headingNoiseRadians);
+            return pose * gtsam::Pose3(gtsam::Rot3::Yaw(headingNoise), gtsam::Point3(xNoise, yNoise, 0));
         }
 
         /**

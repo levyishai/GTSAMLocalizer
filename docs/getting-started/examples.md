@@ -7,7 +7,7 @@ that release's vendordep. CI builds all three against every change to the librar
 | Example | Shows | Start here if |
 | --- | --- | --- |
 | [Basic](#basic) | The shortest correct use: odometry from the drivetrain, frames from the cameras, a reset, the pose. | You want to see the moving parts and nothing else. |
-| [Advanced](#advanced) | Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts. | You are building a competition robot. |
+| [Advanced](#advanced) | Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts, solving on a coprocessor. | You are building a competition robot. |
 | [AdvantageKit](#advantagekit) | The localizer behind an AdvantageKit IO layer, with both replay modes. | Your robot code uses AdvantageKit. |
 
 ## Opening an example
@@ -44,6 +44,8 @@ Everything in the basic example, and:
   saves what it learned.
 - **Camera mounts:** with `SHOULD_LEARN_CAMERA_MOUNTS`, the localizer learns every camera's mount and time offset as the robot drives,
   and a dashboard button saves them as JSON (see [learning a camera's mount](../using/learning.md#learning-a-cameras-mount)).
+- **A coprocessor:** with `SHOULD_USE_COPROCESSOR`, an ARM64 coprocessor running the coprocessor program solves instead of the robot
+  (see [solving on a coprocessor](../using/coprocessor.md)).
 
 Its test drives the simulated robot 3 m sideways, with no pose reset for the localizer: the localizer must find the robot from the
 cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.

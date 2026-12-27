@@ -3,6 +3,7 @@
 ```
 gtsamcalibrator <command> [options] <batch files...>
 gtsamcalibrator <command> --help
+gtsamcalibrator gui [--port <port>] [--no-browser]
 ```
 
 It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs, and prints a
@@ -18,6 +19,30 @@ in any order; an option's value follows it or is joined with `=` (`--tag=8`). A 
 | [`all`](#all) | `odometry`, `cameras` and `tags`, then one joint solve of the cameras and the tags. |
 | [`benchmark`](#benchmark) | The solver's time per loop and its memory, on a log. |
 | [`inspect`](#inspect) | What a batch file holds. |
+| [`gui`](#in-the-browser) | Every command above as a form, on a page in the browser. |
+
+Without arguments it prints its help. Opened from Windows' File Explorer, which gives it none, it runs `gui` instead.
+
+## In the browser
+
+`gtsamcalibrator gui` serves a page and opens it in the browser: the same commands as a form. Pick a command, add the batch files
+(Browse… opens a file picker; a pattern such as `logs/*.batches` also works), set the options it needs, and Run. The page shows:
+
+- the exact command line it runs, so the same run can be repeated from a terminal or a script;
+- the report, as it is written;
+- the files the run wrote, each with View and Show in folder.
+
+| Option | What it does |
+| --- | --- |
+| `--port <port>` | The port to serve on (default: any free one). |
+| `--no-browser` | Prints the page's address without opening it. |
+
+One command runs at a time. To stop the calibrator, close its terminal window or press Ctrl+C in it; a command that is running stops
+with it.
+
+The page is served on this computer only (127.0.0.1), at the address the calibrator prints. That address carries a token made for the
+run, and nothing is served without it, so neither another website open in the browser nor another user of the computer can start a
+command or read a file. The page views and reveals only the files its last command wrote.
 
 ## Options of every calibration command
 

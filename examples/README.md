@@ -6,7 +6,7 @@ Three complete robot projects, each a swerve drive on CTRE's Phoenix 6 with Phot
 | Folder | Shows |
 | --- | --- |
 | [`basic/`](basic/) | The shortest correct use: odometry from the drivetrain's odometry thread, frames from the cameras, a reset, the pose. |
-| [`advanced/`](advanced/) | Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving and loading a map, learning the cameras' mounts; a test that drives the simulated robot. |
+| [`advanced/`](advanced/) | Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving and loading a map, learning the cameras' mounts, solving on a coprocessor; a test that drives the simulated robot. |
 | [`advantagekit/`](advantagekit/) | AdvantageKit's TalonFX swerve template, with the localizer behind an IO layer and both replay modes. |
 
 Open a folder in WPILib's VS Code and build it once with an internet connection. Each example's `vendordeps/GTSAMLocalizer.json` is

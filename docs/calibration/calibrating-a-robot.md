@@ -7,17 +7,22 @@ ready to paste.
 
 ## Before you start
 
-1. **Download `gtsamcalibrator`** (Windows) from the [releases page](https://github.com/levyishai/GTSAMLocalizer/releases). It is not
-   code-signed, so Windows may warn the first time; the release lists its SHA-256 sum, and
-   `gh attestation verify gtsamcalibrator-<version>-windowsx86-64.exe -R levyishai/GTSAMLocalizer` checks it was built by this
-   repository's CI.
+1. **Download `gtsamcalibrator`** from the [releases page](https://github.com/levyishai/GTSAMLocalizer/releases): the `.exe` for
+   Windows, or the `.tar.gz` for Linux or macOS, which holds the one program.
+    - It is not code-signed, so Windows and macOS may warn the first time. On macOS,
+      `xattr -d com.apple.quarantine gtsamcalibrator` lets a downloaded copy run.
+    - To verify it: the release lists each file's SHA-256 sum, and `gh attestation verify <file> -R levyishai/GTSAMLocalizer` checks
+      that this repository's CI built it.
+    - `gtsamcalibrator gui` shows every command below as a form, [in the browser](gtsamcalibrator.md#in-the-browser), with the
+      command line each run uses. On Windows, opening the program from File Explorer does the same.
 2. **Build the odometry steps with [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder)**, or fill the steps' quality
    signals yourself: the calibrations that use the odometry need them.
 3. **Write a batch file from each log.** In a replay of the log, call `runner.startWritingBatches(path)` right after `runner.start(...)`
    (see [logging and replay](../using/logging-and-replay.md#batch-files)). Check what a file holds with
    `gtsamcalibrator inspect <file>`.
 
-The results go to `gtsamcalibrator-output` in the current folder (`--output` for another): a `.json` result and a `-report.txt`.
+The results go to `gtsamcalibrator-output` in the folder the calibrator is run from, which is its own folder when it is opened from
+File Explorer (`--output` for another): a `.json` result and a `-report.txt`.
 
 ## At home: the cameras and the wheels
 

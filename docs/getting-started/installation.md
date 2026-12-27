@@ -10,10 +10,18 @@
 
 The native library ships for these platforms:
 
-| Platform | Use |
-| --- | --- |
-| RoboRIO (2026) | On the robot. |
-| Windows x64 | Robot simulation and log replay on a computer, and the [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) tool. |
+| Platform | Needs | Use |
+| --- | --- | --- |
+| RoboRIO (2026) | | On the robot. |
+| Windows x64 | | Robot simulation and log replay on a computer, and the [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) tool. |
+| Linux x64 | glibc 2.35 or newer, as on Ubuntu 22.04 | The same, on a Linux computer. |
+| macOS, Apple silicon or Intel | macOS 13.3 or newer | The same, on a Mac, as one universal library. |
+
+CI tests every release on Windows, on Ubuntu 22.04 and on macOS 15 with Apple silicon, where the C++ tests of the Intel build also
+run, through Rosetta. The RoboRIO library is tested under emulation.
+
+The vendordep has no native library for Linux ARM64, so robot code and simulation do not run there. What ships for it is the
+[coprocessor program](../using/coprocessor.md), a separate download that solves for robot code on an ARM64 coprocessor.
 
 ## Install the vendordep
 
@@ -60,6 +68,6 @@ No vendordep is ever offered another season's version, which needs that season's
 
 ## A version you built yourself
 
-To use a library you built from source (see the repository's README), run `scripts/PublishLocal.ps1` on Windows. It publishes the
-library to your local Maven repository (`~/.m2`). Copy `java/build/vendordep/GTSAMLocalizer.json` into the robot project's
-`vendordeps` folder, and add `mavenLocal()` to the repositories in its `build.gradle`.
+To use a library you built from source (see the repository's README), run `scripts/PublishLocal.ps1` on Windows. It builds the Windows
+and RoboRIO libraries and publishes them to your local Maven repository (`~/.m2`). Copy `java/build/vendordep/GTSAMLocalizer.json` into
+the robot project's `vendordeps` folder, and add `mavenLocal()` to the repositories in its `build.gradle`.

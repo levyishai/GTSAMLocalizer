@@ -46,6 +46,8 @@ The benchmark's report lists the loops over twice the median by which of these h
 | RoboRIO | Not yet available |
 | SystemCore | Not yet available |
 
+Nor is there a timing of the [coprocessor program](../using/coprocessor.md) on a coprocessor, or of the round trip to one.
+
 ## Measuring it yourself
 
 On your own logs: write a batch file from a replay (see [logging and replay](../using/logging-and-replay.md#batch-files)), and run

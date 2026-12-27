@@ -2,8 +2,10 @@
 # - Windows: robot simulation and log replay on a computer, and the offline calibrator (gtsamcalibrator).
 # - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
 # - Linux ARM64: for an ARM64 coprocessor, and the same kind of build SystemCore needs. Cross-compiled the same way, then tested on a real
-#   ARM64 runner.
-# Then it packs both JNI libraries, the jar and the vendordep into one Maven repository.
+#   ARM64 runner. The coprocessor program ships from here, as the archive a release attaches.
+# - Desktop Linux (x86-64) and macOS (one universal build for Apple silicon and Intel): simulation, replay and the calibrator on those
+#   computers.
+# Then it packs every JNI library, the jar and the vendordep into one Maven repository.
 # A tag v<version> (the version in version.txt) releases it: the Maven repository and the vendordep go to the repository's GitHub Pages
 # site, which keeps every version, and a GitHub release gets the vendordep. The documentation site and the Javadoc go to the same site on
 # every push to main and on every release. A pull request runs the same publishing without pushing it, and keeps the site it would
@@ -29,9 +31,13 @@ env:
   # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower, and the check
   # that results depend on nothing but the inputs.
   ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered:BatchFileScenarioTest.resultsDependOnNothingButTheBatches"
+  # The calibrator's tests for the desktop Linux and macOS builds: all but the calibrations, minutes long, which run on Windows. The
+  # slow suites are the ones named, so a new suite runs on every platform unless it is added here.
+  DESKTOP_TOOLS_TEST_FILTER: "-AllCalibrationTest.*:CamerasCalibrationTest.*:RobotCalibrationTest.*:TagsCalibrationTest.*"
 
-# Windows and the RoboRIO test the very builds that ship. ARM64 does not ship yet, so its build is the checked one: assertions on, and every
-# Eigen value that was never set starts as NaN, which turns a read of one into a test failure on every platform.
+# Windows and the RoboRIO test the very builds that ship. The ARM64 tests run a checked build: assertions on, and every Eigen value that
+# was never set starts as NaN, which turns a read of one into a test failure on every platform. The ARM64 coprocessor program, which
+# ships, is built a second time without those checks, and that build is the one packed, started and released.
 # Each build folder is cached once per version of the build files (not per commit, so the platforms do not push each other out of the
 # 10 GB limit), and saved whenever the build succeeded, even if a test then failed, so a failing test does not mean rebuilding GTSAM.
 jobs:
@@ -58,9 +64,13 @@ jobs:
           restore-keys: |
             msvc-v4-
 
+      # WPILib's NetworkTables for the coprocessor program, which the Java tests run the coprocessor runner against.
+      - name: Fetch NetworkTables
+        run: python scripts/fetch-wpilib-native.py windowsx86-64 build/wpilib
+
       # The JNI library is required, so a build folder from the cache can never leave an old one for the Java tests.
       - name: Configure
-        run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+        run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON "-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=${{ github.workspace }}/build/wpilib"
 
       # Two projects at a time, each compiling its files on all four cores (/MP), so the cores stay busy while one project links or
       # compiles its last file: up to eight compilers at once. They fit the runner's 16 GB, since only the library's own projects build
@@ -81,10 +91,11 @@ jobs:
       - name: Test
         run: ctest --preset msvc-release --parallel 4
 
-      # After the native tests, which write the simulator run the Java tests replay through JNI.
+      # After the native tests, which write the simulator run the Java tests replay through JNI. The coprocessor program is required, so
+      # the tests that run the runner against it fail, not skip, if it was not built.
       - name: Test the Java side
         working-directory: java
-        run: ./gradlew.bat test --console=plain
+        run: ./gradlew.bat test --console=plain "-PcoprocessorProgram=../build/msvc/coprocessor/RelWithDebInfo/gtsamlocalizer-coprocessor.exe" -PrequireCoprocessorProgram
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
@@ -180,9 +191,12 @@ jobs:
       - name: Install the build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ninja-build curl ca-certificates
+          apt-get install -y --no-install-recommends ninja-build curl ca-certificates python3
           curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
           echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch NetworkTables
+        run: python3 scripts/fetch-wpilib-native.py linuxarm64 build/wpilib-arm64
 
       - name: Find the toolchain
         run: |
@@ -199,8 +213,9 @@ jobs:
           restore-keys: |
             arm64-v3-
 
+      # The checked build, for the tests.
       - name: Configure
-        run: cmake --preset arm64 -DGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DGTSAMLOCALIZER_BUILD_JNI=OFF
+        run: cmake --preset arm64 -DGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DGTSAMLOCALIZER_BUILD_JNI=OFF -DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=
 
       - name: Build
         id: build
@@ -212,6 +227,50 @@ jobs:
         with:
           path: build/arm64
           key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      # The coprocessor program as it ships: a build of its own, without the checks, from the sources the checked build downloaded.
+      - name: Restore the coprocessor program's build folder
+        id: restore-coprocessor
+        uses: actions/cache/restore@v4
+        with:
+          path: build/arm64-coprocessor
+          key: arm64-coprocessor-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            arm64-coprocessor-v1-
+
+      - name: Configure the coprocessor program
+        run: cmake --preset arm64-coprocessor "-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=$GITHUB_WORKSPACE/build/wpilib-arm64"
+
+      - name: Build the coprocessor program
+        id: build-coprocessor
+        run: cmake --build build/arm64-coprocessor --parallel 2 --target gtsamlocalizer-coprocessor
+
+      - name: Save the coprocessor program's build folder
+        if: always() && steps.build-coprocessor.outcome == 'success' && steps.restore-coprocessor.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/arm64-coprocessor
+          key: ${{ steps.restore-coprocessor.outputs.cache-primary-key }}
+
+      # The archive a release attaches, made here so every run tests it: one folder with what a coprocessor needs, which is the program,
+      # WPILib's libraries next to it, the service and its installer, and the licenses.
+      - name: Pack the coprocessor program
+        run: |
+          version=$(tr -d '[:space:]' < version.txt)
+          folder="gtsamlocalizer-coprocessor-${version}"
+          mkdir -p "coprocessor-package/${folder}"
+          cp build/arm64-coprocessor/coprocessor/gtsamlocalizer-coprocessor build/arm64-coprocessor/coprocessor/*.so coprocessor/install/* \
+            LICENSE THIRD-PARTY-NOTICES.md build/wpilib-arm64/*LICENSE.md build/wpilib-arm64/*ThirdPartyNotices.txt "coprocessor-package/${folder}/"
+          chmod +x "coprocessor-package/${folder}/gtsamlocalizer-coprocessor" "coprocessor-package/${folder}/install.sh"
+          tar -czf "gtsamlocalizer-coprocessor-${version}-linuxarm64.tar.gz" -C coprocessor-package "${folder}"
+
+      - name: Keep the coprocessor program
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtsamlocalizer-coprocessor-linuxarm64
+          retention-days: 7
+          path: gtsamlocalizer-coprocessor-*-linuxarm64.tar.gz
+          if-no-files-found: error
 
       - name: Keep the test programs
         uses: actions/upload-artifact@v4
@@ -245,9 +304,185 @@ jobs:
           arm64-tests/core/test/gtsamlocalizer_core_tests
           arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
 
-  # The vendordep as a team would get it: the jar, both JNI libraries and the vendordep file in one Maven repository.
+      - uses: actions/download-artifact@v4
+        with:
+          name: gtsamlocalizer-coprocessor-linuxarm64
+          path: coprocessor-archive
+
+      # The release's archive, unpacked as a team unpacks it: it holds the program's folder and nothing of the source, the program
+      # starts on ARM64 Linux with the libraries beside it and keeps running while it waits for a robot, and neither it nor WPILib's
+      # libraries need a newer glibc or libstdc++ than Debian 12 has (glibc 2.36, GCC 12), which is what the documentation states.
+      - name: Check the coprocessor program
+        run: |
+          version=$(tr -d '[:space:]' < version.txt)
+          tar -xzf "coprocessor-archive/gtsamlocalizer-coprocessor-${version}-linuxarm64.tar.gz"
+          folder="gtsamlocalizer-coprocessor-${version}"
+          ls -l "$folder"
+          test -x "$folder/install.sh"
+          test ! -e "$folder/CMakeLists.txt" && test ! -e "$folder/src" && test ! -e "$folder/install"
+          program="$folder/gtsamlocalizer-coprocessor"
+          "$program" --help
+          status=0
+          "$program" || status=$?
+          test "$status" -eq 2
+          status=0
+          timeout 3 "$program" --server 127.0.0.1 || status=$?
+          test "$status" -eq 124
+          bash scripts/check-linux-requirements.sh 2.36 3.4.30 "$program" "$folder"/*.so
+
+  # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on the oldest
+  # supported Ubuntu (glibc 2.35), so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick
+  # ones (the calibrations themselves run on Windows) and the Java side against this build's JNI library.
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install the build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Restore the build folder
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build/linux
+          key: linux-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            linux-v1-
+
+      - name: Configure
+        run: cmake --preset linux -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build/linux --parallel 4
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/linux
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      - name: Test
+        run: |
+          build/linux/core/test/gtsamlocalizer_core_tests
+          build/linux/simulator/test/gtsamlocalizer_simulator_tests
+          build/linux/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
+
+      - name: Test the Java side
+        working-directory: java
+        run: bash ./gradlew test -PnativeDirectory=../build/linux/jni -PtestOutputDirectory=../build/linux/test-output --console=plain
+
+      - name: Check the JNI library
+        run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.35 3.4.30
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: linuxx86-64-jni
+          retention-days: 7
+          path: build/linux/jni/libgtsamlocalizerjni.so
+
+      - name: Keep the calibrator
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtsamcalibrator-linuxx86-64
+          retention-days: 7
+          path: build/linux/tools/gtsamcalibrator
+
+  # macOS, one universal build for Apple silicon and Intel Macs: the JNI library and the calibrator. The runner is Apple silicon, so the
+  # tests run the arm64 half; the core's and the calibrator's tests then run the Intel half too, under Rosetta.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Without updating Homebrew itself first, which takes minutes and is not needed for one tool.
+      - name: Install the build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install ninja
+
+      - name: Restore the build folder
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build/macos
+          key: macos-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            macos-v1-
+
+      - name: Configure
+        run: cmake --preset macos -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build/macos --parallel 3
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/macos
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      - name: Test
+        run: |
+          build/macos/core/test/gtsamlocalizer_core_tests
+          build/macos/simulator/test/gtsamlocalizer_simulator_tests
+          build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
+
+      - name: Test the Java side
+        working-directory: java
+        run: bash ./gradlew test -PnativeDirectory=../build/macos/jni -PtestOutputDirectory=../build/macos/test-output --console=plain
+
+      - name: Check the universal binaries
+        run: |
+          for binary in build/macos/jni/libgtsamlocalizerjni.dylib build/macos/tools/gtsamcalibrator; do
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+
+      # The half Intel Macs run, which nothing above has executed.
+      - name: Test the Intel half under Rosetta
+        run: |
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 build/macos/core/test/gtsamlocalizer_core_tests
+          arch -x86_64 build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: osxuniversal-jni
+          retention-days: 7
+          path: build/macos/jni/libgtsamlocalizerjni.dylib
+
+      - name: Keep the calibrator
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtsamcalibrator-osxuniversal
+          retention-days: 7
+          path: build/macos/tools/gtsamcalibrator
+
+  # The vendordep as a team would get it: the jar, every JNI library and the vendordep file in one Maven repository.
   package:
-    needs: [windows, roborio]
+    needs: [windows, roborio, linux, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -269,6 +504,16 @@ jobs:
         with:
           name: linuxathena-jni
           path: build/roborio/jni
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linuxx86-64-jni
+          path: build/linux/jni
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: osxuniversal-jni
+          path: build/macos/jni
 
       - name: Publish to a Maven repository in the build folder
         working-directory: java
@@ -327,9 +572,10 @@ jobs:
   # and never changes: a tag whose version is already there fails. On a release and on every push to main, the documentation site (built
   # strictly, so a broken link fails) and the Javadoc replace the site's pages, and the Maven repository and the vendordeps stay. On a pull
   # request it is all a dry run: the same site is built, kept as an artifact, and not pushed.
+  # The release also gets the coprocessor program's archive, as the ARM64 jobs made and tested it.
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [windows, roborio, arm64-test, package, examples]
+    needs: [windows, roborio, linux, macos, arm64-test, package, examples]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -373,13 +619,26 @@ jobs:
           name: linuxathena-jni
           path: build/roborio/jni
 
-      # The calibrator, where this version builds it, goes into the GitHub release.
       - uses: actions/download-artifact@v4
-        continue-on-error: true
+        with:
+          name: linuxx86-64-jni
+          path: build/linux/jni
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: osxuniversal-jni
+          path: build/macos/jni
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gtsamlocalizer-coprocessor-linuxarm64
+          path: coprocessor-archive
+
+      # The calibrator for each platform goes into the GitHub release, each in a folder named after its artifact (their files share a name).
+      - uses: actions/download-artifact@v4
         with:
           pattern: gtsamcalibrator-*
           path: calibrator
-          merge-multiple: true
 
       - name: Check out the site
         uses: actions/checkout@v4
@@ -475,9 +734,13 @@ jobs:
         run: |
           mkdir release
           cp java/build/vendordep/GTSAMLocalizer.json release/
-          if [ -f calibrator/gtsamcalibrator.exe ]; then
-            cp calibrator/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
-          fi
+          cp calibrator/gtsamcalibrator-windowsx86-64/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
+          # Archives, because a bare file loses its executable bit, in the artifact and again in the download.
+          for platform in linuxx86-64 osxuniversal; do
+            chmod +x "calibrator/gtsamcalibrator-${platform}/gtsamcalibrator"
+            tar -czf "release/gtsamcalibrator-${VERSION}-${platform}.tar.gz" -C "calibrator/gtsamcalibrator-${platform}" gtsamcalibrator
+          done
+          cp "coprocessor-archive/gtsamlocalizer-coprocessor-${VERSION}-linuxarm64.tar.gz" release/
           # Each example as a zip, with this release's vendordep.
           python3 scripts/update-example-vendordeps.py java/build/vendordep/GTSAMLocalizer.json
           for example in examples/*/; do

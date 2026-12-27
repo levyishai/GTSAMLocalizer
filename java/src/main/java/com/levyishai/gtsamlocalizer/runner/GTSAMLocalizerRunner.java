@@ -10,15 +10,18 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Runs a localizer for the robot's main loop. {@link GTSAMInlineRunner} solves on the loop's own thread; {@link GTSAMAsyncRunner} solves on
- * a thread of its own, so the loop never waits for a solve. Each cycle, robot code submits that cycle's batch and reads the status, which
- * holds the newest finished result.
+ * a thread of its own, so the loop never waits for a solve; {@link GTSAMCoprocessorRunner} sends the batches to a coprocessor, which solves
+ * them. Each cycle, robot code submits that cycle's batch and reads the status, which holds the newest finished result.
  * <p>
  * Call every method from one thread, normally the robot's main loop. No method throws: failures, a missing native library included, show in
  * the status, and {@link GTSAMFallbackPolicy} decides from the status when to use another pose source instead.
  * <p>
- * With a solver thread, which result is finished in a given cycle depends on timing. With AdvantageKit, log the status as an input every
- * cycle, so a replay reads the logged status instead of solving again: {@link RunnerStatus#latestResultMessage()} holds the result's bytes,
- * which {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat#decodeResult(byte[])} turns back into the result.
+ * The exports, the estimation report and the warnings come as futures. Never wait for one on the robot's main loop: read it once it is
+ * done. {@link GTSAMCoprocessorRunner} completes its futures only inside {@link #getStatus()}, so waiting for one there would never end.
+ * <p>
+ * With a solver thread or a coprocessor, which result is finished in a given cycle depends on timing. With AdvantageKit, log the status as
+ * an input every cycle, so a replay reads the logged status instead of solving again: {@link RunnerStatus#latestResultMessage()} holds the
+ * result's bytes, which {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat#decodeResult(byte[])} turns back into the result.
  */
 public interface GTSAMLocalizerRunner extends AutoCloseable {
     /**
