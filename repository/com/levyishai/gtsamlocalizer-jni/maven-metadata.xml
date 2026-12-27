@@ -3,14 +3,15 @@
   <groupId>com.levyishai</groupId>
   <artifactId>gtsamlocalizer-jni</artifactId>
   <versioning>
-    <latest>26.0.0-alpha-3-dev-6-g165c225</latest>
-    <release>26.0.0-alpha-3</release>
+    <latest>26.0.0-alpha-4</latest>
+    <release>26.0.0-alpha-4</release>
     <versions>
       <version>26.0.0-alpha-1</version>
       <version>26.0.0-alpha-2</version>
       <version>26.0.0-alpha-3</version>
       <version>26.0.0-alpha-3-dev-6-g165c225</version>
+      <version>26.0.0-alpha-4</version>
     </versions>
-    <lastUpdated>20261227192923</lastUpdated>
+    <lastUpdated>20261227194442</lastUpdated>
   </versioning>
 </metadata>
