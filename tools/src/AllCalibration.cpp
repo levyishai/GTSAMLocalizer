@@ -44,6 +44,18 @@ namespace gtsamlocalizer::tools {
             return configs;
         }
 
+        /**
+         * @return why the segments cannot be calibrated, or an empty text when they can
+         */
+        std::string findSegmentsError(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &startConfigs) {
+            if (segments.empty())
+                return "No segments to calibrate";
+            if (segments.size() != startConfigs.size())
+                return "There are " + std::to_string(segments.size()) + " segments but " + std::to_string(startConfigs.size()) +
+                       " start configs: every segment needs its own";
+            return "";
+        }
+
         void mergeTagStatistics(const TagObservationStatistics &statistics, TagObservationStatistics &merged) {
             if (statistics.frameCount == 0)
                 return;
@@ -232,8 +244,45 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * Checks a staged joint result on logs it was not fitted on: each fold runs Stage 1, Stage 2 and Stage 3 independently from its own
-         * start config, so no held-out fold leaks into the priors of another fold.
+         * Calibrates one fold alone from its start config, through the same three stages as the whole calibration: the cameras against the
+         * trusted tag, the tags with those cameras, then both together.
+         *
+         * @return the fold's estimates, which say why when the fold cannot be calibrated alone
+         */
+        FoldEstimates calibrateFoldAlone(const LogSegment &segment, const LocalizerConfig &startConfig, const CamerasOptions &trustedTagOptions,
+                                         const TagsOptions &stagedTagsOptions, const CamerasOptions &camerasOptions,
+                                         const CalibrationSettings &settings) {
+            const std::vector<LogSegment> foldSegments = {segment};
+            const std::vector<LocalizerConfig> foldStartConfigs = {startConfig};
+            // The fold's stages are not reported: only what they give is checked.
+            std::ostringstream foldLog;
+            std::string foldError;
+            FoldEstimates notChecked;
+            const std::optional<CamerasCalibrationResult> foldCameras = calibrateCameras(
+                    foldSegments, foldStartConfigs, trustedTagOptions, settings, foldLog, foldError);
+            // A fold too short to calibrate on its own is not checked, rather than counted against the result.
+            if (!foldCameras.has_value()) {
+                notChecked.unusableReason = "not checked: its cameras cannot be calibrated from it alone (" + foldError + ")";
+                return notChecked;
+            }
+            const std::vector<LocalizerConfig> foldCameraConfigs = applyCameras(foldStartConfigs, foldCameras.value());
+            const std::optional<TagsCalibrationResult> foldTags = calibrateTags(
+                    foldSegments, foldCameraConfigs, stagedTagsOptions, settings, foldLog, foldError);
+            if (!foldTags.has_value()) {
+                notChecked.unusableReason = "not checked: its tags cannot be calibrated from it alone (" + foldError + ")";
+                return notChecked;
+            }
+            const std::vector<LocalizerConfig> foldJointConfigs = createStagedJointConfigs(
+                    foldSegments, foldCameraConfigs, foldCameras.value(), foldTags.value(), camerasOptions, settings);
+            RunOptions runOptions;
+            runOptions.odometryNoise = settings.odometryNoise;
+            const RunResult run = runSegment(segment, foldJointConfigs.front(), runOptions);
+            return !run.isFaulted && run.hasStarted ? collectFoldEstimates(run.map, foldJointConfigs.front()) : FoldEstimates();
+        }
+
+        /**
+         * Checks a staged joint result on logs it was not fitted on. Each fold is calibrated alone from its own start config, so no held-out
+         * fold leaks into the priors of another fold; the check therefore takes about as long as the calibration itself, once per fold.
          */
         MapValidation validateStagedJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &startConfigs,
                                             const std::vector<FoldEstimates> &segmentEstimates, const CamerasOptions &trustedTagOptions,
@@ -244,34 +293,13 @@ namespace gtsamlocalizer::tools {
                 if (segmentEstimates[index].isUsable)
                     usedIndices.push_back(index);
             const ValidationFolds folds = createValidationFolds(segments, usedIndices);
+            log << "Checking: each of the " << folds.segments.size() << " parts is calibrated alone, which takes about as long as the "
+                   "calibration did, once per part\n";
             std::vector<FoldEstimates> foldEstimates;
             for (size_t fold = 0; fold < folds.segments.size(); fold++) {
-                const size_t index = folds.segmentIndices[fold];
                 log << "Checking: calibrating " << folds.segments[fold].name << " alone from start values\n";
-                const std::vector<LogSegment> foldSegments = {folds.segments[fold]};
-                const std::vector<LocalizerConfig> foldStartConfigs = {startConfigs[index]};
-                std::ostringstream foldLog;
-                std::string foldError;
-                const std::optional<CamerasCalibrationResult> foldCameras = calibrateCameras(
-                        foldSegments, foldStartConfigs, trustedTagOptions, settings, foldLog, foldError);
-                // A fold too short to calibrate on its own is not checked, rather than counted against the result.
-                if (!foldCameras.has_value()) {
-                    foldEstimates.emplace_back().unusableReason = "not checked: its cameras cannot be calibrated from it alone (" + foldError + ")";
-                    continue;
-                }
-                const std::vector<LocalizerConfig> foldCameraConfigs = applyCameras(foldStartConfigs, foldCameras.value());
-                const std::optional<TagsCalibrationResult> foldTags = calibrateTags(
-                        foldSegments, foldCameraConfigs, stagedTagsOptions, settings, foldLog, foldError);
-                if (!foldTags.has_value()) {
-                    foldEstimates.emplace_back().unusableReason = "not checked: its tags cannot be calibrated from it alone (" + foldError + ")";
-                    continue;
-                }
-                const std::vector<LocalizerConfig> foldJointConfigs = createStagedJointConfigs(
-                        foldSegments, foldCameraConfigs, foldCameras.value(), foldTags.value(), camerasOptions, settings);
-                RunOptions runOptions;
-                runOptions.odometryNoise = settings.odometryNoise;
-                const RunResult run = runSegment(folds.segments[fold], foldJointConfigs.front(), runOptions);
-                foldEstimates.push_back(!run.isFaulted && run.hasStarted ? collectFoldEstimates(run.map, foldJointConfigs.front()) : FoldEstimates());
+                foldEstimates.push_back(calibrateFoldAlone(folds.segments[fold], startConfigs[folds.segmentIndices[fold]], trustedTagOptions,
+                                                           stagedTagsOptions, camerasOptions, settings));
             }
             return validateMap(folds, foldEstimates, startConfigs, settings, log);
         }
@@ -294,10 +322,9 @@ namespace gtsamlocalizer::tools {
     std::optional<AllCalibrationResult> calibrateAll(const std::vector<LogSegment> &segments, std::vector<LocalizerConfig> startConfigs,
                                                      const CamerasOptions &camerasOptions, const TagsOptions &tagsOptions,
                                                      const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage) {
-        if (segments.empty() || segments.size() != startConfigs.size()) {
-            errorMessage = "No segments to calibrate";
+        errorMessage = findSegmentsError(segments, startConfigs);
+        if (!errorMessage.empty())
             return std::nullopt;
-        }
         AllCalibrationResult result;
         result.odometry = calibrateOdometryIfPossible(segments, startConfigs, result.odometryErrorMessage, log);
 
@@ -336,7 +363,7 @@ namespace gtsamlocalizer::tools {
         result.refinedTags.tagEstimation = result.tags.tagEstimation;
         result.refinedTags.map.tagEstimation = result.tags.tagEstimation;
         if (tagsOptions.gauge == TagGauge::AVERAGE)
-            alignToLayoutAverage(result.refinedTags, tagsOptions.flagDistanceMeters, tagsOptions.flagAngleRadians);
+            alignToLayoutAverage(result.refinedTags, tagsOptions);
         for (auto &[cameraID, camera] : result.refinedCameras.cameras) {
             const CameraCalibration &staged = result.cameras.cameras.at(cameraID);
             camera.startMount = startConfigs.front().cameras.at(cameraID).robotToCamera;
@@ -362,10 +389,9 @@ namespace gtsamlocalizer::tools {
                                                                 std::vector<LocalizerConfig> startConfigs, const CamerasOptions &camerasOptions,
                                                                 const TagsOptions &tagsOptions, const CalibrationSettings &settings,
                                                                 std::ostream &log, std::string &errorMessage) {
-        if (segments.empty() || segments.size() != startConfigs.size()) {
-            errorMessage = "No segments to calibrate";
+        errorMessage = findSegmentsError(segments, startConfigs);
+        if (!errorMessage.empty())
             return std::nullopt;
-        }
         AllCalibrationResult result;
         result.odometry = calibrateOdometryIfPossible(segments, startConfigs, result.odometryErrorMessage, log);
         std::vector<LocalizerConfig> configs = startConfigs;

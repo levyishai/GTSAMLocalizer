@@ -85,7 +85,7 @@ namespace gtsamlocalizer {
         /**
          * Reads the variables' estimates after a smoother update.
          */
-        void readEstimates(const gtsam::ISAM2 &smoother);
+        void readEstimates(const gtsam::ISAM2 &isam);
 
         gtsam::Pose3 getTagPose(int tagID) const;
 
@@ -117,23 +117,23 @@ namespace gtsamlocalizer {
          * Recalculates every variable's covariance from the smoother, all at once from their joint marginal, which costs far less than
          * one marginal per variable. The caller does it once per report interval, since the estimated quantities change slowly.
          */
-        void updateCovariances(const gtsam::ISAM2 &smoother);
+        void updateCovariances(const gtsam::ISAM2 &isam);
 
         void recordTagObservation(int tagID, double timeSeconds, double distanceMeters, double viewAngleRadians, double squaredPixelErrorSum,
                                   int pixelValueCount);
 
         /**
-         * @param smoother the smoother, or null before there is one
+         * @param isam the smoother's iSAM2, or null before there is one
          * @return what a rebuilt graph starts from: the joint marginal of all the variables in the smoother at their current estimates
          */
-        CarryOver createCarryOver(const gtsam::ISAM2 *smoother) const;
+        CarryOver createCarryOver(const gtsam::ISAM2 *isam) const;
 
         /**
-         * @param smoother    the smoother, or null before there is one
+         * @param isam        the smoother's iSAM2, or null before there is one
          * @param timeSeconds the robot time now, the end of the map's time span
          * @return every quantity's current value, with the joint covariance of the estimated ones
          */
-        MapState createMapState(const gtsam::ISAM2 *smoother, double timeSeconds) const;
+        MapState createMapState(const gtsam::ISAM2 *isam, double timeSeconds) const;
 
         /**
          * @param solution    the variables' values from a solve apart from the smoother, which must hold every variable
@@ -161,12 +161,12 @@ namespace gtsamlocalizer {
         /**
          * @return whether the smoother has the variables, which it has after its first update
          */
-        bool isInSmoother(const gtsam::ISAM2 *smoother) const;
+        bool isInSmoother(const gtsam::ISAM2 *isam) const;
 
         /**
          * @return the joint covariance of all the variables, in the order of their keys, each in its own tangent space
          */
-        gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &smoother) const;
+        gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &isam) const;
 
         /**
          * @return the joint marginal as one matrix, in the order of the keys, each in its own tangent space

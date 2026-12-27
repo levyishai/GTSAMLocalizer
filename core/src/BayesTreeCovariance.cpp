@@ -1,8 +1,11 @@
 #include "gtsamlocalizer/BayesTreeCovariance.h"
 
+#include "gtsamlocalizer/CameraModel.h"
+
 #include <gtsam/linear/GaussianConditional.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/ISAM2Clique.h>
+#include <gtsam/nonlinear/Marginals.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -153,16 +156,22 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             dst.data = std::move(merged);
         }
 
-        // Flat linear-search map specialized for fixed 6-column RHS (used for all Pose3 single-key queries).
+        /** The cliques from a key to the root that are reserved for at once; a longer chain only allocates again. */
+        constexpr size_t EXPECTED_CHAIN_LENGTH = 32;
+
+        /**
+         * The right-hand side of one key on the way to the root, for a query of one pose, which has 6 columns. The keys are searched in
+         * order, as a chain holds few. The rows are the key's dimension: most keys are poses, with 6, and the largest is a camera's
+         * intrinsics, so the matrix is stored inside the struct up to that many rows.
+         */
         struct FlatRhs6 {
             gtsam::Key key = 0;
             Eigen::Index rows = 0;
-            // Most variables are Pose3 (6 rows); store up to 12 rows (CameraModel::Intrinsics) inline without heap alloc.
-            Eigen::Matrix<double, Eigen::Dynamic, 6, Eigen::ColMajor, 12, 6> mat;
+            Eigen::Matrix<double, Eigen::Dynamic, 6, Eigen::ColMajor, CameraModel::INTRINSICS_DIMENSION, 6> mat;
         };
     }
 
-    std::optional<gtsam::Matrix> calculateSingleKeyCovariance(const gtsam::ISAM2 &isam, gtsam::Key key) {
+    std::optional<gtsam::Matrix> detail::calculateSingleKeyCovariance(const gtsam::ISAM2 &isam, gtsam::Key key) {
         const auto nodeIt = isam.nodes().find(key);
         if (nodeIt == isam.nodes().end() || nodeIt->second == nullptr)
             return std::nullopt;
@@ -172,7 +181,7 @@ namespace gtsamlocalizer::BayesTreeCovariance {
 
         // Walk up the single chain from clique(key) to root.
         std::vector<const gtsam::ISAM2Clique *> chain;
-        chain.reserve(32);
+        chain.reserve(EXPECTED_CHAIN_LENGTH);
         for (const gtsam::ISAM2Clique *cur = nodeIt->second.get(); cur != nullptr; cur = cur->parent().get()) {
             const auto &cond = cur->conditional();
             if (!cond || (cond->get_model() && cond->get_model()->isConstrained()))
@@ -180,10 +189,10 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             chain.push_back(cur);
         }
 
-        // Fast zero-hash-map path for 6-DOF poses (robot pose and tag poses).
+        // A pose, of the robot or of a tag: its 6 columns have a fixed size, and the keys on the chain are searched in a short list.
         if (keyDim == 6) {
             std::vector<FlatRhs6> active;
-            active.reserve(32);
+            active.reserve(EXPECTED_CHAIN_LENGTH);
             active.push_back({key, 6, Eigen::Matrix<double, 6, 6>::Identity()});
 
             auto findActive = [&](gtsam::Key k) -> size_t {
@@ -316,7 +325,7 @@ namespace gtsamlocalizer::BayesTreeCovariance {
         return 0.5 * (covariance + covariance.transpose());
     }
 
-    std::optional<gtsam::Matrix> calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
+    std::optional<gtsam::Matrix> detail::calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
         if (keys.empty())
             return gtsam::Matrix();
         if (keys.size() == 1)
@@ -436,8 +445,8 @@ namespace gtsamlocalizer::BayesTreeCovariance {
         return 0.5 * (covariance + covariance.transpose());
     }
 
-    bool calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys,
-                                      std::map<gtsam::Key, gtsam::Matrix> &covariances) {
+    bool detail::calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys,
+                                              std::map<gtsam::Key, gtsam::Matrix> &covariances) {
         if (keys.empty())
             return true;
 
@@ -540,5 +549,48 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             covariances[keys[i]] = 0.5 * (diagCovs[i] + diagCovs[i].transpose());
         }
         return true;
+    }
+
+    gtsam::Matrix calculateMarginalCovariance(const gtsam::ISAM2 &isam, gtsam::Key key) {
+        const std::optional<gtsam::Matrix> covariance = detail::calculateSingleKeyCovariance(isam, key);
+        return covariance.has_value() ? covariance.value() : isam.marginalCovariance(key);
+    }
+
+    gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
+        const std::optional<gtsam::Matrix> covariance = detail::calculateJointCovariance(isam, keys);
+        if (covariance.has_value())
+            return covariance.value();
+
+        const gtsam::JointMarginal jointMarginal = isam.jointMarginalCovariance(keys);
+        std::vector<Eigen::Index> offsets;
+        Eigen::Index dimension = 0;
+        for (const gtsam::Key key : keys) {
+            offsets.push_back(dimension);
+            dimension += getKeyDimension(isam, key);
+        }
+        offsets.push_back(dimension);
+        gtsam::Matrix jointCovariance(dimension, dimension);
+        for (size_t row = 0; row < keys.size(); row++)
+            for (size_t column = 0; column < keys.size(); column++)
+                jointCovariance.block(offsets[row], offsets[column], offsets[row + 1] - offsets[row], offsets[column + 1] - offsets[column]) =
+                        jointMarginal(keys[row], keys[column]);
+        return jointCovariance;
+    }
+
+    std::map<gtsam::Key, gtsam::Matrix> calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
+        std::map<gtsam::Key, gtsam::Matrix> covariances;
+        if (detail::calculateMarginalCovariances(isam, keys, covariances))
+            return covariances;
+
+        // Each key's own block of the joint covariance; whatever the tree gave before it stopped is replaced.
+        covariances.clear();
+        const gtsam::Matrix jointCovariance = calculateJointCovariance(isam, keys);
+        Eigen::Index offset = 0;
+        for (const gtsam::Key key : keys) {
+            const Eigen::Index dimension = getKeyDimension(isam, key);
+            covariances[key] = jointCovariance.block(offset, offset, dimension, dimension);
+            offset += dimension;
+        }
+        return covariances;
     }
 }

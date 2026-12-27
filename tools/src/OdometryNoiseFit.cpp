@@ -1259,8 +1259,9 @@ namespace gtsamlocalizer::tools {
             result.confirmation = "confirmed: on the half of the logs each fit did not use, the fitted values predict the odometry's errors better "
                                   "than the start values" + comparison;
         } else {
-            result.confirmation = "not confirmed: on the half of the logs each fit did not use, the fitted values predict the odometry's errors "
-                                  "worse than the start values" + comparison;
+            const bool isEqual = result.heldOutLogLikelihoodPerWindow == result.startHeldOutLogLikelihoodPerWindow;
+            result.confirmation = std::string("not confirmed: on the half of the logs each fit did not use, the fitted values predict the "
+                                              "odometry's errors ") + (isEqual ? "no better" : "worse") + " than the start values" + comparison;
         }
 
         if (result.fixNoiseFactor > MAXIMUM_EXPECTED_FIX_NOISE_FACTOR)

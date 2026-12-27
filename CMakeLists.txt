@@ -17,6 +17,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(GTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
 option(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
 option(GTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
+# Off by default, so the shipped RoboRIO library is linked as it always was until link-time optimization is timed on the hardware.
+option(GTSAMLOCALIZER_ENABLE_LTO "Link-time optimization of the Release configuration (not RelWithDebInfo) with GCC or Clang" OFF)
 
 if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
     if(MSVC)
@@ -49,32 +51,37 @@ if(MSVC)
 else()
     # Every function in its own section, so the JNI library's link drops the parts of GTSAM it never calls.
     add_compile_options(-ffunction-sections -fdata-sections)
-    # Hide internal symbols across GTSAM, Eigen, CCOLAMD, and core so intra-library calls avoid GOT/PLT indirections and enable IPA.
-    # The JNI entry points remain exported via JNIEXPORT (__attribute__((visibility("default")))).
+    # Symbols are hidden unless they are marked for export, in GTSAM and the libraries it bundles too, so a call inside the library is
+    # direct and can be inlined. The JNI entry points stay exported through JNIEXPORT, which scripts/check-jni-library.sh checks on the
+    # RoboRIO library.
     set(CMAKE_C_VISIBILITY_PRESET hidden)
     set(CMAKE_CXX_VISIBILITY_PRESET hidden)
     set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
-    # Strict IEEE-754-safe performance flags (never -ffast-math or -ffinite-math-only: NaN/Inf checks are safety-critical):
-    # - -fno-math-errno: emits single-instruction hardware fsqrt instead of errno-guarded bl sqrt (NaN/Inf/rounding unchanged).
-    # - -fno-trapping-math: assumes no SIGFPE FP trap handlers (NaN/Inf/rounding unchanged).
-    # - -fno-semantic-interposition: enables IPA/inlining across non-inline calls in -fPIC code.
+    # These three keep every IEEE 754 result: NaN, infinity and rounding are unchanged. -ffast-math and -ffinite-math-only are never
+    # used, since the input checks rely on NaN and infinity.
+    # -fno-math-errno: a square root is the processor's instruction, not a library call that also sets errno.
+    # -fno-trapping-math: no code is assumed to handle floating-point traps.
+    # -fno-semantic-interposition: a function of the library cannot be replaced when it is loaded, so calls to it can be inlined.
     add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
-    # On Linux only: a universal macOS build gives its Intel half the same flags, and an Apple silicon Mac is no Cortex-A76.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
-        # The instruction set stays the baseline every ARMv8-A processor runs; only the instruction scheduling is tuned, for the
-        # Cortex-A76 class of coprocessors. No shipped library is built this way yet: CI's ARM64 build has no JNI library, so today
-        # this changes only the ARM64 test programs.
+        # Linux ARM64 coprocessors: the instruction set stays the baseline every ARMv8-A processor runs, and only the instruction
+        # scheduling is tuned, for the Cortex-A76 class. Other ARM64 systems, such as Apple silicon, keep their compiler's defaults.
         add_compile_options(-march=armv8-a -mtune=cortex-a76)
     endif()
-    # Off by default, so the shipped RoboRIO library is linked as it always was until link-time optimization is timed on the hardware.
-    option(GTSAMLOCALIZER_ENABLE_LTO "Enable link-time optimization in Release builds on GCC/Clang" OFF)
-    if(GTSAMLOCALIZER_ENABLE_LTO AND NOT GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
+endif()
+
+if(GTSAMLOCALIZER_ENABLE_LTO)
+    if(MSVC)
+        message(WARNING "GTSAMLOCALIZER_ENABLE_LTO is for GCC and Clang, so it is not applied with MSVC")
+    elseif(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
+        message(WARNING "GTSAMLOCALIZER_ENABLE_LTO is not applied together with AddressSanitizer")
+    else()
         include(CheckIPOSupported)
         check_ipo_supported(RESULT gtsamlocalizer_ipo_supported OUTPUT gtsamlocalizer_ipo_error)
         if(gtsamlocalizer_ipo_supported)
             set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
         else()
-            message(STATUS "LTO not supported by toolchain (${gtsamlocalizer_ipo_error}); continuing without LTO")
+            message(WARNING "GTSAMLOCALIZER_ENABLE_LTO is not applied: the toolchain does not support it (${gtsamlocalizer_ipo_error})")
         endif()
     endif()
 endif()

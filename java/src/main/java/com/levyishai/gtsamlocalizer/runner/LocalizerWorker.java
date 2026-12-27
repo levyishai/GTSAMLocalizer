@@ -83,8 +83,7 @@ class LocalizerWorker implements AutoCloseable {
             recordSolveTime((System.nanoTime() - startNanos) / 1e9);
             latestResult = WireFormat.decodeResult(resultMessage);
             latestResultMessage = resultMessage;
-            if (latestResult.isFaulted() && (latestResult.faultMessage().startsWith("Invalid config:") ||
-                    latestResult.faultMessage().startsWith("Invalid map:")))
+            if (latestResult.isCreationFault())
                 setFault(FaultCode.CREATE_FAILED, latestResult.faultMessage());
         } catch (RuntimeException exception) {
             setFault(FaultCode.NATIVE_CALL_FAILED, exception.toString());

@@ -8,6 +8,12 @@
 
 namespace gtsamlocalizer {
     namespace {
+        /**
+         * Below this squared cosine of the pitch, the roll and the pitch cannot be told apart (gimbal lock), and the closed form's
+         * divisions by the cosine lose their accuracy.
+         */
+        constexpr double MINIMUM_SQUARED_PITCH_COSINE = 1e-12;
+
         inline gtsam::Vector3 evaluateClosedForm(const gtsam::Pose3 &fieldToRobot, Eigen::Matrix<double, 3, 6> *jacobian) {
             const gtsam::Matrix3 R = fieldToRobot.rotation().matrix();
             const double r20 = R(2, 0);
@@ -15,7 +21,7 @@ namespace gtsamlocalizer {
             const double r22 = R(2, 2);
             const double c2 = r21 * r21 + r22 * r22;
 
-            if (c2 > 1e-12) {
+            if (c2 > MINIMUM_SQUARED_PITCH_COSINE) {
                 const double c = std::sqrt(c2);
                 const double roll = std::atan2(r21, r22);
                 const double pitch = std::atan2(-r20, c);
@@ -73,13 +79,11 @@ namespace gtsamlocalizer {
     }
 
     gtsam::Vector PlanarFactor::evaluateError(const gtsam::Pose3 &fieldToRobot, gtsam::OptionalMatrixType jacobian) const {
-        if (jacobian != nullptr) {
-            Eigen::Matrix<double, 3, 6> J;
-            const gtsam::Vector3 err = evaluateClosedForm(fieldToRobot, &J);
-            *jacobian = J;
-            return err;
-        }
-        return evaluateClosedForm(fieldToRobot, nullptr);
+        Eigen::Matrix<double, 3, 6> errorByPose;
+        const gtsam::Vector3 error = evaluateClosedForm(fieldToRobot, jacobian != nullptr ? &errorByPose : nullptr);
+        if (jacobian != nullptr)
+            *jacobian = errorByPose;
+        return error;
     }
 
     gtsam::GaussianFactor::shared_ptr PlanarFactor::linearize(const gtsam::Values &values) const {

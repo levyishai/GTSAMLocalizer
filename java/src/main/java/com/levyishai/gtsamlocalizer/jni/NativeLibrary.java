@@ -38,8 +38,8 @@ public final class NativeLibrary {
             if (!GTSAMLocalizerVersion.VERSION.equals(nativeVersion))
                 return "The native library has version " + nativeVersion + ", but the Java library has " + GTSAMLocalizerVersion.VERSION;
             return null;
-        } catch (Throwable throwable) {
-            return "The native library " + LIBRARY_NAME + " could not be loaded: " + throwable;
+        } catch (LinkageError | RuntimeException exception) {
+            return "The native library " + LIBRARY_NAME + " could not be loaded: " + exception;
         }
     }
 }

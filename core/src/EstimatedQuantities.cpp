@@ -190,9 +190,9 @@ namespace gtsamlocalizer {
             timestamps[key] = timeSeconds;
     }
 
-    void EstimatedQuantities::readEstimates(const gtsam::ISAM2 &smoother) {
+    void EstimatedQuantities::readEstimates(const gtsam::ISAM2 &isam) {
         if (!keys.empty())
-            estimates = smoother.calculateEstimate(keys);
+            estimates = isam.calculateEstimate(keys);
     }
 
     gtsam::Pose3 EstimatedQuantities::getTagPose(int tagID) const {
@@ -249,18 +249,11 @@ namespace gtsamlocalizer {
         return cachedEntry != smootherCovariances.end() ? cachedEntry->second : priorCovariances.at(key);
     }
 
-    void EstimatedQuantities::updateCovariances(const gtsam::ISAM2 &smoother) {
+    void EstimatedQuantities::updateCovariances(const gtsam::ISAM2 &isam) {
         if (keys.empty())
             return;
-        if (BayesTreeCovariance::calculateMarginalCovariances(smoother, keys, smootherCovariances))
-            return;
-        const gtsam::Matrix jointCovariance = calculateJointCovariance(smoother);
-        size_t offset = 0;
-        for (const gtsam::Key key : keys) {
-            const size_t dimension = estimates.at(key).dim();
-            smootherCovariances[key] = jointCovariance.block(offset, offset, dimension, dimension);
-            offset += dimension;
-        }
+        for (auto &[key, covariance] : BayesTreeCovariance::calculateMarginalCovariances(isam, keys))
+            smootherCovariances[key] = std::move(covariance);
     }
 
     void EstimatedQuantities::recordTagObservation(int tagID, double timeSeconds, double distanceMeters, double viewAngleRadians,
@@ -283,23 +276,23 @@ namespace gtsamlocalizer {
         statistics.rmsPixelError = std::sqrt(accumulator.squaredPixelErrorSum / accumulator.pixelValueCount);
     }
 
-    EstimatedQuantities::CarryOver EstimatedQuantities::createCarryOver(const gtsam::ISAM2 *smoother) const {
+    EstimatedQuantities::CarryOver EstimatedQuantities::createCarryOver(const gtsam::ISAM2 *isam) const {
         CarryOver carryOver;
         carryOver.startValues = startValues;
         carryOver.tagStatistics = tagStatistics;
         carryOver.dataStartTimeSeconds = dataStartTimeSeconds;
-        if (!isInSmoother(smoother)) {
+        if (!isInSmoother(isam)) {
             carryOver.prior = prior;
             return carryOver;
         }
 
         for (const gtsam::Key key : keys)
             carryOver.prior.values.insert(key, estimates.at(key));
-        carryOver.prior.factors.push_back(createJointPrior(keys, carryOver.prior.values, calculateJointCovariance(*smoother)));
+        carryOver.prior.factors.push_back(createJointPrior(keys, carryOver.prior.values, calculateJointCovariance(*isam)));
         return carryOver;
     }
 
-    MapState EstimatedQuantities::createMapState(const gtsam::ISAM2 *smoother, double timeSeconds) const {
+    MapState EstimatedQuantities::createMapState(const gtsam::ISAM2 *isam, double timeSeconds) const {
         MapState map;
         for (const auto &[tagID, tag] : config.tags)
             map.tags[tagID] = {getTagPose(tagID), tag.sizeMeters};
@@ -317,12 +310,12 @@ namespace gtsamlocalizer {
             priorSigmas.insert(priorSigmas.end(), sigmas.data(), sigmas.data() + sigmas.size());
         }
         map.priorStandardDeviations = Eigen::Map<const gtsam::Vector>(priorSigmas.data(), static_cast<Eigen::Index>(priorSigmas.size()));
-        map.covariance = isInSmoother(smoother) ? calculateJointCovariance(*smoother) : priorJointCovariance;
+        map.covariance = isInSmoother(isam) ? calculateJointCovariance(*isam) : priorJointCovariance;
         return map;
     }
 
-    bool EstimatedQuantities::isInSmoother(const gtsam::ISAM2 *smoother) const {
-        return smoother != nullptr && !keys.empty() && smoother->getLinearizationPoint().exists(keys.front());
+    bool EstimatedQuantities::isInSmoother(const gtsam::ISAM2 *isam) const {
+        return isam != nullptr && !keys.empty() && isam->getLinearizationPoint().exists(keys.front());
     }
 
     MapState EstimatedQuantities::createMapState(const gtsam::Values &solution, const gtsam::JointMarginal &marginal, double timeSeconds) const {
@@ -334,10 +327,8 @@ namespace gtsamlocalizer {
         return map;
     }
 
-    gtsam::Matrix EstimatedQuantities::calculateJointCovariance(const gtsam::ISAM2 &smoother) const {
-        if (const std::optional<gtsam::Matrix> fast = BayesTreeCovariance::calculateJointCovariance(smoother, keys))
-            return *fast;
-        return assembleJointCovariance(smoother.jointMarginalCovariance(keys));
+    gtsam::Matrix EstimatedQuantities::calculateJointCovariance(const gtsam::ISAM2 &isam) const {
+        return BayesTreeCovariance::calculateJointCovariance(isam, keys);
     }
 
     gtsam::Matrix EstimatedQuantities::assembleJointCovariance(const gtsam::JointMarginal &jointMarginal) const {

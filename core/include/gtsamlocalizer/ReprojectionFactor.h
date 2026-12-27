@@ -37,6 +37,10 @@ namespace gtsamlocalizer {
      * -> robot at the capture time (through the odometry between the key and the capture, and the camera's time offset)
      * -> camera (through the mount) -> optical frame -> distorted pixel (through the intrinsics).
      * All derivatives are analytic, chained from GTSAM's geometry derivatives and {@link CameraModel}'s.
+     * <p>
+     * This is the reference factor, one corner at a time: the solver's graph holds {@link BatchedReprojectionFactor}s, which the tests
+     * compare with this one, and the localizer uses {@link #predictPixel} for the reprojection error of a pose. Its derivatives are
+     * chained from GTSAM's, apart from the closed forms below that the batched factor and the frame gate share.
      */
     class ReprojectionFactor : public gtsam::NoiseModelFactor {
     public:
@@ -59,6 +63,7 @@ namespace gtsamlocalizer {
             Eigen::Matrix<double, 2, 1> timeOffset;
         };
 
+        /** Which of {@link Jacobians} a call of {@link #predictPixel} calculates: a sum of these values. */
         enum JacobianMask : uint8_t {
             JACOBIAN_NONE = 0,
             JACOBIAN_ROBOT_POSE = 1 << 0,
@@ -114,14 +119,55 @@ namespace gtsamlocalizer {
         }
 
         /**
-         * @param pixelByCameraPoint the derivative of a pixel by its point in the camera frame
-         * @param cameraPoint        the point, in the camera frame
-         * @param cameraVelocity     the camera's velocity in its own frame, in GTSAM's tangent order {angular, linear}, per second
-         * @return the pixel's derivative by the capture time: how fast the point moves across the image as the camera moves
+         * @param pixelByPoint the derivative of a pixel by a point, in the frame the point is seen from
+         * @param point        the point in that frame
+         * @return the derivative of the pixel by the pose of that frame, [J [p]x, -J]: by the robot's pose with the point in the robot's
+         * frame, and by the mount with the point in the camera's frame
          */
-        static Eigen::Vector2d calculatePixelVelocity(const Eigen::Matrix<double, 2, 3> &pixelByCameraPoint, const Eigen::Vector3d &cameraPoint,
-                                                      const gtsam::Vector6 &cameraVelocity) {
-            return pixelByCameraPoint * (cameraPoint.cross(cameraVelocity.head<3>()) - cameraVelocity.tail<3>());
+        static Eigen::Matrix<double, 2, 6> calculatePixelByObserverPose(const Eigen::Matrix<double, 2, 3> &pixelByPoint,
+                                                                        const Eigen::Vector3d &point) {
+            Eigen::Matrix<double, 2, 6> pixelByPose;
+            pixelByPose.leftCols<3>() = multiplyBySkew(pixelByPoint, point);
+            pixelByPose.rightCols<3>() = -pixelByPoint;
+            return pixelByPose;
+        }
+
+        /**
+         * @param pixelByPoint the derivative of a pixel by a point, in the frame the point is fixed in
+         * @param point        the point in that frame
+         * @return the derivative of the pixel by the pose of that frame, [-J [p]x, J]: by the tag's pose with the corner in the tag's
+         * frame
+         */
+        static Eigen::Matrix<double, 2, 6> calculatePixelByObjectPose(const Eigen::Matrix<double, 2, 3> &pixelByPoint,
+                                                                      const Eigen::Vector3d &point) {
+            Eigen::Matrix<double, 2, 6> pixelByPose;
+            pixelByPose.leftCols<3>() = -multiplyBySkew(pixelByPoint, point);
+            pixelByPose.rightCols<3>() = pixelByPoint;
+            return pixelByPose;
+        }
+
+        /**
+         * @param pixelByCornerInCamera the derivative of a pixel by its corner in the camera's frame
+         * @param cornerInCamera        the corner in the camera's frame
+         * @param cameraAngularVelocity the camera's angular velocity in its own frame, per second
+         * @param cameraLinearVelocity  the camera's linear velocity in its own frame, per second
+         * @return the derivative of the pixel by the camera's time offset: a later capture sees the corner where the camera's motion
+         * takes it, J (p x w - v)
+         */
+        static Eigen::Vector2d calculatePixelByTimeOffset(const Eigen::Matrix<double, 2, 3> &pixelByCornerInCamera,
+                                                          const Eigen::Vector3d &cornerInCamera,
+                                                          const Eigen::Vector3d &cameraAngularVelocity,
+                                                          const Eigen::Vector3d &cameraLinearVelocity) {
+            return pixelByCornerInCamera * (cornerInCamera.cross(cameraAngularVelocity) - cameraLinearVelocity);
+        }
+
+        /**
+         * @param fx the camera's horizontal focal length, in pixels
+         * @return the residual of a corner that is out of view: constant and far larger than any residual in view, so with no derivative
+         * the corner cannot pull the solution
+         */
+        static Eigen::Vector2d createOutOfViewResidual(double fx) {
+            return Eigen::Vector2d::Constant(2 * fx);
         }
 
         ReprojectionFactor(gtsam::Key robotPoseKey, const Measurement &measurement,

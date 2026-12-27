@@ -1,8 +1,11 @@
 #include "gtsamlocalizer/Localizer.h"
 
+#include "gtsamlocalizer/PoseValidation.h"
+
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <initializer_list>
 #include <limits>
 #include <set>
 
@@ -10,7 +13,6 @@ namespace gtsamlocalizer {
     namespace {
         /** A cap on the rewind buffer, so it stays bounded even if neither the odometry time nor the cycle time advances. */
         constexpr size_t MAXIMUM_REWIND_BUFFER_BATCHES = 1000;
-        constexpr double ROTATION_MATRIX_TOLERANCE = 1e-6;
         /** A cycle time is used only up to this long after the LOST time past the newest odometry. */
         constexpr double CYCLE_TIME_MARGIN_SECONDS = 1.0;
 
@@ -34,16 +36,6 @@ namespace gtsamlocalizer {
             return !std::isnan(value) && value >= 0;
         }
 
-        bool isValidPoseMatrix(const gtsam::Pose3 &pose, double maximumCoordinateMeters) {
-            const gtsam::Matrix3 rotation = pose.rotation().matrix();
-            if (!pose.translation().allFinite() || !rotation.allFinite())
-                return false;
-            const double orthonormalityError = (rotation.transpose() * rotation - gtsam::Matrix3::Identity()).cwiseAbs().maxCoeff();
-            if (!(orthonormalityError <= ROTATION_MATRIX_TOLERANCE) || !(rotation.determinant() > 0))
-                return false;
-            return pose.translation().cwiseAbs().maxCoeff() <= maximumCoordinateMeters;
-        }
-
         bool isFinitePositiveStandardDeviations(const PoseStandardDeviations &standardDeviations) {
             for (const double value : {standardDeviations.x, standardDeviations.y, standardDeviations.z,
                                        standardDeviations.roll, standardDeviations.pitch, standardDeviations.yaw})
@@ -57,6 +49,157 @@ namespace gtsamlocalizer {
          */
         bool isValidTime(double timeSeconds) {
             return std::isfinite(timeSeconds) && timeSeconds >= 0;
+        }
+
+        /** A value of the config, with the name its error message calls it. */
+        struct NamedValue {
+            const char *name;
+            double value;
+        };
+
+        /**
+         * @param values       the values to check
+         * @param isValueValid the check every value must pass
+         * @param requirement  what the check requires, as it follows "must be" in the message
+         * @return the error of the first value that fails the check, or an empty string when every value passes
+         */
+        std::string findValueError(std::initializer_list<NamedValue> values, bool (*isValueValid)(double), const std::string &requirement) {
+            for (const NamedValue &namedValue : values)
+                if (!isValueValid(namedValue.value))
+                    return std::string(namedValue.name) + " must be " + requirement;
+            return "";
+        }
+
+        /**
+         * @return the first of the errors that is not empty, or an empty string
+         */
+        std::string findFirstError(std::initializer_list<std::string> errors) {
+            for (const std::string &error : errors)
+                if (!error.empty())
+                    return error;
+            return "";
+        }
+
+        const std::string FINITE_POSITIVE = "finite and positive";
+        const std::string FINITE_NON_NEGATIVE = "finite and not negative";
+        /** An upper limit may be infinite, to turn its check off. */
+        const std::string POSITIVE = "positive (it may be infinite)";
+        const std::string NON_NEGATIVE = "not negative (it may be infinite)";
+
+        std::string findGeneralError(const LocalizerConfig &config) {
+            const std::string valueError = findFirstError({
+                findValueError({{"fieldLengthMeters", config.fieldLengthMeters},
+                                {"fieldWidthMeters", config.fieldWidthMeters},
+                                {"poseKeyRateHertz", config.poseKeyRateHertz},
+                                {"smootherLagSeconds", config.smootherLagSeconds},
+                                {"planarHeightStandardDeviationMeters", config.planarHeightStandardDeviationMeters},
+                                {"planarTiltStandardDeviationRadians", config.planarTiltStandardDeviationRadians},
+                                {"minimumStandardDeviation", config.minimumStandardDeviation},
+                                // The speeds give a bridged gap its standard deviations, so they must be finite.
+                                {"maximumSpeedMetersPerSecond", config.maximumSpeedMetersPerSecond},
+                                {"maximumAngularSpeedRadiansPerSecond", config.maximumAngularSpeedRadiansPerSecond},
+                                {"odometryScale", config.odometryScale}}, isFinitePositive, FINITE_POSITIVE),
+                findValueError({{"degradedAfterSeconds", config.degradedAfterSeconds},
+                                {"maximumFrameWaitSeconds", config.maximumFrameWaitSeconds},
+                                {"covarianceIntervalSeconds", config.covarianceIntervalSeconds},
+                                {"estimationReportIntervalSeconds", config.estimationReportIntervalSeconds},
+                                {"estimationUpdateIntervalSeconds", config.estimationUpdateIntervalSeconds}}, isFiniteNonNegative, FINITE_NON_NEGATIVE),
+                // A LOST time that never comes, a Huber threshold that keeps every corner quadratic, no limit on a step or a pixel.
+                findValueError({{"lostAfterSeconds", config.lostAfterSeconds},
+                                {"huberThreshold", config.huberThreshold},
+                                {"maximumStandardDeviation", config.maximumStandardDeviation},
+                                {"maximumOdometryStepSeconds", config.maximumOdometryStepSeconds},
+                                {"maximumOdometryStepMeters", config.maximumOdometryStepMeters},
+                                {"maximumOdometryStepRadians", config.maximumOdometryStepRadians},
+                                {"maximumAbsolutePixel", config.maximumAbsolutePixel},
+                                {"maximumAbsoluteFieldCoordinateMeters", config.maximumAbsoluteFieldCoordinateMeters},
+                                {"maximumOdometryGapSeconds", config.maximumOdometryGapSeconds}}, isNotNanPositive, POSITIVE)});
+            if (!valueError.empty())
+                return valueError;
+            if (config.relinearizeSkip < 1)
+                return "relinearizeSkip must be at least 1";
+            if (!(config.degradedAfterSeconds < config.lostAfterSeconds))
+                return "degradedAfterSeconds must be below lostAfterSeconds: health becomes DEGRADED before it becomes LOST";
+            if (!(config.frameGateProbability > 0 && config.frameGateProbability < 1))
+                return "frameGateProbability must be strictly between 0 and 1";
+            if (!(config.minimumStandardDeviation < config.maximumStandardDeviation))
+                return "minimumStandardDeviation must be below maximumStandardDeviation";
+            if (config.odometryScaleMode == EstimationMode::ESTIMATE && !isFinitePositive(config.odometryScalePriorStandardDeviation))
+                return "odometryScalePriorStandardDeviation must be finite and positive when the odometry scale is estimated";
+            return "";
+        }
+
+        std::string findReinitError(const LocalizerConfig::Reinit &reinit) {
+            if (reinit.minimumAgreeingCandidates < 1)
+                return "reinit.minimumAgreeingCandidates must be at least 1";
+            return findFirstError({
+                findValueError({{"reinit.rewindBufferSeconds", reinit.rewindBufferSeconds}}, isFiniteNonNegative, FINITE_NON_NEGATIVE),
+                findValueError({{"reinit.candidateWindowSeconds", reinit.candidateWindowSeconds},
+                                {"reinit.agreementDistanceMeters", reinit.agreementDistanceMeters},
+                                {"reinit.agreementAngleRadians", reinit.agreementAngleRadians},
+                                {"reinit.positionStandardDeviationMeters", reinit.positionStandardDeviationMeters},
+                                {"reinit.headingStandardDeviationRadians", reinit.headingStandardDeviationRadians}}, isFinitePositive, FINITE_POSITIVE),
+                findValueError({{"reinit.maximumCandidateTagDistanceMeters", reinit.maximumCandidateTagDistanceMeters},
+                                {"reinit.maximumCandidateReprojectionErrorPixels", reinit.maximumCandidateReprojectionErrorPixels}}, isNotNanPositive, POSITIVE),
+                findValueError({{"reinit.maximumSingleTagAmbiguity", reinit.maximumSingleTagAmbiguity},
+                                {"reinit.singleTagHeadingToleranceRadians", reinit.singleTagHeadingToleranceRadians},
+                                {"reinit.headingCorrectionMinimumAngleRadians", reinit.headingCorrectionMinimumAngleRadians},
+                                {"reinit.headingCorrectionMinimumSpanSeconds", reinit.headingCorrectionMinimumSpanSeconds},
+                                {"reinit.cooldownSeconds", reinit.cooldownSeconds}}, isNotNanNonNegative, NON_NEGATIVE)});
+        }
+
+        std::string findTagError(const LocalizerConfig &config) {
+            for (const auto &[tagID, tag] : config.tags) {
+                if (tagID < 0 || !isFinitePositive(tag.sizeMeters))
+                    return "tag " + std::to_string(tagID) + " needs a non-negative ID and a finite positive size";
+                if (!isPoseValid(tag.fieldToTag, config.maximumAbsoluteFieldCoordinateMeters))
+                    return "tag " + std::to_string(tagID) + " has an invalid pose";
+            }
+
+            const TagEstimationConfig &tagEstimation = config.tagEstimation;
+            if (tagEstimation.mode != EstimationMode::ESTIMATE)
+                return "";
+            const std::string priorError = findValueError(
+                {{"tagEstimation.priorPositionStandardDeviationMeters", tagEstimation.priorPositionStandardDeviationMeters},
+                 {"tagEstimation.priorAngleStandardDeviationRadians", tagEstimation.priorAngleStandardDeviationRadians},
+                 {"tagEstimation.referenceTagHoldStandardDeviation", tagEstimation.referenceTagHoldStandardDeviation}},
+                isFinitePositive, FINITE_POSITIVE + " when the tags are estimated");
+            if (!priorError.empty())
+                return priorError;
+            if (tagEstimation.gauge != TagGauge::REFERENCE_TAG)
+                return "";
+            if (config.tags.count(tagEstimation.referenceTagID) == 0)
+                return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " is not in the tag layout";
+            // Holding only x, y and yaw needs a yaw: a tag lying flat (its face up or down) has none.
+            if (tagEstimation.referenceTagHold == ReferenceTagHold::PLANAR_POSE &&
+                std::abs(config.tags.at(tagEstimation.referenceTagID).fieldToTag.rotation().matrix()(2, 0)) > 0.9)
+                return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " lies flat, so its yaw cannot be held";
+            return "";
+        }
+
+        std::string findCameraError(int cameraID, const CameraConfig &camera) {
+            const std::string cameraName = "camera " + std::to_string(cameraID);
+            if (cameraID < 0)
+                return cameraName + " needs a non-negative ID";
+            if (!camera.intrinsics.allFinite() || !(camera.intrinsics[0] > 0) || !(camera.intrinsics[1] > 0))
+                return cameraName + " needs finite intrinsics with positive focal lengths";
+            if (!isFinitePositive(camera.pixelStandardDeviation))
+                return cameraName + " needs a finite positive pixel standard deviation";
+            if (!isFinite(camera.timeOffsetSeconds))
+                return cameraName + " needs a finite time offset";
+            // A mount is not a place on the field, so the field's coordinate limit does not apply to it.
+            if (!isPoseValid(camera.robotToCamera))
+                return cameraName + " has an invalid mount pose";
+            if (camera.mountMode == EstimationMode::ESTIMATE && !isFinitePositiveStandardDeviations(camera.mountPriorStandardDeviations))
+                return cameraName + "'s estimated mount needs finite positive prior standard deviations";
+            if (camera.intrinsicsMode == EstimationMode::ESTIMATE &&
+                (!camera.intrinsicsPriorStandardDeviations.allFinite() || !(camera.intrinsicsPriorStandardDeviations.minCoeff() > 0)))
+                return cameraName + "'s estimated intrinsics need finite positive prior standard deviations";
+            if (camera.timeOffsetMode == EstimationMode::ESTIMATE && !isFinitePositive(camera.timeOffsetPriorStandardDeviationSeconds))
+                return cameraName + "'s estimated time offset needs a finite positive prior standard deviation";
+            if (!isFiniteNonNegative(camera.captureTimeStandardDeviationSeconds))
+                return cameraName + " needs a finite non-negative capture time standard deviation";
+            return "";
         }
 
         double getBatchLatestOdometryTimeSeconds(const CycleBatch &batch, double fallbackSeconds) {
@@ -174,91 +317,13 @@ namespace gtsamlocalizer {
     }
 
     std::string Localizer::findConfigError(const LocalizerConfig &config) {
-        if (!isFinitePositive(config.fieldLengthMeters) || !isFinitePositive(config.fieldWidthMeters))
-            return "the field dimensions must be finite and positive";
-        if (!isFinitePositive(config.poseKeyRateHertz) || !isFinitePositive(config.smootherLagSeconds))
-            return "the pose key rate and the smoother lag must be finite and positive";
-        if (config.relinearizeSkip < 1)
-            return "relinearizeSkip must be at least 1";
-        // An upper limit may be infinite, to turn its check off: a LOST time that never comes, a Huber threshold that keeps every corner
-        // quadratic, no limit on a step or a pixel.
-        if (!isFiniteNonNegative(config.degradedAfterSeconds) || !isNotNanPositive(config.lostAfterSeconds) ||
-            !(config.degradedAfterSeconds < config.lostAfterSeconds))
-            return "health must become DEGRADED before it becomes LOST";
-        if (!isNotNanPositive(config.huberThreshold))
-            return "the Huber threshold must be positive";
-        if (!isFinite(config.frameGateProbability) || !(config.frameGateProbability > 0 && config.frameGateProbability < 1))
-            return "the frame gate probability must be strictly between 0 and 1";
-        if (!isFiniteNonNegative(config.maximumFrameWaitSeconds))
-            return "the maximum frame wait must be finite and not negative";
-        if (!isFinitePositive(config.planarHeightStandardDeviationMeters) || !isFinitePositive(config.planarTiltStandardDeviationRadians))
-            return "the planar height and tilt standard deviations must be finite and positive";
-        if (!isFinitePositive(config.minimumStandardDeviation) || !isNotNanPositive(config.maximumStandardDeviation) ||
-            !(config.minimumStandardDeviation < config.maximumStandardDeviation))
-            return "the standard deviation limits must be positive and in order, and the lower one finite";
-        if (!isNotNanPositive(config.maximumOdometryStepSeconds) || !isNotNanPositive(config.maximumOdometryStepMeters) ||
-            !isNotNanPositive(config.maximumOdometryStepRadians) || !isNotNanPositive(config.maximumAbsolutePixel) ||
-            !isNotNanPositive(config.maximumAbsoluteFieldCoordinateMeters) || !isNotNanPositive(config.maximumOdometryGapSeconds))
-            return "the input limits and the maximum odometry gap must be positive";
-        // The speeds give a bridged gap its standard deviations, so they must be finite.
-        if (!isFinitePositive(config.maximumSpeedMetersPerSecond) || !isFinitePositive(config.maximumAngularSpeedRadiansPerSecond))
-            return "the maximum speeds must be finite and positive";
-        for (const double intervalSeconds : {config.covarianceIntervalSeconds, config.estimationReportIntervalSeconds, config.estimationUpdateIntervalSeconds})
-            if (!isFiniteNonNegative(intervalSeconds))
-                return "the covariance, report and update intervals must be finite and not negative";
-
-        const LocalizerConfig::Reinit &reinit = config.reinit;
-        if (!isFiniteNonNegative(reinit.rewindBufferSeconds) || !isFinitePositive(reinit.candidateWindowSeconds) ||
-            !isFinitePositive(reinit.agreementDistanceMeters) || !isFinitePositive(reinit.agreementAngleRadians) ||
-            reinit.minimumAgreeingCandidates < 1 || !isNotNanNonNegative(reinit.maximumSingleTagAmbiguity) ||
-            !isNotNanNonNegative(reinit.singleTagHeadingToleranceRadians) || !isNotNanPositive(reinit.maximumCandidateTagDistanceMeters) ||
-            !isNotNanPositive(reinit.maximumCandidateReprojectionErrorPixels) || !isNotNanNonNegative(reinit.headingCorrectionMinimumAngleRadians) ||
-            !isNotNanNonNegative(reinit.headingCorrectionMinimumSpanSeconds) || !isNotNanNonNegative(reinit.cooldownSeconds) ||
-            !isFinitePositive(reinit.positionStandardDeviationMeters) || !isFinitePositive(reinit.headingStandardDeviationRadians))
-            return "the reinit settings must be finite and within valid bounds";
-
-        for (const auto &[tagID, tag] : config.tags) {
-            if (tagID < 0 || !isFinitePositive(tag.sizeMeters))
-                return "tag " + std::to_string(tagID) + " needs a non-negative ID and a finite positive size";
-            if (!isValidPoseMatrix(tag.fieldToTag, config.maximumAbsoluteFieldCoordinateMeters))
-                return "tag " + std::to_string(tagID) + " has an invalid pose";
-        }
-
-        const TagEstimationConfig &tagEstimation = config.tagEstimation;
-        if (tagEstimation.mode == EstimationMode::ESTIMATE) {
-            if (!isFinitePositive(tagEstimation.priorPositionStandardDeviationMeters) ||
-                !isFinitePositive(tagEstimation.priorAngleStandardDeviationRadians) ||
-                !isFinitePositive(tagEstimation.referenceTagHoldStandardDeviation))
-                return "estimated tags need finite positive prior standard deviations";
-            if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && config.tags.count(tagEstimation.referenceTagID) == 0)
-                return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " is not in the tag layout";
-            // Holding only x, y and yaw needs a yaw: a tag lying flat (its face up or down) has none.
-            if (tagEstimation.gauge == TagGauge::REFERENCE_TAG && tagEstimation.referenceTagHold == ReferenceTagHold::PLANAR_POSE &&
-                std::abs(config.tags.at(tagEstimation.referenceTagID).fieldToTag.rotation().matrix()(2, 0)) > 0.9)
-                return "the reference tag " + std::to_string(tagEstimation.referenceTagID) + " lies flat, so its yaw cannot be held";
-        }
-        if (!isFinitePositive(config.odometryScale))
-            return "the odometry scale must be finite and positive";
-        if (config.odometryScaleMode == EstimationMode::ESTIMATE && !isFinitePositive(config.odometryScalePriorStandardDeviation))
-            return "the estimated odometry scale needs a finite positive prior standard deviation";
-
+        const std::string error = findFirstError({findGeneralError(config), findReinitError(config.reinit), findTagError(config)});
+        if (!error.empty())
+            return error;
         for (const auto &[cameraID, camera] : config.cameras) {
-            const std::string cameraName = "camera " + std::to_string(cameraID);
-            if (cameraID < 0 || !camera.intrinsics.allFinite() || !isFinitePositive(camera.intrinsics[0]) ||
-                !isFinitePositive(camera.intrinsics[1]) || !isFinitePositive(camera.pixelStandardDeviation) ||
-                !isFinite(camera.timeOffsetSeconds))
-                return cameraName + " needs a non-negative ID, finite intrinsics with positive focal lengths, a finite positive pixel standard deviation and a finite time offset";
-            if (!isValidPoseMatrix(camera.robotToCamera, config.maximumAbsoluteFieldCoordinateMeters))
-                return cameraName + " has an invalid mount pose";
-            if (camera.mountMode == EstimationMode::ESTIMATE && !isFinitePositiveStandardDeviations(camera.mountPriorStandardDeviations))
-                return cameraName + "'s estimated mount needs finite positive prior standard deviations";
-            if (camera.intrinsicsMode == EstimationMode::ESTIMATE &&
-                (!camera.intrinsicsPriorStandardDeviations.allFinite() || !(camera.intrinsicsPriorStandardDeviations.minCoeff() > 0)))
-                return cameraName + "'s estimated intrinsics need finite positive prior standard deviations";
-            if (camera.timeOffsetMode == EstimationMode::ESTIMATE && !isFinitePositive(camera.timeOffsetPriorStandardDeviationSeconds))
-                return cameraName + "'s estimated time offset needs a finite positive prior standard deviation";
-            if (!isFiniteNonNegative(camera.captureTimeStandardDeviationSeconds))
-                return cameraName + " needs a finite non-negative capture time standard deviation";
+            const std::string cameraError = findCameraError(cameraID, camera);
+            if (!cameraError.empty())
+                return cameraError;
         }
         return "";
     }
@@ -437,10 +502,11 @@ namespace gtsamlocalizer {
         // Before any odometry, or while a step far away in time waits to show whether the clock changed, a reset cannot be judged yet, so
         // it waits (the newest by time) until it can.
         const bool canPlaceResets = hasOdometry && !timeJumpStep.has_value();
-        if (!batch.resets.empty() || (resetWaitingForOdometry.has_value() && canPlaceResets)) {
+        const bool hasWaitingResetToPlace = resetWaitingForOdometry.has_value() && canPlaceResets;
+        if (!batch.resets.empty() || hasWaitingResetToPlace) {
             std::vector<PoseReset> resets;
-            resets.reserve(batch.resets.size() + (resetWaitingForOdometry.has_value() && canPlaceResets ? 1 : 0));
-            if (resetWaitingForOdometry.has_value() && canPlaceResets) {
+            resets.reserve(batch.resets.size() + (hasWaitingResetToPlace ? 1 : 0));
+            if (hasWaitingResetToPlace) {
                 resets.push_back(resetWaitingForOdometry.value());
                 resetWaitingForOdometry.reset();
             }
@@ -554,13 +620,7 @@ namespace gtsamlocalizer {
      * A pose is valid when it is finite, inside the limit, and its rotation is a real rotation: orthonormal, and not a reflection.
      */
     bool Localizer::isValid(const gtsam::Pose3 &pose) const {
-        const gtsam::Matrix3 rotation = pose.rotation().matrix();
-        if (!pose.translation().allFinite() || !rotation.allFinite())
-            return false;
-        const double orthonormalityError = (rotation.transpose() * rotation - gtsam::Matrix3::Identity()).cwiseAbs().maxCoeff();
-        if (!(orthonormalityError <= ROTATION_MATRIX_TOLERANCE) || !(rotation.determinant() > 0))
-            return false;
-        return pose.translation().cwiseAbs().maxCoeff() <= config.maximumAbsoluteFieldCoordinateMeters;
+        return isPoseValid(pose, config.maximumAbsoluteFieldCoordinateMeters);
     }
 
     bool Localizer::isValid(const PoseStandardDeviations &standardDeviations) const {
