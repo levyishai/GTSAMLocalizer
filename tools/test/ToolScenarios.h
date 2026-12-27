@@ -2,13 +2,9 @@
 
 #include "LogSegment.h"
 
-#include "gtsamlocalizer/BatchFile.h"
-#include "gtsamlocalizer/WireFormat.h"
 #include "gtsamlocalizer/simulator/Random.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
 
-#include <filesystem>
-#include <fstream>
 #include <string>
 
 namespace gtsamlocalizer::tools::test {
@@ -98,28 +94,5 @@ namespace gtsamlocalizer::tools::test {
         segment.config = robotConfig;
         segment.batches = run.batches;
         return segment;
-    }
-
-    /**
-     * Writes a segment as a batch file in the test output folder, as the robot code's batch writer would, so the executable can be run
-     * on it.
-     *
-     * @return the file's path
-     */
-    inline std::string writeBatchFile(const LogSegment &segment, const std::string &fileName) {
-        std::filesystem::create_directories(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY);
-        const std::string path = std::string(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) + "/" + fileName;
-        std::vector<uint8_t> bytes = BatchFile::encodeHeader("test");
-        const auto append = [&](const std::vector<uint8_t> &message) {
-            const std::vector<uint8_t> entry = BatchFile::encodeEntry(message);
-            bytes.insert(bytes.end(), entry.begin(), entry.end());
-        };
-        append(WireFormat::encodeConfig(segment.config));
-        append(WireFormat::encodeMap(segment.mapText));
-        for (const CycleBatch &batch : segment.batches)
-            append(WireFormat::encodeBatch(batch));
-        std::ofstream file(path, std::ios::binary);
-        file.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        return path;
     }
 }

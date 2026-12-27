@@ -12,23 +12,23 @@ Windows.
 > errors, PhotonVision's simulation, and the RoboRIO build under emulation. Nothing has been measured on a real robot yet; the
 > [real-robot validation](results/real-robot.md) page will report it.
 >
-> **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed and heavily
-> tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and somewhat the skills to do this solely myself. This is
-> simply a library I developed for my team, and saw fit to publish :)
+> **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily
+> tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and perhaps the skills to do this solely myself. This is
+> simply a library I developed for myself and neighboring teams, and saw fit to publish :)
 
 ## Why another localizer
 
 The usual approach feeds each camera's own pose solve into a Kalman-style estimator, with standard deviations tuned by hand per tag
-and per distance. A pose solve has already thrown information away, and the filter has limits no tuning removes: tags near the edge of
-the image are biased by lens distortion, a frame that arrives late is applied at the wrong time, one flipped detection drags the pose,
-and a field whose tags are a few centimeters off its layout stays wrong.
+count and distance. A pose solve has to get all six degrees of freedom from one frame, so a far or lone tag gives a weak or flipped
+pose, which the filter can only trust less. And the solve takes the camera mounts and the tag layout as given: a camera mounted a degree
+off, or a field whose tags are a few centimeters off its layout, biases every pose.
 
 GTSAMLocalizer works from the corners themselves, over the last two seconds of the robot's motion:
 
 | | |
 | --- | --- |
-| **Raw corners, the lens inside** | Each corner is projected through the camera's full lens model (the 8-coefficient model PhotonVision calibrates), so a tag at the edge of the image counts as much as one in the middle. No per-tag tuning. |
-| **Late frames correct the past** | A frame attaches to the robot's pose at its own capture time, and the correction carries forward to now. |
+| **The corners are the measurement** | Each corner is projected through the camera's full lens model (the 8-coefficient model PhotonVision calibrates) and weighted by its pixel noise, so nothing is tuned per tag count or distance. |
+| **The last two seconds, solved together** | Every corner from every camera in the window constrains the poses jointly. A late frame joins the pose at its capture time. |
 | **Bad detections are rejected or bounded** | Every frame passes a statistical gate that knows how sure the pose is, and every corner has a robust loss. |
 | **Recovers when lost** | Pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags. |
 | **Learns the field and the robot** | Tag poses, camera mounts, lens calibrations, camera clock offsets and the wheel scale can each be estimated, saved and loaded. |

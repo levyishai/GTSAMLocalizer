@@ -1,4 +1,5 @@
 #include "CamerasCalibration.h"
+#include "TestOutput.h"
 #include "ToolScenarios.h"
 
 #include <gtest/gtest.h>
