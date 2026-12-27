@@ -158,8 +158,8 @@ namespace gtsamlocalizer::tools {
         if (stepWithoutReadingsCount > 0) {
             errorMessage = segment.name + ": " + std::to_string(stepWithoutReadingsCount) + " of its " + std::to_string(stepCount) +
                            " odometry steps do not carry the gyro's reading and one reading for each of the " + std::to_string(moduleCount) +
-                           " modules: build the steps with GTSAMOdometryStepBuilder, made from the config's swerveModuleLocations, and write "
-                           "the batch file again";
+                           " modules: build the steps with GTSAMOdometryStepBuilder, made from the config's swerveModuleLocations and with "
+                           "its config's shouldRecordModuleReadings on, and write the batch file again";
             return false;
         }
         return true;

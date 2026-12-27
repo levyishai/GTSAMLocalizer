@@ -95,7 +95,10 @@ What they cost, with four modules:
 | The step builder, in the robot program | 248 bytes per step in 7 short-lived objects, of the 1.7 kB the builder allocates per step in all (measured on a desktop JVM, one sample per call). |
 | The localizer, where it reads the message (the robot program, or the coprocessor) | Nothing allocated: it checks the readings' bytes and reads past them. |
 
-The step builder has no switch for them. A step made without it has no module readings and carries 12 bytes.
+They are recorded by default, so a log recorded for another reason can calibrate the modules later. To leave the module readings out,
+set `shouldRecordModuleReadings = false` in the `OdometryStepConfig`. A step then carries 12 bytes instead of 108, and moves the robot
+exactly as before, but `gtsamcalibrator swerve` cannot use the log. A step made without the step builder has no module readings
+either.
 
 The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
 from the same array, so the two cannot differ:
@@ -187,6 +190,7 @@ odometry rate.
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
 | `isMidpointSteeringAngleEnabled` | `false` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
 | `moduleSlipRejectionSpeedMetersPerSecond` | 0 (off) | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
+| `shouldRecordModuleReadings` | `true` | Whether every step carries [what each module read](#the-raw-readings), for `gtsamcalibrator swerve`. The motion is the same either way. |
 
 The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
 more. A floor of zero would give a robot at rest a standard deviation of zero.
