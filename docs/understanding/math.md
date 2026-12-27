@@ -102,7 +102,8 @@ S = H P H^\top + \sigma^2 I + \sum_q H_q \Sigma_q H_q^\top ,
 $$
 
 where the sum runs over the frame's estimated quantities $q$ (an estimated tag, mount, intrinsics or time offset) with their marginal
-covariances; correlations between them are neglected. The frame is rejected when
+covariances; correlations between them are neglected. A camera's [capture-time noise](#capture-time-noise) adds one more term. The
+frame is rejected when
 
 $$
 d^2 = (z - \bar{z})^\top S^{-1} (z - \bar{z}) > \chi^2_{k}(0.999), \qquad k = 8 \times \text{the number of tags in the frame} .
@@ -190,3 +191,27 @@ noisy step out of it.
 
 **In practice:** a time offset is separable from a mount error only while the robot moves, and best while it turns in place in both
 directions with a tag in view.
+
+## Capture-time noise
+
+A frame's timestamp can also be off at random, by $\epsilon \sim \mathcal{N}(0, \sigma_t^2)$ that all its corners share. To first
+order the frame's whitened residuals are then $r + u\,\epsilon$, where $u$ stacks the whitened residuals' derivatives by the capture
+time: each corner's image velocity, with the Huber weights of the current residuals. Marginalizing $\epsilon$ leaves residuals with
+covariance $I + \sigma_t^2 u u^\top$, so the factor whitens its rows by
+
+$$
+W = \left(I + \sigma_t^2 u u^\top\right)^{-1/2} = I - c\,\hat{u}\hat{u}^\top, \qquad c = 1 - \frac{1}{\sqrt{1 + \sigma_t^2 \lVert u \rVert^2}},
+$$
+
+a rank-one change to $[A \mid b]$ before its QR compression. Its error is
+
+$$
+\tfrac{1}{2} \lVert W r \rVert^2 = \tfrac{1}{2} \lVert r \rVert^2 - \frac{(u^\top r)^2}{2 \left(u^\top u + \sigma_t^{-2}\right)} .
+$$
+
+The frame loses information only along $u$: a turning camera keeps what its corners say across the turn, and loses only the part a
+timing error could fake. The gate adds $\sigma_t^2 j j^\top$ to $S$, with $j$ the unwhitened image velocities; in the gate's Woodbury
+form, which needs only $H^\top H$ and $H^\top r$, that is a seventh column beside the pose's six, with variance $\sigma_t^2$.
+
+**In practice:** on a turn, a timing error moves the corners by the same number of pixels at any distance, but the sideways step
+that explains them grows with the tags' distance, which is why far tags on a fast turn show it first.

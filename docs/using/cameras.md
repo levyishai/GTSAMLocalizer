@@ -53,6 +53,20 @@ A camera whose frames are consistently a few milliseconds late or early (a clock
 account for) puts its tags where the robot was a moment ago, which shows when the robot turns. `gtsamcalibrator` measures each camera's
 time offset; set it in `timeOffsetSeconds`.
 
+Timestamps can also scatter from frame to frame: the driver's clock, the exposure, a rolling shutter's readout. A timing error moves
+every corner of a frame by the corner's image velocity times the error, so on a turn it looks like the robot stepping sideways: turning
+at 2 rad/s, a 5 ms error is 0.01 rad, 6 cm at 6 m. With the gyro holding the heading, the pose would move by that much.
+`captureTimeStandardDeviationSeconds` tells the localizer how far the timestamps scatter. It then takes each frame's timing error as
+noise its corners share: the frame counts less only along the direction a timing error moves its corners, and the frame gate allows
+for it.
+
+Leave it at zero when the timestamps are exact, as in a simulation that renders each frame at its own timestamp: a timing noise that
+is not there costs the frames information on every fast turn. In the C++ simulator, with cameras whose timestamps scatter by 8 ms, on
+a robot turning back and forth 5 to 7 m from the only tags it sees, setting it to 8 ms brought the RMS error from 1.3 to 0.6 cm and the
+largest change of the error within one cycle from 1.7 to 0.4 cm, and kept the 27% of the frames the gate otherwise rejected
+(`ScenarioTest.timingNoiseOfFarTagFramesIsTakenWhenItIsModeled`). Re-solving a log's batch files with another value (see
+[Logging and replay](logging-and-replay.md)) shows what it does on the same inputs.
+
 ## Far tags
 
 A corner's error is measured in pixels, so a far tag already counts less: one pixel spans more distance the farther the tag is. Far tags

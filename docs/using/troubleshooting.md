@@ -25,6 +25,7 @@ multi-tag solves as candidates.
 | --- | --- | --- |
 | `REJECTED_CHI_SQUARE`, from one camera | Its mount or its calibration is wrong, or the calibration is for another resolution. | [Calibrate the mount](../calibration/calibrating-a-robot.md); recalibrate the lens at the resolution the camera runs. |
 | `REJECTED_CHI_SQUARE`, from every camera | The pose is wrong (a bad reset that claims too much), or the field's tags are far from the layout. | Give resets honest standard deviations; [learn the field](learning.md). |
+| `REJECTED_CHI_SQUARE`, mostly while the robot turns fast | The camera's timestamps scatter from frame to frame, and the turn turns each timing error into pixels. | Set [`captureTimeStandardDeviationSeconds`](cameras.md#time) to the scatter. |
 | `REJECTED_TOO_NEW` | The frame's time is ahead of the odometry by more than 0.1 s: its timestamp is not in FPGA time. | Check PhotonVision's time sync; use `result.getTimestampSeconds()`. |
 | `REJECTED_TOO_OLD` | The frame was captured before the smoother's window (2 s), or before the odometry history. | Check the camera's timestamps and the robot's loop timing. |
 | `REJECTED_UNKNOWN_CAMERA` | The frame's camera ID is not in `config.cameras`. | Use the same ID in both. |

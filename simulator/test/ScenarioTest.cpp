@@ -2,9 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <string>
 
 using namespace gtsamlocalizer;
@@ -33,6 +35,28 @@ namespace {
                     result.calculateMaximumOdometryOnlyErrorMeters(fromTimeSeconds),
                     totalFrames, countDecisions(result, FrameDecision::ACCEPTED), countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE),
                     result.reinitEvents.size());
+    }
+
+    /**
+     * @return the largest change of the position error from one cycle to the next, from the given time on: how far the estimate jumps
+     * beyond the robot's own motion
+     */
+    double calculateMaximumErrorJumpMeters(const SimulationResult &result, double fromTimeSeconds) {
+        double maximumJumpMeters = 0;
+        const CycleRecord *previous = nullptr;
+        for (const CycleRecord &record : result.records) {
+            if (!record.hasPose || record.timeSeconds < fromTimeSeconds) {
+                previous = nullptr;
+                continue;
+            }
+            if (previous != nullptr) {
+                const gtsam::Point3 error = record.estimatedPose.translation() - record.truePose.translation();
+                const gtsam::Point3 previousError = previous->estimatedPose.translation() - previous->truePose.translation();
+                maximumJumpMeters = std::max(maximumJumpMeters, (error - previousError).head<2>().norm());
+            }
+            previous = &record;
+        }
+        return maximumJumpMeters;
     }
 
     /**
@@ -120,6 +144,53 @@ TEST(ScenarioTest, lateFramesCorrectThePastWithoutLosingAccuracy) {
 
     EXPECT_LT(longLatencyResult.calculateRmsPositionErrorMeters(1.0), 0.04);
     EXPECT_LT(longLatencyResult.calculateRmsPositionErrorMeters(1.0), shortLatencyResult.calculateRmsPositionErrorMeters(1.0) + 0.015);
+}
+
+/**
+ * Cameras whose timestamps scatter by 8 ms, seeing only the far wall's tags, 5 to 7 m away, on a robot that turns back and forth at up to
+ * 1.2 rad/s. Each timing error moves a frame's corners as a sideways step would, which the gyro-pinned heading turns into a position jump.
+ * With the scatter in captureTimeStandardDeviationSeconds, the frames must be kept and the pose must stay steady; with exact timestamps
+ * assumed, the gate must reject many of them and the pose must jump more.
+ */
+TEST(ScenarioTest, timingNoiseOfFarTagFramesIsTakenWhenItIsModeled) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    std::map<int, TagConfig> wallTags;
+    for (const int tagID : {29, 30, 31, 32})
+        wallTags[tagID] = scenario.trueLayout.tags.at(tagID);
+    scenario.trueLayout.tags = wallTags;
+    scenario.durationSeconds = 30;
+    scenario.trajectory.centerXMeters = 6.0;
+    scenario.trajectory.centerYMeters = 2.4;
+    scenario.trajectory.amplitudeXMeters = 0.6;
+    scenario.trajectory.amplitudeYMeters = 1.2;
+    scenario.trajectory.initialHeadingRadians = PI;
+    scenario.trajectory.headingAmplitudeRadians = 0.6;
+    scenario.trajectory.headingFrequencyRadiansPerSecond = 2.0;
+    scenario.trajectory.spinRadiansPerSecond = 0;
+    scenario.shouldGenerateCandidates = false;
+    const double timingScatterSeconds = 0.008;
+    for (SimulatedCamera::Config &camera : scenario.cameras) {
+        camera.captureTimeJitterSeconds = timingScatterSeconds;
+        camera.maximumTagDistanceMeters = 8;
+    }
+    const LocalizerConfig exactTimestampsConfig = Simulation::createLocalizerConfig(scenario);
+    LocalizerConfig modeledConfig = exactTimestampsConfig;
+    for (auto &[cameraID, camera] : modeledConfig.cameras)
+        camera.captureTimeStandardDeviationSeconds = timingScatterSeconds;
+
+    const SimulationResult exactTimestampsResult = Simulation::run(scenario, exactTimestampsConfig);
+    const SimulationResult modeledResult = Simulation::run(scenario, modeledConfig);
+    printSummary("timing scatter, exact timestamps assumed", exactTimestampsResult, 2.0);
+    printSummary("timing scatter, modeled", modeledResult, 2.0);
+    std::printf("[timing scatter] largest jump %.4f m assumed exact, %.4f m modeled\n", calculateMaximumErrorJumpMeters(exactTimestampsResult, 2.0),
+                calculateMaximumErrorJumpMeters(modeledResult, 2.0));
+
+    const int modeledFrames = countDecisions(modeledResult, FrameDecision::ACCEPTED) + countDecisions(modeledResult, FrameDecision::REJECTED_CHI_SQUARE);
+    EXPECT_GT(countDecisions(modeledResult, FrameDecision::ACCEPTED), 0.99 * modeledFrames);
+    EXPECT_GT(countDecisions(exactTimestampsResult, FrameDecision::REJECTED_CHI_SQUARE), 0.1 * modeledFrames);
+    EXPECT_LT(modeledResult.calculateRmsPositionErrorMeters(2.0), 0.6 * exactTimestampsResult.calculateRmsPositionErrorMeters(2.0));
+    EXPECT_LT(modeledResult.calculateMaximumPositionErrorMeters(2.0), 0.03);
+    EXPECT_LT(calculateMaximumErrorJumpMeters(modeledResult, 2.0), 0.5 * calculateMaximumErrorJumpMeters(exactTimestampsResult, 2.0));
 }
 
 TEST(ScenarioTest, flippedDetectionsAreRejected) {

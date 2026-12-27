@@ -70,6 +70,7 @@ The C++ `LocalizerConfig` has the same fields with the same names.
 | `intrinsics` | zeros | The lens model: `fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, k5, k6`. `setIntrinsics(cameraMatrix, distortionCoefficients)` fills it from PhotonVision's calibration. |
 | `pixelStandardDeviation` | 1.0 | The standard deviation of a detected corner, in pixels. |
 | `timeOffsetSeconds` | 0 | How much later than its reported capture time the camera really captures, in seconds; negative if earlier. |
+| `captureTimeStandardDeviationSeconds` | 0 | How far a frame's real capture time may be from its reported one, frame to frame, in seconds. Zero trusts the timestamps exactly. See [Cameras](cameras.md#time). |
 | `mountMode`, `intrinsicsMode`, `timeOffsetMode` | `FIXED` | Whether each is estimated. |
 | `mountPriorStandardDeviations` | 1 cm and 1° on every axis | The prior of an estimated mount, in the camera's own frame. |
 | `intrinsicsPriorStandardDeviations` | 5 px; 0.01 radial; 0.001 tangential | The prior of estimated intrinsics, in the order of `intrinsics`. Set them from how good the calibration is. |

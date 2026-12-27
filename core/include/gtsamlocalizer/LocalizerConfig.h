@@ -110,10 +110,10 @@ namespace gtsamlocalizer {
         /**
          * How far a frame's real capture time may be from the one it reports, frame to frame (after the time offset): timestamp jitter,
          * the exposure, a rolling shutter's readout. A timing error moves every corner of the frame by its image velocity times the error,
-         * which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's corners. Zero trusts
-         * the timestamps exactly.
+         * which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's corners. Zero, the
+         * default, trusts the timestamps exactly; a timing noise set where there is none costs the frames information on every fast turn.
          */
-        double captureTimeStandardDeviationSeconds = 0.003;
+        double captureTimeStandardDeviationSeconds = 0;
 
         EstimationMode mountMode = EstimationMode::FIXED;
         EstimationMode intrinsicsMode = EstimationMode::FIXED;

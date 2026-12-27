@@ -29,9 +29,10 @@ public class CameraConfig {
      * How far a frame's real capture time may be from the one it reports, frame to frame (after {@link #timeOffsetSeconds}), in seconds:
      * timestamp jitter, the exposure, a rolling shutter's readout. A timing error moves every corner of the frame by its image velocity
      * times the error, which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's
-     * corners. Zero trusts the timestamps exactly.
+     * corners. Zero, the default, trusts the timestamps exactly; a timing noise set where there is none costs the frames information on
+     * every fast turn.
      */
-    public double captureTimeStandardDeviationSeconds = 0.003;
+    public double captureTimeStandardDeviationSeconds = 0;
     /** Whether the camera's pose on the robot ({@link #robotToCamera}) is estimated. */
     public EstimationMode mountMode = EstimationMode.FIXED;
     /** Whether the lens model ({@link #intrinsics}) is estimated. */
