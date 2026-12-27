@@ -10,9 +10,12 @@ than the Java library; the fault message says which. A version mismatch means st
 (`gradlew clean build`) and check that `vendordeps/GTSAMLocalizer.json` has the version you expect. The native library ships for
 the platforms on the [installation](../getting-started/installation.md#requirements) page.
 
-**The status has `CREATE_FAILED`.** The config or the map text cannot make a localizer, for example a camera without a calibration, a
-standard deviation of zero for something estimated, or a map text that does not parse. The fault message names the problem. A restart
-with the same config and map cannot fix it.
+**The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration or a standard
+deviation of zero for something estimated, or the saved map holds values the localizer cannot use, such as a tag with an invalid pose.
+The fault message names the problem. A restart with the same config and map cannot fix it.
+
+**A saved map seems to be ignored.** A map text that cannot be read is not a fault: the localizer starts from the config alone, and
+`runner.getWarnings()` says why. Read the warnings once after `start`, and log them.
 
 **With `GTSAMCoprocessorRunner`,** the faults and the stall each have their own cause: see
 [when something goes wrong](coprocessor.md#when-something-goes-wrong).
