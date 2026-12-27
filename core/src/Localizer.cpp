@@ -2,6 +2,8 @@
 
 #include "gtsamlocalizer/PoseValidation.h"
 
+#include <Eigen/Core>
+
 #include <algorithm>
 #include <cmath>
 #include <exception>
@@ -13,6 +15,17 @@
 
 namespace gtsamlocalizer {
     namespace {
+        /**
+         * Eigen splits large matrix products to fit the processor's caches, and another split rounds differently. It asks the processor for
+         * their sizes at the first product, so the same inputs could give results that differ in their last digits on another computer, or
+         * from one run to the next on a processor whose cores differ. Its own default sizes are used on every processor instead, set as the
+         * library loads, before anything is solved.
+         */
+        const bool ARE_CACHE_SIZES_FIXED = [] {
+            Eigen::setCpuCacheSizes(Eigen::internal::defaultL1CacheSize, Eigen::internal::defaultL2CacheSize, Eigen::internal::defaultL3CacheSize);
+            return true;
+        }();
+
         /** A cap on the rewind buffer, so it stays bounded even if neither the odometry time nor the cycle time advances. */
         constexpr size_t MAXIMUM_REWIND_BUFFER_BATCHES = 1000;
         /** A cycle time is used only up to this long after the LOST time past the newest odometry. */
