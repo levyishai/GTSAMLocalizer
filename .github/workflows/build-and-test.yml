@@ -680,6 +680,7 @@ jobs:
       PREVIOUS_TAG: ${{ needs.version.outputs.previous_tag }}
       GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
       DEV_TAG: dev
+      DEV_RELEASE_TITLE: Latest Development Build
       NO_MKDOCS_2_WARNING: 1
     steps:
       - uses: actions/checkout@v4
@@ -927,7 +928,7 @@ jobs:
             echo "Nothing was published: this is a dry run."
             echo
             echo "- Version: \`${VERSION}\` (version.txt: \`${BASE_VERSION}\`; the newest release tag: \`${PREVIOUS_TAG:-none}\`)"
-            echo "- The tag \`${DEV_TAG}\` would move to \`${GITHUB_SHA}\`, and the pre-release \"Development build ${VERSION}\" under it, never the latest, would hold the files below and lose every other file"
+            echo "- The tag \`${DEV_TAG}\` would move to \`${GITHUB_SHA}\`, and the pre-release \"${DEV_RELEASE_TITLE}\" under it, never the latest, would hold the files below and lose every other file"
             echo "- The site's commit: \"Development build ${VERSION} and its documentation\""
             echo
             echo "### The release's files"
@@ -995,9 +996,9 @@ jobs:
           files=(release/*)
           flags=(--latest="${IS_LATEST}")
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "GTSAMLocalizer ${VERSION}" --notes-file release-notes.md "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "${VERSION}" --notes-file release-notes.md "${files[@]}"
 
-      # The tag moves to the commit, then the one pre-release under it takes the new files, the new title and notes, and last loses the
+      # The tag moves to the commit, then the one pre-release under it takes the new files, the new notes, and last loses the
       # files of the build before, so it never holds less than a whole build. It is edited, not made again, so nobody watching the
       # repository is told of a release at every push.
       - name: Update the development release
@@ -1011,16 +1012,15 @@ jobs:
           else
             gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${DEV_TAG}" -f "sha=${GITHUB_SHA}" > /dev/null
           fi
-          title="Development build ${VERSION}"
           files=(release/*)
           if gh release view "$DEV_TAG" > /dev/null 2>&1; then
             previous_files=$(gh release view "$DEV_TAG" --json assets --jq '.assets[].name')
             gh release upload "$DEV_TAG" "${files[@]}" --clobber
-            gh release edit "$DEV_TAG" --title "$title" --notes-file dev-release-notes.md --prerelease --latest=false --draft=false
+            gh release edit "$DEV_TAG" --title "$DEV_RELEASE_TITLE" --notes-file dev-release-notes.md --prerelease --latest=false --draft=false
             for name in $previous_files; do
               if [ ! -e "release/${name}" ]; then gh release delete-asset "$DEV_TAG" "$name" --yes; fi
             done
           else
-            gh release create "$DEV_TAG" --verify-tag --prerelease --latest=false --title "$title" --notes-file dev-release-notes.md "${files[@]}"
+            gh release create "$DEV_TAG" --verify-tag --prerelease --latest=false --title "$DEV_RELEASE_TITLE" --notes-file dev-release-notes.md "${files[@]}"
           fi
           gh release view "$DEV_TAG" --json tagName,name,isPrerelease,assets --jq '{tagName, name, isPrerelease, assets: [.assets[].name]}'
