@@ -500,10 +500,11 @@ namespace gtsamlocalizer {
         // Before any odometry, or while a step far away in time waits to show whether the clock changed, a reset cannot be judged yet, so
         // it waits (the newest by time) until it can.
         const bool canPlaceResets = hasOdometry && !timeJumpStep.has_value();
-        if (!batch.resets.empty() || (resetWaitingForOdometry.has_value() && canPlaceResets)) {
+        const bool hasWaitingResetToPlace = resetWaitingForOdometry.has_value() && canPlaceResets;
+        if (!batch.resets.empty() || hasWaitingResetToPlace) {
             std::vector<PoseReset> resets;
-            resets.reserve(batch.resets.size() + (resetWaitingForOdometry.has_value() && canPlaceResets ? 1 : 0));
-            if (resetWaitingForOdometry.has_value() && canPlaceResets) {
+            resets.reserve(batch.resets.size() + (hasWaitingResetToPlace ? 1 : 0));
+            if (hasWaitingResetToPlace) {
                 resets.push_back(resetWaitingForOdometry.value());
                 resetWaitingForOdometry.reset();
             }

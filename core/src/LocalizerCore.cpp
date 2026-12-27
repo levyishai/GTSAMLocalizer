@@ -183,7 +183,7 @@ namespace gtsamlocalizer {
             return std::nullopt;
 
         const int64_t keyIndex = std::min(getKeyIndexAtOrBefore(timeSeconds), lastKeyIndex);
-        if (keyIndex < firstKeyIndex || !(newValues.exists(getPoseKey(keyIndex)) || smoother->timestamps().count(getPoseKey(keyIndex)) > 0))
+        if (keyIndex < firstKeyIndex || !(newValues.exists(getPoseKey(keyIndex)) || smoother->getTimestamps().count(getPoseKey(keyIndex)) > 0))
             return std::nullopt;
 
         return getPoseKeyEstimate(keyIndex) * scaleMotion(odometryChain.getMotion(getKeyTimeSeconds(keyIndex), timeSeconds));
@@ -601,9 +601,7 @@ namespace gtsamlocalizer {
                     const Eigen::Matrix<double, 2, 3> pixelByCam = ReprojectionFactor::multiplyByCameraToOpticalRotation(jPt);
                     const Eigen::Matrix<double, 2, 3> pixelByKey = pixelByCam * keyToCamRotT;
                     const Eigen::Vector3d pKey = keyToCamRot * pCam + keyToCamTrans;
-                    Eigen::Matrix<double, 2, 6> H;
-                    H.leftCols<3>() = ReprojectionFactor::multiplyBySkew(pixelByKey, pKey);
-                    H.rightCols<3>() = -pixelByKey;
+                    const Eigen::Matrix<double, 2, 6> H = ReprojectionFactor::calculatePixelByObserverPose(pixelByKey, pKey);
                     if (isOnlyPoseUncertain) {
                         HtH.noalias() += H.transpose() * H;
                         Htr.noalias() += H.transpose() * res;
@@ -614,17 +612,15 @@ namespace gtsamlocalizer {
                     residualsByPose.block<2, 6>(row, 0) = H;
                     if (isThisTagVar) {
                         const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * Rct;
-                        residualsByTag.block<2, 3>(row, 0) = -ReprojectionFactor::multiplyBySkew(pixelByTag, cornersInTag[cIdx]);
-                        residualsByTag.block<2, 3>(row, 3) = pixelByTag;
+                        residualsByTag.block<2, 6>(row, 0) = ReprojectionFactor::calculatePixelByObjectPose(pixelByTag, cornersInTag[cIdx]);
                     }
-                    if (isMountVar) {
-                        residualsByMount.block<2, 3>(row, 0) = ReprojectionFactor::multiplyBySkew(pixelByCam, pCam);
-                        residualsByMount.block<2, 3>(row, 3) = -pixelByCam;
-                    }
+                    if (isMountVar)
+                        residualsByMount.block<2, 6>(row, 0) = ReprojectionFactor::calculatePixelByObserverPose(pixelByCam, pCam);
                     if (isIntrVar)
                         residualsByIntrinsics.block<2, CameraModel::INTRINSICS_DIMENSION>(row, 0) = *jIntr;
                     if (isTimeVar)
-                        residualsByTimeOffset.block<2, 1>(row, 0).noalias() = pixelByCam * (pCam.cross(camAngularVel) - camLinearVel);
+                        residualsByTimeOffset.block<2, 1>(row, 0) = ReprojectionFactor::calculatePixelByTimeOffset(pixelByCam, pCam, camAngularVel,
+                                                                                                                   camLinearVel);
                     row += 2;
                 };
                 addCorner(pair, pCam0, pix0, jPt0, isIntrVar ? &jIntr0 : nullptr);
@@ -685,6 +681,8 @@ namespace gtsamlocalizer {
                     std::move(fixedTagCorners));
         }
 
+        // The tags' statistics describe the frame at the capture time the camera reported, so they use the camera's pose at that time,
+        // without the time offset's correction.
         const gtsam::Pose3 observationCameraPose = (timeOffsetSeconds == 0.0)
                                                    ? fieldToCamera
                                                    : (keyPose * measurementTemplate.keyToCapture * robotToCamera);
@@ -735,7 +733,7 @@ namespace gtsamlocalizer {
 
     /**
      * The Woodbury identity gives r^T S^-1 r, with S = H P H^T + sigma^2 I, from the 6 by 6 pose covariance instead of the frame's S,
-     * at a fixed size, so no frame of a fixed map is gated with the heap:
+     * at a fixed size, so the gate's linear algebra of a fixed map's frame needs no heap memory, however many tags the frame has:
      * r^T S^-1 r = (r^T r - u^T (I + L^T H^T H L / sigma^2)^-1 u / sigma^2) / sigma^2, with P = L L^T and u = L^T H^T r.
      */
     double LocalizerCore::calculatePoseOnlyChiSquare(const gtsam::Matrix6 &HtH, const gtsam::Vector6 &Htr, double squaredResidualSum,
@@ -810,7 +808,7 @@ namespace gtsamlocalizer {
             return false;
         if (getKeyTimeSeconds(keyIndex) < getKeyTimeSeconds(lastKeyIndex) - config.smootherLagSeconds + WINDOW_MARGIN_KEYS * keyPeriodSeconds)
             return false;
-        return newValues.exists(getPoseKey(keyIndex)) || smoother->timestamps().count(getPoseKey(keyIndex)) > 0;
+        return newValues.exists(getPoseKey(keyIndex)) || smoother->getTimestamps().count(getPoseKey(keyIndex)) > 0;
     }
 
     double LocalizerCore::getKeyTimeSeconds(int64_t keyIndex) const {

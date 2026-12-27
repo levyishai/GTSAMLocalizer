@@ -30,7 +30,8 @@ namespace gtsamlocalizer {
     class LocalizerCore {
     public:
         /**
-         * Builds a graph's smoother from its lag, in seconds, and its iSAM2 parameters.
+         * Builds a graph's smoother from its lag, in seconds, and its iSAM2 parameters. It is a seam for tests: the localizer itself
+         * never gives one, and a test gives one to check or record every update of the smoother.
          */
         using SmootherFactory = std::function<std::unique_ptr<OrderedFixedLagSmoother>(double, const gtsam::ISAM2Params &)>;
 

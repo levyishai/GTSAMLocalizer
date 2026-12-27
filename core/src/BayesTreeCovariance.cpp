@@ -1,5 +1,7 @@
 #include "gtsamlocalizer/BayesTreeCovariance.h"
 
+#include "gtsamlocalizer/CameraModel.h"
+
 #include <gtsam/linear/GaussianConditional.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/ISAM2Clique.h>
@@ -154,12 +156,18 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             dst.data = std::move(merged);
         }
 
-        // Flat linear-search map specialized for fixed 6-column RHS (used for all Pose3 single-key queries).
+        /** The cliques from a key to the root that are reserved for at once; a longer chain only allocates again. */
+        constexpr size_t EXPECTED_CHAIN_LENGTH = 32;
+
+        /**
+         * The right-hand side of one key on the way to the root, for a query of one pose, which has 6 columns. The keys are searched in
+         * order, as a chain holds few. The rows are the key's dimension: most keys are poses, with 6, and the largest is a camera's
+         * intrinsics, so the matrix is stored inside the struct up to that many rows.
+         */
         struct FlatRhs6 {
             gtsam::Key key = 0;
             Eigen::Index rows = 0;
-            // Most variables are Pose3 (6 rows); store up to 12 rows (CameraModel::Intrinsics) inline without heap alloc.
-            Eigen::Matrix<double, Eigen::Dynamic, 6, Eigen::ColMajor, 12, 6> mat;
+            Eigen::Matrix<double, Eigen::Dynamic, 6, Eigen::ColMajor, CameraModel::INTRINSICS_DIMENSION, 6> mat;
         };
     }
 
@@ -173,7 +181,7 @@ namespace gtsamlocalizer::BayesTreeCovariance {
 
         // Walk up the single chain from clique(key) to root.
         std::vector<const gtsam::ISAM2Clique *> chain;
-        chain.reserve(32);
+        chain.reserve(EXPECTED_CHAIN_LENGTH);
         for (const gtsam::ISAM2Clique *cur = nodeIt->second.get(); cur != nullptr; cur = cur->parent().get()) {
             const auto &cond = cur->conditional();
             if (!cond || (cond->get_model() && cond->get_model()->isConstrained()))
@@ -181,10 +189,10 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             chain.push_back(cur);
         }
 
-        // Fast zero-hash-map path for 6-DOF poses (robot pose and tag poses).
+        // A pose, of the robot or of a tag: its 6 columns have a fixed size, and the keys on the chain are searched in a short list.
         if (keyDim == 6) {
             std::vector<FlatRhs6> active;
-            active.reserve(32);
+            active.reserve(EXPECTED_CHAIN_LENGTH);
             active.push_back({key, 6, Eigen::Matrix<double, 6, 6>::Identity()});
 
             auto findActive = [&](gtsam::Key k) -> size_t {
