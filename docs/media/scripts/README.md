@@ -97,11 +97,13 @@ estimator's pose, or a wrong value, is red.
 | `advantagescope-comparison.mp4` | The one-tag-measured run's | 2026 | (3.4, 2.3, 2.9), (1.3, 5.0, 0.1) | 3 times faster |
 | `advantagescope-mount-learning.mp4` | The mount-learning run's first 5 s, written four times slower | Evergreen | Orbiting the robot, beside camera 0 | As recorded |
 
+The two PhotonVision recordings start after the run's pose resets, once every pose is in place and the robot is about to move.
+
 - **Far tags:** the true pose as the 2026 KitBot, the two estimators' poses as ghosts, the two tags as AprilTags, and, as the robot's
   vision targets in cyan and yellow, the tag in each camera's pose solve for WPILib's estimator (the robot project logs one tag per
   camera, when the solve has one). The table of errors is drawn from the run's extract, matched to the recording by the moment the
-  robot starts moving. `../advantagescope-far-tags.gif`, for the README, is the video's first 24 s at 10 frames a second and 800 px
-  wide.
+  robot starts moving. `../advantagescope-far-tags.gif`, for the README, is the video's first 24 s at 10 frames a second, 800 px
+  wide, in 96 colors.
 - **Comparison:** the same robot and ghosts, the real tags as AprilTags, and the learned map's tag poses (a `Pose3d[]` entry the robot
   project logs) as axes.
 - **Mount learning:** the C++ simulator's run, written as a WPILib data log:
