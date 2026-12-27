@@ -82,11 +82,16 @@ namespace {
         Random random(seed);
         FieldLayout perturbedLayout = layout;
         for (auto &[tagID, tag] : perturbedLayout.tags) {
-            const gtsam::Point3 shift(random.uniform(-maximumShiftMeters, maximumShiftMeters), random.uniform(-maximumShiftMeters, maximumShiftMeters),
-                                      random.uniform(-maximumShiftMeters, maximumShiftMeters) / 3);
-            const gtsam::Rot3 turn = gtsam::Rot3::Ypr(random.uniform(-maximumAngleRadians, maximumAngleRadians),
-                                                      random.uniform(-maximumAngleRadians, maximumAngleRadians) * 2 / 3,
-                                                      random.uniform(-maximumAngleRadians, maximumAngleRadians) * 2 / 3);
+            // One draw per statement, last argument first, so every compiler draws the same field (see the simulator's
+            // createNoisyOdometryStep).
+            const double zShift = random.uniform(-maximumShiftMeters, maximumShiftMeters) / 3;
+            const double yShift = random.uniform(-maximumShiftMeters, maximumShiftMeters);
+            const double xShift = random.uniform(-maximumShiftMeters, maximumShiftMeters);
+            const gtsam::Point3 shift(xShift, yShift, zShift);
+            const double roll = random.uniform(-maximumAngleRadians, maximumAngleRadians) * 2 / 3;
+            const double pitch = random.uniform(-maximumAngleRadians, maximumAngleRadians) * 2 / 3;
+            const double yaw = random.uniform(-maximumAngleRadians, maximumAngleRadians);
+            const gtsam::Rot3 turn = gtsam::Rot3::Ypr(yaw, pitch, roll);
             tag.fieldToTag = gtsam::Pose3(turn * tag.fieldToTag.rotation(), tag.fieldToTag.translation() + shift);
         }
         return perturbedLayout;
