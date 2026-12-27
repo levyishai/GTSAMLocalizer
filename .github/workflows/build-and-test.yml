@@ -316,7 +316,7 @@ jobs:
   # macOS, one universal build for Apple silicon and Intel Macs: the JNI library and the calibrator. The runner is Apple silicon, so the
   # tests run the arm64 half.
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
