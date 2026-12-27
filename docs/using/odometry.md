@@ -107,6 +107,34 @@ steers at a steady rate while it drives at a steady speed.
 
 It is off by default, so the steps stay exactly as they were.
 
+### The slip rejection
+
+A step's translation is the rigid motion that fits all modules best, so a module that spins or skids pulls it: one of four modules
+slipping by 2 cm moves the step by 5 mm. With `moduleSlipRejectionSpeedMetersPerSecond` above zero, a module that disagrees with
+the others gets less say.
+
+Given the gyro's yaw change, each module implies the chassis translation on its own. The step's translation becomes the weighted
+mean of these, where a module's weight falls with its distance from the others: a half at the setting times the step's duration, a
+fifth at twice that. The setting is a speed, so it means the same at any odometry rate. `0.5` is a value to start from: 2 mm on a
+4 ms step, 1 cm on a 20 ms step.
+
+- **When it helps:** while one module slips and the others agree, such as one wheel unloaded or on a slick patch. In the example
+  above, at a scale of 2 mm, under 0.1 mm of the slip is left in the step.
+- **When it does not:** it cannot tell which modules are right. When most of them slip alike, such as three of four spinning by the
+  same amount under hard acceleration, it follows them, and the step is farther off than the fit of all modules (the whole slip
+  instead of three quarters of it). When two of four slip alike, it stays between the pairs, as the fit does. A slip of about the
+  scale is only partly rejected.
+- **Choosing the value:** modules disagree a little on every step, from encoder noise and timing. A value near that ordinary
+  disagreement takes weight from good modules; a large one does nothing. `getLatestKinematicResidualMeters()` divided by the
+  step's duration, while driving without slipping, shows the ordinary disagreement as a speed.
+- **What stays as it was:** the step's rotation, its kinematic residual, its wheel yaw change and its standard deviations are still
+  those of the fit of all modules. The noise formula so keeps describing a step from the signals it carries, as `gtsamcalibrator`
+  recomputes it from a log, and a step in which a module disagreed stays less trusted. A gyro jump's step, and a drive with fewer
+  than three modules, keep the fit of all modules. With an off-center module layout the translation also differs slightly from
+  the fit's whenever the wheels' yaw change differs from the gyro's, since it takes the gyro's.
+
+It is off by default (`0`), so the steps stay exactly as they were.
+
 ### The noise formula
 
 Each step's standard deviations are
@@ -137,6 +165,7 @@ odometry rate.
 | `collisionTiltThresholdDegrees` | 5 | A pitch or roll beyond this, in degrees, is a collision. |
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
 | `isMidpointSteeringAngleEnabled` | `false` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
+| `moduleSlipRejectionSpeedMetersPerSecond` | 0 (off) | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
 | `shouldRecordModuleReadings` | `false` | Whether every step carries each module's [raw readings](#the-raw-readings). |
 
 The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or

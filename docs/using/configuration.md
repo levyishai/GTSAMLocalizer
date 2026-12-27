@@ -128,5 +128,5 @@ cases; see [learning the field](learning.md).
 ## Odometry step builder
 
 `OdometryStepConfig` is the optional step builder's: its noise formula, its thresholds for gyro jumps and collisions, and its options
-(the midpoint steering angle, and whether steps carry each module's raw readings). It is on the
+(the midpoint steering angle, the slip rejection, and whether steps carry each module's raw readings). It is on the
 [odometry](odometry.md#the-noise-formula) page.

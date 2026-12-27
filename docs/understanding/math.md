@@ -172,6 +172,11 @@ $\theta_1$: with $\Delta$ the steering change wrapped to $(-\pi, \pi]$, a length
 $\theta_0 + \Delta / 2$. The end angle's direction is off by $\Delta / 2$, an error of first order in the steering change, which the
 chord does not have. For $|\Delta| > \pi / 2$ the end angle is used.
 
+With `moduleSlipRejectionSpeedMetersPerSecond` set to $v$, the translation of a step whose rotation is the gyro's $\Delta\theta$ is
+not the fit's. Module $i$ at $(x_i, y_i)$ with displacement $m_i$ implies the translation $t_i = m_i + \Delta\theta \, (y_i, -x_i)$,
+and the step's translation $t$ is their weighted mean with Cauchy weights $w_i = 1 / (1 + \lVert t_i - t \rVert^2 / (v \, \Delta t)^2)$,
+iterated six times from the median of each coordinate. $e_k$ and $\delta\psi$ stay those of the least-squares fit.
+
 | Symbol | `OdometryStepConfig` field |
 | --- | --- |
 | $a$, $b$ | `translationStandardDeviationFloorMetersPerSquareRootSecond`, `translationStandardDeviationPerMeter` |
