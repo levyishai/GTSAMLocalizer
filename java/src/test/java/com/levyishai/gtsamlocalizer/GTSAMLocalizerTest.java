@@ -1,6 +1,7 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
+import com.levyishai.gtsamlocalizer.jni.GTSAMLocalizerJNI;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.FrameReport;
 import com.levyishai.gtsamlocalizer.result.Health;
@@ -166,5 +167,34 @@ class GTSAMLocalizerTest {
     @Test
     void unreadableConfigIsRefused() {
         assertThrows(GTSAMLocalizerException.class, () -> new GTSAMLocalizer(new byte[]{9, 9, 9}, WireFormat.encodeMap("")));
+    }
+
+    @Test
+    void injectedNativeFaultLatchesAcrossSubsequentCalls() {
+        try (GTSAMLocalizer localizer = new GTSAMLocalizer(new GTSAMLocalizerConfig(), "")) {
+            localizer.process(TestBatches.createDrivingBatch(1, 1));
+            localizer.injectNativeFault();
+
+            final GTSAMLocalizerResult firstFault = localizer.process(TestBatches.createDrivingBatch(2, 1));
+            final GTSAMLocalizerResult secondResult = localizer.process(TestBatches.createDrivingBatch(3, 1));
+
+            assertTrue(firstFault.isFaulted());
+            assertTrue(secondResult.isFaulted());
+            assertEquals("", localizer.exportMap());
+            assertEquals("", localizer.exportLayoutJson());
+            assertEquals("", localizer.exportCalibrationJson());
+        }
+    }
+
+    @Test
+    void staleAndForgedJniHandlesAreSafelyRejected() {
+        // Ensure native library is loaded, then call JNI functions with forged/invalid handles.
+        try (GTSAMLocalizer ignored = new GTSAMLocalizer(new GTSAMLocalizerConfig(), "")) {
+            GTSAMLocalizerJNI.destroy(0x12345678L);
+            GTSAMLocalizerJNI.destroy(-1L);
+            final byte[] faultBytes = GTSAMLocalizerJNI.process(0x12345678L, WireFormat.encodeBatch(TestBatches.createDrivingBatch(1, 1)));
+            assertTrue(WireFormat.decodeResult(faultBytes).isFaulted());
+            assertEquals(0, GTSAMLocalizerJNI.exportMap(0x12345678L).length);
+        }
     }
 }

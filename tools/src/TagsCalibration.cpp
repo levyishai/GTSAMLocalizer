@@ -12,6 +12,18 @@ namespace gtsamlocalizer::tools {
         constexpr double PI = 3.14159265358979323846;
         constexpr double DEGREES_PER_RADIAN = 180 / PI;
 
+        /**
+         * @return whether a tag is far enough from its layout pose to be reported: it was tightened, and its distance or its angle from the
+         * layout is past the option's threshold and past three of its own standard deviations
+         */
+        bool isFlagged(const TagCalibration &tag, const gtsam::Matrix &covariance, const TagsOptions &options) {
+            const double translationStandardDeviation = std::sqrt(std::max(0.0, covariance.block<3, 3>(3, 3).diagonal().maxCoeff()));
+            const double rotationStandardDeviation = std::sqrt(std::max(0.0, covariance.block<3, 3>(0, 0).diagonal().maxCoeff()));
+            return tag.isTightened &&
+                   ((tag.deviationMeters > options.flagDistanceMeters && tag.deviationMeters > 3 * translationStandardDeviation) ||
+                    (tag.deviationRadians > options.flagAngleRadians && tag.deviationRadians > 3 * rotationStandardDeviation));
+        }
+
         void mergeStatistics(const TagObservationStatistics &statistics, TagObservationStatistics &merged) {
             if (statistics.frameCount == 0)
                 return;
@@ -195,13 +207,7 @@ namespace gtsamlocalizer::tools {
                 const gtsam::Pose3 deviation = calibration.start.between(calibration.value);
                 calibration.deviationMeters = deviation.translation().norm();
                 calibration.deviationRadians = gtsam::Rot3::Logmap(deviation.rotation()).norm();
-                const double translationStandardDeviation = std::sqrt(combined.covariance.block<3, 3>(3, 3).diagonal().maxCoeff());
-                const double rotationStandardDeviation = std::sqrt(combined.covariance.block<3, 3>(0, 0).diagonal().maxCoeff());
-                calibration.isFlagged = calibration.isTightened &&
-                                        ((calibration.deviationMeters > options.flagDistanceMeters &&
-                                          calibration.deviationMeters > 3 * translationStandardDeviation) ||
-                                         (calibration.deviationRadians > options.flagAngleRadians &&
-                                          calibration.deviationRadians > 3 * rotationStandardDeviation));
+                calibration.isFlagged = isFlagged(calibration, combined.covariance, options);
             }
             map.tags[tagID].fieldToTag = calibration.value;
             result.tags[tagID] = calibration;
@@ -221,7 +227,7 @@ namespace gtsamlocalizer::tools {
                                             {"priorAngleStandardDeviationRadians", result.tagEstimation.priorAngleStandardDeviationRadians}}}};
     }
 
-    void alignToLayoutAverage(TagsCalibrationResult &tags) {
+    void alignToLayoutAverage(TagsCalibrationResult &tags, const TagsOptions &options) {
         std::vector<const TagCalibration *> fitted;
         for (const auto &[tagID, tag] : tags.tags)
             if (tag.isTightened || tag.isHeld)
@@ -249,6 +255,7 @@ namespace gtsamlocalizer::tools {
             const gtsam::Pose3 deviation = tag.start.between(tag.value);
             tag.deviationMeters = deviation.translation().norm();
             tag.deviationRadians = gtsam::Rot3::Logmap(deviation.rotation()).norm();
+            tag.isFlagged = tag.covariance.has_value() && isFlagged(tag, tag.covariance.value(), options);
             tags.map.tags[tagID].fieldToTag = tag.value;
         }
     }

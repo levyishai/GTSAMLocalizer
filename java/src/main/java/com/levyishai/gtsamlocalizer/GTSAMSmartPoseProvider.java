@@ -24,8 +24,8 @@ import java.util.Optional;
  * it the same odometry steps and resets that go into the batches, from the robot loop's thread. It is not thread-safe.
  */
 public class GTSAMSmartPoseProvider {
-    /** Steps overlapping by less than this are treated as following each other. */
-    private static final double TIME_TOLERANCE_SECONDS = 1e-9;
+    /** Steps overlapping by less than this are treated as following each other, matching C++ OdometryChain. */
+    private static final double TIME_TOLERANCE_SECONDS = 1e-4;
 
     private final ArrayDeque<OdometryStep> steps = new ArrayDeque<>();
     private final double historySeconds;
@@ -33,7 +33,7 @@ public class GTSAMSmartPoseProvider {
     private long newestResetCycleID = Long.MIN_VALUE;
 
     private static boolean isValid(OdometryStep step) {
-        return Double.isFinite(step.startTimeSeconds()) && Double.isFinite(step.endTimeSeconds()) &&
+        return step != null && Double.isFinite(step.startTimeSeconds()) && Double.isFinite(step.endTimeSeconds()) &&
                 step.endTimeSeconds() > step.startTimeSeconds() && isFinite(new Pose3d().transformBy(step.motion()));
     }
 
@@ -49,6 +49,8 @@ public class GTSAMSmartPoseProvider {
      *                       the oldest result in use, and any earlier time asked for
      */
     public GTSAMSmartPoseProvider(double historySeconds) {
+        if (!Double.isFinite(historySeconds) || historySeconds < 0)
+            throw new IllegalArgumentException("historySeconds must be finite and not negative, not " + historySeconds);
         this.historySeconds = historySeconds;
     }
 
@@ -65,19 +67,23 @@ public class GTSAMSmartPoseProvider {
         if (!steps.isEmpty() && step.startTimeSeconds() < steps.peekLast().endTimeSeconds() - TIME_TOLERANCE_SECONDS)
             steps.clear();
         steps.addLast(step);
+        // The step just added is never removed, as the history is not negative, so the steps do not run out.
         while (steps.peekFirst().endTimeSeconds() < step.endTimeSeconds() - historySeconds)
             steps.removeFirst();
     }
 
     /**
      * Records a reset added to a batch: until a result of that batch's cycle or later arrives, poses start from the reset. A reset whose
-     * time or pose is not finite is ignored.
+     * time or pose is not finite is ignored, and so is one older than the newest recorded reset: one of an earlier cycle, or of the same
+     * cycle with an earlier time.
      *
      * @param cycleID the ID of the batch the reset was added to
      * @param reset   the reset
      */
     public void addReset(long cycleID, PoseReset reset) {
-        if (!Double.isFinite(reset.timeSeconds()) || !isFinite(reset.fieldToRobot()))
+        if (reset == null || !Double.isFinite(reset.timeSeconds()) || !isFinite(reset.fieldToRobot()))
+            return;
+        if (isOlderThanNewestReset(cycleID, reset))
             return;
         newestReset = reset;
         newestResetCycleID = cycleID;
@@ -106,6 +112,8 @@ public class GTSAMSmartPoseProvider {
      * without odometry covering the time between the pose and the requested time
      */
     public Optional<Pose3d> getPoseAt(GTSAMLocalizerResult result, double timeSeconds) {
+        if (!Double.isFinite(timeSeconds))
+            return Optional.empty();
         if (newestReset != null && (result == null || result.cycleID() < newestResetCycleID))
             return movePose(newestReset.fieldToRobot(), newestReset.timeSeconds(), timeSeconds);
         if (result == null || !result.hasPose())
@@ -113,7 +121,15 @@ public class GTSAMSmartPoseProvider {
         return movePose(result.fieldToRobot(), result.poseTimeSeconds(), timeSeconds);
     }
 
+    private boolean isOlderThanNewestReset(long cycleID, PoseReset reset) {
+        if (newestReset == null)
+            return false;
+        return cycleID < newestResetCycleID || (cycleID == newestResetCycleID && reset.timeSeconds() < newestReset.timeSeconds());
+    }
+
     private Optional<Pose3d> movePose(Pose3d pose, double fromSeconds, double toSeconds) {
+        if (!Double.isFinite(fromSeconds) || !isFinite(pose))
+            return Optional.empty();
         final Optional<Transform3d> motion = toSeconds >= fromSeconds ? calculateMotion(fromSeconds, toSeconds)
                 : calculateMotion(toSeconds, fromSeconds).map(Transform3d::inverse);
         return motion.map(pose::transformBy);

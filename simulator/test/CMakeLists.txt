@@ -3,6 +3,7 @@ add_executable(gtsamlocalizer_simulator_tests
         EstimationScenarioTest.cpp
         ScenarioTest.cpp
         SimulatorTest.cpp
+        SmootherComparisonTest.cpp
 )
 target_link_libraries(gtsamlocalizer_simulator_tests PRIVATE gtsamlocalizer_simulator GTest::gtest_main)
 # Where the tests write files for the Java tests, such as a simulator run as a batch file.

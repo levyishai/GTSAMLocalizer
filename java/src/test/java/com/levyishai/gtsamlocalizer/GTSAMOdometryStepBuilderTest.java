@@ -190,6 +190,23 @@ class GTSAMOdometryStepBuilderTest {
     }
 
     /**
+     * An expected jump whose time is not finite is ignored, so it does not undo the one expected before it.
+     */
+    @Test
+    void anExpectedGyroJumpWithoutATimeIsIgnored() {
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
+        builder.expectGyroJump(1.0);
+
+        builder.expectGyroJump(Double.NaN);
+        builder.addSamples(
+                new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(0.004), createStraightPositions(0.008)},
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.fromDegrees(10)}, new double[]{1.0, 1.004, 1.008},
+                NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+
+        assertEquals(1, builder.getGyroJumpCount());
+    }
+
+    /**
      * A sample whose time does not move forward is skipped, and the next step spans it, so no wheel motion is lost.
      */
     @Test
@@ -307,5 +324,32 @@ class GTSAMOdometryStepBuilderTest {
                 () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, zeroFloor));
         assertTrue(floorError.getMessage().contains("translationStandardDeviationFloorMetersPerSquareRootSecond"), floorError.getMessage());
         assertThrows(IllegalArgumentException.class, () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, negativeGain));
+    }
+
+    @Test
+    void droppedOutOfOrderAndNonFiniteSamplesDoNotCorruptCollisionHoldOrState() {
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.collisionHoldSeconds = 0.5;
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, config);
+
+        // Collision at t=1.0 holds until 1.5; stale out-of-order sample at t=0.2 must not shorten hold; NaN wheel sample must be dropped cleanly.
+        final List<OdometryStep> steps = builder.addSamples(
+                new SwerveModulePosition[][]{
+                        createStraightPositions(0),
+                        createStraightPositions(0),
+                        createStraightPositions(Double.NaN),
+                        createStraightPositions(STRAIGHT_STEP_METERS)
+                },
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero},
+                new double[]{1.0, 0.2, 1.05, 1.1},
+                NO_SIGNAL,
+                NO_SIGNAL,
+                new double[]{5.0, 5.0, 0.0, 0.0}
+        );
+
+        assertEquals(2, builder.getDroppedSampleCount());
+        assertEquals(1, steps.size());
+        assertTrue(steps.get(0).isCollisionDetected());
+        assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-12);
     }
 }

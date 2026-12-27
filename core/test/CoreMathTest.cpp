@@ -4,6 +4,7 @@
 #include "gtsamlocalizer/LocalizerCore.h"
 #include "gtsamlocalizer/OdometryChain.h"
 #include "gtsamlocalizer/PlanarFactor.h"
+#include "gtsamlocalizer/ReprojectionFactor.h"
 #include "gtsamlocalizer/ScaledOdometryFactor.h"
 
 #include <gtsam/base/numericalDerivative.h>
@@ -14,8 +15,11 @@
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
+#include <limits>
 
+using gtsamlocalizer::CameraModel;
 using gtsamlocalizer::ChiSquare;
 using gtsamlocalizer::EstimatedQuantities;
 using gtsamlocalizer::FieldPlanarPriorFactor;
@@ -23,6 +27,7 @@ using gtsamlocalizer::LocalizerConfig;
 using gtsamlocalizer::OdometryChain;
 using gtsamlocalizer::OdometryStep;
 using gtsamlocalizer::PlanarFactor;
+using gtsamlocalizer::ReprojectionFactor;
 using gtsamlocalizer::ScaledOdometryFactor;
 using gtsamlocalizer::TagEstimationConfig;
 
@@ -139,6 +144,19 @@ TEST(PlanarFactorTest, errorIsHeightRollAndPitchWithCorrectJacobian) {
 
     EXPECT_TRUE(gtsam::assert_equal(gtsam::Vector3(0.05, -0.02, 0.03), gtsam::Vector3(error), 1e-9));
     EXPECT_TRUE(gtsam::assert_equal(numericalJacobian, jacobian, 1e-6));
+
+    // Verify custom linearize() produces the exact same whitened Hessian/gradient as numerical linearization.
+    gtsam::Values vals;
+    vals.insert(gtsam::Key(1), pose);
+    const auto linFactor = factor.linearize(vals);
+    ASSERT_NE(nullptr, linFactor);
+    gtsam::GaussianFactorGraph linGraph;
+    linGraph.push_back(linFactor);
+    const auto [H, g] = linGraph.hessian(gtsam::Ordering({gtsam::Key(1)}));
+    const gtsam::Matrix whitenedJ = jacobian / 0.001;
+    const gtsam::Vector whitenedE = error / 0.001;
+    EXPECT_TRUE(gtsam::assert_equal(whitenedJ.transpose() * whitenedJ, H, 1e-6));
+    EXPECT_TRUE(gtsam::assert_equal(-whitenedJ.transpose() * whitenedE, g, 1e-6));
 }
 
 TEST(FieldPlanarPriorFactorTest, errorIsFieldXYAndYawWithCorrectJacobian) {
@@ -195,7 +213,7 @@ TEST(EstimatedQuantitiesTest, carryOverKeepsWhatIsKnownAboutTagsRelativeToEachOt
 
     gtsam::ISAM2Params parameters;
     parameters.factorization = gtsam::ISAM2Params::QR;
-    gtsam::IncrementalFixedLagSmoother smoother(2.0, parameters);
+    gtsam::ISAM2 smoother(parameters);
     gtsam::NonlinearFactorGraph factors;
     gtsam::Values values;
     gtsam::FixedLagSmoother::KeyTimestampMap timestamps;
@@ -203,7 +221,7 @@ TEST(EstimatedQuantitiesTest, carryOverKeepsWhatIsKnownAboutTagsRelativeToEachOt
     // A precise measurement of the second tag relative to the first, as many frames seeing both would give.
     factors.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(firstTagKey, secondTagKey, config.tags[1].fieldToTag.between(config.tags[2].fieldToTag),
                                                                gtsam::noiseModel::Isotropic::Sigma(6, 0.001));
-    smoother.update(factors, values, timestamps);
+    smoother.update(factors, values);
     quantities.readEstimates(smoother);
 
     const EstimatedQuantities::CarryOver carryOver = quantities.createCarryOver(&smoother);
@@ -216,9 +234,118 @@ TEST(EstimatedQuantitiesTest, carryOverKeepsWhatIsKnownAboutTagsRelativeToEachOt
     };
     const double relativeStandardDeviation = calculateRelativeStandardDeviation(covariance);
     const double ownStandardDeviation = std::sqrt(covariance(4, 4));
-    const gtsam::Matrix smootherCovariance = smoother.getISAM2().jointMarginalCovariance({firstTagKey, secondTagKey}).fullMatrix();
+    const gtsam::Matrix smootherCovariance = smoother.jointMarginalCovariance({firstTagKey, secondTagKey}).fullMatrix();
 
     EXPECT_LT(relativeStandardDeviation, 0.002);
     EXPECT_GT(ownStandardDeviation, 0.05);
     EXPECT_NEAR(calculateRelativeStandardDeviation(smootherCovariance), relativeStandardDeviation, 1e-6);
+}
+
+/**
+ * A frame with only the robot pose uncertain is gated from H^T H and H^T r alone, through the Woodbury identity, whatever its number of
+ * tags. It must give the chi-square, and so the decision, of r^T S^-1 r with the frame's whole S = H P H^T + sigma^2 I, also with a
+ * pose covariance that is not positive definite, which is solved another way.
+ */
+TEST(LocalizerCoreTest, poseOnlyGateMatchesInnovationCovariance) {
+    const gtsam::Pose3 fieldToRobot(gtsam::Rot3::Yaw(0.12), gtsam::Point3(2.0, 1.5, 0.0));
+    const gtsam::Pose3 robotToCamera(gtsam::Rot3::Pitch(-0.15), gtsam::Point3(0.25, -0.1, 0.45));
+    CameraModel::Intrinsics intrinsics;
+    intrinsics << 900, 905, 640, 400, -0.05, 0.02, 0.001, -0.001, 0.005, 0.01, -0.002, 0.0;
+    const double halfSize = 0.08255;
+    const Eigen::Vector3d cornersInTagFrame[4] = {{0, -halfSize, -halfSize}, {0, halfSize, -halfSize}, {0, halfSize, halfSize}, {0, -halfSize, halfSize}};
+    // A pose covariance with correlations between every pair of its coordinates, as the smoother's is.
+    gtsam::Matrix6 covarianceRoot;
+    covarianceRoot << 0.010, 0.002, -0.001, 0.003, 0.000, 0.001,
+            0.000, 0.012, 0.002, -0.002, 0.001, 0.000,
+            0.001, 0.000, 0.030, 0.004, -0.003, 0.002,
+            0.002, -0.001, 0.000, 0.050, 0.010, 0.000,
+            0.000, 0.003, 0.001, 0.000, 0.040, -0.002,
+            0.001, 0.000, 0.002, 0.001, 0.000, 0.008;
+    const gtsam::Matrix6 fullCovariance = covarianceRoot * covarianceRoot.transpose();
+    // Without any uncertainty in the height, the roll and the pitch, as a reset on a flat floor may give: it has no Cholesky factor.
+    gtsam::Matrix6 planarCovariance = fullCovariance;
+    for (const int index : {0, 1, 5}) {
+        planarCovariance.row(index).setZero();
+        planarCovariance.col(index).setZero();
+    }
+    ASSERT_NE(Eigen::Success, Eigen::LLT<gtsam::Matrix6>(planarCovariance).info());
+    const double pixelStandardDeviation = 1.2;
+
+    int acceptedCount = 0, rejectedCount = 0;
+    for (const gtsam::Matrix6 &poseCovariance : {fullCovariance, planarCovariance}) {
+        for (const int tagCount : {1, 2, 5}) {
+            const int pixelValueCount = tagCount * 8;
+            Eigen::MatrixXd residualsByPose(pixelValueCount, 6);
+            Eigen::VectorXd residualPattern(pixelValueCount);
+            for (int tag = 0; tag < tagCount; tag++) {
+                const gtsam::Pose3 fieldToTag(gtsam::Rot3::Yaw(3.14159265358979323846 + 0.1 * tag), gtsam::Point3(5.0 + 0.3 * tag, 1.8 - 0.4 * tag, 1.1));
+                for (int corner = 0; corner < 4; corner++) {
+                    ReprojectionFactor::Measurement measurement;
+                    measurement.cornerInTagFrame = cornersInTagFrame[corner];
+                    ReprojectionFactor::Jacobians jacobians;
+                    ASSERT_TRUE(ReprojectionFactor::predictPixel(fieldToRobot, measurement, fieldToTag, robotToCamera, intrinsics, 0, &jacobians,
+                                                                 ReprojectionFactor::JACOBIAN_ROBOT_POSE).has_value());
+                    const int row = tag * 8 + corner * 2;
+                    residualsByPose.block<2, 6>(row, 0) = jacobians.robotPose;
+                    residualPattern(row) = std::sin(1.0 + row);
+                    residualPattern(row + 1) = std::cos(2.0 + 3 * row);
+                }
+            }
+            const double chiSquareThreshold = ChiSquare::calculateQuantile(0.999, pixelValueCount);
+            for (const double pixels : {0.5, 2.0, 3.5, 4.5, 6.0, 40.0}) {
+                const Eigen::VectorXd residuals = residualPattern * pixels;
+                Eigen::MatrixXd innovationCovariance = residualsByPose * poseCovariance * residualsByPose.transpose();
+                innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+                const double expectedChiSquare = residuals.dot(innovationCovariance.ldlt().solve(residuals));
+
+                const double chiSquare = gtsamlocalizer::LocalizerCore::calculatePoseOnlyChiSquare(
+                        residualsByPose.transpose() * residualsByPose, residualsByPose.transpose() * residuals, residuals.squaredNorm(),
+                        poseCovariance, pixelStandardDeviation);
+
+                EXPECT_NEAR(expectedChiSquare, chiSquare, 1e-9 * expectedChiSquare) << tagCount << " tags, residuals of " << pixels << " pixels";
+                EXPECT_EQ(expectedChiSquare <= chiSquareThreshold, chiSquare <= chiSquareThreshold)
+                                    << tagCount << " tags, residuals of " << pixels << " pixels";
+                (chiSquare <= chiSquareThreshold ? acceptedCount : rejectedCount)++;
+            }
+        }
+    }
+    EXPECT_GT(acceptedCount, 0);
+    EXPECT_GT(rejectedCount, 0);
+}
+
+TEST(CameraModelProject2Test, matchesScalarProjectAndPreservesNaN) {
+    CameraModel::Intrinsics intrinsics;
+    intrinsics << 912.5, 908.2, 642.1, 398.7, -0.073, 0.031, 0.0014, -0.0009, 0.012, 0.025, -0.014, 0.004;
+    const CameraModel model(intrinsics);
+
+    const std::array<Eigen::Vector3d, 4> points = {
+            Eigen::Vector3d(0.42, -0.31, 2.35),
+            Eigen::Vector3d(-0.85, 0.54, 1.80),
+            Eigen::Vector3d(0.01, 0.02, 4.50),
+            Eigen::Vector3d(-1.10, -0.75, 1.40)
+    };
+
+    for (size_t i = 0; i < points.size(); i += 2) {
+        CameraModel::PointJacobian refPt0, refPt1, simdPt0, simdPt1;
+        CameraModel::IntrinsicsJacobian refIntr0, refIntr1, simdIntr0, simdIntr1;
+        const Eigen::Vector2d refPix0 = model.project(points[i], &refPt0, &refIntr0);
+        const Eigen::Vector2d refPix1 = model.project(points[i + 1], &refPt1, &refIntr1);
+
+        Eigen::Vector2d simdPix0, simdPix1;
+        model.project2(points[i], points[i + 1], simdPix0, simdPix1, &simdPt0, &simdPt1, &simdIntr0, &simdIntr1);
+
+        EXPECT_TRUE(gtsam::assert_equal(refPix0, simdPix0, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refPix1, simdPix1, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refPt0, simdPt0, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refPt1, simdPt1, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refIntr0, simdIntr0, 1e-12));
+        EXPECT_TRUE(gtsam::assert_equal(refIntr1, simdIntr1, 1e-12));
+    }
+
+    // Strict IEEE-754 NaN propagation check (never suppressed by -ffast-math).
+    Eigen::Vector2d nanPix0, nanPix1;
+    const Eigen::Vector3d nanPt(std::numeric_limits<double>::quiet_NaN(), 0.1, 2.0);
+    model.project2(nanPt, points[0], nanPix0, nanPix1);
+    EXPECT_TRUE(std::isnan(nanPix0.x()));
+    EXPECT_TRUE(std::isfinite(nanPix1.x()) && std::isfinite(nanPix1.y()));
 }

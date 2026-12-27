@@ -84,9 +84,10 @@ namespace gtsamlocalizer::tools {
 
     /**
      * Moves the tags by the planar transform (x, y and yaw) that fits the tightened and held ones to the layout best, each counting the
-     * same, which is where the average gauge pins a map. Every seen or held tag moves, so their relative geometry is kept.
+     * same, which is where the average gauge pins a map. Every seen or held tag moves, so their relative geometry is kept, and flags are
+     * recomputed against the aligned deviations.
      */
-    void alignToLayoutAverage(TagsCalibrationResult &tags);
+    void alignToLayoutAverage(TagsCalibrationResult &tags, const TagsOptions &options);
 
     std::string formatTagsReport(const TagsCalibrationResult &result);
 

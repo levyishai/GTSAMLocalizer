@@ -14,6 +14,8 @@ namespace gtsamlocalizer::tools {
         constexpr double MINIMUM_STRETCH_RADIANS = PI / 2;
         /** Steps this close together, turning the same way, belong to one stretch. */
         constexpr double MAXIMUM_STEP_GAP_SECONDS = 0.05;
+        /** Steps overlapping by less than this follow each other, as in the localizer's odometry history. */
+        constexpr double TIME_TOLERANCE_SECONDS = 1e-4;
         /** A stretch counts as turning in place only if it moved no faster than this in all, in meters per second. */
         constexpr double MAXIMUM_STRETCH_SPEED_METERS_PER_SECOND = 0.1;
         /** A confirmed result needs this many stretches and this many turns in all, both ways. */
@@ -67,9 +69,11 @@ namespace gtsamlocalizer::tools {
             std::optional<SpinStretch> current;
             gtsam::Pose3 stretchMotion;
             const auto finish = [&]() {
-                const bool isLongEnough = current.has_value() && std::abs(current->gyroYawRadians) >= MINIMUM_STRETCH_RADIANS;
-                if (isLongEnough && stretchMotion.translation().head<2>().norm() <=
-                                    MAXIMUM_STRETCH_SPEED_METERS_PER_SECOND * (current->endTimeSeconds - current->startTimeSeconds))
+                const double durationSeconds = current.has_value() ? current->endTimeSeconds - current->startTimeSeconds : 0;
+                const bool isLongEnough = current.has_value() && durationSeconds > 0 && std::abs(current->gyroYawRadians) >= MINIMUM_STRETCH_RADIANS;
+                // The net displacement, not the path length: a real spin's center wobbles a few centimeters at 0.1 m/s and more, and that
+                // barely changes the wheels' yaw against the gyro's.
+                if (isLongEnough && stretchMotion.translation().head<2>().norm() <= MAXIMUM_STRETCH_SPEED_METERS_PER_SECOND * durationSeconds)
                     stretches.push_back(current.value());
                 current.reset();
                 stretchMotion = gtsam::Pose3();
@@ -77,6 +81,11 @@ namespace gtsamlocalizer::tools {
             for (const CycleBatch &batch : segment.batches) {
                 for (const OdometryStep &step : batch.odometry) {
                     hasQualitySignals |= tools::hasQualitySignals(step);
+                    if (!std::isfinite(step.startTimeSeconds) || !std::isfinite(step.endTimeSeconds) ||
+                        !(step.endTimeSeconds > step.startTimeSeconds)) {
+                        finish();
+                        continue;
+                    }
                     const double gyroYawRadians = getYawRadians(step);
                     const bool isTurning = tools::hasQualitySignals(step) && isSpinningInPlace(step) &&
                                            step.wheelYawChangeRadians * gyroYawRadians > 0;
@@ -84,13 +93,15 @@ namespace gtsamlocalizer::tools {
                         finish();
                         continue;
                     }
-                    const bool continuesStretch = current.has_value() && step.startTimeSeconds - current->endTimeSeconds <= MAXIMUM_STEP_GAP_SECONDS &&
+                    const double gapSeconds = current.has_value() ? step.startTimeSeconds - current->endTimeSeconds : 0;
+                    const bool continuesStretch = current.has_value() && gapSeconds >= -TIME_TOLERANCE_SECONDS &&
+                                                  gapSeconds <= MAXIMUM_STEP_GAP_SECONDS &&
                                                   current->gyroYawRadians * gyroYawRadians > 0;
                     if (!continuesStretch) {
                         finish();
                         current = SpinStretch{segment.name, step.startTimeSeconds, step.endTimeSeconds, 0, 0};
                     }
-                    current->endTimeSeconds = step.endTimeSeconds;
+                    current->endTimeSeconds = std::max(current->endTimeSeconds, step.endTimeSeconds);
                     current->gyroYawRadians += gyroYawRadians;
                     current->wheelYawRadians += step.wheelYawChangeRadians;
                     stretchMotion = stretchMotion * step.motion;

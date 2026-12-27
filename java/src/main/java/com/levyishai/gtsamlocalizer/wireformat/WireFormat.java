@@ -59,7 +59,7 @@ public final class WireFormat {
     private static final int DOUBLE_SIZE = 8;
     private static final int INT32_SIZE = 4;
     private static final int COUNT_SIZE = 4;
-    private static final int POSE_SIZE = 7 * DOUBLE_SIZE;
+    private static final int POSE_SIZE = WireFormatReader.POSE_SIZE;
     /*
      * The smallest size of each kind of list element in a result: its record's length and its version 1 fields, which every writer writes.
      * A list's count is bounded by the bytes left divided by it, as on the native side.
@@ -270,10 +270,16 @@ public final class WireFormat {
     private static GTSAMLocalizerResult readResult(WireFormatReader reader) {
         final long cycleID = reader.readInt64(0);
         final boolean hasPose = reader.readBool(false);
+        if (hasPose && reader.getRemainingSize() < DOUBLE_SIZE + POSE_SIZE)
+            throw new WireFormatException("Pose fields are cut off");
         final double poseTimeSeconds = reader.readDouble(0);
         final Pose3d fieldToRobot = reader.readPose();
         final boolean hasCovariance = reader.readBool(false);
-        final List<Double> covariance = readDoubles(reader, GTSAMLocalizerResult.COVARIANCE_SIZE * GTSAMLocalizerResult.COVARIANCE_SIZE);
+        final int covarianceElementCount = GTSAMLocalizerResult.COVARIANCE_SIZE * GTSAMLocalizerResult.COVARIANCE_SIZE;
+        final int covarianceByteSize = covarianceElementCount * DOUBLE_SIZE;
+        if (reader.getRemainingSize() < covarianceByteSize && (hasCovariance || reader.getRemainingSize() > 0))
+            throw new WireFormatException("Covariance is cut off");
+        final List<Double> covariance = readDoubles(reader, covarianceElementCount);
         final double covarianceAgeSeconds = reader.readDouble(0);
         final double fieldXStandardDeviationMeters = reader.readDouble(0);
         final double fieldYStandardDeviationMeters = reader.readDouble(0);
@@ -296,6 +302,8 @@ public final class WireFormat {
         final InputProblemCounts inputProblemCounts = readInputProblemCounts(reader.readRecord(false));
         final long variableCount = reader.readInt64(0);
         final long factorCount = reader.readInt64(0);
+        if (variableCount < 0 || factorCount < 0)
+            throw new WireFormatException("Variable or factor count exceeds signed 64-bit range");
         return new GTSAMLocalizerResult(cycleID, hasPose, poseTimeSeconds, fieldToRobot, hasCovariance, covariance, covarianceAgeSeconds,
                 fieldXStandardDeviationMeters, fieldYStandardDeviationMeters, headingStandardDeviationRadians, health, secondsSinceLastAcceptedFrame,
                 isFaulted, faultMessage, Collections.unmodifiableList(frameReports), Collections.unmodifiableList(reinitEvents), reinitCount,

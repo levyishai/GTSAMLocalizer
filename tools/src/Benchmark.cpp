@@ -197,8 +197,13 @@ namespace gtsamlocalizer::tools {
         return 0;
 #else
         rusage usage{};
-        if (getrusage(RUSAGE_SELF, &usage) == 0)
+        if (getrusage(RUSAGE_SELF, &usage) == 0) {
+#if defined(__APPLE__)
+            return static_cast<size_t>(usage.ru_maxrss);
+#else
             return static_cast<size_t>(usage.ru_maxrss) * 1024;
+#endif
+        }
         return 0;
 #endif
     }

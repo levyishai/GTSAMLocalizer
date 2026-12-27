@@ -13,6 +13,13 @@ namespace gtsamlocalizer::tools {
     namespace {
         /** How much worse, as a fraction, held-out residuals may be than the start values' and still confirm a result. */
         constexpr double HELD_OUT_RMS_TOLERANCE = 0.02;
+        /**
+         * A direction of a data-only information counts towards its rank when its eigenvalue is above this fraction of the largest one, and
+         * above this value when the largest is below 1. The informations come from findDataInformation, which keeps only the directions the
+         * data told at least as much as the prior and rebuilds the matrix from them, in units of the prior's information. So a direction
+         * that was not kept is zero up to rounding, far below this, and a kept one is 1 or more.
+         */
+        constexpr double RANK_EIGENVALUE_TOLERANCE = 1e-9;
 
         /**
          * @param changedTagIDs    set to the tags the other folds gave values for
@@ -112,10 +119,12 @@ namespace gtsamlocalizer::tools {
             }
             // The generalized least squares residual of the data-only estimates: sum of eta_i' D_i^+ eta_i, minus that of their sum.
             const auto addQuadratic = [](const gtsam::Matrix &information, const gtsam::Vector &informationVector, double &quadratic) {
-                const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver(information);
+                const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver((information + information.transpose()) / 2);
+                const double largestEigenvalue = solver.eigenvalues().size() > 0 ? solver.eigenvalues().maxCoeff() : 0.0;
+                const double threshold = RANK_EIGENVALUE_TOLERANCE * std::max(1.0, largestEigenvalue);
                 int rank = 0;
                 for (Eigen::Index i = 0; i < information.rows(); i++) {
-                    if (!(solver.eigenvalues()(i) > 0.5))
+                    if (!(solver.eigenvalues()(i) > threshold))
                         continue;
                     const double projection = solver.eigenvectors().col(i).dot(informationVector);
                     quadratic += projection * projection / solver.eigenvalues()(i);
@@ -175,9 +184,26 @@ namespace gtsamlocalizer::tools {
         second.batches.clear();
         if (segment.batches.empty())
             return {first, second};
-        const double middleSeconds = (segment.batches.front().cycleTimeSeconds + segment.batches.back().cycleTimeSeconds) / 2;
-        for (const CycleBatch &batch : segment.batches)
-            (batch.cycleTimeSeconds < middleSeconds ? first : second).batches.push_back(batch);
+        // A cycle time of zero or less means the log did not record one, so the batch's newest odometry stands in for it.
+        const auto getBatchTimeSeconds = [](const CycleBatch &batch) {
+            if (batch.cycleTimeSeconds > 0)
+                return batch.cycleTimeSeconds;
+            double latestOdometrySeconds = 0;
+            for (const OdometryStep &step : batch.odometry)
+                latestOdometrySeconds = std::max(latestOdometrySeconds, step.endTimeSeconds);
+            return latestOdometrySeconds;
+        };
+        const double startSeconds = getBatchTimeSeconds(segment.batches.front());
+        const double endSeconds = getBatchTimeSeconds(segment.batches.back());
+        if (endSeconds > startSeconds) {
+            const double middleSeconds = (startSeconds + endSeconds) / 2;
+            for (const CycleBatch &batch : segment.batches)
+                (getBatchTimeSeconds(batch) < middleSeconds ? first : second).batches.push_back(batch);
+        } else {
+            const size_t midpoint = segment.batches.size() / 2;
+            for (size_t i = 0; i < segment.batches.size(); i++)
+                (i < midpoint ? first : second).batches.push_back(segment.batches[i]);
+        }
         return {first, second};
     }
 
@@ -252,7 +278,8 @@ namespace gtsamlocalizer::tools {
         for (size_t fold = 0; fold < folds.segments.size(); fold++) {
             const LogSegment &segment = folds.segments[fold];
             if (!foldEstimates[fold].isUsable) {
-                validation.skippedFolds.push_back(segment.name + ": its own solve failed");
+                const std::string &reason = foldEstimates[fold].unusableReason;
+                validation.skippedFolds.push_back(segment.name + ": " + (reason.empty() ? "its own solve failed" : reason));
                 continue;
             }
             const LocalizerConfig &startConfig = startConfigs[folds.segmentIndices[fold]];

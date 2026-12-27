@@ -17,6 +17,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(GTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
 option(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
 option(GTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
+# Off by default, so the shipped RoboRIO library is linked as it always was until link-time optimization is timed on the hardware.
+option(GTSAMLOCALIZER_ENABLE_LTO "Link-time optimization of the Release configuration (not RelWithDebInfo) with GCC or Clang" OFF)
 
 if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
     if(MSVC)
@@ -55,6 +57,39 @@ if(MSVC)
 else()
     # Every function in its own section, so the JNI library's link drops the parts of GTSAM it never calls.
     add_compile_options(-ffunction-sections -fdata-sections)
+    # Symbols are hidden unless they are marked for export, in GTSAM and the libraries it bundles too, so a call inside the library is
+    # direct and can be inlined. The JNI entry points stay exported through JNIEXPORT, which scripts/check-jni-library.sh checks on the
+    # RoboRIO library.
+    set(CMAKE_C_VISIBILITY_PRESET hidden)
+    set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+    set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+    # These three keep every IEEE 754 result: NaN, infinity and rounding are unchanged. -ffast-math and -ffinite-math-only are never
+    # used, since the input checks rely on NaN and infinity.
+    # -fno-math-errno: a square root is the processor's instruction, not a library call that also sets errno.
+    # -fno-trapping-math: no code is assumed to handle floating-point traps.
+    # -fno-semantic-interposition: a function of the library cannot be replaced when it is loaded, so calls to it can be inlined.
+    add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+        # Linux ARM64 coprocessors: the instruction set stays the baseline every ARMv8-A processor runs, and only the instruction
+        # scheduling is tuned, for the Cortex-A76 class. Other ARM64 systems, such as Apple silicon, keep their compiler's defaults.
+        add_compile_options(-march=armv8-a -mtune=cortex-a76)
+    endif()
+endif()
+
+if(GTSAMLOCALIZER_ENABLE_LTO)
+    if(MSVC)
+        message(WARNING "GTSAMLOCALIZER_ENABLE_LTO is for GCC and Clang, so it is not applied with MSVC")
+    elseif(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
+        message(WARNING "GTSAMLOCALIZER_ENABLE_LTO is not applied together with AddressSanitizer")
+    else()
+        include(CheckIPOSupported)
+        check_ipo_supported(RESULT gtsamlocalizer_ipo_supported OUTPUT gtsamlocalizer_ipo_error)
+        if(gtsamlocalizer_ipo_supported)
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        else()
+            message(WARNING "GTSAMLOCALIZER_ENABLE_LTO is not applied: the toolchain does not support it (${gtsamlocalizer_ipo_error})")
+        endif()
+    endif()
 endif()
 
 include(FetchContent)

@@ -72,6 +72,14 @@ namespace gtsamlocalizer::tools {
                                       rotationRadians};
     }
 
+    void OdometryNoiseModel::applyTo(CycleBatch &batch) const {
+        for (OdometryStep &step : batch.odometry) {
+            const std::optional<PoseStandardDeviations> standardDeviations = calculateStandardDeviations(step);
+            if (standardDeviations.has_value())
+                step.standardDeviations = standardDeviations.value();
+        }
+    }
+
     nlohmann::json OdometryNoiseModel::toJson() const {
         nlohmann::json json = nlohmann::json::object();
         for (const auto &[name, field] : FIELDS)

@@ -123,7 +123,9 @@ namespace gtsamlocalizer::tools {
         std::vector<std::string> changedNotes;
         try {
             const nlohmann::json *createdBy = result.contains("createdBy") ? &result.at("createdBy") : nullptr;
-            if (createdBy == nullptr || !createdBy->is_object() || createdBy->value("tool", std::string()) != "gtsamcalibrator")
+            const bool isFromCalibrator = createdBy != nullptr && createdBy->is_object() && createdBy->contains("tool") &&
+                                          createdBy->at("tool").is_string() && createdBy->at("tool").get<std::string>() == "gtsamcalibrator";
+            if (!isFromCalibrator)
                 changedNotes.push_back("it was not written by gtsamcalibrator (its createdBy says otherwise, or nothing), so check its values by hand");
             if (result.contains("cameras"))
                 applyCameras(result.at("cameras"), changedConfig, changedNotes);
@@ -148,6 +150,10 @@ namespace gtsamlocalizer::tools {
             }
         } catch (const ResultError &error) {
             errorMessage = error.what();
+            return false;
+        } catch (const nlohmann::json::exception &error) {
+            errorMessage = std::string("A value of the result is not of the type a result has there, so the file was changed by hand or is "
+                                       "not a result of this tool (") + error.what() + ")";
             return false;
         }
         config = changedConfig;
