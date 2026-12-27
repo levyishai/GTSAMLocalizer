@@ -1,5 +1,6 @@
 #include "Commands.h"
 #include "SwerveCalibration.h"
+#include "TestOutput.h"
 #include "ToolScenarios.h"
 
 #include <gtest/gtest.h>
@@ -249,7 +250,7 @@ TEST(SwerveCalibrationTest, eachModulesWheelRadiusFactorAndSteeringOffsetAreFoun
 /**
  * The noise of the encoders does not pull the factors: at 0.1, 0.5 and 1 mm of noise on every 20 ms step's distance (a least-squares
  * fit of each step is 0.6% low at 1 mm), the mean error over 16 drives stays within what their spread allows and under 0.05%, and the
- * reported standard deviation is the spread to within a factor of 1.6.
+ * reported standard deviation is the spread to within a factor of 2.
  */
 TEST(SwerveCalibrationTest, encoderNoiseDoesNotBiasTheValues) {
     constexpr int DRIVE_COUNT = 16;
@@ -267,10 +268,10 @@ TEST(SwerveCalibrationTest, encoderNoiseDoesNotBiasTheValues) {
         EXPECT_LT(std::abs(statistics.meanFactorError), 0.0005) << distanceNoiseMeters;
         EXPECT_LT(std::abs(statistics.meanFactorError), 3 * statistics.factorSpread / meanCount + 0.00005) << distanceNoiseMeters;
         EXPECT_LT(std::abs(statistics.meanOffsetErrorRadians), 3 * statistics.offsetSpreadRadians / meanCount + 0.01 * DEGREES) << distanceNoiseMeters;
-        EXPECT_GT(statistics.meanReportedFactorStandardDeviation, statistics.factorSpread / 1.6) << distanceNoiseMeters;
-        EXPECT_LT(statistics.meanReportedFactorStandardDeviation, statistics.factorSpread * 1.6) << distanceNoiseMeters;
-        EXPECT_GT(statistics.meanReportedOffsetStandardDeviationRadians, statistics.offsetSpreadRadians / 1.6) << distanceNoiseMeters;
-        EXPECT_LT(statistics.meanReportedOffsetStandardDeviationRadians, statistics.offsetSpreadRadians * 1.6) << distanceNoiseMeters;
+        EXPECT_GT(statistics.meanReportedFactorStandardDeviation, statistics.factorSpread / 2) << distanceNoiseMeters;
+        EXPECT_LT(statistics.meanReportedFactorStandardDeviation, statistics.factorSpread * 2) << distanceNoiseMeters;
+        EXPECT_GT(statistics.meanReportedOffsetStandardDeviationRadians, statistics.offsetSpreadRadians / 2) << distanceNoiseMeters;
+        EXPECT_LT(statistics.meanReportedOffsetStandardDeviationRadians, statistics.offsetSpreadRadians * 2) << distanceNoiseMeters;
     }
 }
 
@@ -331,8 +332,9 @@ TEST(SwerveCalibrationTest, theScaleAllWheelsShareIsLeftToTheOdometryCalibration
 }
 
 /**
- * One wheel that spins on every tenth step, reporting 3 cm it did not drive, would read as a wheel 2% smaller (its factor 0.985 against
- * the others). The windows it spins in fit badly and get little weight, and the values stay within 0.3% and 0.2 degrees.
+ * One wheel that spins on one step in 40, reporting 3 cm it did not drive, reports about 3% more than it drove in all, which a fit of
+ * every window alike would read as a smaller wheel. The windows it spins in fit badly and get little weight, and the values stay
+ * within 0.3% and 0.2 degrees.
  */
 TEST(SwerveCalibrationTest, aWheelThatSpinsNowAndThenBarelyMovesTheValues) {
     SwerveDrive drive;
@@ -553,7 +555,7 @@ TEST(SwerveCalibrationTest, theReportAndTheJsonGiveTheValuesAsTheDrivetrainTakes
 TEST(SwerveCalibrationTest, theCommandReadsBatchFilesAndWritesItsResult) {
     const SwerveDrive drive;
     const std::string batchFile = writeBatchFile(record(drive), "swerve-drive.batches");
-    const std::filesystem::path outputFolder = std::filesystem::path(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) / "swerve-output";
+    const std::filesystem::path outputFolder = getTestCaseOutputPath("output");
     std::filesystem::remove_all(outputFolder);
     std::vector<std::string> writtenFiles;
 

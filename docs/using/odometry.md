@@ -65,8 +65,8 @@ jump. A large mismatch is a jump whenever it happens.
 ### The raw readings
 
 Each step also carries what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are
-saved in [batch files](logging-and-replay.md#batch-files) for the offline tools that calibrate the modules, so any log a robot has
-can be used for that.
+saved in [batch files](logging-and-replay.md#batch-files) for [`gtsamcalibrator swerve`](../calibration/calibrating-a-robot.md#the-swerve-modules),
+which calibrates the modules against each other, so any log a robot has can be used for that.
 
 - The gyro's yaw change. On a gyro jump it holds the jump, which the step's motion does not.
 - Every module's readings: the change of its drive distance and its steering angle at the step's start and end, as a list of
@@ -178,3 +178,7 @@ A wheel whose real radius differs from the configured one makes every distance a
 `config.odometryScale` to the ratio of the real distance to the reported one, or better, fix the wheel radius in the drivetrain's
 constants. `gtsamcalibrator odometry` measures the scale from turning in place; see
 [calibrating a robot](../calibration/calibrating-a-robot.md#the-wheel-scale).
+
+Corrections of a single module, its wheel radius or its steering encoder's offset, belong in the drivetrain's constants, where they
+also correct how the robot drives; the library has no setting for them. `gtsamcalibrator swerve` measures them from the
+[raw readings](#the-raw-readings); see [calibrating a robot](../calibration/calibrating-a-robot.md#the-swerve-modules).

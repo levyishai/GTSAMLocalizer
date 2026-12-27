@@ -554,7 +554,7 @@ namespace gtsamlocalizer::tools {
             out << "    wheel radius factor:    " << formatFactor(factor.value) << " (std dev " << formatFactor(factor.standardDeviation) << "); "
                 << factor.confirmation << "\n";
             out << "    steering offset change: " << formatDegrees(offset.value) << " deg (std dev "
-                << format("%.3f", offset.standardDeviation * DEGREES_PER_RADIAN) << "), which is " << format("%+.6f", offset.value / (2 * PI))
+                << format("%.3f", offset.standardDeviation * DEGREES_PER_RADIAN) << " deg), which is " << format("%+.6f", offset.value / (2 * PI))
                 << " rotations; " << offset.confirmation << "\n";
         }
     }
