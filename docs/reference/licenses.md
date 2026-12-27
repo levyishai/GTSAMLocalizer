@@ -11,7 +11,8 @@ library I developed for myself and neighboring teams, and saw fit to publish :)
 
 ## What the library ships with
 
-The native library has these libraries compiled in, unmodified:
+The native library has these libraries compiled in, unmodified except for one change to GTSAM that saves memory
+([`cmake/PatchGTSAM.cmake`](https://github.com/levyishai/GTSAMLocalizer/blob/main/cmake/PatchGTSAM.cmake)):
 
 | Library | Version | License |
 | --- | --- | --- |

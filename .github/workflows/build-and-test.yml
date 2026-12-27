@@ -94,7 +94,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/msvc
-          key: msvc-v4-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: msvc-v4-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
             msvc-v4-
 
@@ -181,7 +181,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/roborio
-          key: roborio-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: roborio-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
             roborio-v3-
 
@@ -262,7 +262,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/arm64
-          key: arm64-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: arm64-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
             arm64-v3-
 
@@ -287,7 +287,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/arm64-coprocessor
-          key: arm64-coprocessor-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: arm64-coprocessor-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
             arm64-coprocessor-v1-
 
@@ -415,7 +415,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/linux
-          key: linux-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: linux-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
             linux-v1-
 
@@ -493,7 +493,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/macos
-          key: macos-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          key: macos-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
             macos-v1-
 

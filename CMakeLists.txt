@@ -15,7 +15,7 @@ set(GTSAMLOCALIZER_NUMERIC_VERSION "${CMAKE_MATCH_1}")
 set(GTSAMLOCALIZER_DEV_SUFFIX "$ENV{GTSAMLOCALIZER_DEV_SUFFIX}")
 if(NOT GTSAMLOCALIZER_DEV_SUFFIX STREQUAL "")
     if(NOT GTSAMLOCALIZER_DEV_SUFFIX MATCHES "^dev-[0-9]+-g[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+$")
-        message(FATAL_ERROR "GTSAMLOCALIZER_DEV_SUFFIX must be dev-<commits>-g<a commit's hash, 7 digits or more> (dev-12-g1a2b3c4), "
+        message(FATAL_ERROR "GTSAMLOCALIZER_DEV_SUFFIX must be dev-<commits>-g<a commit's hash, 7 digits or more> (dev-0012-g1a2b3c4), "
                             "not ${GTSAMLOCALIZER_DEV_SUFFIX}")
     endif()
     string(APPEND GTSAMLOCALIZER_VERSION "-${GTSAMLOCALIZER_DEV_SUFFIX}")
@@ -132,6 +132,7 @@ FetchContent_Declare(
         URL_HASH SHA256=4539afcd47d336864deb8399e0a9a5c283a638f605892c942ec46f3541fd4fb0
 )
 FetchContent_MakeAvailable(gtsam)
+include(cmake/PatchGTSAM.cmake)
 
 add_subdirectory(core)
 add_subdirectory(simulator)
