@@ -1,8 +1,9 @@
 # Builds the library and runs its tests for every platform it ships for:
 # - Windows: robot simulation and log replay on a computer, and the offline calibrator (gtsamcalibrator).
-# - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
-# - Linux ARM64: for an ARM64 coprocessor, and the same kind of build SystemCore needs. Cross-compiled the same way, then tested on a real
-#   ARM64 runner. The coprocessor program ships from here, as the archive a release attaches.
+# - SystemCore: cross-compiled with WPILib's toolchain, then tested on an ARM64 runner in Debian 13, the system SystemCore's is made from,
+#   since GitHub has no SystemCore: the native tests and the Java side, against the very library that ships.
+# - Linux ARM64: for an ARM64 coprocessor. Cross-compiled the same way, then tested on the ARM64 runner. The coprocessor program ships
+#   from here, as the archive a release attaches.
 # - Desktop Linux (x86-64) and macOS (one universal build for Apple silicon and Intel): simulation, replay and the calibrator on those
 #   computers.
 # Then it packs every JNI library, the jar and the vendordep into one Maven repository.
@@ -38,14 +39,11 @@ permissions:
 
 env:
   CMAKE_VERSION: 3.31.6
-  # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower, and the check
-  # that results depend on nothing but the inputs.
-  ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered:BatchFileScenarioTest.resultsDependOnNothingButTheBatches"
   # The calibrator's tests for the desktop Linux and macOS builds: all but the calibrations, minutes long, which run on Windows. The
   # slow suites are the ones named, so a new suite runs on every platform unless it is added here.
   DESKTOP_TOOLS_TEST_FILTER: "-AllCalibrationTest.*:CamerasCalibrationTest.*:RobotCalibrationTest.*:TagsCalibrationTest.*"
 
-# Windows and the RoboRIO test the very builds that ship. The ARM64 tests run a checked build: assertions on, and every Eigen value that
+# Windows and SystemCore test the very builds that ship. The ARM64 tests run a checked build: assertions on, and every Eigen value that
 # was never set starts as NaN, which turns a read of one into a test failure on every platform. The ARM64 coprocessor program, which
 # ships, is built a second time without those checks, and that build is the one packed, started and released.
 # Each build folder is cached once per version of the build files (not per commit, so the platforms do not push each other out of the
@@ -89,7 +87,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -149,23 +147,22 @@ jobs:
           retention-days: 7
           path: build/msvc/tools/RelWithDebInfo/gtsamcalibrator.exe
 
-  roborio:
+  systemcore-build:
     needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
-      VERSION: ${{ needs.version.outputs.version }}
     container:
-      image: wpilib/roborio-cross-ubuntu:2025-22.04
+      image: wpilib/systemcore-cross-debian:trixie
       options: --user root
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install the build and test tools
+      - name: Install the build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ninja-build qemu-user curl ca-certificates binutils
+          apt-get install -y --no-install-recommends ninja-build curl ca-certificates binutils
           curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
           echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
 
@@ -175,7 +172,6 @@ jobs:
           toolchain_file=$(find /usr/local -maxdepth 2 -name toolchain-config.cmake | head -n 1)
           echo "Toolchain file: $toolchain_file"
           echo "GTSAMLOCALIZER_TOOLCHAIN_FILE=$toolchain_file" >> "$GITHUB_ENV"
-          echo "SYSROOT=$(dirname "$toolchain_file")/arm-nilrt-linux-gnueabi/sysroot" >> "$GITHUB_ENV"
           java_home="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
           echo "JDK: $java_home"
           echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
@@ -184,53 +180,95 @@ jobs:
         id: restore
         uses: actions/cache/restore@v4
         with:
-          path: build/roborio
-          key: roborio-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
+          path: build/systemcore
+          key: systemcore-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
-            roborio-v3-
+            systemcore-v1-
 
       - name: Configure
-        run: cmake --preset roborio -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+        run: cmake --preset systemcore -DGTSAMLOCALIZER_REQUIRE_JNI=ON
 
       - name: Build
         id: build
-        run: cmake --build build/roborio --parallel 2
+        run: cmake --build build/systemcore --parallel 2
 
       - name: Save the build folder
         if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: build/roborio
+          path: build/systemcore
           key: ${{ steps.restore.outputs.cache-primary-key }}
 
-      - name: Test under qemu
-        env:
-          QEMU_CPU: cortex-a9
-        run: |
-          qemu-arm -L "$SYSROOT" build/roborio/core/test/gtsamlocalizer_core_tests
-          qemu-arm -L "$SYSROOT" build/roborio/simulator/test/gtsamlocalizer_simulator_tests --gtest_filter="$ROBORIO_SIMULATOR_TEST_FILTER"
-
-      # The RoboRIO 2026 image has glibc 2.24 and libstdc++ 6.0.30 (GLIBCXX 3.4.30).
+      # SystemCore's system is made from Debian 13, with glibc 2.41 and GCC 14's libstdc++ (GLIBCXX 3.4.33).
       - name: Check the JNI library
-        run: bash scripts/check-jni-library.sh build/roborio/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.24 3.4.30
-
-      # No test loads this library, so the version it reports to the Java side, which refuses another, is read from the file: the
-      # run's version, and on a release no development build's.
-      - name: Check the JNI library's version
-        run: |
-          library=build/roborio/jni/libgtsamlocalizerjni.so
-          grep -aqF "$VERSION" "$library" || { echo "::error::${library} does not hold the version ${VERSION}"; exit 1; }
-          if [ -z "$GTSAMLOCALIZER_DEV_SUFFIX" ] && grep -aqF -- "${VERSION}-dev-" "$library"; then
-            echo "::error::${library} holds a development build's version, and this run builds ${VERSION}"
-            exit 1
-          fi
+        run: bash scripts/check-jni-library.sh build/systemcore/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.41 3.4.33
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
         with:
-          name: linuxathena-jni
+          name: linuxsystemcore-jni
           retention-days: 7
-          path: build/roborio/jni/libgtsamlocalizerjni.so
+          path: build/systemcore/jni/libgtsamlocalizerjni.so
+
+      - name: Keep the test programs
+        uses: actions/upload-artifact@v4
+        with:
+          name: systemcore-tests
+          retention-days: 3
+          path: |
+            build/systemcore/core/test/gtsamlocalizer_core_tests
+            build/systemcore/simulator/test/gtsamlocalizer_simulator_tests
+
+  # The library that ships for SystemCore, in Debian 13 on an ARM64 runner: the processor and the system libraries are of SystemCore's
+  # kind, its hardware and its timing are not.
+  systemcore-test:
+    needs: [version, systemcore-build]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
+    container:
+      image: debian:trixie
+      options: --user root
+    steps:
+      - name: Install the test tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git libstdc++6 unzip
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: systemcore-tests
+          path: build/systemcore
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linuxsystemcore-jni
+          path: build/systemcore/jni
+
+      # The folders are given in the shell's own words: the workspace's path in a container is not the one the runner has.
+      - name: Test
+        run: |
+          export GTSAMLOCALIZER_SIMULATOR_DATA_DIRECTORY="$PWD/simulator/data"
+          export GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY="$PWD/core/test/data"
+          export GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY="$PWD/build/systemcore/test-output"
+          chmod +x build/systemcore/core/test/gtsamlocalizer_core_tests build/systemcore/simulator/test/gtsamlocalizer_simulator_tests
+          build/systemcore/core/test/gtsamlocalizer_core_tests
+          build/systemcore/simulator/test/gtsamlocalizer_simulator_tests
+
+      # It loads the library, which refuses to run with a Java side of another version.
+      - name: Test the Java side
+        working-directory: java
+        run: bash ./gradlew test -PnativeDirectory=../build/systemcore/jni -PtestOutputDirectory=../build/systemcore/test-output --console=plain
 
   arm64-build:
     needs: version
@@ -240,7 +278,7 @@ jobs:
       GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
       VERSION: ${{ needs.version.outputs.version }}
     container:
-      image: wpilib/aarch64-cross-ubuntu:bookworm-22.04
+      image: wpilib/aarch64-cross-debian:trixie
       options: --user root
     steps:
       - uses: actions/checkout@v4
@@ -266,9 +304,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/arm64
-          key: arm64-v3-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
+          key: arm64-v4-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
-            arm64-v3-
+            arm64-v4-
 
       # The checked build, for the tests.
       - name: Configure
@@ -291,9 +329,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/arm64-coprocessor
-          key: arm64-coprocessor-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
+          key: arm64-coprocessor-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
-            arm64-coprocessor-v1-
+            arm64-coprocessor-v2-
 
       - name: Configure the coprocessor program
         run: cmake --preset arm64-coprocessor "-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=$GITHUB_WORKSPACE/build/wpilib-arm64"
@@ -338,7 +376,7 @@ jobs:
             build/arm64/core/test/gtsamlocalizer_core_tests
             build/arm64/simulator/test/gtsamlocalizer_simulator_tests
 
-  # The programs built against WPILib's bookworm sysroot (glibc 2.36) run on this runner's newer Ubuntu as they would on a coprocessor.
+  # On Ubuntu 24.04, the oldest system the coprocessor program supports, though the programs were built against Debian 13's libraries.
   arm64-test:
     needs: [version, arm64-build]
     runs-on: ubuntu-24.04-arm
@@ -370,8 +408,8 @@ jobs:
 
       # The release's archive, unpacked as a team unpacks it: it holds the program's folder and nothing of the source, the program
       # starts on ARM64 Linux with the libraries beside it and keeps running while it waits for a robot, and neither it nor WPILib's
-      # libraries need a newer glibc or libstdc++ than Debian 12 has (glibc 2.36, GCC 12), which is what the documentation states. It
-      # reports the version this run builds.
+      # libraries need a newer glibc or libstdc++ than Ubuntu 24.04 has (glibc 2.39, GCC 14's libstdc++), which is what the
+      # documentation states. It reports the version this run builds.
       - name: Check the coprocessor program
         run: |
           version="$VERSION"
@@ -390,14 +428,14 @@ jobs:
           cat serving.txt
           test "$status" -eq 124
           grep -F "gtsamlocalizer-coprocessor ${version}: serving" serving.txt
-          bash scripts/check-linux-requirements.sh 2.36 3.4.30 "$program" "$folder"/*.so
+          bash scripts/check-linux-requirements.sh 2.39 3.4.33 "$program" "$folder"/*.so
 
-  # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on the oldest
-  # supported Ubuntu (glibc 2.35), so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick
+  # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on
+  # Ubuntu 24.04 (glibc 2.39), the oldest whose libraries WPILib 2027's own need, so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick
   # ones (the calibrations themselves run on Windows) and the Java side against this build's JNI library.
   linux:
     needs: version
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
@@ -407,7 +445,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -419,9 +457,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/linux
-          key: linux-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
+          key: linux-v2-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt', 'cmake/*.cmake') }}
           restore-keys: |
-            linux-v1-
+            linux-v2-
 
       - name: Configure
         run: cmake --preset linux -DGTSAMLOCALIZER_REQUIRE_JNI=ON
@@ -452,7 +490,7 @@ jobs:
         run: python3 scripts/generate-protobuf.py --check
 
       - name: Check the JNI library
-        run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.35 3.4.30
+        run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.39 3.4.33
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
@@ -482,7 +520,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -554,7 +592,7 @@ jobs:
 
   # The vendordep as a team would get it: the jar, every JNI library and the vendordep file in one Maven repository.
   package:
-    needs: [version, windows, roborio, linux, macos]
+    needs: [version, windows, systemcore-test, linux, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -565,7 +603,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -576,8 +614,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: linuxathena-jni
-          path: build/roborio/jni
+          name: linuxsystemcore-jni
+          path: build/systemcore/jni
 
       - uses: actions/download-artifact@v4
         with:
@@ -616,7 +654,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -640,7 +678,7 @@ jobs:
         working-directory: examples/advantagekit
         run: ./gradlew.bat build --console=plain
 
-  # The GitHub Pages site (the gh-pages branch). On a tag v<version>, after every test passed on every platform, the jar and both JNI
+  # The GitHub Pages site (the gh-pages branch). On a tag v<version>, after every test passed on every platform, the jar and the JNI
   # libraries are published into its Maven repository, which keeps every version, with the vendordep beside it at the address its jsonUrl
   # names, and a GitHub release gets the vendordep, the calibrator and their SHA-256 sums. GitHub attests that this workflow built the
   # jar, the native zips and the release's files (gh attestation verify <file> -R levyishai/GTSAMLocalizer). A version is published once
@@ -662,7 +700,7 @@ jobs:
   # The run's libraries carry the development version, so the dry run's release holds them under the release's name; a tag builds its own.
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [version, windows, roborio, linux, macos, arm64-test, package, examples]
+    needs: [version, windows, systemcore-test, linux, macos, arm64-test, package, examples]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -711,14 +749,26 @@ jobs:
             echo "::error::A release was built as ${VERSION}, not as version.txt's ${BASE_VERSION}"
             exit 1
           fi
+          publishes_documentation=true
           if [ "$IS_RELEASE" = "true" ]; then
-            # What main has is what was reviewed and tested. The tag's commit must be main's newest or one before it.
-            relation=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)
-            if [ "$relation" != "identical" ] && [ "$relation" != "behind" ]; then
-              echo "::error::The commit ${GITHUB_SHA} of the tag ${GITHUB_REF_NAME} is not on main"
+            # What main has is what was reviewed and tested. The tag's commit must be main's newest or one before it, or be on the
+            # version's year's own branch, such as 2027, which is where the next season is prepared while main holds this one's.
+            is_on() {
+              relation=$(gh api "repos/${GITHUB_REPOSITORY}/compare/$1...${GITHUB_SHA}" --jq .status 2> /dev/null || echo none)
+              [ "$relation" = "identical" ] || [ "$relation" = "behind" ]
+            }
+            year="${BASE_VERSION%%.*}"
+            if is_on main; then
+              echo "The commit is on main"
+            elif is_on "$year"; then
+              echo "The commit is on the branch ${year}, so the documentation, which is main's, stays as it is"
+              publishes_documentation=false
+            else
+              echo "::error::The commit ${GITHUB_SHA} of the tag ${GITHUB_REF_NAME} is neither on main nor on the branch ${year}"
               exit 1
             fi
           fi
+          echo "PUBLISHES_DOCUMENTATION=${publishes_documentation}" >> "$GITHUB_ENV"
           is_dev_build=false
           publishes_dev_build=false
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
@@ -745,7 +795,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -760,8 +810,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: linuxathena-jni
-          path: build/roborio/jni
+          name: linuxsystemcore-jni
+          path: build/systemcore/jni
 
       - uses: actions/download-artifact@v4
         with:
@@ -875,8 +925,9 @@ jobs:
             --commit "$GITHUB_SHA" --repository-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --previous-tag "$PREVIOUS_TAG" > dev-release-notes.md
           cat dev-release-notes.md
 
-      # The pages replace the site's own; the Maven repository and the vendordeps stay.
+      # The pages replace the site's own; the Maven repository and the vendordeps stay. A release from a year's own branch leaves them.
       - name: Build the documentation and the Javadoc into the site
+        if: env.PUBLISHES_DOCUMENTATION == 'true'
         run: |
           pip install --quiet -r docs/requirements.txt
           mkdocs build --strict -d build/docs-site
