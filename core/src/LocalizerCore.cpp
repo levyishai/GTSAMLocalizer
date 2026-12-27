@@ -70,13 +70,8 @@ namespace gtsamlocalizer {
         // (0, -size / 2, -size / 2), which a camera facing the tag sees at the bottom left, and the rest go counter-clockwise in the image.
         for (const auto &[tagID, tagConfig] : config.tags)
             tagCornersInTagFrame[tagID] = createTagCornersInTagFrame(tagConfig.sizeMeters);
-        for (const auto &[cameraID, cameraConfig] : config.cameras) {
-            if (cameraConfig.intrinsicsMode == EstimationMode::ESTIMATE)
-                hasEstimatedIntrinsics = true;
-            const CameraModel::Intrinsics intrinsics = quantities.getIntrinsics(cameraID);
-            cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(intrinsics);
-            lastIntrinsicsForMaxRadius[cameraID] = intrinsics;
-        }
+        for (const auto &[cameraID, cameraConfig] : config.cameras)
+            cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(quantities.getIntrinsics(cameraID));
     }
 
     void LocalizerCore::process(const CycleBatch &batch, std::vector<FrameReport> &frameReports) {
@@ -227,16 +222,10 @@ namespace gtsamlocalizer {
     }
 
     void LocalizerCore::updateCameraMaximumNormalizedRadii() {
-        if (!hasEstimatedIntrinsics)
-            return;
+        // Fixed intrinsics never change, so their camera keeps the radius it got when the core was built.
         for (const auto &[cameraID, cameraConfig] : config.cameras) {
-            if (cameraConfig.intrinsicsMode != EstimationMode::ESTIMATE)
-                continue;
-            const CameraModel::Intrinsics intrinsics = quantities.getIntrinsics(cameraID);
-            if (intrinsics.tail<8>() != lastIntrinsicsForMaxRadius.at(cameraID).tail<8>()) {
-                cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(intrinsics);
-                lastIntrinsicsForMaxRadius[cameraID] = intrinsics;
-            }
+            if (cameraConfig.intrinsicsMode == EstimationMode::ESTIMATE)
+                cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(quantities.getIntrinsics(cameraID));
         }
     }
 
@@ -559,15 +548,8 @@ namespace gtsamlocalizer {
         }
 
         if (pixelValueCount == 8 && !hasVariableTag && !isMountVar && !isIntrVar && !isTimeVar) {
-            const double pixelVariance = camera.pixelStandardDeviation * camera.pixelStandardDeviation;
-            const gtsam::Matrix6 poseCovariance = isKeyCovarianceStale ? getPoseCovarianceAt(getKeyTimeSeconds(keyIndex))
-                                                                       : (hasKeyCovariance ? keyCovariance : initialCovariance);
-            const Eigen::Matrix<double, 8, 6> hPose = residualsByPose;
-            Eigen::Matrix<double, 8, 8> innovationCov;
-            innovationCov.noalias() = (hPose * poseCovariance) * hPose.transpose();
-            innovationCov.diagonal().array() += pixelVariance;
-            const Eigen::Matrix<double, 8, 1> rVec = residuals;
-            report.chiSquare = rVec.dot(innovationCov.ldlt().solve(rVec));
+            report.chiSquare = calculateSingleTagChiSquare(residuals, residualsByPose, getGatePoseCovariance(getKeyTimeSeconds(keyIndex)),
+                                                           camera.pixelStandardDeviation);
         } else {
             const Eigen::MatrixXd innovationCov = calculateInnovationCovariance(
                     frame.cameraID, getKeyTimeSeconds(keyIndex), knownTags, residualsByPose, residualsByTag, hasVariableTag,
@@ -633,14 +615,8 @@ namespace gtsamlocalizer {
                                                                  const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
                                                                  const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
                                                                  const Eigen::MatrixXd &residualsByTimeOffset) const {
-        const Eigen::Index pixelValueCount = residualsByPose.rows();
-        const double pixelStandardDeviation = config.cameras.at(cameraID).pixelStandardDeviation;
-        const gtsam::Matrix6 poseCovariance = isKeyCovarianceStale ? getPoseCovarianceAt(keyTimeSeconds)
-                                                                   : (hasKeyCovariance ? keyCovariance : initialCovariance);
-
-        Eigen::MatrixXd innovationCovariance(pixelValueCount, pixelValueCount);
-        innovationCovariance.noalias() = (residualsByPose * poseCovariance) * residualsByPose.transpose();
-        innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+        Eigen::MatrixXd innovationCovariance = calculatePoseInnovationCovariance(
+                residualsByPose, getGatePoseCovariance(keyTimeSeconds), config.cameras.at(cameraID).pixelStandardDeviation);
         if (hasVariableTag) {
             for (size_t tagIndex = 0; tagIndex < tags.size(); tagIndex++) {
                 const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tags[tagIndex]->tagID);
@@ -662,6 +638,26 @@ namespace gtsamlocalizer {
             innovationCovariance.noalias() += (residualsByTimeOffset * quantities.getCovariance(timeOffsetSlot.key.value())) *
                                               residualsByTimeOffset.transpose();
         return innovationCovariance;
+    }
+
+    Eigen::MatrixXd LocalizerCore::calculatePoseInnovationCovariance(const Eigen::MatrixXd &residualsByPose, const gtsam::Matrix6 &poseCovariance,
+                                                                     double pixelStandardDeviation) {
+        Eigen::MatrixXd innovationCovariance(residualsByPose.rows(), residualsByPose.rows());
+        innovationCovariance.noalias() = (residualsByPose * poseCovariance) * residualsByPose.transpose();
+        innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+        return innovationCovariance;
+    }
+
+    double LocalizerCore::calculateSingleTagChiSquare(const Eigen::Matrix<double, 8, 1> &residuals, const Eigen::Matrix<double, 8, 6> &residualsByPose,
+                                                      const gtsam::Matrix6 &poseCovariance, double pixelStandardDeviation) {
+        Eigen::Matrix<double, 8, 8> innovationCovariance;
+        innovationCovariance.noalias() = (residualsByPose * poseCovariance) * residualsByPose.transpose();
+        innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+        return residuals.dot(innovationCovariance.ldlt().solve(residuals));
+    }
+
+    gtsam::Matrix6 LocalizerCore::getGatePoseCovariance(double keyTimeSeconds) const {
+        return isKeyCovarianceStale ? getPoseCovarianceAt(keyTimeSeconds) : (hasKeyCovariance ? keyCovariance : initialCovariance);
     }
 
     void LocalizerCore::recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals,
