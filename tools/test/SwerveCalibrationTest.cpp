@@ -128,7 +128,7 @@ namespace {
             const double gyroNoiseRadians = random.normal(drive.gyroNoiseRadians);
             step.gyroYawChangeRadians = drive.gyroScale * (motion.yawRadians[static_cast<size_t>(endTick)] - motion.yawRadians[static_cast<size_t>(startTick)]) +
                                         gyroNoiseRadians;
-            step.motion = gtsam::Pose3(gtsam::Rot3::Yaw(step.gyroYawChangeRadians), gtsam::Point3());
+            step.motion = gtsam::Pose3(gtsam::Rot3::Yaw(step.gyroYawChangeRadians), gtsam::Point3::Zero());
             step.moduleReadings.resize(moduleCount);
             for (size_t i = 0; i < moduleCount; i++) {
                 const std::vector<double> &distances = motion.distancesMeters[i];
@@ -572,8 +572,8 @@ TEST(SwerveCalibrationTest, theCommandReadsBatchFilesAndWritesItsResult) {
     EXPECT_NE(std::string::npos, readFile(writtenFiles[0]).find("Swerve modules:"));
 
     writtenFiles.clear();
-    const std::string copy = getTestCaseOutputPath("swerve-drive-copy.batches");
-    std::filesystem::copy_file(batchFile, copy, std::filesystem::copy_options::overwrite_existing);
+    const std::string copy = writeBatchFile(record(drive), "swerve-drive-copy.batches");
+    EXPECT_EQ(readFile(batchFile), readFile(copy)) << "recording the same drive again gives the same bytes";
     EXPECT_EQ(1, runCommandLine({"swerve", batchFile, copy, "--output", outputFolder.string()}, writtenFiles));
     EXPECT_TRUE(writtenFiles.empty());
 
