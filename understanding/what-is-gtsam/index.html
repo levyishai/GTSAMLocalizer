@@ -1774,7 +1774,7 @@ the estimate has moved. Older information is not discarded: when a pose leaves t
 Gaussian prior on the variables that remain (marginalization), so the cost per loop stays bounded however long the robot runs.</p>
 <h2 id="fast-enough-for-a-robot-loop">Fast enough for a robot loop<a class="headerlink" href="#fast-enough-for-a-robot-loop" title="Permanent link">&para;</a></h2>
 <p>GTSAM's incremental solver, <a href="https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.pdf">iSAM2</a>, keeps the factorization of the problem between
-loops and updates only the part the new factors affect. With the tags fixed, a loop takes about 0.2 ms on a laptop; see
+loops and updates only the part the new factors affect. With the tags fixed, a loop takes about 0.1 ms on a laptop; see
 <a href="../../results/performance/">performance</a>.</p>
 <h2 id="further-reading">Further reading<a class="headerlink" href="#further-reading" title="Permanent link">&para;</a></h2>
 <ul>

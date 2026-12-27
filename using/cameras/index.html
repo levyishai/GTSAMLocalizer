@@ -1765,7 +1765,7 @@ time sync with the robot runs, which it does by default. Two settings correct a 
 <tr>
 <td><code>captureTimeStandardDeviationSeconds</code></td>
 <td>Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags.</td>
-<td>Re-solve a log's batch file with a few values (see <a href="../logging-and-replay/#two-ways-to-replay">logging and replay</a>), as <a href="../../results/simulation/#when-timestamps-scatter">this run</a> does.</td>
+<td>In a replay that <a href="../logging-and-replay/#two-ways-to-replay">solves again</a>, try a few values, such as 0.004, 0.008 and 0.012, and keep the smallest past which the <code>REJECTED_CHI_SQUARE</code> frames and the pose's jumps on fast turns hardly fall any more. <a href="../../results/simulation/#when-timestamps-scatter">This run</a> compares such values against the true pose.</td>
 </tr>
 </tbody>
 </table>

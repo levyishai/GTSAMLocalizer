@@ -1765,7 +1765,7 @@ release. No vendordep is offered another season's version.</p>
   attached to the release;</li>
 <li>the <a href="../../getting-started/examples/">example projects</a>, each a zip with the release's vendordep, attached to the release;</li>
 <li><code>SHA256SUMS.txt</code>, and GitHub's build attestations for every file, which <code>gh attestation verify &lt;file&gt; -R levyishai/GTSAMLocalizer</code>
-  checks.</li>
+  checks;</li>
 <li>the release notes: the pull requests merged since the previous version, with their authors, and a link to the full changelog.</li>
 </ul>
 <p>A published version never changes: CI refuses to publish a version twice, and release tags cannot be moved.</p>
@@ -1782,7 +1782,7 @@ release. No vendordep is offered another season's version.</p>
 <tr>
 <td>26.0.0-alpha-3</td>
 <td>2026-12-27</td>
-<td>The core hardened, and its time per loop 35 to 80% lower; camera timing noise (<code>captureTimeStandardDeviationSeconds</code>) and the far-tag results explained; <code>gtsamcalibrator</code> in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with <code>GTSAMCoprocessorRunner</code>; release notes that list the merged pull requests. Tested in simulation only.</td>
+<td>The core hardened, and its mean time per loop a third to four fifths lower; camera timing noise (<code>captureTimeStandardDeviationSeconds</code>) and the far-tag results explained; <code>gtsamcalibrator</code> in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with <code>GTSAMCoprocessorRunner</code>; release notes that list the merged pull requests. Tested in simulation only.</td>
 </tr>
 <tr>
 <td>26.0.0-alpha-2</td>
@@ -1796,6 +1796,18 @@ release. No vendordep is offered another season's version.</p>
 </tr>
 </tbody>
 </table>
+<p><strong>From 26.0.0-alpha-2 to 26.0.0-alpha-3:</strong></p>
+<ul>
+<li>Robot code builds unchanged: the Java API only gained classes, methods and one setting.</li>
+<li>That setting, <code>captureTimeStandardDeviationSeconds</code>, is zero by default, so camera timing noise is not modeled, as in alpha-2.</li>
+<li>Batch files and logged results written by alpha-2 can still be read: the binary format only gained a field at the end of a
+  camera's settings.</li>
+<li><code>GTSAMOdometryStepBuilder</code> now also skips a sample whose wheel positions or gyro rotation are missing or not finite, or that does not
+  hold one position per module, and counts it in <code>getDroppedSampleCount()</code>.</li>
+<li><code>gtsamcalibrator</code>'s new Linux and macOS downloads are <code>.tar.gz</code> archives; the Windows one is still an <code>.exe</code>.</li>
+<li>With <code>GTSAMCoprocessorRunner</code>, new in this release, the coprocessor program must be the vendordep's version, or the runner reports
+  <code>NATIVE_LIBRARY_UNAVAILABLE</code>: update both together.</li>
+</ul>
 
 
 

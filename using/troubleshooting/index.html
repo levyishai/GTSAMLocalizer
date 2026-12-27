@@ -1745,9 +1745,11 @@ frame whether it was accepted and, if not, why. Log both.</p>
 than the Java library; the fault message says which. A version mismatch means stale native files: run a clean build
 (<code>gradlew clean build</code>) and check that <code>vendordeps/GTSAMLocalizer.json</code> has the version you expect. The native library ships for
 the platforms on the <a href="../../getting-started/installation/#requirements">installation</a> page.</p>
-<p><strong>The status has <code>CREATE_FAILED</code>.</strong> The config or the map text cannot make a localizer, for example a camera without a calibration, a
-standard deviation of zero for something estimated, or a map text that does not parse. The fault message names the problem. A restart
-with the same config and map cannot fix it.</p>
+<p><strong>The status has <code>CREATE_FAILED</code>.</strong> The config cannot make a localizer, for example a camera without a calibration or a standard
+deviation of zero for something estimated, or the saved map holds values the localizer cannot use, such as a tag with an invalid pose.
+The fault message names the problem. A restart with the same config and map cannot fix it.</p>
+<p><strong>A saved map seems to be ignored.</strong> A map text that cannot be read is not a fault: the localizer starts from the config alone, and
+<code>runner.getWarnings()</code> says why. Read the warnings once after <code>start</code>, and log them.</p>
 <p><strong>With <code>GTSAMCoprocessorRunner</code>,</strong> the faults and the stall each have their own cause: see
 <a href="../coprocessor/#when-something-goes-wrong">when something goes wrong</a>.</p>
 <h2 id="no-pose-or-lost-at-startup">No pose, or LOST at startup<a class="headerlink" href="#no-pose-or-lost-at-startup" title="Permanent link">&para;</a></h2>

@@ -1741,10 +1741,34 @@ connected:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">GTSAMLocalizerRunner</span><span class="w"> </span><span class="n">runner</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GTSAMAsyncRunner</span><span class="p">();</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">runner</span><span class="p">.</span><span class="na">start</span><span class="p">(</span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">);</span><span class="w">                    </span><span class="c1">// the text of a saved map, or "" for none</span>
 </code></pre></div>
-<p><code>GTSAMAsyncRunner</code> solves on a thread of its own, so the robot loop never waits for the solver. <code>GTSAMInlineRunner</code> solves on the
-calling thread, for robots whose solve fits in the loop and for replaying logs. <code>GTSAMCoprocessorRunner</code> sends the batches to a
-<a href="../../using/coprocessor/">coprocessor</a>, which solves them. None of them throws: a missing native library or an internal fault shows in
-<code>runner.getStatus()</code>.</p>
+<p>The three runners have the same interface and differ in where the solving happens:</p>
+<table>
+<thead>
+<tr>
+<th>Runner</th>
+<th>Where it solves</th>
+<th>Choose it when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GTSAMAsyncRunner</code></td>
+<td>On a thread of its own, on the robot controller</td>
+<td>The default on a robot: a slow solve delays the result, never the robot loop.</td>
+</tr>
+<tr>
+<td><code>GTSAMInlineRunner</code></td>
+<td>On the calling thread, inside <code>submit</code></td>
+<td>Replays and tests: each batch's result is in the status as soon as <code>submit</code> returns, so results do not depend on timing. On a robot, only if the slowest loop fits in the loop's time: a recovery replays up to five seconds of inputs in one loop.</td>
+</tr>
+<tr>
+<td><code>GTSAMCoprocessorRunner</code></td>
+<td>On an ARM64 <a href="../../using/coprocessor/">coprocessor</a>, over NetworkTables</td>
+<td>The robot controller has no processor time to spare. As with <code>GTSAMAsyncRunner</code>, a result is a loop or more old when it is read, and the network adds its own time. A lost connection shows as a stall, so keep the <a href="../../using/health-and-fallback/#fallback">fallback</a>. Not yet run on a coprocessor board.</td>
+</tr>
+</tbody>
+</table>
+<p>None of them throws: a missing native library or an internal fault shows in <code>runner.getStatus()</code>.</p>
 <h2 id="3-every-loop-submit-a-batch">3. Every loop, submit a batch<a class="headerlink" href="#3-every-loop-submit-a-batch" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">GTSAMCycleBatch</span><span class="w"> </span><span class="n">batch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GTSAMCycleBatch</span><span class="p">(</span><span class="n">loopCount</span><span class="p">,</span><span class="w"> </span><span class="n">Timer</span><span class="p">.</span><span class="na">getFPGATimestamp</span><span class="p">());</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">odometryStepsSinceLastLoop</span><span class="p">.</span><span class="na">forEach</span><span class="p">(</span><span class="n">batch</span><span class="p">::</span><span class="n">addOdometry</span><span class="p">);</span>
