@@ -14,11 +14,13 @@ add_library(gtsamlocalizer_core STATIC
         src/MapState.cpp
         src/MessageLocalizer.cpp
         src/OdometryChain.cpp
+        src/OdometryStepConfig.cpp
         src/OrderedFixedLagSmoother.cpp
         src/PlanarFactor.cpp
         src/ReinitManager.cpp
         src/ReprojectionFactor.cpp
         src/ScaledOdometryFactor.cpp
+        src/SwerveOdometryStepBuilder.cpp
         src/WireFormat.cpp
 )
 configure_file(Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/gtsamlocalizer/Version.h" @ONLY)
