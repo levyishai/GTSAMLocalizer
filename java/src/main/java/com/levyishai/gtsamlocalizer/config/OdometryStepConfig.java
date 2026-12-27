@@ -48,24 +48,6 @@ public class OdometryStepConfig {
     public double collisionStandardDeviationFactor = 10;
 
     /**
-     * Scale parameter (in meters) for robust per-module Cauchy IRLS slip rejection when combining swerve modules into a chassis
-     * translation. Modules whose per-step displacement disagrees with the chassis consensus by much more than this are smoothly
-     * downweighted so a single slipping wheel does not bias the step's translation. Set to 0 to disable robust downweighting and use
-     * unweighted least squares.
-     */
-    public double moduleSlipRobustScaleMeters = 0.002;
-    /**
-     * Whether to split the kinematic residual's translation uncertainty along the robot's x and y axes (with a 0.25 cross-axis floor)
-     * rather than inflating both axes equally when slip occurs along one axis. When the kinematic residual is zero, x and y match.
-     */
-    public boolean enableAnisotropicResidualUncertainty = true;
-    /**
-     * Scale parameter (in meters per second) for downweighting a module when its instantaneous wheel speed (from raw module states)
-     * disagrees with its integrated drive-encoder displacement over the step. Set to 0 to disable velocity consistency downweighting.
-     */
-    public double wheelVelocityMismatchScaleMetersPerSecond = 0.5;
-
-    /**
      * @param durationSeconds         the step's duration, in seconds
      * @param lengthMeters            how far the step moved, in meters
      * @param kinematicResidualMeters the step's kinematic residual, in meters
@@ -120,8 +102,6 @@ public class OdometryStepConfig {
         requirePositive("collisionHorizontalAccelerationThresholdG", collisionHorizontalAccelerationThresholdG);
         requirePositive("collisionTiltThresholdDegrees", collisionTiltThresholdDegrees);
         requireNotNegative("collisionHoldSeconds", collisionHoldSeconds);
-        requireNotNegative("moduleSlipRobustScaleMeters", moduleSlipRobustScaleMeters);
-        requireNotNegative("wheelVelocityMismatchScaleMetersPerSecond", wheelVelocityMismatchScaleMetersPerSecond);
     }
 
     private static void requirePositive(String name, double value) {
