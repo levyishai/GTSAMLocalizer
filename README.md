@@ -142,10 +142,11 @@ previous version, with their authors. A published version never changes: a tag w
 tags cannot be moved or deleted.
 
 Every push to `main` publishes the documentation and the development build: the same files, built as version
-`<version.txt>-dev-<commits since the newest release>-g<commit>`, on one GitHub pre-release named "Development build", never the
-latest, under the tag `dev`, which moves to the commit, with notes that name the commit and list the pull requests merged since the
-newest release. Its vendordep is at `vendordeps/GTSAMLocalizer-dev.json` on the site, and its Maven artifacts replace those of the
-development build before it; releases are not touched. A run on `main` is not cancelled by a newer push, which waits for it.
+`<version.txt>-dev-<commits since the newest release>-g<commit>`, on one GitHub pre-release named "Latest Development Build", never
+marked as the latest release, under the tag `dev`, which moves to the commit, with notes that name the commit and list the pull
+requests merged since the newest release. Its vendordep is at `vendordeps/GTSAMLocalizer-dev.json` on the site, and its Maven
+artifacts replace those of the development build before it; releases are not touched. A run on `main` is not cancelled by a newer
+push, which waits for it.
 
 Every pull request runs all of it as a dry run, of a release and of the development build, and publishes nothing: the site it would
 publish is the `site-preview` artifact, the development release's files and notes the `dev-release-preview` artifact, and the run's
