@@ -119,6 +119,13 @@ The two PhotonVision recordings start after the run's pose resets, once every po
     `/MountLearning/LearnedMount` and `/MountLearning/ConfiguredMount`; the three `/MountLearning/*Ray` entries as bold trajectories
     in blue, green and red; and the tags. The mounts' errors in the video are from `mount-estimates.csv`.
 
+## Screenshots
+
+`../calibrator-page.png`, in the calibrator reference: `gtsamcalibrator gui --no-browser` started in a folder holding the tools
+tests' simulated home log (`home-calibration.batches`, written by `CamerasCalibrationTest`), and a `cameras` run with
+`--output calibration`, captured from a browser window 1400 px wide. It is cut above the list of written files, which shows the
+computer's own folders.
+
 ## Files
 
 | File | What it is |

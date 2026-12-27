@@ -25,11 +25,16 @@ namespace gtsamlocalizer::tools {
     struct LeftOutStepCounts {
         size_t collision = 0;
         size_t gyroJump = 0;
-        /** A step that does not follow the one before it, or has no duration. */
-        size_t timeGap = 0;
+        /** A step whose times are not numbers, or that does not end after it starts. */
+        size_t unusableTime = 0;
+        /** A step with a reading no sensor gives: a drive distance beyond what a step can hold, a yaw change beyond half a turn. */
+        size_t unusableReading = 0;
         /** A step in which a steering angle changed by more than a quarter turn: the reading was set anew, not steered. */
         size_t steeringJump = 0;
-        /** The steps of a stretch that ended, at one of the above or at the log's end, before it had driven a window's distance. */
+        /**
+         * The steps of a stretch that ended before it had driven a window's distance: at one of the above, at a gap in time, or at the
+         * log's end.
+         */
         size_t unfinishedWindow = 0;
         /** The steps of a stretch that drove too slowly to make a window, such as standing still. */
         size_t tooSlow = 0;
@@ -39,6 +44,8 @@ namespace gtsamlocalizer::tools {
         std::vector<SwerveMotionWindow> windows;
         size_t stepCount = 0;
         LeftOutStepCounts leftOutSteps;
+        /** How many times a step did not follow the one before it. The step starts a new stretch, and is not left out itself. */
+        size_t timeGapCount = 0;
     };
 
     /**
@@ -53,8 +60,8 @@ namespace gtsamlocalizer::tools {
     /**
      * Cuts a segment's odometry steps into windows of driving and adds them. A window sums each module's displacement, step by step,
      * turned into the robot's frame at the window's start by the gyro's yaw so far; each step's displacement is the chord of the arc the
-     * module drove while it steered and the robot turned. Steps with a collision, a gyro jump, a time gap or a steering jump end the
-     * stretch they are in, and so does a stretch that drives too slowly.
+     * module drove while it steered and the robot turned. A step with a collision, a gyro jump, a steering jump or values that cannot be
+     * used ends the stretch before it, and so do a gap in time and driving too slowly.
      *
      * @param segment a segment that hasSwerveModuleReadings
      * @param windows gets the segment's windows and step counts

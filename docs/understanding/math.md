@@ -55,10 +55,18 @@ same as at its start): x forward, y left.
 A corner $p$ of a tag, given in the tag's frame, is expressed in the camera's frame as
 
 $$
-X = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p ,
+X_c = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p .
 $$
 
-in the optical convention (z forward, x right, y down). Its normalized coordinates $(x, y) = (X_x / X_z, X_y / X_z)$ pass through
+The mount $T_{\text{robot}\to\text{camera}}$ is in WPILib's camera frame (x forward, y left, z up), and so is $X_c$. The lens model
+takes the optical frame (z forward, x right, y down), which is a fixed change of axes away:
+
+$$
+X = R_{\text{optical}} \, X_c = (-X_{c,y},\; -X_{c,z},\; X_{c,x}), \qquad
+R_{\text{optical}} = \begin{pmatrix} 0 & -1 & 0 \\ 0 & 0 & -1 \\ 1 & 0 & 0 \end{pmatrix} .
+$$
+
+Its normalized coordinates $(x, y) = (X_x / X_z, X_y / X_z)$ pass through
 OpenCV's rational distortion model, the 8-coefficient model PhotonVision calibrates, with $\rho^2 = x^2 + y^2$:
 
 $$

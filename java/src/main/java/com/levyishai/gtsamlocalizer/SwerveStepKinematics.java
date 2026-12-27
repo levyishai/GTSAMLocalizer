@@ -156,7 +156,8 @@ final class SwerveStepKinematics {
     }
 
     /**
-     * The weight is Cauchy's: 1 / (1 + (distance / scale)^2), which is never zero, so the weights always sum to more than nothing.
+     * The weight is Cauchy's: 1 / (1 + (distance / scale)^2). With a scale so small that every weight rounds to zero, no module is near
+     * the center, and the center is kept.
      */
     private static Translation2d calculateWeightedMean(Translation2d[] translations, Translation2d center, double slipScaleMeters) {
         double weightedXSum = 0, weightedYSum = 0, weightSum = 0;
@@ -167,6 +168,8 @@ final class SwerveStepKinematics {
             weightedYSum += weight * translation.getY();
             weightSum += weight;
         }
+        if (!(weightSum > 0))
+            return center;
         return new Translation2d(weightedXSum / weightSum, weightedYSum / weightSum);
     }
 

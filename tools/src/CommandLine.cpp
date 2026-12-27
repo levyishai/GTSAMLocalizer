@@ -287,9 +287,18 @@ right values. No camera or tag is needed. The command is optional: nothing else 
 The logs: any driving with turning, such as a match or a minute of driving around while turning both ways; both are needed, and
 turning both ways cancels a delay between the modules' readings and the gyro's. The batch files must carry the modules' locations
 (the config's swerveModuleLocations) and the module readings of every odometry step (GTSAMOdometryStepBuilder records them); a file
-without them is refused. Steps with a collision or a gyro jump, and stretches standing still, are left out. The result is confirmed when
-the logs' two parts (alternating eighths), each solved alone, agree on every value, and each part's values lower the other part's
-kinematic residual. A drivetrain with nothing to correct is so reported as not confirmed.
+without them is refused. Steps with a collision, a gyro jump or a steering angle set anew, and stretches standing still, are left out,
+and a gap in time ends the stretch before it.
+
+Confirmed: every value is certain enough (0.005 for a factor, 0.5 degrees for an offset; the standard deviation holds the value's
+spread over the eighths of the logs), and the values of each of the logs' two parts (alternating eighths), solved alone, lower the
+kinematic residual in more of the other part's windows than chance gives: half of them, and three standard deviations of a count of
+coin flips more. The values of a drivetrain with nothing to correct are noise, which lowers it in about half; it is reported as "not
+confirmed: the logs show no module error to correct".
+
+Refused, with the reason: logs that do not determine the values (driving without turning leaves the steering offset all modules share
+open, and turning in place the modules' differences), module locations that fit the driving only in another order or with y negated
+(the order that fits is named), and values no working drivetrain has.
 
 Result (swerve.json): per module, in the order of the module locations, the factor to multiply its wheel radius by and the change of
 its steering offset, in degrees, radians and rotations, each with its standard deviation and the two parts' values; the kinematic
@@ -298,7 +307,8 @@ reads, so an offset that is added to the encoder's raw angle (a CANcoder's Magne
 
 Limits: the factors' mean is 1, since driving cannot tell the scale all wheels share; gtsamcalibrator odometry finds that one, and
 applying both corrects nothing twice. The gyro's scale is not estimated and does not reach the result. The module locations are taken
-as exact. A wheel that slips more than the others through the whole log reads as a larger wheel.
+as exact. A wheel that spins more than the others through the whole log reports more than it drove and reads as a smaller wheel; one
+that drags reads as a larger one.
 
   --output <directory>   Where swerve.json and swerve-report.txt are written (default: gtsamcalibrator-output in the current directory).
 )";
