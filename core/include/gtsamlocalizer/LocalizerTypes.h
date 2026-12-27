@@ -80,7 +80,8 @@ namespace gtsamlocalizer {
 
     /**
      * One camera frame: the camera's ID in the config, when the frame was captured, and the tags detected in it. A frame without tags is
-     * ignored, so a caller can pass every frame a camera produced.
+     * ignored, so a caller can pass every frame a camera produced. Each frame must be passed once: one passed twice counts as two
+     * independent measurements.
      */
     struct TagFrame {
         int cameraID = 0;
@@ -308,7 +309,7 @@ namespace gtsamlocalizer {
     /** How an offline batch solve of the smoother's window (Localizer::refineMap) went. */
     struct RefineSummary {
         int iterations = 0;
-        /** Whether the solve stopped because it converged, not because it reached the most iterations. */
+        /** Whether the solve stopped because it converged, not because it reached the most iterations or could not lower the error. */
         bool isConverged = false;
     };
 }

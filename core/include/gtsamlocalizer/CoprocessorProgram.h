@@ -63,6 +63,7 @@ namespace gtsamlocalizer {
 
         void solveEarlyBatches(Output &output);
 
+        /** Solves a batch of the running session, unless it is the last one again, as NetworkTables may send it after a reconnect. */
         void solve(const CoprocessorProtocol::Batch &batch, Output &output);
 
         /** @return the request's answer, or nothing for a request that is refused */
@@ -72,6 +73,7 @@ namespace gtsamlocalizer {
         const bool isFaultInjectionAllowed;
         int64_t sessionID = 0;
         std::unique_ptr<MessageLocalizer> localizer;
+        std::vector<uint8_t> lastBatchMessage;
         std::string startError;
         int64_t heartbeat = 0;
         std::deque<CoprocessorProtocol::Batch> earlyBatches;

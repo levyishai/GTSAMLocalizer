@@ -213,6 +213,28 @@ TEST(CoprocessorTest, batchesBeforeTheirStartAreSolvedOnceItComes) {
     EXPECT_TRUE(readResult(again.results.front()).hasPose) << "the localizer kept its history";
 }
 
+/**
+ * NetworkTables may send a topic's last value again after a reconnect. Solved twice, the batch's odometry would count as lost motion, and
+ * its frames as new ones.
+ */
+TEST(CoprocessorTest, aBatchDeliveredTwiceIsSolvedOnce) {
+    CoprocessorProgram program(INSTANCE_ID);
+    CoprocessorProgram::Output output;
+    program.receiveStart(createStart(5), output);
+    program.receiveBatch(createBatch(5, 1), output);
+    program.receiveBatch(createBatch(5, 1), output);
+    EXPECT_EQ(1u, output.results.size());
+
+    program.receiveBatch(createBatch(5, 2), output);
+    ASSERT_EQ(2u, output.results.size());
+    EXPECT_EQ(0, readResult(output.results.back()).inputProblemCounts.odometry);
+
+    CoprocessorProgram::Output nextSession;
+    program.receiveStart(createStart(6), nextSession);
+    program.receiveBatch(createBatch(6, 2), nextSession);
+    EXPECT_EQ(1u, nextSession.results.size()) << "a new session's localizer has not solved it";
+}
+
 TEST(CoprocessorTest, requestsAreAnsweredOnlyForTheRunningSession) {
     CoprocessorProgram program(INSTANCE_ID);
     CoprocessorProgram::Output output;

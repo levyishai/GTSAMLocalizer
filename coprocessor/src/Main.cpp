@@ -43,6 +43,7 @@ Usage: gtsamlocalizer-coprocessor --team <number> [--name <name>]
   --server <address>  Connects to the NetworkTables server at this address instead, such as 127.0.0.1 for a simulated robot.
   --port <port>       The server's NetworkTables port, with --server (default: NetworkTables' own, 5810).
   --name <name>       The localizer's name, as robot code gives it to GTSAMCoprocessorRunner (default: localizer).
+  --version           Prints the program's version, which must be the one of the library in robot code.
   --help              Prints this text.
 
   --allow-fault-injection  For the library's own tests: honors the request that makes the solver fail.
@@ -57,6 +58,7 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
         std::string name = "localizer";
         bool isFaultInjectionAllowed = false;
         bool isHelpRequested = false;
+        bool isVersionRequested = false;
     };
 
     /** A command line the program cannot run with; its message says which argument and why. */
@@ -90,6 +92,10 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
             const std::string argument = argumentValues[i];
             if (argument == "--help") {
                 arguments.isHelpRequested = true;
+                return arguments;
+            }
+            if (argument == "--version") {
+                arguments.isVersionRequested = true;
                 return arguments;
             }
             if (argument == "--allow-fault-injection") {
@@ -165,29 +171,64 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
         publisher.Set(std::span<const uint8_t>(message.data(), message.size()));
     }
 
-    /** Hands every message that came to the program, and publishes its answers. */
-    CoprocessorProgram::Output serveMessages(CoprocessorProgram &program, Topics &topics) {
-        CoprocessorProgram::Output output;
-        // Starts first: a batch of a new session that arrives in the same round then finds its localizer.
-        for (const auto &value : topics.starts.ReadQueue())
-            program.receiveStart(value.value, output);
-        for (const auto &value : topics.batches.ReadQueue())
-            program.receiveBatch(value.value, output);
-        for (const auto &value : topics.requests.ReadQueue())
-            program.receiveRequest(value.value, output);
-        for (const std::vector<uint8_t> &result : output.results)
-            publish(topics.results, result);
-        for (const std::vector<uint8_t> &response : output.responses)
-            publish(topics.responses, response);
-        return output;
-    }
-
     void logSession(const CoprocessorProgram &program) {
         if (!program.getStartError().empty())
             std::cout << "could not start a localizer: " << program.getStartError() << std::endl;
         else if (program.getSessionID() != 0)
             std::cout << "started session " << program.getSessionID() << std::endl;
     }
+
+    /** Hands the messages that came to the program, and publishes what it gives. */
+    class Server {
+    public:
+        Server(nt::NetworkTableInstance instance, CoprocessorProgram &program, Topics &topics)
+                : instance(instance), program(program), topics(topics) {
+        }
+
+        /** Serves every message that came, and then waits for the next, or until the state is due. */
+        void serveMessages() {
+            // Starts first: a batch of a new session that arrives in the same round then finds its localizer.
+            for (const auto &value : topics.starts.ReadQueue())
+                serve([&](CoprocessorProgram::Output &output) { program.receiveStart(value.value, output); });
+            for (const auto &value : topics.batches.ReadQueue())
+                serve([&](CoprocessorProgram::Output &output) { program.receiveBatch(value.value, output); });
+            for (const auto &value : topics.requests.ReadQueue())
+                serve([&](CoprocessorProgram::Output &output) { program.receiveRequest(value.value, output); });
+            publishStateWhenDue(false);
+            topics.waitForMessage(nextStateTime - std::chrono::steady_clock::now());
+        }
+
+    private:
+        /** Publishes one message's answers before the next message is read, so a backlog does not hold back results or the heartbeat. */
+        template<typename Receive>
+        void serve(const Receive &receive) {
+            CoprocessorProgram::Output output;
+            receive(output);
+            for (const std::vector<uint8_t> &result : output.results)
+                publish(topics.results, result);
+            for (const std::vector<uint8_t> &response : output.responses)
+                publish(topics.responses, response);
+            if (output.hasStateChanged)
+                logSession(program);
+            publishStateWhenDue(output.hasStateChanged);
+            // Answers leave now, not at NetworkTables' next periodic send.
+            if (!output.results.empty() || !output.responses.empty() || output.hasStateChanged)
+                instance.Flush();
+        }
+
+        void publishStateWhenDue(bool hasStateChanged) {
+            const auto now = std::chrono::steady_clock::now();
+            if (!hasStateChanged && now < nextStateTime)
+                return;
+            publish(topics.states, program.createNextState());
+            nextStateTime = now + STATE_PERIOD;
+        }
+
+        nt::NetworkTableInstance instance;
+        CoprocessorProgram &program;
+        Topics &topics;
+        std::chrono::steady_clock::time_point nextStateTime = std::chrono::steady_clock::now();
+    };
 
     void connect(nt::NetworkTableInstance instance, const Arguments &arguments) {
         instance.StartClient4("gtsamlocalizer-coprocessor");
@@ -206,26 +247,14 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
                   << (arguments.team.has_value() ? "team " + std::to_string(arguments.team.value()) : arguments.server.value()) << std::endl;
 
         CoprocessorProgram program(createInstanceID(), arguments.isFaultInjectionAllowed);
+        Server server(instance, program, topics);
         bool wasConnected = false;
-        auto nextStateTime = std::chrono::steady_clock::now();
         while (true) {
             const bool isConnected = instance.IsConnected();
             if (isConnected != wasConnected)
                 std::cout << (isConnected ? "connected to the robot" : "lost the robot; waiting for it") << std::endl;
             wasConnected = isConnected;
-
-            const CoprocessorProgram::Output output = serveMessages(program, topics);
-            if (output.hasStateChanged)
-                logSession(program);
-            const auto now = std::chrono::steady_clock::now();
-            if (output.hasStateChanged || now >= nextStateTime) {
-                publish(topics.states, program.createNextState());
-                nextStateTime = now + STATE_PERIOD;
-            }
-            // Answers leave now, not at NetworkTables' next periodic send.
-            if (!output.results.empty() || !output.responses.empty() || output.hasStateChanged)
-                instance.Flush();
-            topics.waitForMessage(nextStateTime - std::chrono::steady_clock::now());
+            server.serveMessages();
         }
     }
 }
@@ -237,9 +266,16 @@ int main(int argumentCount, char **argumentValues) {
             std::cout << HELP;
             return EXIT_SUCCESS;
         }
+        if (arguments.isVersionRequested) {
+            std::cout << LIBRARY_VERSION << std::endl;
+            return EXIT_SUCCESS;
+        }
         serve(arguments);
     } catch (const UsageError &error) {
         std::cerr << "gtsamlocalizer-coprocessor: " << error.what() << "\nRun it with --help for its options." << std::endl;
         return WRONG_USAGE_EXIT_CODE;
+    } catch (const std::exception &exception) {
+        std::cerr << "gtsamlocalizer-coprocessor: stopped by an error: " << exception.what() << std::endl;
+        return EXIT_FAILURE;
     }
 }

@@ -321,7 +321,7 @@ namespace gtsamlocalizer {
         if (smoother != nullptr && quantities.hasVariables())
             quantities.startFrom(createCarryOver());
         // Relinearization is checked every relinearizeSkip updates. With batched updates, the skip shrinks to keep the same rate in time.
-        const int configuredSkip = std::max(1, config.relinearizeSkip);
+        const int configuredSkip = config.relinearizeSkip;
         const int relinearizeSkip = quantities.hasVariables() ? std::max(1, static_cast<int>(std::lround(
                 configuredSkip * keyPeriodSeconds / std::max(keyPeriodSeconds, config.estimationUpdateIntervalSeconds)))) : configuredSkip;
         const gtsam::ISAM2Params smootherParameters = createSmootherParameters(relinearizeSkip);
@@ -348,7 +348,6 @@ namespace gtsamlocalizer {
         hasKeyCovariance = false;
         isKeyCovarianceStale = false;
         lastAcceptedFrameTimeSeconds = timeSeconds;
-        framesWaitingForOdometry.clear();
         isCoreInitialized = true;
     }
 
@@ -387,7 +386,9 @@ namespace gtsamlocalizer {
         const gtsam::Values solution = optimizer.optimize();
         if (summary != nullptr) {
             summary->iterations = static_cast<int>(optimizer.iterations());
-            summary->isConverged = optimizer.iterations() < static_cast<size_t>(maximumIterations);
+            // The optimizer also stops early when no step lowers the error, with its damping at the limit.
+            summary->isConverged = optimizer.iterations() < static_cast<size_t>(maximumIterations) &&
+                                   optimizer.lambda() < parameters.lambdaUpperBound;
         }
         const gtsam::Marginals marginals(graph, solution, gtsam::Marginals::QR);
         return quantities.createMapState(solution, marginals.jointMarginalCovariance(quantities.getKeys()), getCurrentTimeSeconds());

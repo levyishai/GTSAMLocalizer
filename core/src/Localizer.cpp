@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <limits>
 #include <set>
+#include <string>
 #include <utility>
 
 namespace gtsamlocalizer {
@@ -16,6 +17,13 @@ namespace gtsamlocalizer {
         constexpr size_t MAXIMUM_REWIND_BUFFER_BATCHES = 1000;
         /** A cycle time is used only up to this long after the LOST time past the newest odometry. */
         constexpr double CYCLE_TIME_MARGIN_SECONDS = 1.0;
+        /** How far ahead of the newest odometry a reset may be stamped: enough for one given late in a slow robot loop. */
+        constexpr double MAXIMUM_RESET_WAIT_SECONDS = 0.5;
+        /** Above this the poses are closer together than any odometry, and only cost time. */
+        constexpr int MAXIMUM_POSE_KEY_RATE_HERTZ = 250;
+        /** A window of fewer poses leaves no room for a frame that arrives a little late. */
+        constexpr int MINIMUM_SMOOTHER_LAG_KEYS = 5;
+        constexpr double LOWEST_MINIMUM_STANDARD_DEVIATION = 1e-9;
 
         bool isFinite(double value) {
             return std::isfinite(value);
@@ -50,6 +58,12 @@ namespace gtsamlocalizer {
          */
         bool isValidTime(double timeSeconds) {
             return std::isfinite(timeSeconds) && timeSeconds >= 0;
+        }
+
+        /** @return the first line with text in it: GTSAM's messages go on for many lines */
+        std::string getFirstLine(const std::string &text) {
+            const size_t start = text.find_first_not_of(" \r\n\t");
+            return start == std::string::npos ? "" : text.substr(start, text.find_first_of("\r\n", start) - start);
         }
 
         /** A value of the config, with the name its error message calls it. */
@@ -119,6 +133,12 @@ namespace gtsamlocalizer {
                 return valueError;
             if (config.relinearizeSkip < 1)
                 return "relinearizeSkip must be at least 1";
+            if (config.poseKeyRateHertz > MAXIMUM_POSE_KEY_RATE_HERTZ)
+                return "poseKeyRateHertz must be at most " + std::to_string(MAXIMUM_POSE_KEY_RATE_HERTZ);
+            if (config.smootherLagSeconds * config.poseKeyRateHertz < MINIMUM_SMOOTHER_LAG_KEYS)
+                return "smootherLagSeconds must hold at least " + std::to_string(MINIMUM_SMOOTHER_LAG_KEYS) + " poses at poseKeyRateHertz";
+            if (config.minimumStandardDeviation < LOWEST_MINIMUM_STANDARD_DEVIATION)
+                return "minimumStandardDeviation must be at least 1e-9: the solver cannot work with smaller ones";
             if (!(config.degradedAfterSeconds < config.lostAfterSeconds))
                 return "degradedAfterSeconds must be below lostAfterSeconds: health becomes DEGRADED before it becomes LOST";
             if (!(config.frameGateProbability > 0 && config.frameGateProbability < 1))
@@ -239,7 +259,7 @@ namespace gtsamlocalizer {
                                    : std::make_unique<LocalizerCore>(this->config);
             reinitManager = std::make_unique<ReinitManager>(this->config);
         } catch (const std::exception &exception) {
-            enterFault(exception.what());
+            enterFault("The localizer could not be created: " + getFirstLine(exception.what()));
         } catch (...) {
             enterFault("Unknown exception while creating the localizer");
         }
@@ -281,7 +301,7 @@ namespace gtsamlocalizer {
 
                 core->fillResult(result);
             } catch (const std::exception &exception) {
-                enterFault(exception.what());
+                enterFault("The solver failed: " + getFirstLine(exception.what()));
             } catch (...) {
                 enterFault("Unknown exception while processing a batch");
             }
@@ -494,7 +514,8 @@ namespace gtsamlocalizer {
         validBatch.cycleTimeSeconds = isCycleTimeUsable ? batch.cycleTimeSeconds : 0;
 
         // A reset older than the odometry history cannot be placed at its own time, so it is dropped instead of being applied at a wrong one.
-        // Only a reset given before the odometry starts, while the robot is still disabled after boot, may be up to a gap older.
+        // Only a reset given before the odometry starts, while the robot is still disabled after boot, may be up to a gap older. One far ahead
+        // of the odometry has a wrong time, and would move the pose by surprise once the odometry reached it, so it is dropped too.
         double oldestResetTimeSeconds = -std::numeric_limits<double>::infinity();
         if (!hasOdometryTimeJumped && !core->getOdometryChain().isEmpty())
             oldestResetTimeSeconds = core->getOdometryChain().getStartTimeSeconds() - OdometryChain::CONTINUITY_TOLERANCE_SECONDS;
@@ -524,7 +545,8 @@ namespace gtsamlocalizer {
                         resetWaitingForOdometry = limitedReset;
                     continue;
                 }
-                if (limitedReset.timeSeconds < oldestResetTimeSeconds) {
+                if (limitedReset.timeSeconds < oldestResetTimeSeconds ||
+                    limitedReset.timeSeconds > lastOdometryEndTimeSeconds + MAXIMUM_RESET_WAIT_SECONDS) {
                     inputProblemCounts.resets++;
                     continue;
                 }
