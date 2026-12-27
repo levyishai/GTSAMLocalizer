@@ -9,7 +9,7 @@ the formulation, because it determines how the localizer behaves.
 
 The common FRC pipeline has each camera solve a whole robot pose from every frame (a PnP solve on the tag corners, through the camera's
 calibrated lens model), and a Kalman-style estimator, such as WPILib's `SwerveDrivePoseEstimator`, fuses those poses with the odometry,
-each at its capture time, weighted by standard deviations set by hand by tag count and distance. GTSAMLocalizer replaces both steps:
+each at its capture time, weighted by standard deviations set by hand per tag count and distance. GTSAMLocalizer replaces both steps:
 
 **A pose solve rests on one frame.** It has to recover all six degrees of freedom from that frame alone, often from the four corners of
 a single tag a few meters away. Depth is hard to judge there, a small turn and a small sideways shift look almost the same, and a single
