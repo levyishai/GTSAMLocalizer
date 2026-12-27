@@ -122,7 +122,7 @@ cases; see [learning the field](learning.md).
 | --- | --- | --- |
 | `stallLimitSeconds` | 0.2 | The status reports a stall when the oldest waiting batch has waited longer than this. A robot that learns live may need a longer limit. |
 | `backlogLimit` | 5 | From this many waiting batches on, a submitted batch loses its tag frames and pose candidates, and keeps its odometry and resets. |
-| `queueCapacity` | 50 | From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload. |
+| `queueCapacity` | 50 | From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload. A dropped batch's newest reset, reinitialization request and map freeze go into the next batch the runner takes. |
 
 ## Odometry step builder
 

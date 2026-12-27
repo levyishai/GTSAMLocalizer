@@ -41,7 +41,10 @@ passes `inputs.status` to the fallback policy, in a real run and in a replay ali
   a replay then needs no file.
 
 The status also says whether the batch submitted last was dropped, or lost its tag frames (`wasLatestBatchDropped()` and
-`wasLatestVisionDropped()`), so the log holds what `submit` returned without another input.
+`wasLatestVisionDropped()`), so the log holds what `submit` returned without another input. It is information only: robot code does
+not resend anything after a drop. A whole batch is dropped only when the solver's queue is full, and the runner then keeps the batch's
+newest reset, with its own time, and its reinitialization request and map freeze, and adds them to the next batch it takes. The
+dropped odometry and frames are lost; the localizer bridges the gap in the odometry and counts it.
 
 `GTSAMFallbackPolicy` and `GTSAMSmartPoseProvider` decide only from the values they are given, so a replay that feeds them the logged
 status makes the same decisions and gives the same poses on the same loops.
@@ -89,7 +92,7 @@ exactly as it ran. Use it to debug robot code. It is exact.
 logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
 calibration on a real match before deploying it. It is close, not identical: a computer's build of the library differs from the
 robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
-asynchronous runner on a loaded robot may have dropped frames from a late batch that a replay solves.
+asynchronous runner on a loaded robot may have dropped a late batch, or its frames, that a replay solves.
 
 ## Batch files
 

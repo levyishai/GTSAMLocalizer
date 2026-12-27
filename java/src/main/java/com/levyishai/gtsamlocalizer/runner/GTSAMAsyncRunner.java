@@ -24,8 +24,10 @@ import java.util.function.Supplier;
  * <p>
  * When the solver falls behind, so that the backlog limit's number of batches are waiting, submit drops the new batch's tag frames and pose
  * candidates but keeps its odometry, resets and commands, and says so in its report. When the queue capacity's number of batches are
- * waiting, whole batches are dropped and the status reports an overload. A batch waiting longer than the stall limit makes the status
- * report a stall. Nothing throws: a config or batch that cannot be encoded shows as a fault in the status. After {@link #close()}, batches
+ * waiting, whole batches are dropped and the status reports an overload. A dropped batch's odometry and tag frames are lost, but not what
+ * robot code gives only once: its newest reset, a reinitialization request and a map freeze go into the next batch the runner takes, the
+ * reset unchanged, with its own time, so robot code never has to give them again. A batch waiting longer than the stall limit makes the
+ * status report a stall. Nothing throws: a config or batch that cannot be encoded shows as a fault in the status. After {@link #close()}, batches
  * are dropped and exports fail.
  */
 public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
@@ -55,6 +57,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     private boolean isClosed = false;
     private boolean isOverloaded = false;
     private SubmitReport latestSubmitReport = SubmitReport.TAKEN;
+    private final DroppedBatchCarry droppedBatchCarry = new DroppedBatchCarry();
 
     /**
      * Creates the runner and starts its solver thread, a daemon thread named "GTSAMLocalizer solver". No localizer runs until
@@ -95,8 +98,10 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
             encodingFaultMessage = "The config could not be encoded: " + throwable;
             return;
         }
-        // The batches still queued would only be solved by the localizer this start replaces, so they are dropped.
+        // The batches still queued would only be solved by the localizer this start replaces, so they are dropped, with what was kept of
+        // the batches dropped before.
         dropQueuedBatches();
+        droppedBatchCarry.clear();
         if (addJob(Job.of(() -> worker.start(configMessage, mapMessage))))
             encodingFaultMessage = "";
     }
@@ -210,7 +215,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
 
     /**
      * Queues a batch for the solver thread, without its tag frames and pose candidates when the solver has fallen behind, unless the queue
-     * is full.
+     * is full. A batch dropped for a full queue leaves its reset and its commands for the next batch that is queued.
      */
     private SubmitReport addBatch(GTSAMCycleBatch batch) {
         final int waitingCount = waitingBatchCount.get();
@@ -219,13 +224,16 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         if (isClosed || waitingCount >= queueCapacity) {
             isOverloaded = !isClosed;
             droppedBatchCount.incrementAndGet();
+            if (!isClosed)
+                droppedBatchCarry.keep(batch);
             return SubmitReport.BATCH_DROPPED;
         }
 
         final boolean shouldDropVision = waitingCount >= backlogLimit;
         final byte[] batchMessage;
         try {
-            batchMessage = WireFormat.encodeBatch(shouldDropVision ? batch.createWithoutVision() : batch);
+            final GTSAMCycleBatch batchWithCarry = droppedBatchCarry.addTo(batch);
+            batchMessage = WireFormat.encodeBatch(shouldDropVision ? batchWithCarry.createWithoutVision() : batchWithCarry);
         } catch (Throwable throwable) {
             final String message = "A batch could not be encoded: " + throwable;
             addJob(Job.of(() -> worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, message)));

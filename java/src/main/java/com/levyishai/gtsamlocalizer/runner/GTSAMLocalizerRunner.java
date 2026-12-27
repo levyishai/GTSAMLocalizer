@@ -36,6 +36,8 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
 
     /**
      * Hands over one cycle's batch, which is solved after every batch submitted before it. Submit one batch per cycle, once it is complete.
+     * A runner that drops a whole batch because it has fallen behind keeps the batch's newest reset, reinitialization request and map
+     * freeze for the next batch it takes, so a reset is given once, whatever happens to its batch.
      *
      * @param batch the cycle's batch, read during this call, so the caller may reuse it afterwards
      * @return what happened to the batch, which with a solver thread depends on timing; the status reports the same of the latest batch

@@ -62,7 +62,7 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 | `DISABLED` | Robot code passed `false`, for example from a dashboard switch. |
 | `FAULT` | The localizer or its native library faulted. |
 | `STALL` | A batch has waited longer than the runner's stall limit (0.2 s for `GTSAMAsyncRunner`). |
-| `OVERLOADED` | The runner's queue is full (50 batches for `GTSAMAsyncRunner`), and whole batches are being dropped. |
+| `OVERLOADED` | The runner's queue is full (50 batches for `GTSAMAsyncRunner`), and whole batches are being dropped. A reset in a dropped batch is kept for the next batch the runner takes. |
 | `NO_POSE` | No result yet, or one without a pose. |
 | `LOST` | The newest result's health is LOST. |
 | `SWITCHING_BACK` | Usable, but not yet for long enough. |

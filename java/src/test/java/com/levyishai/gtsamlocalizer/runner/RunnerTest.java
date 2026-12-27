@@ -3,6 +3,8 @@ package com.levyishai.gtsamlocalizer.runner;
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
+import com.levyishai.gtsamlocalizer.PoseReset;
+import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.TestFiles;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
@@ -12,6 +14,7 @@ import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Rotation3d;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -117,6 +120,78 @@ class RunnerTest {
             runner.submit(TestBatches.createDrivingBatch(7, 1));
             assertFalse(runner.getStatus().isOverloaded());
             assertFalse(runner.getStatus().wasLatestBatchDropped());
+        }
+    }
+
+    /**
+     * A reset in a batch that is dropped for a full queue reaches the localizer with the next batch the runner takes: once, unchanged, and
+     * in order. So the results are those of a runner that never dropped the reset: one given only the batches that were taken, with the
+     * reset added to the first one taken after the drop.
+     */
+    @Test
+    void aDroppedBatchsResetGoesIntoTheNextBatchTaken() throws InterruptedException {
+        final long resetCycle = 5, lastCycle = 12;
+        final PoseReset reset = new PoseReset(resetCycle * TestBatches.LOOP_PERIOD_SECONDS, new Pose3d(6, 1, 0, new Rotation3d()),
+                new PoseStandardDeviations(0.02, 0.02, 0.001, 0.001, 0.001, 0.02));
+        try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 100, 3, System::nanoTime); GTSAMInlineRunner expected = new GTSAMInlineRunner()) {
+            runner.start(new GTSAMLocalizerConfig(), "");
+            expected.start(new GTSAMLocalizerConfig(), "");
+            runner.injectSolverDelay(0.3);
+            boolean isResetWaiting = false;
+            for (long cycle = 1; cycle <= lastCycle; cycle++) {
+                final GTSAMCycleBatch batch = TestBatches.createDrivingBatch(cycle, 1);
+                if (cycle == resetCycle)
+                    batch.addReset(reset);
+                final boolean wasDropped = runner.submit(batch).wasBatchDropped();
+                if (cycle == resetCycle) {
+                    assertTrue(wasDropped, "the queue is full when the reset's batch is submitted");
+                    isResetWaiting = true;
+                    waitUntil(() -> runner.getStatus().queueDepth() == 0);
+                }
+                if (wasDropped)
+                    continue;
+                final GTSAMCycleBatch takenBatch = TestBatches.createDrivingBatch(cycle, 1);
+                if (isResetWaiting)
+                    takenBatch.addReset(reset);
+                isResetWaiting = false;
+                expected.submit(takenBatch);
+                // After the queue filled up, each batch waits for the one before it, so no later batch is dropped.
+                if (cycle > resetCycle)
+                    waitForCycle(runner, cycle);
+            }
+
+            final GTSAMLocalizerResult result = runner.getStatus().latestResult();
+            assertEquals(lastCycle, result.cycleID());
+            assertEquals(expected.getStatus().latestResult(), result);
+            assertEquals(reset.fieldToRobot().getY(), result.fieldToRobot().getY(), 0.05, "the pose is the reset's, not the start's");
+            assertTrue(runner.getStatus().droppedBatchCount() >= 1);
+            assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
+        }
+    }
+
+    /**
+     * A new localizer does not get what was kept of the batches dropped before it started.
+     */
+    @Test
+    void aStartForgetsADroppedBatchsReset() throws InterruptedException {
+        final PoseReset reset = new PoseReset(0.1, new Pose3d(6, 1, 0, new Rotation3d()),
+                new PoseStandardDeviations(0.02, 0.02, 0.001, 0.001, 0.001, 0.02));
+        try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 100, 1, System::nanoTime); GTSAMInlineRunner expected = new GTSAMInlineRunner()) {
+            runner.start(new GTSAMLocalizerConfig(), "");
+            runner.injectSolverDelay(0.3);
+            runner.submit(TestBatches.createDrivingBatch(1, 1));
+            final GTSAMCycleBatch droppedBatch = TestBatches.createDrivingBatch(2, 1);
+            droppedBatch.addReset(reset);
+            assertTrue(runner.submit(droppedBatch).wasBatchDropped());
+
+            runner.start(new GTSAMLocalizerConfig(), "");
+            expected.start(new GTSAMLocalizerConfig(), "");
+            runner.submit(TestBatches.createDrivingBatch(1, 1));
+            expected.submit(TestBatches.createDrivingBatch(1, 1));
+            waitForCycle(runner, 1);
+
+            assertEquals(expected.getStatus().latestResult(), runner.getStatus().latestResult());
+            assertEquals(TestBatches.START_Y_METERS, runner.getStatus().latestResult().fieldToRobot().getY(), 1e-3);
         }
     }
 
