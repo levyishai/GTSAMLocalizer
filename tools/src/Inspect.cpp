@@ -104,7 +104,7 @@ namespace gtsamlocalizer::tools {
                     << format("%.4f", lastTimeSeconds) << "), " << format("%.0f", durationSeconds > 0 ? stepCount / durationSeconds : 0)
                     << " per second; quality signals on " << signalStepCount << ", gyro jumps " << gyroJumpCount << ", collision steps "
                     << collisionStepCount;
-                // Said only when there are any, as the swerve modules' locations are, so what is said of a file without them stays as it was.
+                // Said only when there are any, as the swerve modules' locations are; without them, they are listed as missing below.
                 if (moduleReadingStepCount > 0)
                     out << ", module readings on " << moduleReadingStepCount;
             }

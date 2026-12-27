@@ -109,6 +109,7 @@ namespace gtsamlocalizer::tools {
          *
          * @param startCameras             the cameras' values before this solve, for the results' start values
          * @param layoutConfig             the config with the layout, for the tags' start values
+         * @param minimumFrameCount        a camera with fewer accepted frames, of any tags, keeps its start values
          * @param shouldReportTradeOffs    whether the localizer's warnings about quantities that trade off are passed on: not when the
          *                                 trusted tag is held, which removes the trade-off they warn about
          * @param heldTag                  the tag the solve holds whole, with its pose, if any
@@ -116,13 +117,14 @@ namespace gtsamlocalizer::tools {
          */
         bool solveJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &configs, const LocalizerConfig &startCameras,
                           const LocalizerConfig &layoutConfig, const TagsOptions &tagsOptions, const CalibrationSettings &settings,
-                          bool shouldReportTradeOffs, const std::optional<std::pair<int, gtsam::Pose3>> &heldTag, std::ostream &log,
+                          int minimumFrameCount, bool shouldReportTradeOffs, const std::optional<std::pair<int, gtsam::Pose3>> &heldTag, std::ostream &log,
                           CamerasCalibrationResult &cameras, TagsCalibrationResult &tags, std::vector<FoldEstimates> &segmentEstimates,
                           std::string &errorMessage) {
             segmentEstimates.assign(segments.size(), FoldEstimates());
             std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> mounts, tagEstimates;
             std::map<int, std::vector<Estimate>> timeOffsets, intrinsics;
             std::map<int, TagObservationStatistics> statistics;
+            std::map<int, int> acceptedFrameCounts;
             std::optional<MapState> lastMap;
             for (size_t index = 0; index < segments.size(); index++) {
                 log << "Solving the cameras and the tags together, " << segments[index].name << "\n";
@@ -143,6 +145,9 @@ namespace gtsamlocalizer::tools {
                 for (const std::string &warning : run.configWarnings)
                     if (shouldReportTradeOffs && std::find(cameras.warnings.begin(), cameras.warnings.end(), warning) == cameras.warnings.end())
                         cameras.warnings.push_back(warning);
+                for (const auto &[cameraID, decisionCounts] : run.frameDecisionCountsByCamera)
+                    if (decisionCounts.count(FrameDecision::ACCEPTED) > 0)
+                        acceptedFrameCounts[cameraID] += decisionCounts.at(FrameDecision::ACCEPTED);
                 for (const auto &[tagID, tagStatistics] : run.report.tagStatistics)
                     mergeTagStatistics(tagStatistics, statistics[tagID]);
                 for (const QuantityEstimate &quantity : collectQuantityEstimates(run.map, configs[index])) {
@@ -176,6 +181,11 @@ namespace gtsamlocalizer::tools {
                 calibration.startMount = calibration.mount = camera.robotToCamera;
                 calibration.startTimeOffsetSeconds = calibration.timeOffsetSeconds = camera.timeOffsetSeconds;
                 calibration.startIntrinsics = calibration.intrinsics = camera.intrinsics;
+                if (acceptedFrameCounts[cameraID] < minimumFrameCount) {
+                    calibration.notCalibratedReason = "only " + std::to_string(acceptedFrameCounts[cameraID]) + " accepted frames (at least " +
+                                                      std::to_string(minimumFrameCount) + " needed)";
+                    continue;
+                }
                 if (mounts.count(cameraID) > 0) {
                     const auto [pose, estimate] = combinePoses(mounts.at(cameraID));
                     calibration.mount = pose;
@@ -350,8 +360,8 @@ namespace gtsamlocalizer::tools {
         std::vector<FoldEstimates> segmentEstimates;
         // The trusted tag is held whole, at the pose the cameras were calibrated against, so it is in the map at that pose, not the layout's.
         const std::optional<std::pair<int, gtsam::Pose3>> heldTrustedTag = std::pair(result.cameras.trustedTagID, result.cameras.trustedTagPose);
-        if (!solveJointly(segments, jointConfigs, stagedCameraConfigs.front(), startConfigs.front(), tagsOptions, settings, false, heldTrustedTag,
-                          log, result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
+        if (!solveJointly(segments, jointConfigs, stagedCameraConfigs.front(), startConfigs.front(), tagsOptions, settings,
+                          camerasOptions.minimumFrameCount, false, heldTrustedTag, log, result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
         result.validation = validateStagedJointly(segments, startConfigs, segmentEstimates, trustedTagOptions, stagedTagsOptions, camerasOptions,
                                                   settings, log);
@@ -413,8 +423,8 @@ namespace gtsamlocalizer::tools {
         if (tagsOptions.gauge == TagGauge::REFERENCE_TAG && tagsOptions.referenceTagHold == ReferenceTagHold::FULL_POSE &&
             configs.front().tags.count(referenceTagID) > 0)
             heldTag = std::pair(referenceTagID, configs.front().tags.at(referenceTagID).fieldToTag);
-        if (!solveJointly(segments, configs, startConfigs.front(), startConfigs.front(), tagsOptions, settings, true, heldTag, log,
-                          result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
+        if (!solveJointly(segments, configs, startConfigs.front(), startConfigs.front(), tagsOptions, settings,
+                          camerasOptions.minimumFrameCount, true, heldTag, log, result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
         result.validation = validateJointly(segments, configs, startConfigs, segmentEstimates, settings, log);
         result.cameras = result.refinedCameras;
