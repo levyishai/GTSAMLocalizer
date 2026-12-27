@@ -21,7 +21,7 @@ class GTSAMFallbackPolicyTest {
     private static RunnerStatus createStatus(Health health, boolean isFaulted, boolean isStalled, boolean isOverloaded, FaultCode faultCode) {
         final GTSAMLocalizerResult result = new GTSAMLocalizerResult(1, true, 0, new Pose3d(), false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, health, 0,
                 isFaulted, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
-        return new RunnerStatus(result, new byte[0], isStalled, isOverloaded, 0, 0, 0, 0, 0, 0, faultCode, "", "");
+        return new RunnerStatus(result, isStalled, isOverloaded, 0, 0, 0, 0, 0, 0, faultCode, "", "", false, false);
     }
 
     private static RunnerStatus createGoodStatus() {
@@ -64,7 +64,7 @@ class GTSAMFallbackPolicyTest {
 
     @Test
     void anyProblemFallsBackAtOnceWithItsReason() {
-        final RunnerStatus noResult = new RunnerStatus(null, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "");
+        final RunnerStatus noResult = RunnerStatus.EMPTY;
         assertReasonAfterUsing(FallbackReason.DISABLED, false, createGoodStatus());
         assertReasonAfterUsing(FallbackReason.FAULT, true, createFaultedStatus());
         assertReasonAfterUsing(FallbackReason.FAULT, true, createStatus(Health.OK, false, false, false, FaultCode.NATIVE_CALL_FAILED));
@@ -97,7 +97,7 @@ class GTSAMFallbackPolicyTest {
     @Test
     void faultAfterARestartAsksAgain() {
         final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy(25, 2);
-        final RunnerStatus restarted = new RunnerStatus(null, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "");
+        final RunnerStatus restarted = RunnerStatus.EMPTY;
         assertTrue(policy.update(true, createFaultedStatus()).shouldRestart());
         assertFalse(policy.update(true, createFaultedStatus()).shouldRestart());
 
@@ -110,7 +110,7 @@ class GTSAMFallbackPolicyTest {
     @Test
     void configThatCannotCreateALocalizerIsNotRestarted() {
         final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
-        final RunnerStatus createFailed = new RunnerStatus(null, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.CREATE_FAILED, "", "");
+        final RunnerStatus createFailed = new RunnerStatus(null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.CREATE_FAILED, "", "", false, false);
 
         assertFalse(policy.update(true, createFailed).shouldRestart());
         assertEquals(FallbackReason.FAULT, policy.update(true, createFailed).reason());

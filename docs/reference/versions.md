@@ -62,3 +62,17 @@ A published version never changes: CI refuses to publish a version twice, and re
 - `gtsamcalibrator`'s new Linux and macOS downloads are `.tar.gz` archives; the Windows one is still an `.exe`.
 - With `GTSAMCoprocessorRunner`, new in this release, the coprocessor program must be the vendordep's version, or the runner reports
   `NATIVE_LIBRARY_UNAVAILABLE`: update both together.
+
+## Changes since 26.0.0-alpha-3
+
+Not released yet. What robot code written for 26.0.0-alpha-3 must change for the next version:
+
+- `RunnerStatus` is a WPILib protobuf type that holds its result, to log as one value (see
+  [logging and replay](../using/logging-and-replay.md#what-to-log)). It is a class, no longer a record; its constructor no longer takes
+  the result's bytes, and takes `wasLatestBatchDropped` and `wasLatestVisionDropped` at its end; and `latestResultMessage()` is gone,
+  since `latestResult()` in a logged status replaces decoding the bytes.
+- `GTSAMLocalizerResult` is a WPILib protobuf type too, and still a record, so AdvantageKit's `Logger.recordOutput(key, result)` and
+  `LogTable.put(key, result)` no longer compile for it. Pass the type: `Logger.recordOutput(key, GTSAMLocalizerResult.proto, result)`.
+- `GTSAMAsyncRunner` gives the localizer the reset of a batch it dropped for a full queue, with the next batch it takes. Robot code
+  that gave such a reset again can stop.
+- The AdvantageKit example logs the status as one input, so a log recorded with the earlier example does not replay with this one.

@@ -2,6 +2,7 @@ package frc.robot.subsystems.localizer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
@@ -43,53 +44,34 @@ class LocalizerIOCoprocessorTest {
         new LocalizerIOCoprocessor(instance, mapPath, savedMapPath, savedCalibrationPath)) {
       final LocalizerIOInputs inputs = new LocalizerIOInputs();
       io.updateInputs(inputs);
-      assertFalse(inputs.isStarted);
+      assertEquals(RunnerStatus.EMPTY, inputs.status);
       assertEquals("", inputs.mapText);
 
       io.start(GTSAMLocalizerConfig.createFromLayout(VisionConstants.aprilTagLayout));
       io.submit(new GTSAMCycleBatch(0, 1.0));
       io.updateInputs(inputs);
-      assertTrue(inputs.isStarted);
       assertEquals(MAP_TEXT, inputs.mapText);
-      assertEquals(1, inputs.queueDepth);
-      assertFalse(inputs.isStalled);
-      assertEquals(FaultCode.NONE.name(), inputs.faultCode);
-      assertEquals(0, inputs.latestResultMessage.length);
+      assertEquals(1, inputs.status.queueDepth());
+      assertFalse(inputs.status.isStalled());
+      assertFalse(inputs.status.wasLatestBatchDropped());
+      assertEquals(FaultCode.NONE, inputs.status.faultCode());
+      assertNull(inputs.status.latestResult());
 
       // The export's answer never comes, so after the runner's two seconds it is the empty one.
       io.saveMap();
       io.saveCalibration();
       Thread.sleep(2500);
       io.updateInputs(inputs);
-      assertTrue(inputs.isStalled, "a batch has waited longer than the stall limit");
-      assertEquals(FaultCode.NONE.name(), inputs.faultCode);
+      assertTrue(inputs.status.isStalled(), "a batch has waited longer than the stall limit");
+      assertEquals(FaultCode.NONE, inputs.status.faultCode());
       assertFalse(Files.exists(savedMapPath));
       assertFalse(Files.exists(savedCalibrationPath));
 
-      final FallbackDecision decision =
-          new GTSAMFallbackPolicy().update(true, createRunnerStatus(inputs));
+      final FallbackDecision decision = new GTSAMFallbackPolicy().update(true, inputs.status);
       assertFalse(decision.isUsingLocalizer());
       assertFalse(decision.shouldRestart());
     } finally {
       instance.close();
     }
-  }
-
-  /** The status as the localizer rebuilds it from the logged inputs. */
-  private static RunnerStatus createRunnerStatus(LocalizerIOInputs inputs) {
-    return new RunnerStatus(
-        null,
-        inputs.latestResultMessage,
-        inputs.isStalled,
-        inputs.isOverloaded,
-        inputs.queueDepth,
-        inputs.meanSolveTimeSeconds,
-        inputs.p99SolveTimeSeconds,
-        inputs.maximumSolveTimeSeconds,
-        inputs.droppedVisionCycleCount,
-        inputs.droppedBatchCount,
-        FaultCode.valueOf(inputs.faultCode),
-        inputs.faultMessage,
-        inputs.batchFileError);
   }
 }

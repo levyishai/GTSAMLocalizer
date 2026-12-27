@@ -40,8 +40,8 @@ import java.util.function.ToIntFunction;
  * are little-endian, and NaN passes through unchanged. Fields are only ever appended to a record, and a reader takes fields missing at a
  * record's end as their defaults, so messages logged by an earlier release of the same format version still decode.
  * <p>
- * With AdvantageKit, log {@link com.levyishai.gtsamlocalizer.runner.RunnerStatus#latestResultMessage()} and rebuild the result from it in
- * replay with {@link #decodeResult(byte[])}.
+ * Logs do not need it: {@link com.levyishai.gtsamlocalizer.runner.RunnerStatus} and {@link GTSAMLocalizerResult} are WPILib protobuf
+ * types.
  */
 public final class WireFormat {
     /** The format version every message carries. A message of another version does not decode. */
@@ -164,7 +164,7 @@ public final class WireFormat {
     }
 
     /**
-     * @param message a result message, such as {@link com.levyishai.gtsamlocalizer.runner.RunnerStatus#latestResultMessage()}
+     * @param message a result message, as the native localizer returns it
      * @return the result
      * @throws WireFormatException if the bytes are not a valid result message of this format version
      */

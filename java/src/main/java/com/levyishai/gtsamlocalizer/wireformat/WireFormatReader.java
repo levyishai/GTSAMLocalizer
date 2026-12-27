@@ -2,7 +2,6 @@ package com.levyishai.gtsamlocalizer.wireformat;
 
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Quaternion;
-import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Translation3d;
 
 import java.nio.ByteBuffer;
@@ -85,7 +84,8 @@ class WireFormatReader {
     }
 
     /**
-     * @return the pose, or the identity when an older writer did not write it
+     * @return the pose, or the identity when an older writer did not write it. Its rotation is one WPILib's normalization leaves unchanged
+     * (see {@link CanonicalRotation}), so the pose is the same bit for bit after it is logged and read back
      */
     Pose3d readPose() {
         if (getRemainingSize() == 0)
@@ -94,7 +94,7 @@ class WireFormatReader {
             throw new WireFormatException("A pose is cut off");
         final double x = readDouble(0), y = readDouble(0), z = readDouble(0);
         final double w = readDouble(1), quaternionX = readDouble(0), quaternionY = readDouble(0), quaternionZ = readDouble(0);
-        return new Pose3d(new Translation3d(x, y, z), new Rotation3d(new Quaternion(w, quaternionX, quaternionY, quaternionZ)));
+        return new Pose3d(new Translation3d(x, y, z), CanonicalRotation.create(new Quaternion(w, quaternionX, quaternionY, quaternionZ)));
     }
 
     /**

@@ -198,6 +198,7 @@ class GTSAMCoprocessorRunnerTest {
 
         // Until the restart, the new localizer gets no batches, and whatever it answers is not taken for the session's result.
         assertTrue(runner.submit(TestBatches.createDrivingBatch(2, 1)).wasBatchDropped());
+        assertTrue(runner.getStatus().wasLatestBatchDropped(), "the status reports the latest batch's submit report");
         coprocessor.publishResult(sessionID, createResultMessage(7));
         assertEquals(1, runner.getStatus().latestResult().cycleID());
 

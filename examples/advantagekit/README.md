@@ -7,8 +7,9 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
 - `subsystems/localizer/Localizer.java` builds every batch on the robot loop's thread from logged inputs: the template's odometry samples
   (timestamped by its odometry thread) and each camera's raw tag corners, pose solves and calibration, which `VisionIOPhotonVision` now
   logs too. So a replay rebuilds the same batches.
-- `LocalizerIO` logs the runner's status, with the newest result's bytes, as an input. `LocalizerIOReal` runs `GTSAMAsyncRunner`; in a
-  replay, `LocalizerIOReplay` reads the logged status, so the replay is exact.
+- `LocalizerIO` logs the runner's status, with the newest result inside, as one input: `RunnerStatus` is a WPILib protobuf type, so
+  AdvantageScope shows its fields. `LocalizerIOReal` runs `GTSAMAsyncRunner`; in a replay, `LocalizerIOReplay` reads the logged
+  status, so the replay is exact.
 - **A coprocessor**: with `LocalizerConstants.SHOULD_USE_COPROCESSOR` set, `RobotContainer` creates `LocalizerIOCoprocessor` instead of
   `LocalizerIOReal`, on a real and on a simulated robot. It runs `GTSAMCoprocessorRunner`, so a coprocessor running the
   `gtsamlocalizer-coprocessor` program solves instead of the robot. It logs the same inputs as `LocalizerIOReal`, so both replay modes
@@ -19,7 +20,10 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   replay too (`Localizer/WasCollisionDetected`). The simulated robot has no gyro IO, so it passes none.
 - **Maps**: the localizer starts from `src/main/deploy/gtsam/map.txt` when it exists, and the dashboard's `Localizer/Save Map` button
   saves what it learned (with `LocalizerConstants.SHOULD_LEARN_FIELD` set) to `gtsam/learned-map.txt` in the robot's operating
-  directory. The IO reads and writes the files, and logs the map it started from, so a replay touches no file.
+  directory. The IO reads and writes the files, and logs the map it started from, so a replay touches no file. The tag poses being
+  learned are logged as `Localizer/Map/TagPoses`, for AdvantageScope's 3D field, with their IDs and how far each has moved.
+- **Warnings**: the localizer's warnings about its config and map, such as a map it cannot read, are a logged input, and `Localizer`
+  reports each one to the Driver Station, in a replay too.
 - **Camera mounts**: with `LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS` set, the localizer learns every camera's mount and time
   offset as the robot drives, and the dashboard's `Localizer/Save Calibration` button writes them, with their standard deviations, to
   `gtsam/calibration.json` in the robot's operating directory.
@@ -27,7 +31,10 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   those results under `Localizer/Resolved`, next to the logged ones: a way to try new settings on a real log. With
   `RESOLVE_BATCH_FILE_PATH` set, it also writes a batch file for `gtsamcalibrator`.
 - `Drive.getPose()` is the localizer's pose, brought forward to the newest odometry by `GTSAMSmartPoseProvider`, while
-  `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise.
+  `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise. `Localizer/Pose` logs the pose brought forward
+  whether it is used or not, so it lines up with `Odometry/Estimator` in AdvantageScope.
+- The dashboard's `Localizer/Use Localizer` switch turns the localizer's pose off, for the template's estimator alone. It is read
+  through AdvantageKit's `LoggedNetworkBoolean`, so a replay sees the value the robot saw.
 - `Drive.periodic` runs before `Vision.periodic`, so each batch carries the frames read in the previous loop. A frame still attaches at
   its own capture time, so this costs one loop of correction latency, not accuracy, and a replay runs in the same order.
 
@@ -35,5 +42,6 @@ In simulation (`Constants.simMode = SIM`), the cameras render from the wheels' o
 To replay a log, set `simMode` to `REPLAY`.
 
 `./gradlew test` checks the IO layer without a robot: the gyro's signals reach the step builder and flag a collision, the Pigeon's IO
-samples them with the yaw on Phoenix's simulated device, and `LocalizerIOCoprocessor` reports a stall, which the fallback policy acts
-on, while no coprocessor answers.
+samples them with the yaw on Phoenix's simulated device, the inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal`
+warns about a map it cannot read, and `LocalizerIOCoprocessor` reports a stall, which the fallback policy acts on, while no
+coprocessor answers.

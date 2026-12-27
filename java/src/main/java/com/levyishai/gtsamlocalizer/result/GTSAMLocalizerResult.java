@@ -1,8 +1,10 @@
 package com.levyishai.gtsamlocalizer.result;
 
+import com.levyishai.gtsamlocalizer.result.proto.GTSAMLocalizerResultProto;
 import edu.wpi.first.math.Matrix;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.numbers.N6;
+import edu.wpi.first.util.protobuf.ProtobufSerializable;
 
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +14,10 @@ import java.util.Optional;
  * <p>
  * While the localizer is in its fault state, every result is faulted: {@code isFaulted} is true, {@code hasPose} is false and
  * {@code health} is LOST.
+ * <p>
+ * It is a WPILib protobuf type, with everything it holds, so anything that logs or publishes WPILib's serializable types takes it as one
+ * value. A runner's status carries it the same way. AdvantageKit cannot tell which way to log a record that is also a serializable type,
+ * so to log a result on its own with it, use its methods that take the protobuf type, with {@link #proto}.
  *
  * @param cycleID                         the batch's cycle ID
  * @param hasPose                         whether the localizer has a pose: false before its first reset or reinitialization, after a jump
@@ -43,9 +49,11 @@ public record GTSAMLocalizerResult(long cycleID, boolean hasPose, double poseTim
                                    double secondsSinceLastAcceptedFrame, boolean isFaulted, String faultMessage,
                                    List<FrameReport> frameReports, List<ReinitEvent> reinitEvents, int reinitCount,
                                    Optional<EstimationReport> estimationReport, InputProblemCounts inputProblemCounts, long variableCount,
-                                   long factorCount) {
+                                   long factorCount) implements ProtobufSerializable {
     /** The covariance's number of rows and of columns. */
     public static final int COVARIANCE_SIZE = 6;
+    /** The result as a WPILib protobuf type. */
+    public static final GTSAMLocalizerResultProto proto = new GTSAMLocalizerResultProto();
     /** How the native localizer starts the fault message of a config or a map it could not be created from. */
     private static final String
             INVALID_CONFIG_FAULT_PREFIX = "Invalid config:",

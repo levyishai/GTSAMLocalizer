@@ -5,3 +5,5 @@
 *.sh text eol=lf
 gradlew text eol=lf
 *.service text eol=lf
+# The protobuf classes are generated (scripts/generate-protobuf.py), so reviews fold them.
+java/src/generated/** linguist-generated=true
