@@ -10,7 +10,7 @@
 namespace gtsamlocalizer {
     /**
      * A quantity the reprojection factor uses: either a variable in the graph, or a known constant.
-     * The factor's math is the same for both, so switching a quantity from FIXED to ESTIMATE needs no new factor code.
+     * The factor's math is the same for both, so switching a quantity from FIXED to ESTIMATED needs no new factor code.
      */
     template<typename T>
     struct FactorSlot {

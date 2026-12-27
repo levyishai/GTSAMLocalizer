@@ -318,7 +318,7 @@ namespace gtsamlocalizer::tools {
                 tags.insert(referenceTags.begin(), referenceTags.end());
                 LocalizerConfig config = createFixedConfig(startConfigs[segmentIndex], cameraValues, tags, getLagSeconds(settings, segments[segmentIndex]));
                 if (!stageOtherTags.empty()) {
-                    config.tagEstimation.mode = EstimationMode::ESTIMATE;
+                    config.tagEstimation.mode = EstimationMode::ESTIMATED;
                     config.tagEstimation.gauge = TagGauge::REFERENCE_TAG;
                     config.tagEstimation.referenceTagID = result.trustedTagID;
                     config.tagEstimation.referenceTagHold = ReferenceTagHold::FULL_POSE;
@@ -328,10 +328,10 @@ namespace gtsamlocalizer::tools {
                 for (auto &[cameraID, camera] : config.cameras) {
                     camera.mountPriorStandardDeviations = options.mountPriorStandardDeviations;
                     camera.timeOffsetPriorStandardDeviationSeconds = options.timeOffsetPriorStandardDeviationSeconds;
-                    camera.mountMode = stage != Stage::TIME_OFFSETS ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
+                    camera.mountMode = stage != Stage::TIME_OFFSETS ? EstimationMode::ESTIMATED : EstimationMode::FIXED;
                     camera.timeOffsetMode = stage == Stage::TIME_OFFSETS || (stage == Stage::JOINT && options.shouldEstimateTimeOffsets)
-                                            ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
-                    camera.intrinsicsMode = stage == Stage::JOINT && options.shouldRefineIntrinsics ? EstimationMode::ESTIMATE : EstimationMode::FIXED;
+                                            ? EstimationMode::ESTIMATED : EstimationMode::FIXED;
+                    camera.intrinsicsMode = stage == Stage::JOINT && options.shouldRefineIntrinsics ? EstimationMode::ESTIMATED : EstimationMode::FIXED;
                 }
                 if (settings.priorOverrides.has_value()) {
                     std::string ignoredError;

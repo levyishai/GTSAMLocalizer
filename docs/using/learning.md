@@ -4,7 +4,7 @@ Real fields are not built exactly to their layout: a tag mounted by hand can be 
 of a tag's yaw moves the robot's estimate by about 7 cm at 4 m. The localizer can learn where the tags really are, and how the cameras
 are mounted, from ordinary driving: the same measurements that constrain the robot's pose also constrain anything marked as unknown.
 
-Every quantity has its own switch, `FIXED` (a known constant, the default) or `ESTIMATE` (an unknown with a prior around its configured
+Every quantity has its own switch, `FIXED` (a known constant, the default) or `ESTIMATED` (an unknown with a prior around its configured
 value):
 
 | Quantity | Switch |
@@ -101,13 +101,13 @@ Two more exports are for people:
 ## Learning a camera's mount
 
 Prefer the offline [calibration](../calibration/calibrating-a-robot.md), which finds the mounts from a log and checks them on data they
-were not fitted on. To learn a mount live, drive in view of tags whose poses are right, with its `mountMode` set to `ESTIMATE`. Its
+were not fitted on. To learn a mount live, drive in view of tags whose poses are right, with its `mountMode` set to `ESTIMATED`. Its
 prior says how far the configured mount may be off, in the camera's own frame:
 
 ```java
 CameraConfig camera = config.cameras.get(0);
-camera.mountMode = EstimationMode.ESTIMATE;
-camera.timeOffsetMode = EstimationMode.ESTIMATE;
+camera.mountMode = EstimationMode.ESTIMATED;
+camera.timeOffsetMode = EstimationMode.ESTIMATED;
 // x, y and z in meters, then roll, pitch and yaw in radians: wider than the default of 1 cm and 1 degree, for a mount measured by hand.
 camera.mountPriorStandardDeviations = new PoseStandardDeviations(0.02, 0.02, 0.02,
         Math.toRadians(2), Math.toRadians(2), Math.toRadians(2));

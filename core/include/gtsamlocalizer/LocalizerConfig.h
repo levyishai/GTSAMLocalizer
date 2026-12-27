@@ -15,7 +15,7 @@ namespace gtsamlocalizer {
      */
     enum class EstimationMode {
         FIXED = 0,
-        ESTIMATE = 1
+        ESTIMATED = 1
     };
 
     /** A tag of the layout: its pose on the field, and its size, the edge of its black square (6.5 inches for FRC tags). */
@@ -49,7 +49,7 @@ namespace gtsamlocalizer {
     };
 
     /**
-     * How the tag poses are handled. FIXED, the default, uses the layout as it is. ESTIMATE learns the tags live, each with a prior at its
+     * How the tag poses are handled. FIXED, the default, uses the layout as it is. ESTIMATED learns the tags live, each with a prior at its
      * layout pose: createLearn and createLearnFull are presets for a field whose layout is nearly right and for a field whose layout is not
      * known well. To drive on a learned map, load the map and keep the tags FIXED.
      */
@@ -69,7 +69,7 @@ namespace gtsamlocalizer {
          */
         static TagEstimationConfig createLearn() {
             TagEstimationConfig config;
-            config.mode = EstimationMode::ESTIMATE;
+            config.mode = EstimationMode::ESTIMATED;
             return config;
         }
 
@@ -225,7 +225,7 @@ namespace gtsamlocalizer {
              * Whether the localizer may rebuild its graph from agreeing pose candidates (rewind and replay), which is also how it starts
              * when it was never given a pose.
              */
-            bool isRewindAndReplayEnabled = true;
+            bool isEnabled = true;
             /** Batches kept for rewind and replay. */
             double rewindBufferSeconds = 5.0;
             /** Candidates older than this are forgotten. */

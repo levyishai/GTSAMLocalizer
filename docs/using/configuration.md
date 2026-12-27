@@ -39,7 +39,7 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | Field | Default | What it does |
 | --- | --- | --- |
 | `odometryScale` | 1.0 | How many times farther the robot really moves than its odometry reports, which corrects a wheel radius error. |
-| `odometryScaleMode` | `FIXED` | Whether the scale is estimated (`ESTIMATE`), starting from `odometryScale`. |
+| `odometryScaleMode` | `FIXED` | Whether the scale is estimated (`ESTIMATED`), starting from `odometryScale`. |
 | `odometryScalePriorStandardDeviation` | 0.01 | The prior of an estimated scale. |
 | `maximumOdometryStepSeconds` | 0.5 | Steps longer than this are dropped as invalid. |
 | `maximumOdometryStepMeters`, `maximumOdometryStepRadians` | 1.0, 1.0 | Steps that move or turn more than this are dropped as invalid. |
@@ -101,7 +101,7 @@ cases; see [learning the field](learning.md).
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `isRewindAndReplayEnabled` | true | Whether recovery is on. |
+| `isEnabled` | true | Whether recovery is on. |
 | `rewindBufferSeconds` | 5.0 | How much of the past is replayed after a recovery. |
 | `candidateWindowSeconds` | 1.0 | Candidates older than this are forgotten. |
 | `agreementDistanceMeters`, `agreementAngleRadians` | 0.10, 0.035 (2°) | Candidates agree when, moved to the same time by odometry, they are this close. |

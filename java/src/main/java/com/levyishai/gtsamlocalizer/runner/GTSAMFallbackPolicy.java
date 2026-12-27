@@ -40,7 +40,7 @@ public class GTSAMFallbackPolicy {
         if (isFaulted)
             return FallbackReason.FAULT;
         if (status.isStalled())
-            return FallbackReason.STALL;
+            return FallbackReason.STALLED;
         if (status.isOverloaded())
             return FallbackReason.OVERLOADED;
         if (result == null || !result.hasPose())

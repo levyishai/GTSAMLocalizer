@@ -302,7 +302,7 @@ TEST(CaptureTimeNoiseTest, gateAcceptsALateFrameOnlyWithItsTimingNoise) {
  * which must predict a third.
  */
 TEST(CaptureTimeNoiseTest, bothGateFormsAddTheTimingNoiseAsOneRankOneTerm) {
-    for (const EstimationMode mountMode : {EstimationMode::FIXED, EstimationMode::ESTIMATE}) {
+    for (const EstimationMode mountMode : {EstimationMode::FIXED, EstimationMode::ESTIMATED}) {
         const auto chiSquareAt = [&](double captureTimeStandardDeviationSeconds) {
             return gateLateFrame(createTurningConfig(captureTimeStandardDeviationSeconds, mountMode)).chiSquare;
         };
@@ -329,7 +329,7 @@ TEST(CaptureTimeNoiseTest, bothGateFormsAddTheTimingNoiseAsOneRankOneTerm) {
 TEST(CaptureTimeNoiseTest, bothGateFormsGiveTheSameChiSquare) {
     for (const double captureTimeStandardDeviationSeconds : {0.0, 0.005, 0.01}) {
         const double woodbury = gateLateFrame(createTurningConfig(captureTimeStandardDeviationSeconds, EstimationMode::FIXED)).chiSquare;
-        const double dense = gateLateFrame(createTurningConfig(captureTimeStandardDeviationSeconds, EstimationMode::ESTIMATE)).chiSquare;
+        const double dense = gateLateFrame(createTurningConfig(captureTimeStandardDeviationSeconds, EstimationMode::ESTIMATED)).chiSquare;
 
         EXPECT_NEAR(woodbury, dense, 1e-5 * woodbury) << captureTimeStandardDeviationSeconds;
     }

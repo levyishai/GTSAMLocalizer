@@ -44,7 +44,7 @@ namespace gtsamlocalizer::tools {
         LocalizerConfig createTagsConfig(const LocalizerConfig &startConfig, const TagsOptions &options, const CalibrationSettings &settings,
                                          const LogSegment &segment) {
             LocalizerConfig config = startConfig;
-            config.tagEstimation.mode = EstimationMode::ESTIMATE;
+            config.tagEstimation.mode = EstimationMode::ESTIMATED;
             config.tagEstimation.gauge = options.gauge;
             config.tagEstimation.referenceTagID = options.referenceTagID.value_or(startConfig.tagEstimation.referenceTagID);
             config.tagEstimation.referenceTagHold = options.referenceTagHold;

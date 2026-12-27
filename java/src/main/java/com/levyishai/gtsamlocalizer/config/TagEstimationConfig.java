@@ -26,7 +26,7 @@ public class TagEstimationConfig {
      */
     public static TagEstimationConfig createLearn() {
         final TagEstimationConfig config = new TagEstimationConfig();
-        config.mode = EstimationMode.ESTIMATE;
+        config.mode = EstimationMode.ESTIMATED;
         return config;
     }
 

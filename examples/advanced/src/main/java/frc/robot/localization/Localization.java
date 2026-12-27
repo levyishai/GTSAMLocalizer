@@ -231,8 +231,8 @@ public class Localization {
             for (CameraConfig cameraConfig : newConfig.cameras.values()) {
                 // Each mount starts from the configured one, with a prior of 1 cm and 1 degree around it; the time offset with it, since
                 // a late camera otherwise looks like a turned one.
-                cameraConfig.mountMode = EstimationMode.ESTIMATE;
-                cameraConfig.timeOffsetMode = EstimationMode.ESTIMATE;
+                cameraConfig.mountMode = EstimationMode.ESTIMATED;
+                cameraConfig.timeOffsetMode = EstimationMode.ESTIMATED;
             }
         }
         final boolean hasEveryCamera = newConfig.cameras.size() == LocalizationConstants.CAMERAS.length;

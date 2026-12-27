@@ -413,7 +413,7 @@ namespace gtsamlocalizer {
         TagEstimationConfig readTagEstimation(Reader &parent) {
             Reader reader = parent.readRecord(false);
             TagEstimationConfig tagEstimation;
-            tagEstimation.mode = readEnum(reader, tagEstimation.mode, EstimationMode::ESTIMATE);
+            tagEstimation.mode = readEnum(reader, tagEstimation.mode, EstimationMode::ESTIMATED);
             tagEstimation.gauge = readEnum(reader, tagEstimation.gauge, TagGauge::REFERENCE_TAG);
             tagEstimation.referenceTagID = reader.readInt32(tagEstimation.referenceTagID);
             tagEstimation.referenceTagHold = readEnum(reader, tagEstimation.referenceTagHold, ReferenceTagHold::PLANAR_POSE);
@@ -448,9 +448,9 @@ namespace gtsamlocalizer {
             camera.intrinsics = readIntrinsics(reader, camera.intrinsics);
             camera.pixelStandardDeviation = reader.readDouble(camera.pixelStandardDeviation);
             camera.timeOffsetSeconds = reader.readDouble(camera.timeOffsetSeconds);
-            camera.mountMode = readEnum(reader, camera.mountMode, EstimationMode::ESTIMATE);
-            camera.intrinsicsMode = readEnum(reader, camera.intrinsicsMode, EstimationMode::ESTIMATE);
-            camera.timeOffsetMode = readEnum(reader, camera.timeOffsetMode, EstimationMode::ESTIMATE);
+            camera.mountMode = readEnum(reader, camera.mountMode, EstimationMode::ESTIMATED);
+            camera.intrinsicsMode = readEnum(reader, camera.intrinsicsMode, EstimationMode::ESTIMATED);
+            camera.timeOffsetMode = readEnum(reader, camera.timeOffsetMode, EstimationMode::ESTIMATED);
             camera.mountPriorStandardDeviations = readStandardDeviations(reader, camera.mountPriorStandardDeviations);
             camera.intrinsicsPriorStandardDeviations = readIntrinsics(reader, camera.intrinsicsPriorStandardDeviations);
             camera.timeOffsetPriorStandardDeviationSeconds = reader.readDouble(camera.timeOffsetPriorStandardDeviationSeconds);
@@ -460,7 +460,7 @@ namespace gtsamlocalizer {
 
         void writeReinit(Writer &writer, const LocalizerConfig::Reinit &reinit) {
             writer.writeRecord([&] {
-                writer.writeBool(reinit.isRewindAndReplayEnabled);
+                writer.writeBool(reinit.isEnabled);
                 for (const double value : {reinit.rewindBufferSeconds, reinit.candidateWindowSeconds, reinit.agreementDistanceMeters,
                                            reinit.agreementAngleRadians})
                     writer.writeDouble(value);
@@ -476,7 +476,7 @@ namespace gtsamlocalizer {
         LocalizerConfig::Reinit readReinit(Reader &parent) {
             Reader reader = parent.readRecord(false);
             LocalizerConfig::Reinit reinit;
-            reinit.isRewindAndReplayEnabled = reader.readBool(reinit.isRewindAndReplayEnabled);
+            reinit.isEnabled = reader.readBool(reinit.isEnabled);
             for (double *value : {&reinit.rewindBufferSeconds, &reinit.candidateWindowSeconds, &reinit.agreementDistanceMeters,
                                   &reinit.agreementAngleRadians})
                 *value = reader.readDouble(*value);
@@ -850,7 +850,7 @@ namespace gtsamlocalizer {
             }
             config.tagEstimation = readTagEstimation(reader);
             config.odometryScale = reader.readDouble(config.odometryScale);
-            config.odometryScaleMode = readEnum(reader, config.odometryScaleMode, EstimationMode::ESTIMATE);
+            config.odometryScaleMode = readEnum(reader, config.odometryScaleMode, EstimationMode::ESTIMATED);
             config.odometryScalePriorStandardDeviation = reader.readDouble(config.odometryScalePriorStandardDeviation);
             const uint32_t cameraCount = reader.readCount(CAMERA_CONFIG_SIZE);
             for (uint32_t i = 0; i < cameraCount; i++) {

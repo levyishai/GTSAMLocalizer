@@ -42,7 +42,7 @@ TEST(SegmentRunTest, theBatchSolveAtTheEndConvergesWhereTheSmootherStopsShort) {
     LocalizerConfig config = createTrustedTagConfig(scenario);
     config.cameras.at(cameraID).robotToCamera = trueMount * gtsam::Pose3(gtsam::Rot3::Ypr(2 * DEGREES, -2 * DEGREES, 1 * DEGREES),
                                                                          gtsam::Point3(0.02, -0.015, 0.01));
-    config.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATE;
+    config.cameras.at(cameraID).mountMode = EstimationMode::ESTIMATED;
     config.cameras.at(cameraID).mountPriorStandardDeviations = {0.05, 0.05, 0.05, 5 * DEGREES, 5 * DEGREES, 5 * DEGREES};
     const LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "home");
     RunOptions smootherOptions;
@@ -111,7 +111,7 @@ TEST(SegmentRunTest, aWrongRobotResetIsReplacedByAStartFromTheCandidates) {
 TEST(SegmentRunTest, aLoggedFreezeOrReinitRequestIsDropped) {
     const simulator::ScenarioConfig scenario = createHomeScenario(20);
     LocalizerConfig config = createTrustedTagConfig(scenario);
-    config.cameras.at(3).mountMode = EstimationMode::ESTIMATE;
+    config.cameras.at(3).mountMode = EstimationMode::ESTIMATED;
     LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "home");
     for (size_t index = segment.batches.size() / 2; index < segment.batches.size(); index++) {
         segment.batches[index].shouldFreezeMap = true;

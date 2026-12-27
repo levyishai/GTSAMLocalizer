@@ -28,7 +28,7 @@ namespace gtsamlocalizer::tools {
         }
 
         std::string getModeName(EstimationMode mode) {
-            return mode == EstimationMode::ESTIMATE ? "ESTIMATE" : "FIXED";
+            return mode == EstimationMode::ESTIMATED ? "ESTIMATED" : "FIXED";
         }
 
         void describeConfig(const LocalizerConfig &config, std::ostringstream &out) {

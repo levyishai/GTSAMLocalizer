@@ -72,8 +72,8 @@ TEST(LocalizerTest, invalidConfigFaultsInsteadOfThrowing) {
 TEST(LocalizerTest, estimationSwitchesAreValidatedAndTradeOffsAreWarnedAbout) {
     LocalizerConfig config = createConfig();
     config.tagEstimation = TagEstimationConfig::createLearn();
-    config.cameras[0].mountMode = EstimationMode::ESTIMATE;
-    config.cameras[0].intrinsicsMode = EstimationMode::ESTIMATE;
+    config.cameras[0].mountMode = EstimationMode::ESTIMATED;
+    config.cameras[0].intrinsicsMode = EstimationMode::ESTIMATED;
     const Localizer localizer(config);
 
     EXPECT_FALSE(localizer.isFaulted()) << localizer.getFaultMessage();
@@ -909,7 +909,7 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
             {"estimationReportIntervalSeconds", [=](LocalizerConfig &config) { config.estimationReportIntervalSeconds = infinity; }},
             {"estimationUpdateIntervalSeconds", [=](LocalizerConfig &config) { config.estimationUpdateIntervalSeconds = notANumber; }},
             {"odometryScalePriorStandardDeviation", [=](LocalizerConfig &config) {
-                config.odometryScaleMode = EstimationMode::ESTIMATE;
+                config.odometryScaleMode = EstimationMode::ESTIMATED;
                 config.odometryScalePriorStandardDeviation = 0;
             }},
             {"reinit.rewindBufferSeconds", [=](LocalizerConfig &config) { config.reinit.rewindBufferSeconds = infinity; }},
@@ -929,7 +929,7 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
             {"reinit.positionStandardDeviationMeters", [=](LocalizerConfig &config) { config.reinit.positionStandardDeviationMeters = 0; }},
             {"reinit.headingStandardDeviationRadians", [=](LocalizerConfig &config) { config.reinit.headingStandardDeviationRadians = infinity; }},
             {"tagEstimation.priorAngleStandardDeviationRadians", [=](LocalizerConfig &config) {
-                config.tagEstimation.mode = EstimationMode::ESTIMATE;
+                config.tagEstimation.mode = EstimationMode::ESTIMATED;
                 config.tagEstimation.priorAngleStandardDeviationRadians = 0;
             }},
             {"pixel standard deviation", [=](LocalizerConfig &config) { config.cameras[0].pixelStandardDeviation = 0; }},
@@ -938,7 +938,7 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
                 config.cameras[0].robotToCamera = gtsam::Pose3(gtsam::Rot3(2 * gtsam::Matrix3::Identity()), gtsam::Point3(0.3, 0, 0.5));
             }},
             {"estimated mount", [=](LocalizerConfig &config) {
-                config.cameras[0].mountMode = EstimationMode::ESTIMATE;
+                config.cameras[0].mountMode = EstimationMode::ESTIMATED;
                 config.cameras[0].mountPriorStandardDeviations.yaw = 0;
             }},
     };

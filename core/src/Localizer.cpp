@@ -145,7 +145,7 @@ namespace gtsamlocalizer {
                 return "frameGateProbability must be strictly between 0 and 1";
             if (!(config.minimumStandardDeviation < config.maximumStandardDeviation))
                 return "minimumStandardDeviation must be below maximumStandardDeviation";
-            if (config.odometryScaleMode == EstimationMode::ESTIMATE && !isFinitePositive(config.odometryScalePriorStandardDeviation))
+            if (config.odometryScaleMode == EstimationMode::ESTIMATED && !isFinitePositive(config.odometryScalePriorStandardDeviation))
                 return "odometryScalePriorStandardDeviation must be finite and positive when the odometry scale is estimated";
             return "";
         }
@@ -178,7 +178,7 @@ namespace gtsamlocalizer {
             }
 
             const TagEstimationConfig &tagEstimation = config.tagEstimation;
-            if (tagEstimation.mode != EstimationMode::ESTIMATE)
+            if (tagEstimation.mode != EstimationMode::ESTIMATED)
                 return "";
             const std::string priorError = findValueError(
                 {{"tagEstimation.priorPositionStandardDeviationMeters", tagEstimation.priorPositionStandardDeviationMeters},
@@ -211,12 +211,12 @@ namespace gtsamlocalizer {
             // A mount is not a place on the field, so the field's coordinate limit does not apply to it.
             if (!isPoseValid(camera.robotToCamera))
                 return cameraName + " has an invalid mount pose";
-            if (camera.mountMode == EstimationMode::ESTIMATE && !isFinitePositiveStandardDeviations(camera.mountPriorStandardDeviations))
+            if (camera.mountMode == EstimationMode::ESTIMATED && !isFinitePositiveStandardDeviations(camera.mountPriorStandardDeviations))
                 return cameraName + "'s estimated mount needs finite positive prior standard deviations";
-            if (camera.intrinsicsMode == EstimationMode::ESTIMATE &&
+            if (camera.intrinsicsMode == EstimationMode::ESTIMATED &&
                 (!camera.intrinsicsPriorStandardDeviations.allFinite() || !(camera.intrinsicsPriorStandardDeviations.minCoeff() > 0)))
                 return cameraName + "'s estimated intrinsics need finite positive prior standard deviations";
-            if (camera.timeOffsetMode == EstimationMode::ESTIMATE && !isFinitePositive(camera.timeOffsetPriorStandardDeviationSeconds))
+            if (camera.timeOffsetMode == EstimationMode::ESTIMATED && !isFinitePositive(camera.timeOffsetPriorStandardDeviationSeconds))
                 return cameraName + "'s estimated time offset needs a finite positive prior standard deviation";
             if (!isFiniteNonNegative(camera.captureTimeStandardDeviationSeconds))
                 return cameraName + " needs a finite non-negative capture time standard deviation";
@@ -351,12 +351,12 @@ namespace gtsamlocalizer {
 
     std::vector<std::string> Localizer::findConfigWarnings(const LocalizerConfig &config) {
         std::vector<std::string> warnings;
-        const bool areTagsEstimated = config.tagEstimation.mode == EstimationMode::ESTIMATE;
+        const bool areTagsEstimated = config.tagEstimation.mode == EstimationMode::ESTIMATED;
         bool isAnyMountEstimated = false, isAnyIntrinsicsEstimated = false;
         for (const auto &[cameraID, camera] : config.cameras) {
-            isAnyMountEstimated = isAnyMountEstimated || camera.mountMode == EstimationMode::ESTIMATE;
-            isAnyIntrinsicsEstimated = isAnyIntrinsicsEstimated || camera.intrinsicsMode == EstimationMode::ESTIMATE;
-            if (camera.mountMode == EstimationMode::ESTIMATE && camera.intrinsicsMode == EstimationMode::ESTIMATE)
+            isAnyMountEstimated = isAnyMountEstimated || camera.mountMode == EstimationMode::ESTIMATED;
+            isAnyIntrinsicsEstimated = isAnyIntrinsicsEstimated || camera.intrinsicsMode == EstimationMode::ESTIMATED;
+            if (camera.mountMode == EstimationMode::ESTIMATED && camera.intrinsicsMode == EstimationMode::ESTIMATED)
                 warnings.push_back("Camera " + std::to_string(cameraID) + "'s mount and intrinsics are both estimated, and they trade off: the "
                                    "principal point against the mount's rotation. Calibrate the intrinsics first.");
         }
