@@ -4,7 +4,8 @@ The localizer can solve on a coprocessor instead of the robot controller: robot 
 small program on the coprocessor sends the result back. The robot's CPU then does none of the solving. How much that saves is not
 measured yet: there are no timings on a robot controller or on a coprocessor (see [performance](../results/performance.md)).
 
-The program runs on ARM64 Linux with glibc 2.36 and the libstdc++ of GCC 12, or newer, as Debian 12 and Ubuntu 24.04 have. CI builds it,
+The program runs on ARM64 Linux with glibc 2.38 and the libstdc++ of GCC 13, or newer, as Debian 13 and Ubuntu 24.04 have. WPILib
+2027's NetworkTables libraries need them, so Debian 12 is too old. CI builds it,
 checks that requirement, starts it on an ARM64 Ubuntu 24.04 runner, and runs the library's tests there. It has not been run on a
 coprocessor board yet. Nothing stops it from running beside PhotonVision on the same board, but the two then share its processor, and
 that has not been tried either.

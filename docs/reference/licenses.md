@@ -25,7 +25,7 @@ The native library has these libraries compiled in, unmodified except for one ch
 tests and not shipped. The vendordep ships none of WPILib, which the robot project has.
 
 The [coprocessor program](../using/coprocessor.md)'s archive holds the program, with the same libraries compiled in, and beside it
-WPILib's NetworkTables libraries (ntcore, wpinet and wpiutil; BSD 3-Clause), unmodified, with WPILib's license and its third-party
+WPILib's NetworkTables libraries (ntcore, datalog, wpinet and wpiutil; BSD 3-Clause), unmodified, with WPILib's license and its third-party
 notices as files in the archive.
 
 Their notices are in

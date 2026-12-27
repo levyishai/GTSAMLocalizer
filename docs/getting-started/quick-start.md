@@ -4,13 +4,15 @@ This page is the smallest correct use of the library, in four steps. The [basic 
 complete robot project on CTRE's generated swerve.
 
 Every robot loop, robot code puts everything that happened since the previous loop into a **batch**: the odometry, the camera frames,
-and any pose reset. The localizer solves it, and robot code reads back the newest result. All times are seconds on the robot clock, the
-FPGA timestamp, which PhotonVision's capture times already use.
+and any pose reset. The localizer solves it, and robot code reads back the newest result. All times are seconds on the robot clock,
+WPILib's `Timer.getTimestamp()`, which PhotonVision's capture times and Phoenix 6's timestamps already use. All poses are in the
+coordinates of the field layout's tags, whose origin is the [field's center](../using/configuration.md#the-fields-coordinates) unless
+you change it.
 
 ## 1. Configure
 
 ```java
-GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField));
+GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(Field.loadField(Fields.DEFAULT_FIELD));
 
 CameraConfig frontCamera = new CameraConfig();
 frontCamera.robotToCamera = ROBOT_TO_FRONT_CAMERA;    // the camera's pose on the robot, in WPILib's conventions
@@ -50,11 +52,11 @@ None of them throws: a missing native library or an internal fault shows in `run
 ## 3. Every loop, submit a batch
 
 ```java
-GTSAMCycleBatch batch = new GTSAMCycleBatch(loopCount, Timer.getFPGATimestamp());
+GTSAMCycleBatch batch = new GTSAMCycleBatch(loopCount, Timer.getTimestamp());
 odometryStepsSinceLastLoop.forEach(batch::addOdometry);
 addCameraFrames(batch);
 if (startingPose != null)                    // in the loop that sets the pose, such as at the start of autonomous
-    batch.addReset(new PoseReset(Timer.getFPGATimestamp(), new Pose3d(startingPose),
+    batch.addReset(new PoseReset(Timer.getTimestamp(), new Pose3d(startingPose),
             new PoseStandardDeviations(0.05, 0.05, 0.01, 0.01, 0.01, Math.toRadians(2))));
 runner.submit(batch);
 ```

@@ -19,7 +19,7 @@ ready to paste.
    signals yourself: the calibrations that use the odometry need them.
 3. **Get a batch file of each drive.** With AdvantageKit, make it from the log: in a replay, call `runner.startWritingBatches(path)`
    right after `runner.start(...)` (see [logging and replay](../using/logging-and-replay.md#batch-files)). Without it, the robot writes
-   the file while it drives: with a USB stick in the RoboRIO, call `runner.startWritingBatches(Path.of("/U/home.batches"))` right after
+   the file while it drives: with a USB stick in the SystemCore, call `runner.startWritingBatches(Path.of("/U/home.batches"))` right after
    `runner.start(...)`, for the calibration drive only. It takes about 5 MB a minute at 250 odometry samples a second. Turn the robot
    off, and copy the file from the stick. Check what a file holds with `gtsamcalibrator inspect <file>`.
 4. **Pass the cameras' pose solves as [pose candidates](../using/cameras.md#pose-candidates).** The cameras' calibration starts from

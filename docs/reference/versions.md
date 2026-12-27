@@ -3,7 +3,8 @@
 ## Version numbers
 
 Versions follow the FRC season, like WPILib's vendor libraries: `<year>.<minor>.<patch>`, where the year is the WPILib season the
-release is built for, as in `2026.0.2`.
+release is built for, as in `2027.0.2`. A version works with its own season's WPILib only: 2026 versions run on the RoboRIO, 2027 ones on
+SystemCore.
 
 | Kind | Form | Example |
 | --- | --- | --- |
@@ -80,6 +81,28 @@ any version. To go back to releases, install a release's vendordep over the deve
 | 26.0.0-alpha-3 | 2026-12-27 | The core hardened, and its mean time per loop a third to four fifths lower; camera timing noise (`captureTimeStandardDeviationSeconds`) and the far-tag results explained; `gtsamcalibrator` in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with `GTSAMCoprocessorRunner`; release notes that list the merged pull requests. Tested in simulation only. |
 | 26.0.0-alpha-2 | 2026-12-25 | The documentation site, with its results and animations, and the basic, advanced and AdvantageKit example projects, each attached to the release as a zip. The library itself is unchanged apart from its Javadoc. Tested in simulation only. |
 | 26.0.0-alpha-1 | 2026-12-24 | The first public pre-release: the localizer, the Java API and its runners, the fallback policy, the step builder, live learning, batch files, and `gtsamcalibrator`. Tested in simulation only. |
+
+### From 2026 to 2027
+
+2027 versions are for WPILib 2027, with Java 25 and SystemCore, which WPILib renamed much of. The library's own classes and methods keep
+their names, so most of what changes in robot code is WPILib's (its
+[changelog](https://docs.wpilib.org/en/latest/docs/yearly-overview/yearly-changelog.html) lists its changes). What changes in the library:
+
+- **The field's origin.** `GTSAMLocalizerConfig.createFromLayout` takes WPILib's `Field`, which replaces `AprilTagFieldLayout`, and whose
+  default origin is the field's center, with x toward the blue alliance's wall. Every pose given to the localizer and every result is then
+  in those coordinates; see [the field's coordinates](../using/configuration.md#the-fields-coordinates) for how to choose others.
+- **`fieldCenter`**, a new setting, which `createFromLayout` sets. Code that fills `config.tags` itself must set it when the origin is not
+  the field's center.
+- **Maps** saved in 2026 are in the 2026 coordinates. Learn them again, or load them into a config with the same origin,
+  `BLUE_ALLIANCE_WALL_RIGHT_SIDE`.
+- **`exportLayoutJson`** writes WPILib 2027's layout format.
+- **The clock.** Times are still seconds. WPILib 2027's own clock, NetworkTables' and Phoenix 6's are now the same one, so times from
+  them need no conversion, but those that WPILib gives as whole numbers are nanoseconds, where they were microseconds.
+- **Platforms.** SystemCore replaces the RoboRIO. On Linux, WPILib 2027's own libraries need glibc 2.38, so simulation needs Ubuntu 24.04
+  or newer, and the coprocessor program Debian 13 or Ubuntu 24.04.
+- **The batch files** of a 2026 version can still be read by the 2027 `gtsamcalibrator`.
+
+### Between pre-releases
 
 **From 26.0.0-alpha-3 to 26.0.0-alpha-4**, what is new:
 

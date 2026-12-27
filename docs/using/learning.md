@@ -75,7 +75,7 @@ String mapText = "";                         // without a map, the localizer sta
 try {
     mapText = Files.readString(Filesystem.getDeployDirectory().toPath().resolve("map.txt"));
 } catch (IOException exception) {
-    DriverStation.reportWarning("The map cannot be read: " + exception, false);
+    DriverStationErrors.reportWarning("The map cannot be read: " + exception, false);
 }
 runner.start(config, mapText);
 ```
@@ -87,12 +87,17 @@ itself: robot code does, and should log the map text it loaded, so a replay load
 input. `GTSAMLocalizer.calculateMapHash(mapText)` gives
 a short hash to log.
 
+A map's tag poses are in the [coordinates](configuration.md#the-fields-coordinates) of the config it was learned with, and the map does not
+say which. Load it only into a config with the same ones: a map learned with WPILib 2026, whose default origin was a corner of the field,
+does not fit a 2027 config with the default origin.
+
 After starting with a map, read `runner.getWarnings()` once it is done: a map text that cannot be read is ignored, the localizer
 starts from the config's tags, and only the warnings say so.
 
 Two more exports are for people:
 
-- `runner.exportLayoutJson()`: the learned tags as a WPILib `AprilTagFieldLayout` JSON, which robot code and PhotonVision load.
+- `runner.exportLayoutJson()`: the learned tags as a WPILib 2027 field layout JSON, which robot code loads with `Field.loadFromFile`.
+  PhotonVision takes it as its field layout.
 - `runner.exportCalibrationJson()`: every estimated quantity with its start value, its estimate, its standard deviation, and whether the
   data actually pinned it down.
 

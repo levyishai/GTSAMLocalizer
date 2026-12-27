@@ -28,7 +28,7 @@ multi-tag solves as candidates.
 
 A reset the localizer cannot use is dropped, and `result.inputProblemCounts().resets()` counts it: one with a standard deviation of zero
 (all six must be above zero, also those of z, roll and pitch), or with a time that is older than the odometry the localizer keeps or more
-than half a second ahead of it, such as a time that is not in FPGA seconds.
+than half a second ahead of it, such as a time in nanoseconds, which WPILib's `RobotController.getTime()` and NetworkTables give, instead of seconds.
 
 ## Frames are rejected
 
@@ -37,7 +37,7 @@ than half a second ahead of it, such as a time that is not in FPGA seconds.
 | `REJECTED_CHI_SQUARE`, from one camera | Its mount or its calibration is wrong, or the calibration is for another resolution. | [Calibrate the mount](../calibration/calibrating-a-robot.md); recalibrate the lens at the resolution the camera runs. |
 | `REJECTED_CHI_SQUARE`, from every camera | The pose is wrong (a bad reset that claims too much), or the field's tags are far from the layout. | Give resets honest standard deviations; [learn the field](learning.md). |
 | `REJECTED_CHI_SQUARE`, mostly while the robot turns fast | The camera's timing. A constant time offset shifts the pose the same way in every turn of one direction; timestamps that scatter from frame to frame reject frames in turns both ways. | Measure the camera's time offset first, then set [`captureTimeStandardDeviationSeconds`](cameras.md#time) to the scatter. |
-| `REJECTED_TOO_NEW` | The frame's time is ahead of the odometry by more than 0.1 s: its timestamp is not in FPGA time. | Check PhotonVision's time sync; use `result.getTimestampSeconds()`. |
+| `REJECTED_TOO_NEW` | The frame's time is ahead of the odometry by more than 0.1 s: its timestamp is not on the robot clock. | Check PhotonVision's time sync; use `result.getTimestampSeconds()`. |
 | `REJECTED_TOO_OLD` | The frame was captured before the smoother's window (2 s), or before the odometry history. | Check the camera's timestamps and the robot's loop timing. |
 | `REJECTED_UNKNOWN_CAMERA` | The frame's camera ID is not in `config.cameras`: another ID, or a camera that reported its calibration only after the localizer started. | Use the same ID in both; [start the localizer again](cameras.md) once a late camera reports its calibration. |
 | `REJECTED_NO_KNOWN_TAGS` | None of the frame's tags is in the layout. | Check the field layout and the tag family. |
