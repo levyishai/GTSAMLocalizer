@@ -1,4 +1,5 @@
 #include "CommandLine.h"
+#include "TestOutput.h"
 
 #include <gtest/gtest.h>
 
@@ -7,6 +8,7 @@
 
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
+using namespace gtsamlocalizer::tools::test;
 
 namespace {
     std::optional<Options> parse(const std::vector<std::string> &arguments, std::string &errorMessage) {
@@ -79,7 +81,7 @@ TEST(CommandLineTest, valuesNobodyMeantAreRefused) {
  * Windows' shells pass a pattern on as it is, so the tool expands it: every matching file of the folder, in order.
  */
 TEST(CommandLineTest, batchFilePatternsAreExpanded) {
-    const std::filesystem::path directory = std::filesystem::path(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) / "patterns";
+    const std::filesystem::path directory = getTestCaseOutputPath("patterns");
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
     for (const char *name : {"b.batches", "a.batches", "notes.txt"})
