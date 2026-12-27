@@ -1,0 +1,182 @@
+// The protobuf form of a runner's status and of the localizer's result, for logging and NetworkTables on the Java side. The native
+// library keeps the library's own binary format (core/include/gtsamlocalizer/WireFormat.h).
+//
+// The Java classes in java/src/generated are made from this file by scripts/generate-protobuf.py, and are committed.
+//
+// A field's number never changes and is never reused, and a removed field's number is reserved, so that logs of every version stay
+// readable. Every enum starts with an UNKNOWN value of number 0, which is what a reader sees for a value added after it was built; the
+// other numbers are the binary format's codes plus one.
+syntax = "proto3";
+
+package gtsamlocalizer.proto;
+
+import "geometry3d.proto";
+
+option java_package = "com.levyishai.gtsamlocalizer.proto";
+option java_outer_classname = "GTSAMLocalizerMessages";
+
+// com.levyishai.gtsamlocalizer.PoseCandidate
+message ProtobufPoseCandidate {
+  int32 camera_id = 1;
+  double time_seconds = 2;
+  wpi.proto.ProtobufPose3d field_to_robot = 3;
+  double ambiguity = 4;
+  int32 tag_count = 5;
+}
+
+// com.levyishai.gtsamlocalizer.result.FrameDecision
+enum ProtobufFrameDecision {
+  FRAME_DECISION_UNKNOWN = 0;
+  FRAME_DECISION_ACCEPTED = 1;
+  FRAME_DECISION_REJECTED_CHI_SQUARE = 2;
+  FRAME_DECISION_REJECTED_TOO_OLD = 3;
+  FRAME_DECISION_REJECTED_TOO_NEW = 4;
+  FRAME_DECISION_REJECTED_NOT_INITIALIZED = 5;
+  FRAME_DECISION_REJECTED_UNKNOWN_CAMERA = 6;
+  FRAME_DECISION_REJECTED_NO_KNOWN_TAGS = 7;
+  FRAME_DECISION_REJECTED_OUT_OF_VIEW = 8;
+  FRAME_DECISION_REJECTED_INVALID = 9;
+}
+
+// com.levyishai.gtsamlocalizer.result.FrameReport
+message ProtobufFrameReport {
+  int32 camera_id = 1;
+  double capture_time_seconds = 2;
+  ProtobufFrameDecision decision = 3;
+  double chi_square = 4;
+  double chi_square_threshold = 5;
+  double rms_pixel_error = 6;
+  repeated int32 tag_ids = 7 [packed = true];
+}
+
+// com.levyishai.gtsamlocalizer.result.ReinitEvent
+message ProtobufReinitEvent {
+  double time_seconds = 1;
+  bool was_requested = 2;
+  bool had_previous_pose = 3;
+  wpi.proto.ProtobufPose3d previous_pose = 4;
+  wpi.proto.ProtobufPose3d new_pose = 5;
+  double distance_meters = 6;
+  double distance_standard_deviations = 7;
+  int32 agreeing_candidates = 8;
+  int32 agreeing_cameras = 9;
+  repeated ProtobufPoseCandidate candidates = 10;
+  bool is_heading_corrected = 11;
+  int32 accepted_frames_since_previous_reinit = 12;
+  int32 rejected_frames_since_previous_reinit = 13;
+}
+
+// com.levyishai.gtsamlocalizer.result.QuantityKind
+enum ProtobufQuantityKind {
+  QUANTITY_KIND_UNKNOWN = 0;
+  QUANTITY_KIND_TAG_POSE = 1;
+  QUANTITY_KIND_CAMERA_MOUNT = 2;
+  QUANTITY_KIND_CAMERA_INTRINSICS = 3;
+  QUANTITY_KIND_CAMERA_TIME_OFFSET = 4;
+  QUANTITY_KIND_ODOMETRY_SCALE = 5;
+}
+
+// com.levyishai.gtsamlocalizer.result.QuantityEstimate
+message ProtobufQuantityEstimate {
+  ProtobufQuantityKind kind = 1;
+  int32 id = 2;
+  repeated double value = 3 [packed = true];
+  repeated double start_value = 4 [packed = true];
+  repeated double standard_deviations = 5 [packed = true];
+  repeated double prior_standard_deviations = 6 [packed = true];
+  bool is_tightened = 7;
+}
+
+// com.levyishai.gtsamlocalizer.result.TagObservationStatistics, with the tag ID that is its key in the estimation report
+message ProtobufTagObservationStatistics {
+  int32 tag_id = 1;
+  int32 frame_count = 2;
+  double minimum_distance_meters = 3;
+  double maximum_distance_meters = 4;
+  double minimum_view_angle_radians = 5;
+  double maximum_view_angle_radians = 6;
+  double rms_pixel_error = 7;
+}
+
+// com.levyishai.gtsamlocalizer.result.EstimationReport
+message ProtobufEstimationReport {
+  double time_seconds = 1;
+  repeated ProtobufQuantityEstimate quantities = 2;
+  // In ascending order of the tag ID, each tag once.
+  repeated ProtobufTagObservationStatistics tag_statistics = 3;
+}
+
+// com.levyishai.gtsamlocalizer.result.InputProblemCounts
+message ProtobufInputProblemCounts {
+  int32 odometry = 1;
+  int32 resets = 2;
+  int32 tag_frames = 3;
+  int32 pose_candidates = 4;
+  int32 unknown_tags = 5;
+  int32 odometry_gaps = 6;
+  int32 odometry_time_jumps = 7;
+}
+
+// com.levyishai.gtsamlocalizer.result.Health
+enum ProtobufHealth {
+  HEALTH_UNKNOWN = 0;
+  HEALTH_OK = 1;
+  HEALTH_DEGRADED = 2;
+  HEALTH_LOST = 3;
+}
+
+// com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult
+message ProtobufGTSAMLocalizerResult {
+  int64 cycle_id = 1;
+  bool has_pose = 2;
+  double pose_time_seconds = 3;
+  wpi.proto.ProtobufPose3d field_to_robot = 4;
+  bool has_covariance = 5;
+  // The 6 by 6 covariance, row by row, in the order {roll, pitch, yaw, x, y, z}, in the robot's own frame.
+  repeated double covariance = 6 [packed = true];
+  double covariance_age_seconds = 7;
+  double field_x_standard_deviation_meters = 8;
+  double field_y_standard_deviation_meters = 9;
+  double heading_standard_deviation_radians = 10;
+  ProtobufHealth health = 11;
+  double seconds_since_last_accepted_frame = 12;
+  bool is_faulted = 13;
+  string fault_message = 14;
+  repeated ProtobufFrameReport frame_reports = 15;
+  repeated ProtobufReinitEvent reinit_events = 16;
+  int32 reinit_count = 17;
+  // Absent when the result has no estimation report.
+  ProtobufEstimationReport estimation_report = 18;
+  ProtobufInputProblemCounts input_problem_counts = 19;
+  int64 variable_count = 20;
+  int64 factor_count = 21;
+}
+
+// com.levyishai.gtsamlocalizer.runner.FaultCode
+enum ProtobufFaultCode {
+  FAULT_CODE_UNKNOWN = 0;
+  FAULT_CODE_NONE = 1;
+  FAULT_CODE_NATIVE_LIBRARY_UNAVAILABLE = 2;
+  FAULT_CODE_CREATE_FAILED = 3;
+  FAULT_CODE_NATIVE_CALL_FAILED = 4;
+  FAULT_CODE_UNEXPECTED_EXCEPTION = 5;
+}
+
+// com.levyishai.gtsamlocalizer.runner.RunnerStatus
+message ProtobufRunnerStatus {
+  // Absent before the first result since the localizer started.
+  ProtobufGTSAMLocalizerResult latest_result = 1;
+  bool is_stalled = 2;
+  bool is_overloaded = 3;
+  int32 queue_depth = 4;
+  double mean_solve_time_seconds = 5;
+  double p99_solve_time_seconds = 6;
+  double maximum_solve_time_seconds = 7;
+  int64 dropped_vision_cycle_count = 8;
+  int64 dropped_batch_count = 9;
+  ProtobufFaultCode fault_code = 10;
+  string fault_message = 11;
+  string batch_file_error = 12;
+  bool was_latest_batch_dropped = 13;
+  bool was_latest_vision_dropped = 14;
+}

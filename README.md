@@ -57,11 +57,11 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
 | `jni/` | The JNI glue, with no logic: bytes in and out. |
 | `coprocessor/` | The program that solves on a coprocessor for robot code, over NetworkTables, and its service installer. |
-| `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
+| `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, its protobuf messages and their generated classes, and the Gradle build that publishes the vendordep. |
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels and notes, the examples' vendordep versions, the checks of the Linux binaries, and the download of WPILib's NetworkTables libraries for the coprocessor program. |
+| `scripts/` | Local publishing, the release's vendordep channels and notes, the examples' vendordep versions, the checks of the Linux binaries, the download of WPILib's NetworkTables libraries for the coprocessor program, and the generation of the protobuf classes. |
 
 ## Building and testing
 
@@ -102,6 +102,23 @@ The coprocessor program is built only when CMake is given WPILib's NetworkTables
 configure. With it, `gradlew test -PcoprocessorProgram=<the program's path>` also runs the coprocessor runner against the program.
 
 The documentation site builds with `pip install -r docs/requirements.txt` and `mkdocs serve`.
+
+### The protobuf classes
+
+`RunnerStatus` and `GTSAMLocalizerResult` are WPILib protobuf types. Their messages are defined in
+`java/src/main/proto/gtsamlocalizer.proto`, and the [QuickBuffers](https://github.com/HebiRobotics/QuickBuffers) classes generated from
+it are committed under `java/src/generated`, as WPILib commits its own, so building the library needs no protobuf tools. After changing
+the `.proto` file, on Windows, Linux or macOS:
+
+```
+python scripts/generate-protobuf.py
+```
+
+and commit what it writes. The script downloads pinned versions of `protoc` and the QuickBuffers plugin once, into `build/protobuf-tools`
+(`--tools-directory` for another folder), checks them against pinned checksums, and takes WPILib's own `.proto` files, for the geometry
+types, from WPILib's wpimath jar. CI runs it with `--check`, which fails when the committed classes are not what the `.proto` file
+generates. In the `.proto` file, never change or reuse a field's number, so that logs of every version stay readable. The native library
+does not use protobuf: it keeps the library's own binary format.
 
 The simulator injects known errors (wrong tag positions, a wrong mount, a time offset, a wheel radius error, flipped detections, wrong
 resets, kidnapped starts), and the tests check that the localizer recovers each one, against limits set from requirements.

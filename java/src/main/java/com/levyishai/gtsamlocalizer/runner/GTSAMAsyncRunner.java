@@ -54,6 +54,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     private volatile String encodingFaultMessage = "";
     private boolean isClosed = false;
     private boolean isOverloaded = false;
+    private SubmitReport latestSubmitReport = SubmitReport.TAKEN;
 
     /**
      * Creates the runner and starts its solver thread, a daemon thread named "GTSAMLocalizer solver". No localizer runs until
@@ -102,39 +103,8 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
 
     @Override
     public synchronized SubmitReport submit(GTSAMCycleBatch batch) {
-        final int waitingCount = waitingBatchCount.get();
-        if (waitingCount < backlogLimit)
-            isOverloaded = false;
-        if (isClosed || waitingCount >= queueCapacity) {
-            isOverloaded = !isClosed;
-            droppedBatchCount.incrementAndGet();
-            return new SubmitReport(false, true);
-        }
-
-        final boolean shouldDropVision = waitingCount >= backlogLimit;
-        final byte[] batchMessage;
-        try {
-            batchMessage = WireFormat.encodeBatch(shouldDropVision ? batch.createWithoutVision() : batch);
-        } catch (Throwable throwable) {
-            final String message = "A batch could not be encoded: " + throwable;
-            addJob(Job.of(() -> worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, message)));
-            droppedBatchCount.incrementAndGet();
-            return new SubmitReport(false, true);
-        }
-        if (shouldDropVision)
-            droppedVisionCycleCount.incrementAndGet();
-        final Long submitNanos = nanosecondClock.getAsLong();
-        waitingBatchCount.incrementAndGet();
-        waitingBatchSubmitNanos.addLast(submitNanos);
-        final Runnable releaseWaitingBatch = () -> releaseWaitingBatch(submitNanos);
-        addJob(Job.ofBatch(() -> {
-            try {
-                worker.process(batchMessage);
-            } finally {
-                releaseWaitingBatch.run();
-            }
-        }, releaseWaitingBatch));
-        return new SubmitReport(shouldDropVision, false);
+        latestSubmitReport = addBatch(batch);
+        return latestSubmitReport;
     }
 
     @Override
@@ -147,10 +117,10 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         final boolean isStalled = oldestSubmitNanos != null && nanosecondClock.getAsLong() - oldestSubmitNanos > stallLimitNanos;
         final String encodingFault = encodingFaultMessage;
         final boolean hasEncodingFault = snapshot.faultCode() == FaultCode.NONE && !encodingFault.isEmpty();
-        return new RunnerStatus(snapshot.latestResult(), snapshot.latestResultMessage(), isStalled, isOverloaded, waitingCount,
-                snapshot.meanSolveTimeSeconds(), snapshot.p99SolveTimeSeconds(), snapshot.maximumSolveTimeSeconds(), droppedVisionCycleCount.get(),
-                droppedBatchCount.get(), hasEncodingFault ? FaultCode.UNEXPECTED_EXCEPTION : snapshot.faultCode(),
-                hasEncodingFault ? encodingFault : snapshot.faultMessage(), snapshot.batchFileError());
+        return new RunnerStatus(snapshot.latestResult(), isStalled, isOverloaded, waitingCount, snapshot.meanSolveTimeSeconds(),
+                snapshot.p99SolveTimeSeconds(), snapshot.maximumSolveTimeSeconds(), droppedVisionCycleCount.get(), droppedBatchCount.get(),
+                hasEncodingFault ? FaultCode.UNEXPECTED_EXCEPTION : snapshot.faultCode(), hasEncodingFault ? encodingFault : snapshot.faultMessage(),
+                snapshot.batchFileError(), latestSubmitReport.wasBatchDropped(), latestSubmitReport.wasVisionDropped());
     }
 
     @Override
@@ -239,6 +209,46 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     }
 
     /**
+     * Queues a batch for the solver thread, without its tag frames and pose candidates when the solver has fallen behind, unless the queue
+     * is full.
+     */
+    private SubmitReport addBatch(GTSAMCycleBatch batch) {
+        final int waitingCount = waitingBatchCount.get();
+        if (waitingCount < backlogLimit)
+            isOverloaded = false;
+        if (isClosed || waitingCount >= queueCapacity) {
+            isOverloaded = !isClosed;
+            droppedBatchCount.incrementAndGet();
+            return SubmitReport.BATCH_DROPPED;
+        }
+
+        final boolean shouldDropVision = waitingCount >= backlogLimit;
+        final byte[] batchMessage;
+        try {
+            batchMessage = WireFormat.encodeBatch(shouldDropVision ? batch.createWithoutVision() : batch);
+        } catch (Throwable throwable) {
+            final String message = "A batch could not be encoded: " + throwable;
+            addJob(Job.of(() -> worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, message)));
+            droppedBatchCount.incrementAndGet();
+            return SubmitReport.BATCH_DROPPED;
+        }
+        if (shouldDropVision)
+            droppedVisionCycleCount.incrementAndGet();
+        final Long submitNanos = nanosecondClock.getAsLong();
+        waitingBatchCount.incrementAndGet();
+        waitingBatchSubmitNanos.addLast(submitNanos);
+        final Runnable releaseWaitingBatch = () -> releaseWaitingBatch(submitNanos);
+        addJob(Job.ofBatch(() -> {
+            try {
+                worker.process(batchMessage);
+            } finally {
+                releaseWaitingBatch.run();
+            }
+        }, releaseWaitingBatch));
+        return new SubmitReport(shouldDropVision, false);
+    }
+
+    /**
      * @return whether the job was added: after close, no job is
      */
     private synchronized boolean addJob(Job job) {
@@ -303,9 +313,9 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         } catch (Throwable throwable) {
             worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
             final LocalizerWorker.Snapshot previous = latestSnapshot.get();
-            latestSnapshot.set(new LocalizerWorker.Snapshot(previous.latestResult(), previous.latestResultMessage(),
-                    previous.meanSolveTimeSeconds(), previous.p99SolveTimeSeconds(), previous.maximumSolveTimeSeconds(),
-                    FaultCode.UNEXPECTED_EXCEPTION, throwable.toString(), previous.batchFileError()));
+            latestSnapshot.set(new LocalizerWorker.Snapshot(previous.latestResult(), previous.meanSolveTimeSeconds(),
+                    previous.p99SolveTimeSeconds(), previous.maximumSolveTimeSeconds(), FaultCode.UNEXPECTED_EXCEPTION, throwable.toString(),
+                    previous.batchFileError()));
         }
     }
 

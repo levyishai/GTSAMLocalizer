@@ -93,7 +93,7 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
             configMessage = null,
             mapMessage = null;
     private GTSAMLocalizerResult latestResult = null;
-    private byte[] latestResultMessage = null;
+    private SubmitReport latestSubmitReport = SubmitReport.TAKEN;
     private boolean hasProgramStartedSession = false;
     /** The run of the program that started the session; another one means the program restarted. */
     private long programInstanceID = 0;
@@ -167,7 +167,6 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         }
         sessionID = createSessionID();
         latestResult = null;
-        latestResultMessage = null;
         waitingBatches.clear();
         heldBatches.clear();
         hasProgramStartedSession = false;
@@ -180,27 +179,8 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
 
     @Override
     public SubmitReport submit(GTSAMCycleBatch batch) {
-        if (isClosed || sessionID == 0 || isSessionLost)
-            return dropBatch();
-        final byte[] batchMessage;
-        try {
-            batchMessage = WireFormat.encodeBatch(batch);
-        } catch (Throwable throwable) {
-            setFault(FaultCode.UNEXPECTED_EXCEPTION, "A batch could not be encoded: " + throwable);
-            return dropBatch();
-        }
-        if (isHoldingBatches() && heldBatches.size() >= MAXIMUM_HELD_BATCHES) {
-            giveUpSession();
-            return dropBatch();
-        }
-        batchFile.write(batchMessage);
-        final byte[] message = CoprocessorMessages.encode(new CoprocessorMessages.Batch(sessionID, batchMessage));
-        if (isHoldingBatches())
-            heldBatches.addLast(message);
-        else
-            send(batchPublisher, message);
-        waitingBatches.addLast(new WaitingBatch(batch.getCycleID(), nanosecondClock.getAsLong()));
-        return new SubmitReport(false, false);
+        latestSubmitReport = sendOrHold(batch);
+        return latestSubmitReport;
     }
 
     @Override
@@ -215,8 +195,9 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         final boolean isStalled = !waitingBatches.isEmpty() && secondsBetween(waitingBatches.peekFirst().sentNanos(), now) > stallLimitSeconds;
         final boolean isOverloaded = waitingBatches.size() > backlogLimit;
         final SolveTimeWindow.Statistics roundTrips = roundTripTimes.createStatistics();
-        return new RunnerStatus(latestResult, latestResultMessage, isStalled, isOverloaded, waitingBatches.size(), roundTrips.meanSeconds(),
-                roundTrips.p99Seconds(), roundTrips.maximumSeconds(), 0, droppedBatchCount, faultCode, faultMessage, batchFile.getError());
+        return new RunnerStatus(latestResult, isStalled, isOverloaded, waitingBatches.size(), roundTrips.meanSeconds(), roundTrips.p99Seconds(),
+                roundTrips.maximumSeconds(), 0, droppedBatchCount, faultCode, faultMessage, batchFile.getError(),
+                latestSubmitReport.wasBatchDropped(), latestSubmitReport.wasVisionDropped());
     }
 
     @Override
@@ -296,9 +277,36 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         return newSessionID;
     }
 
+    /**
+     * Sends a batch to the program, or holds it until the program has started the session.
+     */
+    private SubmitReport sendOrHold(GTSAMCycleBatch batch) {
+        if (isClosed || sessionID == 0 || isSessionLost)
+            return dropBatch();
+        final byte[] batchMessage;
+        try {
+            batchMessage = WireFormat.encodeBatch(batch);
+        } catch (Throwable throwable) {
+            setFault(FaultCode.UNEXPECTED_EXCEPTION, "A batch could not be encoded: " + throwable);
+            return dropBatch();
+        }
+        if (isHoldingBatches() && heldBatches.size() >= MAXIMUM_HELD_BATCHES) {
+            giveUpSession();
+            return dropBatch();
+        }
+        batchFile.write(batchMessage);
+        final byte[] message = CoprocessorMessages.encode(new CoprocessorMessages.Batch(sessionID, batchMessage));
+        if (isHoldingBatches())
+            heldBatches.addLast(message);
+        else
+            send(batchPublisher, message);
+        waitingBatches.addLast(new WaitingBatch(batch.getCycleID(), nanosecondClock.getAsLong()));
+        return SubmitReport.TAKEN;
+    }
+
     private SubmitReport dropBatch() {
         droppedBatchCount++;
-        return new SubmitReport(false, true);
+        return SubmitReport.BATCH_DROPPED;
     }
 
     /**
@@ -383,7 +391,6 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
                 continue;
             try {
                 latestResult = WireFormat.decodeResult(result.resultMessage());
-                latestResultMessage = result.resultMessage();
             } catch (RuntimeException exception) {
                 setFault(FaultCode.NATIVE_CALL_FAILED, "A result from the coprocessor could not be read: " + exception);
                 continue;

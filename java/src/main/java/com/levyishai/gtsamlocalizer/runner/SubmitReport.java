@@ -1,8 +1,9 @@
 package com.levyishai.gtsamlocalizer.runner;
 
 /**
- * What happened to a submitted batch. With a solver thread it depends on how far behind the solver was, so with AdvantageKit, log it with
- * the status.
+ * What happened to a submitted batch. With a solver thread it depends on how far behind the solver was; the status reports the same of the
+ * latest batch ({@link RunnerStatus#wasLatestBatchDropped()} and {@link RunnerStatus#wasLatestVisionDropped()}), so a log of the status
+ * holds it.
  *
  * @param wasVisionDropped whether the batch's tag frames and pose candidates were dropped because the solver had fallen behind. Its
  *                         odometry, resets and commands are kept
@@ -10,4 +11,8 @@ package com.levyishai.gtsamlocalizer.runner;
  *                         could not be encoded
  */
 public record SubmitReport(boolean wasVisionDropped, boolean wasBatchDropped) {
+    /** The report of a batch that was taken whole. */
+    static final SubmitReport TAKEN = new SubmitReport(false, false);
+    /** The report of a batch that was dropped whole. */
+    static final SubmitReport BATCH_DROPPED = new SubmitReport(false, true);
 }

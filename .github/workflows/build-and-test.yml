@@ -382,6 +382,10 @@ jobs:
         working-directory: java
         run: bash ./gradlew test -PnativeDirectory=../build/linux/jni -PtestOutputDirectory=../build/linux/test-output --console=plain
 
+      # The committed protobuf classes must be what the .proto file generates.
+      - name: Check the generated protobuf classes
+        run: python3 scripts/generate-protobuf.py --check
+
       - name: Check the JNI library
         run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.35 3.4.30
 

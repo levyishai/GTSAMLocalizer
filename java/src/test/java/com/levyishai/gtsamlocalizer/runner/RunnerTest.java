@@ -10,6 +10,7 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
+import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 import edu.wpi.first.math.geometry.Pose3d;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,7 +25,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -54,7 +54,7 @@ class RunnerTest {
     }
 
     /**
-     * The solver thread solves every batch in order, so after the same batches its newest result is the inline runner's, byte for byte. The
+     * The solver thread solves every batch in order, so after the same batches its newest result is the inline runner's. The
      * batches arrive faster than a robot loop, so the backlog limit is raised, or the runner would rightly drop their frames.
      */
     @Test
@@ -68,7 +68,7 @@ class RunnerTest {
             }
             waitForCycle(asyncRunner, 50);
 
-            assertArrayEquals(inlineRunner.getStatus().latestResultMessage(), asyncRunner.getStatus().latestResultMessage());
+            assertEquals(inlineRunner.getStatus().latestResult(), asyncRunner.getStatus().latestResult());
             assertEquals(TestBatches.START_X_METERS + 1.0, asyncRunner.getStatus().latestResult().fieldToRobot().getX(), 1e-3);
             assertEquals(FaultCode.NONE, asyncRunner.getStatus().faultCode());
         }
@@ -90,6 +90,8 @@ class RunnerTest {
             assertFalse(reports.get(0).wasVisionDropped());
             assertTrue(reports.get(4).wasVisionDropped());
             assertFalse(reports.get(4).wasBatchDropped());
+            assertTrue(runner.getStatus().wasLatestVisionDropped(), "the status reports the latest batch's submit report");
+            assertFalse(runner.getStatus().wasLatestBatchDropped());
             assertTrue(runner.getStatus().droppedVisionCycleCount() >= 1);
             assertTrue(runner.getStatus().latestResult().frameReports().isEmpty());
             assertEquals(TestBatches.START_X_METERS + 0.1, runner.getStatus().latestResult().fieldToRobot().getX(), 1e-3);
@@ -106,12 +108,15 @@ class RunnerTest {
                 reports.add(runner.submit(TestBatches.createDrivingBatch(cycle, 1)));
 
             assertTrue(reports.get(5).wasBatchDropped());
+            assertTrue(runner.getStatus().wasLatestBatchDropped());
+            assertFalse(runner.getStatus().wasLatestVisionDropped());
             assertTrue(runner.getStatus().isOverloaded());
             assertTrue(runner.getStatus().droppedBatchCount() >= 1);
 
             waitUntil(() -> runner.getStatus().queueDepth() == 0);
             runner.submit(TestBatches.createDrivingBatch(7, 1));
             assertFalse(runner.getStatus().isOverloaded());
+            assertFalse(runner.getStatus().wasLatestBatchDropped());
         }
     }
 
@@ -170,13 +175,13 @@ class RunnerTest {
     @Test
     void batchFileReplaysToTheSameResults(@TempDir Path folder) {
         final Path path = folder.resolve("run.batches");
-        final List<byte[]> resultMessages = new ArrayList<>();
+        final List<GTSAMLocalizerResult> results = new ArrayList<>();
         try (GTSAMInlineRunner runner = new GTSAMInlineRunner()) {
             runner.start(new GTSAMLocalizerConfig(), "");
             runner.startWritingBatches(path);
             for (long cycle = 1; cycle <= 20; cycle++) {
                 runner.submit(TestBatches.createDrivingBatch(cycle, 1, true));
-                resultMessages.add(runner.getStatus().latestResultMessage());
+                results.add(runner.getStatus().latestResult());
             }
             assertEquals("", runner.getStatus().batchFileError());
         }
@@ -185,7 +190,7 @@ class RunnerTest {
         assertEquals(22, messages.size());
         try (GTSAMLocalizer localizer = new GTSAMLocalizer(messages.get(0), messages.get(1))) {
             for (int i = 2; i < messages.size(); i++)
-                assertArrayEquals(resultMessages.get(i - 2), localizer.processMessage(messages.get(i)), "batch " + (i - 2));
+                assertEquals(results.get(i - 2), WireFormat.decodeResult(localizer.processMessage(messages.get(i))), "batch " + (i - 2));
         }
     }
 
@@ -230,9 +235,11 @@ class RunnerTest {
     void closedInlineRunnerDropsBatches() {
         final GTSAMInlineRunner runner = new GTSAMInlineRunner();
         runner.start(new GTSAMLocalizerConfig(), "");
+        assertFalse(runner.getStatus().wasLatestBatchDropped());
         runner.close();
 
         assertTrue(runner.submit(TestBatches.createDrivingBatch(1, 1)).wasBatchDropped());
+        assertTrue(runner.getStatus().wasLatestBatchDropped());
         runner.start(new GTSAMLocalizerConfig(), "");
         assertTrue(runner.submit(TestBatches.createDrivingBatch(2, 1)).wasBatchDropped());
         assertNull(runner.getStatus().latestResult());
@@ -313,7 +320,7 @@ class RunnerTest {
         final GTSAMLocalizerResult invalidMapResult = new GTSAMLocalizerResult(1, false, 0, new Pose3d(), false, Collections.nCopies(36, 0.0),
                 0, 0, 0, 0, Health.LOST, 0, true, "Invalid map: tag 8 has an invalid pose", List.of(), List.of(), 0, Optional.empty(),
                 new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
-        final RunnerStatus status = new RunnerStatus(invalidMapResult, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "");
+        final RunnerStatus status = new RunnerStatus(invalidMapResult, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "", false, false);
         final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
 
         assertTrue(invalidMapResult.isCreationFault());

@@ -20,8 +20,8 @@ import java.util.concurrent.CompletableFuture;
  * done. {@link GTSAMCoprocessorRunner} completes its futures only inside {@link #getStatus()}, so waiting for one there would never end.
  * <p>
  * With a solver thread or a coprocessor, which result is finished in a given cycle depends on timing. With AdvantageKit, log the status as
- * an input every cycle, so a replay reads the logged status instead of solving again: {@link RunnerStatus#latestResultMessage()} holds the
- * result's bytes, which {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat#decodeResult(byte[])} turns back into the result.
+ * an input every cycle, so a replay reads the logged status instead of solving again: {@link RunnerStatus} is a WPILib protobuf type, with
+ * the result inside, so it is one field of the inputs.
  */
 public interface GTSAMLocalizerRunner extends AutoCloseable {
     /**
@@ -38,7 +38,7 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
      * Hands over one cycle's batch, which is solved after every batch submitted before it. Submit one batch per cycle, once it is complete.
      *
      * @param batch the cycle's batch, read during this call, so the caller may reuse it afterwards
-     * @return what happened to the batch, which with a solver thread depends on timing, so it belongs in the log next to the status
+     * @return what happened to the batch, which with a solver thread depends on timing; the status reports the same of the latest batch
      */
     SubmitReport submit(GTSAMCycleBatch batch);
 
