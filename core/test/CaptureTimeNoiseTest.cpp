@@ -1,4 +1,5 @@
 #include "gtsamlocalizer/BatchedReprojectionFactor.h"
+#include "gtsamlocalizer/ChiSquare.h"
 #include "gtsamlocalizer/Localizer.h"
 #include "gtsamlocalizer/ReprojectionFactor.h"
 
@@ -164,6 +165,31 @@ TEST(CaptureTimeNoiseTest, errorIsTheLeastErrorOverTheTimingError) {
     EXPECT_NEAR(leastError, error, 1e-3 * (exactTimestampError - leastError));
 }
 
+/**
+ * With a corner past the Huber threshold, error() and linearize() must still eliminate the timing error alike: both hold the corners'
+ * weights at the current residuals, so the timing noise lowers error() by what it lowers the linearized factor's own error, |b|^2 / 2.
+ * Three corners give six rows for the pose's six columns, which linearize() does not compress, so |b|^2 is the rows' own.
+ */
+TEST(CaptureTimeNoiseTest, errorWithAnOutlierDropsAsTheLinearizedFactorsDoes) {
+    TurningFrame frame(3);
+    frame.corners[1].pixel += Eigen::Vector2d(9, -6);
+    const gtsam::Values values = frame.createValues(0);
+    const BatchedReprojectionFactor exact = frame.createFactor(0, FactorSlot<double>::constant(0));
+    const BatchedReprojectionFactor uncertain = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0));
+    const auto calculateLinearizedError = [&](const BatchedReprojectionFactor &factor) {
+        const auto linearized = std::dynamic_pointer_cast<gtsam::JacobianFactor>(factor.linearize(values));
+        return 0.5 * linearized->getb().squaredNorm();
+    };
+
+    const double errorDrop = exact.error(values) - uncertain.error(values);
+    const double linearizedErrorDrop = calculateLinearizedError(exact) - calculateLinearizedError(uncertain);
+
+    EXPECT_GT(exact.error(values), calculateLinearizedError(exact)) << "no corner is past the Huber threshold";
+    EXPECT_GT(errorDrop, 0);
+    EXPECT_GT(uncertain.error(values), 0);
+    EXPECT_NEAR(linearizedErrorDrop, errorDrop, 1e-9 * linearizedErrorDrop);
+}
+
 namespace {
     constexpr double LOOP_PERIOD_SECONDS = 0.02;
     constexpr int ODOMETRY_STEPS_PER_LOOP = 5;
@@ -185,6 +211,10 @@ namespace {
         camera.mountMode = mountMode;
         camera.mountPriorStandardDeviations = {1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6};
         config.cameras[0] = camera;
+        // The smoother is updated and the pose's covariance refreshed every loop, so the gate measures a frame against the same pose
+        // covariance whether or not the mount is estimated.
+        config.covarianceIntervalSeconds = 0;
+        config.estimationUpdateIntervalSeconds = 0;
         return config;
     }
 
@@ -267,8 +297,8 @@ TEST(CaptureTimeNoiseTest, gateAcceptsALateFrameOnlyWithItsTimingNoise) {
 
 /**
  * The gate has two forms: the Woodbury identity when only the pose is uncertain, and the frame's full innovation covariance otherwise (here,
- * with the mount estimated). Each must add the capture time's noise as one rank-one term, S = S0 + sigma_t^2 j j^T. Then, by the inversion
- * lemma, chi^2(sigma_t) = chi^2(0) - a^2 / (sigma_t^-2 + b), with a = j^T S0^-1 r and b = j^T S0^-1 j: two timing noises give a and b,
+ * with the mount estimated). Each must add the capture time's noise as one rank-one term, S = S0 + sigma_t^2 u u^T. Then, by the inversion
+ * lemma, chi^2(sigma_t) = chi^2(0) - a^2 / (sigma_t^-2 + b), with a = u^T S0^-1 r and b = u^T S0^-1 u: two timing noises give a and b,
  * which must predict a third.
  */
 TEST(CaptureTimeNoiseTest, bothGateFormsAddTheTimingNoiseAsOneRankOneTerm) {
@@ -291,6 +321,20 @@ TEST(CaptureTimeNoiseTest, bothGateFormsAddTheTimingNoiseAsOneRankOneTerm) {
     }
 }
 
+/**
+ * Any rank-one term passes the test above, so this one holds the two forms to the same u: with the mount estimated under a prior of
+ * 1e-6, which adds under a millionth to S, the full innovation covariance must give the Woodbury form's chi-square, with and without
+ * timing noise. The frame is 18 pixels off along u, so another u in either form would change its chi-square many times over.
+ */
+TEST(CaptureTimeNoiseTest, bothGateFormsGiveTheSameChiSquare) {
+    for (const double captureTimeStandardDeviationSeconds : {0.0, 0.005, 0.01}) {
+        const double woodbury = gateLateFrame(createTurningConfig(captureTimeStandardDeviationSeconds, EstimationMode::FIXED)).chiSquare;
+        const double dense = gateLateFrame(createTurningConfig(captureTimeStandardDeviationSeconds, EstimationMode::ESTIMATE)).chiSquare;
+
+        EXPECT_NEAR(woodbury, dense, 1e-5 * woodbury) << captureTimeStandardDeviationSeconds;
+    }
+}
+
 TEST(CaptureTimeNoiseTest, negativeOrNonFiniteTimingNoiseIsAConfigFault) {
     for (const double value : {-0.001, std::nan(""), std::numeric_limits<double>::infinity()}) {
         Localizer localizer(createTurningConfig(value, EstimationMode::FIXED));
@@ -303,7 +347,8 @@ TEST(CaptureTimeNoiseTest, negativeOrNonFiniteTimingNoiseIsAConfigFault) {
 
 /**
  * The gate's Woodbury form with the capture time as a seventh column must equal the dense r^T S^-1 r, with
- * S = sigma^2 I + H P H^T + sigma_t^2 j j^T, on a turning frame of two tags.
+ * S = sigma^2 I + H P H^T + sigma_t^2 u u^T, on a turning frame of two tags: with a positive definite pose covariance, and with a planar
+ * one (no variance in roll, pitch and z), which has no Cholesky factor and so takes the form solved by LU.
  */
 TEST(CaptureTimeNoiseTest, sevenColumnWoodburyGateEqualsTheDenseOne) {
     const TurningFrame frame(8);
@@ -329,17 +374,22 @@ TEST(CaptureTimeNoiseTest, sevenColumnWoodburyGateEqualsTheDenseOne) {
                 ReprojectionFactor::multiplyByCameraToOpticalRotation(pixelByOptical), cameraPoint, cameraVelocity);
         residuals.segment<2>(corner * 2) = pixel - frame.corners[corner].pixel;
     }
-    Eigen::Matrix<double, 7, 7> covariance = Eigen::Matrix<double, 7, 7>::Zero();
-    covariance.topLeftCorner<6, 6>() = (Eigen::Matrix<double, 6, 1>() << 1e-4, 2e-4, 3e-4, 4e-4, 9e-4, 1e-6).finished().asDiagonal();
-    covariance(0, 5) = covariance(5, 0) = 2e-6;
-    covariance(6, 6) = CAPTURE_TIME_STANDARD_DEVIATION_SECONDS * CAPTURE_TIME_STANDARD_DEVIATION_SECONDS;
+    Eigen::Matrix<double, 7, 7> positiveDefiniteCovariance = Eigen::Matrix<double, 7, 7>::Zero();
+    positiveDefiniteCovariance.topLeftCorner<6, 6>() = (Eigen::Matrix<double, 6, 1>() << 1e-4, 2e-4, 3e-4, 4e-4, 9e-4, 1e-6).finished().asDiagonal();
+    positiveDefiniteCovariance(0, 5) = positiveDefiniteCovariance(5, 0) = 2e-6;
+    positiveDefiniteCovariance(6, 6) = CAPTURE_TIME_STANDARD_DEVIATION_SECONDS * CAPTURE_TIME_STANDARD_DEVIATION_SECONDS;
+    Eigen::Matrix<double, 7, 7> planarCovariance = Eigen::Matrix<double, 7, 7>::Zero();
+    planarCovariance.diagonal() << 0, 0, 3e-4, 4e-4, 9e-4, 0, positiveDefiniteCovariance(6, 6);
+    planarCovariance(2, 3) = planarCovariance(3, 2) = 1e-4;
     const double pixelStandardDeviation = 1.5;
-    Eigen::MatrixXd innovationCovariance = G * covariance * G.transpose();
-    innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
-    const double expected = residuals.dot(innovationCovariance.ldlt().solve(residuals));
+    for (const Eigen::Matrix<double, 7, 7> &covariance : {positiveDefiniteCovariance, planarCovariance}) {
+        Eigen::MatrixXd innovationCovariance = G * covariance * G.transpose();
+        innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+        const double expected = residuals.dot(innovationCovariance.ldlt().solve(residuals));
 
-    const double chiSquare = LocalizerCore::calculateWoodburyChiSquare<7>(G.transpose() * G, G.transpose() * residuals, residuals.squaredNorm(),
-                                                                         covariance, pixelStandardDeviation);
+        const double chiSquare = ChiSquare::calculateWoodburyStatistic<7>(G.transpose() * G, G.transpose() * residuals, residuals.squaredNorm(),
+                                                                          covariance, pixelStandardDeviation);
 
-    EXPECT_NEAR(expected, chiSquare, 1e-9 * expected);
+        EXPECT_NEAR(expected, chiSquare, 1e-9 * expected) << (Eigen::LLT<Eigen::Matrix<double, 7, 7>>(covariance).info() == Eigen::Success);
+    }
 }
