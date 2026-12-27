@@ -214,6 +214,8 @@ loadScripts(document, 'script');</script>
 <div class="block">Stops the solver thread once the jobs already asked for are done, and frees the localizer and the batch file, waiting up to one
  second.</div>
 </dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#close()" class="member-name-link">close()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#close()" class="member-name-link">close()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html#close()" class="member-name-link">close()</a> - Method in interface com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></dt>
@@ -318,6 +320,8 @@ loadScripts(document, 'script');</script>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#createEstimationReport()" class="member-name-link">createEstimationReport()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#createEstimationReport()" class="member-name-link">createEstimationReport()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#createEstimationReport()" class="member-name-link">createEstimationReport()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html#createEstimationReport()" class="member-name-link">createEstimationReport()</a> - Method in interface com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></dt>
@@ -349,6 +353,10 @@ loadScripts(document, 'script');</script>
 <dd>
 <div class="block">The default backlog limit: 100 ms of a 50 Hz loop.</div>
 </dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#DEFAULT_BACKLOG_LIMIT" class="member-name-link">DEFAULT_BACKLOG_LIMIT</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>
+<div class="block">The default number of batches waiting for results above which the status reports an overload.</div>
+</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMFallbackPolicy.html#DEFAULT_CYCLES_TO_SWITCH_BACK" class="member-name-link">DEFAULT_CYCLES_TO_SWITCH_BACK</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMFallbackPolicy.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMFallbackPolicy</a></dt>
 <dd>
 <div class="block">The default number of usable cycles in a row before switching back: half a second of a 50 Hz loop.</div>
@@ -356,6 +364,10 @@ loadScripts(document, 'script');</script>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMFallbackPolicy.html#DEFAULT_MAXIMUM_RESTARTS" class="member-name-link">DEFAULT_MAXIMUM_RESTARTS</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMFallbackPolicy.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMFallbackPolicy</a></dt>
 <dd>
 <div class="block">The default number of restarts the policy asks for.</div>
+</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#DEFAULT_NAME" class="member-name-link">DEFAULT_NAME</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>
+<div class="block">The default name, which the program uses when started without --name.</div>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#DEFAULT_QUEUE_CAPACITY" class="member-name-link">DEFAULT_QUEUE_CAPACITY</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>
@@ -368,6 +380,10 @@ loadScripts(document, 'script');</script>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#DEFAULT_STALL_LIMIT_SECONDS" class="member-name-link">DEFAULT_STALL_LIMIT_SECONDS</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>
 <div class="block">The default stall limit, in seconds.</div>
+</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#DEFAULT_STALL_LIMIT_SECONDS" class="member-name-link">DEFAULT_STALL_LIMIT_SECONDS</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>
+<div class="block">The default time a batch may wait for its result before the status reports a stall.</div>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/result/Health.html#DEGRADED" class="member-name-link">DEGRADED</a> - Enum constant in enum class com.levyishai.gtsamlocalizer.result.<a href="com/levyishai/gtsamlocalizer/result/Health.html" title="enum class in com.levyishai.gtsamlocalizer.result">Health</a></dt>
 <dd>
@@ -523,6 +539,8 @@ loadScripts(document, 'script');</script>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#exportCalibrationJson()" class="member-name-link">exportCalibrationJson()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#exportCalibrationJson()" class="member-name-link">exportCalibrationJson()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#exportCalibrationJson()" class="member-name-link">exportCalibrationJson()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html#exportCalibrationJson()" class="member-name-link">exportCalibrationJson()</a> - Method in interface com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></dt>
@@ -532,6 +550,8 @@ loadScripts(document, 'script');</script>
 <dt><a href="com/levyishai/gtsamlocalizer/GTSAMLocalizer.html#exportLayoutJson()" class="member-name-link">exportLayoutJson()</a> - Method in class com.levyishai.gtsamlocalizer.<a href="com/levyishai/gtsamlocalizer/GTSAMLocalizer.html" title="class in com.levyishai.gtsamlocalizer">GTSAMLocalizer</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#exportLayoutJson()" class="member-name-link">exportLayoutJson()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
+<dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#exportLayoutJson()" class="member-name-link">exportLayoutJson()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#exportLayoutJson()" class="member-name-link">exportLayoutJson()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
@@ -545,6 +565,8 @@ loadScripts(document, 'script');</script>
  the estimated ones.</div>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#exportMap()" class="member-name-link">exportMap()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
+<dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#exportMap()" class="member-name-link">exportMap()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#exportMap()" class="member-name-link">exportMap()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
@@ -707,6 +729,8 @@ loadScripts(document, 'script');</script>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#getStatus()" class="member-name-link">getStatus()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#getStatus()" class="member-name-link">getStatus()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#getStatus()" class="member-name-link">getStatus()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html#getStatus()" class="member-name-link">getStatus()</a> - Method in interface com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></dt>
@@ -718,6 +742,8 @@ loadScripts(document, 'script');</script>
 <dt><a href="com/levyishai/gtsamlocalizer/GTSAMLocalizer.html#getWarnings()" class="member-name-link">getWarnings()</a> - Method in class com.levyishai.gtsamlocalizer.<a href="com/levyishai/gtsamlocalizer/GTSAMLocalizer.html" title="class in com.levyishai.gtsamlocalizer">GTSAMLocalizer</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#getWarnings()" class="member-name-link">getWarnings()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
+<dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#getWarnings()" class="member-name-link">getWarnings()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#getWarnings()" class="member-name-link">getWarnings()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
@@ -737,6 +763,17 @@ loadScripts(document, 'script');</script>
 <dd>
 <div class="block">Creates the runner and starts its solver thread, a daemon thread named "GTSAMLocalizer solver".</div>
 </dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" class="type-name-link" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a> - Class in <a href="com/levyishai/gtsamlocalizer/runner/package-summary.html">com.levyishai.gtsamlocalizer.runner</a></dt>
+<dd>
+<div class="block">Runs the localizer on a coprocessor that runs the <code>gtsamlocalizer-coprocessor</code> program: each cycle's batch goes to it over
+ NetworkTables, and its result comes back, usually a cycle later.</div>
+</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#%3Cinit%3E(edu.wpi.first.networktables.NetworkTableInstance)" class="member-name-link">GTSAMCoprocessorRunner(NetworkTableInstance)</a> - Constructor for class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>
+<div class="block">Creates a runner with the default name, stall limit and backlog limit.</div>
+</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#%3Cinit%3E(edu.wpi.first.networktables.NetworkTableInstance,java.lang.String,double,int,java.util.function.LongSupplier)" class="member-name-link">GTSAMCoprocessorRunner(NetworkTableInstance, String, double, int, LongSupplier)</a> - Constructor for class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/GTSAMCycleBatch.html" class="type-name-link" title="class in com.levyishai.gtsamlocalizer">GTSAMCycleBatch</a> - Class in <a href="com/levyishai/gtsamlocalizer/package-summary.html">com.levyishai.gtsamlocalizer</a></dt>
 <dd>
 <div class="block">The inputs of one robot loop cycle, which the localizer processes as one unit.</div>
@@ -947,6 +984,10 @@ loadScripts(document, 'script');</script>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#injectNativeFault()" class="member-name-link">injectNativeFault()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#injectNativeFault()" class="member-name-link">injectNativeFault()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>
+<div class="block">For tests: the program honors it only when it was started with <code>--allow-fault-injection</code>.</div>
+</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#injectNativeFault()" class="member-name-link">injectNativeFault()</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html#injectNativeFault()" class="member-name-link">injectNativeFault()</a> - Method in interface com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></dt>
@@ -1192,7 +1233,8 @@ loadScripts(document, 'script');</script>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/FaultCode.html#NATIVE_LIBRARY_UNAVAILABLE" class="member-name-link">NATIVE_LIBRARY_UNAVAILABLE</a> - Enum constant in enum class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/FaultCode.html" title="enum class in com.levyishai.gtsamlocalizer.runner">FaultCode</a></dt>
 <dd>
-<div class="block">The native library is missing, cannot load, or has another version than the Java library.</div>
+<div class="block">The native library is missing, cannot load, or has another version than the Java library; or, with a coprocessor, its program has
+ another version.</div>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/jni/NativeLibrary.html" class="type-name-link" title="class in com.levyishai.gtsamlocalizer.jni">NativeLibrary</a> - Class in <a href="com/levyishai/gtsamlocalizer/jni/package-summary.html">com.levyishai.gtsamlocalizer.jni</a></dt>
 <dd>
@@ -1480,6 +1522,10 @@ loadScripts(document, 'script');</script>
 <dd>
 <div class="block">How many smoother updates pass between relinearizations.</div>
 </dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#REQUEST_TIMEOUT_SECONDS" class="member-name-link">REQUEST_TIMEOUT_SECONDS</a> - Static variable in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>
+<div class="block">How long an export, an estimation report or the warnings wait for the program's answer before they give the answer without one.</div>
+</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/GTSAMCycleBatch.html#requestReinit()" class="member-name-link">requestReinit()</a> - Method in class com.levyishai.gtsamlocalizer.<a href="com/levyishai/gtsamlocalizer/GTSAMCycleBatch.html" title="class in com.levyishai.gtsamlocalizer">GTSAMCycleBatch</a></dt>
 <dd>
 <div class="block">Asks the localizer to reinitialize from agreeing pose candidates even though it is not lost, for example after the robot was moved by
@@ -1584,6 +1630,8 @@ loadScripts(document, 'script');</script>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#start(com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig,java.lang.String)" class="member-name-link">start(GTSAMLocalizerConfig, String)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#start(com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig,java.lang.String)" class="member-name-link">start(GTSAMLocalizerConfig, String)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#start(com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig,java.lang.String)" class="member-name-link">start(GTSAMLocalizerConfig, String)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html#start(com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig,java.lang.String)" class="member-name-link">start(GTSAMLocalizerConfig, String)</a> - Method in interface com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></dt>
@@ -1600,6 +1648,10 @@ loadScripts(document, 'script');</script>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#startWritingBatches(java.nio.file.Path)" class="member-name-link">startWritingBatches(Path)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#startWritingBatches(java.nio.file.Path)" class="member-name-link">startWritingBatches(Path)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
+<dd>
+<div class="block">Writes the batch file here, on the robot, which has every input; the coprocessor writes nothing.</div>
+</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#startWritingBatches(java.nio.file.Path)" class="member-name-link">startWritingBatches(Path)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html#startWritingBatches(java.nio.file.Path)" class="member-name-link">startWritingBatches(Path)</a> - Method in interface com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></dt>
@@ -1608,6 +1660,8 @@ loadScripts(document, 'script');</script>
  before it is solved and flushed at once.</div>
 </dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html#submit(com.levyishai.gtsamlocalizer.GTSAMCycleBatch)" class="member-name-link">submit(GTSAMCycleBatch)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></dt>
+<dd>&nbsp;</dd>
+<dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html#submit(com.levyishai.gtsamlocalizer.GTSAMCycleBatch)" class="member-name-link">submit(GTSAMCycleBatch)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html#submit(com.levyishai.gtsamlocalizer.GTSAMCycleBatch)" class="member-name-link">submit(GTSAMCycleBatch)</a> - Method in class com.levyishai.gtsamlocalizer.runner.<a href="com/levyishai/gtsamlocalizer/runner/GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></dt>
 <dd>&nbsp;</dd>

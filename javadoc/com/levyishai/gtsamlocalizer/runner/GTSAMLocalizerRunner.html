@@ -77,21 +77,24 @@ loadScripts(document, 'script');</script>
 </dl>
 <dl class="notes">
 <dt>All Known Implementing Classes:</dt>
-<dd><code><a href="GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></code>, <code><a href="GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></code></dd>
+<dd><code><a href="GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMAsyncRunner</a></code>, <code><a href="GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></code>, <code><a href="GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></code></dd>
 </dl>
 <hr>
 <div class="type-signature"><span class="modifiers">public interface </span><span class="element-name type-name-label">GTSAMLocalizerRunner</span><span class="extends-implements">
 extends <a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/AutoCloseable.html" title="class or interface in java.lang" class="external-link">AutoCloseable</a></span></div>
 <div class="block">Runs a localizer for the robot's main loop. <a href="GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner"><code>GTSAMInlineRunner</code></a> solves on the loop's own thread; <a href="GTSAMAsyncRunner.html" title="class in com.levyishai.gtsamlocalizer.runner"><code>GTSAMAsyncRunner</code></a> solves on
- a thread of its own, so the loop never waits for a solve. Each cycle, robot code submits that cycle's batch and reads the status, which
- holds the newest finished result.
+ a thread of its own, so the loop never waits for a solve; <a href="GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner"><code>GTSAMCoprocessorRunner</code></a> sends the batches to a coprocessor, which solves
+ them. Each cycle, robot code submits that cycle's batch and reads the status, which holds the newest finished result.
  <p>
  Call every method from one thread, normally the robot's main loop. No method throws: failures, a missing native library included, show in
  the status, and <a href="GTSAMFallbackPolicy.html" title="class in com.levyishai.gtsamlocalizer.runner"><code>GTSAMFallbackPolicy</code></a> decides from the status when to use another pose source instead.
  <p>
- With a solver thread, which result is finished in a given cycle depends on timing. With AdvantageKit, log the status as an input every
- cycle, so a replay reads the logged status instead of solving again: <a href="RunnerStatus.html#latestResultMessage()"><code>RunnerStatus.latestResultMessage()</code></a> holds the result's bytes,
- which <a href="../wireformat/WireFormat.html#decodeResult(byte%5B%5D)"><code>WireFormat.decodeResult(byte[])</code></a> turns back into the result.</div>
+ The exports, the estimation report and the warnings come as futures. Never wait for one on the robot's main loop: read it once it is
+ done. <a href="GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner"><code>GTSAMCoprocessorRunner</code></a> completes its futures only inside <a href="#getStatus()"><code>getStatus()</code></a>, so waiting for one there would never end.
+ <p>
+ With a solver thread or a coprocessor, which result is finished in a given cycle depends on timing. With AdvantageKit, log the status as
+ an input every cycle, so a replay reads the logged status instead of solving again: <a href="RunnerStatus.html#latestResultMessage()"><code>RunnerStatus.latestResultMessage()</code></a> holds the
+ result's bytes, which <a href="../wireformat/WireFormat.html#decodeResult(byte%5B%5D)"><code>WireFormat.decodeResult(byte[])</code></a> turns back into the result.</div>
 </section>
 <section class="summary">
 <ul class="summary-list">

@@ -771,6 +771,8 @@
       
         
       
+        
+      
     
     
     
@@ -943,6 +945,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1732,6 +1762,11 @@ page is a map of the classes a robot program uses.</p>
 <td>Solves on a thread of its own; the robot loop never waits.</td>
 </tr>
 <tr>
+<td><code>GTSAMCoprocessorRunner</code></td>
+<td><code>runner</code></td>
+<td>Solves on a coprocessor, over NetworkTables (<a href="../../using/coprocessor/">solving on a coprocessor</a>).</td>
+</tr>
+<tr>
 <td><code>GTSAMInlineRunner</code></td>
 <td><code>runner</code></td>
 <td>Solves on the calling thread: for robots whose solve fits the loop, and for replays.</td>
@@ -1852,7 +1887,8 @@ page is a map of the classes a robot program uses.</p>
 <p><code>wireformat.WireFormat</code> encodes and decodes configs, batches and results as bytes: what crosses JNI, what batch files hold, and what to log
 for AdvantageKit (<code>WireFormat.decodeResult</code>). <code>wireformat.BatchFileWriter</code> writes batch files.</p>
 <h2 id="threads">Threads<a class="headerlink" href="#threads" title="Permanent link">&para;</a></h2>
-<p>Call all of a runner's methods from one thread, normally the robot's main loop. <code>GTSAMFallbackPolicy</code>, <code>GTSAMSmartPoseProvider</code> and
+<p>Call all of a runner's methods from one thread, normally the robot's main loop. <code>GTSAMCoprocessorRunner</code> completes the futures of its
+exports inside <code>getStatus()</code>, so never wait for one on that thread. <code>GTSAMFallbackPolicy</code>, <code>GTSAMSmartPoseProvider</code> and
 <code>GTSAMOdometryStepBuilder</code> are not thread-safe either: call each from one thread.</p>
 
 

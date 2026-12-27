@@ -849,6 +849,8 @@
       
         
       
+        
+      
     
     
     
@@ -1021,6 +1023,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1639,7 +1669,8 @@
 and the pose resets robot code already makes, and estimates where the robot is on the field, with its uncertainty. It can
 also learn where a field's tags really are, and calibrate the cameras and the wheels.</p>
 <p>Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
-Windows.</p>
+Windows, Linux and macOS.
+A separate program can do the <a href="using/coprocessor/">solving on an ARM64 coprocessor</a> instead of the robot controller.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><strong>Status: alpha, not yet verified on a robot.</strong> Everything on this site is tested in simulation: a C++ simulator with injected

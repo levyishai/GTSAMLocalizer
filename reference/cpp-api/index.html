@@ -771,6 +771,8 @@
       
         
       
+        
+      
     
     
     
@@ -943,6 +945,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1664,8 +1694,8 @@
 
 
 <h1 id="c-api">C++ API<a class="headerlink" href="#c-api" title="Permanent link">&para;</a></h1>
-<p>The core is plain C++17 on GTSAM and Eigen, with no WPILib, so offline tools (such as
-<a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a>), simulators and coprocessor programs can run the localizer without robot code.
+<p>The core is plain C++17 on GTSAM and Eigen, with no WPILib, so offline tools, simulators and coprocessor programs can run the localizer
+without robot code, as <a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a> and the <a href="../../using/coprocessor/">coprocessor program</a> do.
 The Java API is a thin layer over it. Its headers are in <code>core/include/gtsamlocalizer/</code> in the repository; build it with CMake (see
 the repository's README).</p>
 <h2 id="one-call-per-loop">One call per loop<a class="headerlink" href="#one-call-per-loop" title="Permanent link">&para;</a></h2>
@@ -1731,6 +1761,14 @@ the repository's README).</p>
 <tr>
 <td><code>WireFormat.h</code>, <code>BatchFile.h</code></td>
 <td>The binary format shared with Java, and batch files.</td>
+</tr>
+<tr>
+<td><code>MessageLocalizer.h</code></td>
+<td><code>MessageLocalizer</code>: a localizer that takes and gives <code>WireFormat</code> messages, which the JNI library and the coprocessor program both run.</td>
+</tr>
+<tr>
+<td><code>CoprocessorProtocol.h</code>, <code>CoprocessorProgram.h</code></td>
+<td>The messages between robot code and the <a href="../../using/coprocessor/">coprocessor program</a>, and what the program does with them, apart from the network.</td>
 </tr>
 </tbody>
 </table>

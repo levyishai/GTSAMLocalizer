@@ -773,6 +773,8 @@
       
         
       
+        
+      
     
     
     
@@ -948,6 +950,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1714,10 +1744,12 @@ frame whether it was accepted and, if not, why. Log both.</p>
 <p><strong>The status has <code>NATIVE_LIBRARY_UNAVAILABLE</code>.</strong> The native library is missing, cannot load on this platform, or has another version
 than the Java library; the fault message says which. A version mismatch means stale native files: run a clean build
 (<code>gradlew clean build</code>) and check that <code>vendordeps/GTSAMLocalizer.json</code> has the version you expect. The native library ships for
-the RoboRIO and for Windows x64 only.</p>
+the platforms on the <a href="../../getting-started/installation/#requirements">installation</a> page.</p>
 <p><strong>The status has <code>CREATE_FAILED</code>.</strong> The config or the map text cannot make a localizer, for example a camera without a calibration, a
 standard deviation of zero for something estimated, or a map text that does not parse. The fault message names the problem. A restart
 with the same config and map cannot fix it.</p>
+<p><strong>With <code>GTSAMCoprocessorRunner</code>,</strong> the faults and the stall each have their own cause: see
+<a href="../coprocessor/#when-something-goes-wrong">when something goes wrong</a>.</p>
 <h2 id="no-pose-or-lost-at-startup">No pose, or LOST at startup<a class="headerlink" href="#no-pose-or-lost-at-startup" title="Permanent link">&para;</a></h2>
 <p>The localizer needs a first pose: a <code>PoseReset</code>, or pose candidates that agree (see <a href="../health-and-fallback/#recovery">recovery</a>). Until
 then every frame is <code>REJECTED_NOT_INITIALIZED</code> and the health is LOST. Submit a reset at the start of autonomous, or pass the cameras'

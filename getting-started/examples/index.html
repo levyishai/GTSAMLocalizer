@@ -867,6 +867,8 @@
       
         
       
+        
+      
     
     
     
@@ -1039,6 +1041,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1683,7 +1713,7 @@ that release's vendordep. CI builds all three against every change to the librar
 </tr>
 <tr>
 <td><a href="#advanced">Advanced</a></td>
-<td>Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts.</td>
+<td>Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts, solving on a coprocessor.</td>
 <td>You are building a competition robot.</td>
 </tr>
 <tr>
@@ -1722,6 +1752,8 @@ any reset, submits it, and reads the pose back. It resets the pose at the start 
   saves what it learned.</li>
 <li><strong>Camera mounts:</strong> with <code>SHOULD_LEARN_CAMERA_MOUNTS</code>, the localizer learns every camera's mount and time offset as the robot drives,
   and a dashboard button saves them as JSON (see <a href="../../using/learning/#learning-a-cameras-mount">learning a camera's mount</a>).</li>
+<li><strong>A coprocessor:</strong> with <code>SHOULD_USE_COPROCESSOR</code>, an ARM64 coprocessor running the coprocessor program solves instead of the robot
+  (see <a href="../../using/coprocessor/">solving on a coprocessor</a>).</li>
 </ul>
 <p>Its test drives the simulated robot 3 m sideways, with no pose reset for the localizer: the localizer must find the robot from the
 cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.</p>

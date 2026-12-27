@@ -867,6 +867,8 @@
       
         
       
+        
+      
     
     
     
@@ -1039,6 +1041,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1677,20 +1707,37 @@
 <thead>
 <tr>
 <th>Platform</th>
+<th>Needs</th>
 <th>Use</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>RoboRIO (2026)</td>
+<td></td>
 <td>On the robot.</td>
 </tr>
 <tr>
 <td>Windows x64</td>
+<td></td>
 <td>Robot simulation and log replay on a computer, and the <a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a> tool.</td>
+</tr>
+<tr>
+<td>Linux x64</td>
+<td>glibc 2.35 or newer, as on Ubuntu 22.04</td>
+<td>The same, on a Linux computer.</td>
+</tr>
+<tr>
+<td>macOS, Apple silicon or Intel</td>
+<td>macOS 13.3 or newer</td>
+<td>The same, on a Mac, as one universal library.</td>
 </tr>
 </tbody>
 </table>
+<p>CI tests every release on Windows, on Ubuntu 22.04 and on macOS 15 with Apple silicon, where the C++ tests of the Intel build also
+run, through Rosetta. The RoboRIO library is tested under emulation.</p>
+<p>The vendordep has no native library for Linux ARM64, so robot code and simulation do not run there. What ships for it is the
+<a href="../../using/coprocessor/">coprocessor program</a>, a separate download that solves for robot code on an ARM64 coprocessor.</p>
 <h2 id="install-the-vendordep">Install the vendordep<a class="headerlink" href="#install-the-vendordep" title="Permanent link">&para;</a></h2>
 <p>In VS Code, run <strong>WPILib: Manage Vendor Libraries</strong>, choose <strong>Install new library (online)</strong>, and enter the address of the version you
 want:</p>
@@ -1724,9 +1771,9 @@ want:</p>
 <p>No vendordep is ever offered another season's version, which needs that season's WPILib. See
 <a href="../../reference/versions/">Versions and releases</a> for the details and the changes in each release.</p>
 <h2 id="a-version-you-built-yourself">A version you built yourself<a class="headerlink" href="#a-version-you-built-yourself" title="Permanent link">&para;</a></h2>
-<p>To use a library you built from source (see the repository's README), run <code>scripts/PublishLocal.ps1</code> on Windows. It publishes the
-library to your local Maven repository (<code>~/.m2</code>). Copy <code>java/build/vendordep/GTSAMLocalizer.json</code> into the robot project's
-<code>vendordeps</code> folder, and add <code>mavenLocal()</code> to the repositories in its <code>build.gradle</code>.</p>
+<p>To use a library you built from source (see the repository's README), run <code>scripts/PublishLocal.ps1</code> on Windows. It builds the Windows
+and RoboRIO libraries and publishes them to your local Maven repository (<code>~/.m2</code>). Copy <code>java/build/vendordep/GTSAMLocalizer.json</code> into
+the robot project's <code>vendordeps</code> folder, and add <code>mavenLocal()</code> to the repositories in its <code>build.gradle</code>.</p>
 
 
 

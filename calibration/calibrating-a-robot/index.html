@@ -771,6 +771,8 @@
       
         
       
+        
+      
     
     
     
@@ -943,6 +945,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1736,17 +1766,24 @@ localizer the robot runs, and checks every result on data it was not fitted on. 
 ready to paste.</p>
 <h2 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h2>
 <ol>
-<li><strong>Download <code>gtsamcalibrator</code></strong> (Windows) from the <a href="https://github.com/levyishai/GTSAMLocalizer/releases">releases page</a>. It is not
-   code-signed, so Windows may warn the first time; the release lists its SHA-256 sum, and
-   <code>gh attestation verify gtsamcalibrator-&lt;version&gt;-windowsx86-64.exe -R levyishai/GTSAMLocalizer</code> checks it was built by this
-   repository's CI.</li>
+<li><strong>Download <code>gtsamcalibrator</code></strong> from the <a href="https://github.com/levyishai/GTSAMLocalizer/releases">releases page</a>: the <code>.exe</code> for
+   Windows, or the <code>.tar.gz</code> for Linux or macOS, which holds the one program.<ul>
+<li>It is not code-signed, so Windows and macOS may warn the first time. On macOS,
+  <code>xattr -d com.apple.quarantine gtsamcalibrator</code> lets a downloaded copy run.</li>
+<li>To verify it: the release lists each file's SHA-256 sum, and <code>gh attestation verify &lt;file&gt; -R levyishai/GTSAMLocalizer</code> checks
+  that this repository's CI built it.</li>
+<li><code>gtsamcalibrator gui</code> shows every command below as a form, <a href="../gtsamcalibrator/#in-the-browser">in the browser</a>, with the
+  command line each run uses. On Windows, opening the program from File Explorer does the same.</li>
+</ul>
+</li>
 <li><strong>Build the odometry steps with <a href="../../using/odometry/#the-step-builder"><code>GTSAMOdometryStepBuilder</code></a></strong>, or fill the steps' quality
    signals yourself: the calibrations that use the odometry need them.</li>
 <li><strong>Write a batch file from each log.</strong> In a replay of the log, call <code>runner.startWritingBatches(path)</code> right after <code>runner.start(...)</code>
    (see <a href="../../using/logging-and-replay/#batch-files">logging and replay</a>). Check what a file holds with
    <code>gtsamcalibrator inspect &lt;file&gt;</code>.</li>
 </ol>
-<p>The results go to <code>gtsamcalibrator-output</code> in the current folder (<code>--output</code> for another): a <code>.json</code> result and a <code>-report.txt</code>.</p>
+<p>The results go to <code>gtsamcalibrator-output</code> in the folder the calibrator is run from, which is its own folder when it is opened from
+File Explorer (<code>--output</code> for another): a <code>.json</code> result and a <code>-report.txt</code>.</p>
 <h2 id="at-home-the-cameras-and-the-wheels">At home: the cameras and the wheels<a class="headerlink" href="#at-home-the-cameras-and-the-wheels" title="Permanent link">&para;</a></h2>
 <p>The usual calibration needs one AprilTag on a wall and an open floor in front of it.</p>
 <p><strong>The trusted tag.</strong> Mount one tag firmly, upright, and measure the height of its center above the floor. Its x, y and yaw can be

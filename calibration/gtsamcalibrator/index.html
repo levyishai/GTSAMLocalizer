@@ -771,6 +771,8 @@
       
         
       
+        
+      
     
     
     
@@ -943,6 +945,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1175,6 +1205,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#in-the-browser" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In the browser
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#options-of-every-calibration-command" class="md-nav__link">
@@ -1650,6 +1691,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#in-the-browser" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In the browser
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#options-of-every-calibration-command" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1776,6 +1828,7 @@
 <h1 id="gtsamcalibrator-reference">gtsamcalibrator reference<a class="headerlink" href="#gtsamcalibrator-reference" title="Permanent link">&para;</a></h1>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>gtsamcalibrator &lt;command&gt; [options] &lt;batch files...&gt;
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>gtsamcalibrator &lt;command&gt; --help
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>gtsamcalibrator gui [--port &lt;port&gt;] [--no-browser]
 </code></pre></div>
 <p>It reads <a href="../../using/logging-and-replay/#batch-files">batch files</a>, runs them through the same localizer the robot runs, and prints a
 report. A calibration command also writes its result as JSON, which a person reviews and <code>--apply</code> reads. Options and batch files come
@@ -1816,8 +1869,44 @@ in any order; an option's value follows it or is joined with <code>=</code> (<co
 <td><a href="#inspect"><code>inspect</code></a></td>
 <td>What a batch file holds.</td>
 </tr>
+<tr>
+<td><a href="#in-the-browser"><code>gui</code></a></td>
+<td>Every command above as a form, on a page in the browser.</td>
+</tr>
 </tbody>
 </table>
+<p>Without arguments it prints its help. Opened from Windows' File Explorer, which gives it none, it runs <code>gui</code> instead.</p>
+<h2 id="in-the-browser">In the browser<a class="headerlink" href="#in-the-browser" title="Permanent link">&para;</a></h2>
+<p><code>gtsamcalibrator gui</code> serves a page and opens it in the browser: the same commands as a form. Pick a command, add the batch files
+(Browse… opens a file picker; a pattern such as <code>logs/*.batches</code> also works), set the options it needs, and Run. The page shows:</p>
+<ul>
+<li>the exact command line it runs, so the same run can be repeated from a terminal or a script;</li>
+<li>the report, as it is written;</li>
+<li>the files the run wrote, each with View and Show in folder.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--port &lt;port&gt;</code></td>
+<td>The port to serve on (default: any free one).</td>
+</tr>
+<tr>
+<td><code>--no-browser</code></td>
+<td>Prints the page's address without opening it.</td>
+</tr>
+</tbody>
+</table>
+<p>One command runs at a time. To stop the calibrator, close its terminal window or press Ctrl+C in it; a command that is running stops
+with it.</p>
+<p>The page is served on this computer only (127.0.0.1), at the address the calibrator prints. That address carries a token made for the
+run, and nothing is served without it, so neither another website open in the browser nor another user of the computer can start a
+command or read a file. The page views and reveals only the files its last command wrote.</p>
 <h2 id="options-of-every-calibration-command">Options of every calibration command<a class="headerlink" href="#options-of-every-calibration-command" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

@@ -773,6 +773,8 @@
       
         
       
+        
+      
     
     
     
@@ -1061,6 +1063,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1818,7 +1848,8 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 library that cannot load, is not restarted. The poses are not blended, so the pose can jump at a switch; log <code>decision.hasChanged()</code>
 to see when. The runner's own limits are in the <a href="../configuration/#runner-limits">configuration reference</a>.</p>
 <h2 id="the-pose-now">The pose now<a class="headerlink" href="#the-pose-now" title="Permanent link">&para;</a></h2>
-<p>With <code>GTSAMAsyncRunner</code>, the newest result is a loop or more old by the time it is read, and the robot has kept moving.
+<p>With <code>GTSAMAsyncRunner</code> or <code>GTSAMCoprocessorRunner</code>, the newest result is a loop or more old by the time it is read, and the robot has
+kept moving.
 <code>GTSAMSmartPoseProvider</code> moves it forward by the odometry since its time:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">GTSAMSmartPoseProvider</span><span class="w"> </span><span class="n">poseProvider</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GTSAMSmartPoseProvider</span><span class="p">(</span><span class="mf">1.0</span><span class="p">);</span><span class="w">   </span><span class="c1">// seconds of odometry history to keep</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>

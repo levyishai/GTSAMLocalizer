@@ -769,6 +769,8 @@
       
         
       
+        
+      
     
     
     
@@ -941,6 +943,34 @@
     
   
     Logging and replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../using/coprocessor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Solving on a coprocessor
   
 
     
@@ -1658,10 +1688,13 @@ library I developed for myself and neighboring teams, and saw fit to publish :)<
 </tbody>
 </table>
 <p><code>gtsamcalibrator</code> also has <a href="https://github.com/nlohmann/json">nlohmann/json</a> (MIT) compiled in. GoogleTest and JUnit are used by the
-tests and not shipped; WPILib comes from the robot project and is not shipped either.</p>
+tests and not shipped. The vendordep ships none of WPILib, which the robot project has.</p>
+<p>The <a href="../../using/coprocessor/">coprocessor program</a>'s archive holds the program, with the same libraries compiled in, and beside it
+WPILib's NetworkTables libraries (ntcore, wpinet and wpiutil; BSD 3-Clause), unmodified, with WPILib's license and its third-party
+notices as files in the archive.</p>
 <p>Their notices are in
-<a href="https://github.com/levyishai/GTSAMLocalizer/blob/main/THIRD-PARTY-NOTICES.md">THIRD-PARTY-NOTICES.md</a>, which also ships inside the jar and
-every native zip.</p>
+<a href="https://github.com/levyishai/GTSAMLocalizer/blob/main/THIRD-PARTY-NOTICES.md">THIRD-PARTY-NOTICES.md</a>, which also ships inside the jar,
+every native zip and the coprocessor program's archive.</p>
 <h2 id="the-examples">The examples<a class="headerlink" href="#the-examples" title="Permanent link">&para;</a></h2>
 <p>The <a href="../../getting-started/examples/">example projects</a> are under the same BSD 3-Clause License (each includes it as
 <code>GTSAMLocalizer-License.md</code>), except for the files that come from other projects, which keep their own license and notices:</p>

@@ -107,25 +107,30 @@ loadScripts(document, 'script');</script>
 <div class="col-last odd-row-color class-summary class-summary-tab2">
 <div class="block">Runs the localizer on a solver thread of its own, so the robot's loop never waits for a solve.</div>
 </div>
-<div class="col-first even-row-color class-summary class-summary-tab2"><a href="GTSAMFallbackPolicy.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMFallbackPolicy</a></div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="GTSAMCoprocessorRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMCoprocessorRunner</a></div>
 <div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">Runs the localizer on a coprocessor that runs the <code>gtsamlocalizer-coprocessor</code> program: each cycle's batch goes to it over
+ NetworkTables, and its result comes back, usually a cycle later.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="GTSAMFallbackPolicy.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMFallbackPolicy</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
 <div class="block">Decides each cycle whether to use the localizer's pose or another pose source's, such as WPILib's SwerveDrivePoseEstimator.</div>
 </div>
-<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></div>
-<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="GTSAMInlineRunner.html" title="class in com.levyishai.gtsamlocalizer.runner">GTSAMInlineRunner</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
 <div class="block">Runs the localizer on the caller's thread: submit solves the batch before it returns, so its result is in the status at once, and the
  status never reports a stall or an overload.</div>
 </div>
-<div class="col-first even-row-color class-summary class-summary-tab1"><a href="GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></div>
-<div class="col-last even-row-color class-summary class-summary-tab1">
+<div class="col-first odd-row-color class-summary class-summary-tab1"><a href="GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner">GTSAMLocalizerRunner</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab1">
 <div class="block">Runs a localizer for the robot's main loop.</div>
 </div>
-<div class="col-first odd-row-color class-summary class-summary-tab4"><a href="RunnerStatus.html" title="class in com.levyishai.gtsamlocalizer.runner">RunnerStatus</a></div>
-<div class="col-last odd-row-color class-summary class-summary-tab4">
+<div class="col-first even-row-color class-summary class-summary-tab4"><a href="RunnerStatus.html" title="class in com.levyishai.gtsamlocalizer.runner">RunnerStatus</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab4">
 <div class="block">A runner's state at one moment: the newest finished result, and everything <a href="GTSAMFallbackPolicy.html" title="class in com.levyishai.gtsamlocalizer.runner"><code>GTSAMFallbackPolicy</code></a> decides from.</div>
 </div>
-<div class="col-first even-row-color class-summary class-summary-tab4"><a href="SubmitReport.html" title="class in com.levyishai.gtsamlocalizer.runner">SubmitReport</a></div>
-<div class="col-last even-row-color class-summary class-summary-tab4">
+<div class="col-first odd-row-color class-summary class-summary-tab4"><a href="SubmitReport.html" title="class in com.levyishai.gtsamlocalizer.runner">SubmitReport</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab4">
 <div class="block">What happened to a submitted batch.</div>
 </div>
 </div>
