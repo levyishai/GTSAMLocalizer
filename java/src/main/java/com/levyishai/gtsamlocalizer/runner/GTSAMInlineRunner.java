@@ -24,6 +24,7 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     public void start(GTSAMLocalizerConfig config, String mapText) {
         if (isClosed)
             return;
+        latestSubmitReport = SubmitReport.TAKEN;
         try {
             worker.start(WireFormat.encodeConfig(config), WireFormat.encodeMap(mapText));
         } catch (Throwable throwable) {

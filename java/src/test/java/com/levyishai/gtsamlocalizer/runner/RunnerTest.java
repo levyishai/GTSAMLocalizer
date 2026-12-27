@@ -5,6 +5,7 @@ import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
+import com.levyishai.gtsamlocalizer.ResultBits;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.TestFiles;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
@@ -57,7 +58,7 @@ class RunnerTest {
     }
 
     /**
-     * The solver thread solves every batch in order, so after the same batches its newest result is the inline runner's. The
+     * The solver thread solves every batch in order, so after the same batches its newest result is the inline runner's, bit for bit. The
      * batches arrive faster than a robot loop, so the backlog limit is raised, or the runner would rightly drop their frames.
      */
     @Test
@@ -71,9 +72,11 @@ class RunnerTest {
             }
             waitForCycle(asyncRunner, 50);
 
-            assertEquals(inlineRunner.getStatus().latestResult(), asyncRunner.getStatus().latestResult());
+            ResultBits.assertSameBits(inlineRunner.getStatus().latestResult(), asyncRunner.getStatus().latestResult(), "the newest result");
             assertEquals(TestBatches.START_X_METERS + 1.0, asyncRunner.getStatus().latestResult().fieldToRobot().getX(), 1e-3);
             assertEquals(FaultCode.NONE, asyncRunner.getStatus().faultCode());
+            assertFalse(inlineRunner.getStatus().wasLatestVisionDropped(), "the inline runner solves every batch whole, frames included");
+            assertFalse(inlineRunner.getStatus().wasLatestBatchDropped());
         }
     }
 
@@ -162,7 +165,7 @@ class RunnerTest {
 
             final GTSAMLocalizerResult result = runner.getStatus().latestResult();
             assertEquals(lastCycle, result.cycleID());
-            assertEquals(expected.getStatus().latestResult(), result);
+            ResultBits.assertSameBits(expected.getStatus().latestResult(), result, "the newest result");
             assertEquals(reset.fieldToRobot().getY(), result.fieldToRobot().getY(), 0.05, "the pose is the reset's, not the start's");
             assertTrue(runner.getStatus().droppedBatchCount() >= 1);
             assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
@@ -265,7 +268,7 @@ class RunnerTest {
         assertEquals(22, messages.size());
         try (GTSAMLocalizer localizer = new GTSAMLocalizer(messages.get(0), messages.get(1))) {
             for (int i = 2; i < messages.size(); i++)
-                assertEquals(results.get(i - 2), WireFormat.decodeResult(localizer.processMessage(messages.get(i))), "batch " + (i - 2));
+                ResultBits.assertSameBits(results.get(i - 2), WireFormat.decodeResult(localizer.processMessage(messages.get(i))), "batch " + (i - 2));
         }
     }
 

@@ -48,6 +48,8 @@ public class RunnerStatusProto implements Protobuf<RunnerStatus, ProtobufRunnerS
 
     @Override
     public void pack(ProtobufRunnerStatus message, RunnerStatus status) {
+        // A status without a result must not keep the result the message held.
+        message.clearQuick();
         if (status.latestResult() != null)
             GTSAMLocalizerResult.proto.pack(message.getMutableLatestResult(), status.latestResult());
         message.setIsStalled(status.isStalled())

@@ -36,8 +36,10 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
 
     /**
      * Hands over one cycle's batch, which is solved after every batch submitted before it. Submit one batch per cycle, once it is complete.
-     * A runner that drops a whole batch because it has fallen behind keeps the batch's newest reset, reinitialization request and map
-     * freeze for the next batch it takes, so a reset is given once, whatever happens to its batch.
+     * A runner that drops a whole batch because it has fallen behind keeps the batch's reset, reinitialization request and map freeze for
+     * the next batch it takes, unless a later reset replaces the kept one, so a reset is given once. A batch dropped for another reason
+     * (the runner is closed, the batch cannot be encoded, or a coprocessor has no session) leaves nothing: no batch is taken after it
+     * until the localizer starts again, or the batch itself is the problem.
      *
      * @param batch the cycle's batch, read during this call, so the caller may reuse it afterwards
      * @return what happened to the batch, which with a solver thread depends on timing; the status reports the same of the latest batch

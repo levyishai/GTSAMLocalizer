@@ -167,6 +167,7 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         }
         sessionID = createSessionID();
         latestResult = null;
+        latestSubmitReport = SubmitReport.TAKEN;
         waitingBatches.clear();
         heldBatches.clear();
         hasProgramStartedSession = false;

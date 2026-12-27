@@ -25,8 +25,9 @@ import java.util.function.Supplier;
  * When the solver falls behind, so that the backlog limit's number of batches are waiting, submit drops the new batch's tag frames and pose
  * candidates but keeps its odometry, resets and commands, and says so in its report. When the queue capacity's number of batches are
  * waiting, whole batches are dropped and the status reports an overload. A dropped batch's odometry and tag frames are lost, but not what
- * robot code gives only once: its newest reset, a reinitialization request and a map freeze go into the next batch the runner takes, the
- * reset unchanged, with its own time, so robot code never has to give them again. A batch waiting longer than the stall limit makes the
+ * robot code gives only once: its reset, a reinitialization request and a map freeze go into the next batch the runner takes, the reset
+ * unchanged, with its own time, so robot code never has to give them again. The reset that reaches the localizer is the one that would
+ * stand had no batch been dropped: a reset given later replaces it, in a later dropped batch or in the batch that is taken. A batch waiting longer than the stall limit makes the
  * status report a stall. Nothing throws: a config or batch that cannot be encoded shows as a fault in the status. After {@link #close()}, batches
  * are dropped and exports fail.
  */
@@ -102,6 +103,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         // the batches dropped before.
         dropQueuedBatches();
         droppedBatchCarry.clear();
+        latestSubmitReport = SubmitReport.TAKEN;
         if (addJob(Job.of(() -> worker.start(configMessage, mapMessage))))
             encodingFaultMessage = "";
     }
@@ -232,6 +234,8 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         final boolean shouldDropVision = waitingCount >= backlogLimit;
         final byte[] batchMessage;
         try {
+            // What was kept is handed over once, also if this batch then cannot be encoded: a kept reset that cannot be encoded would
+            // otherwise fail every batch after it.
             final GTSAMCycleBatch batchWithCarry = droppedBatchCarry.addTo(batch);
             batchMessage = WireFormat.encodeBatch(shouldDropVision ? batchWithCarry.createWithoutVision() : batchWithCarry);
         } catch (Throwable throwable) {

@@ -29,8 +29,10 @@ import java.util.Optional;
 /**
  * {@link GTSAMLocalizerResult} as a WPILib protobuf type, with everything the result holds. The poses are WPILib's own protobuf poses.
  * <p>
- * A message packed from a result carries every field, and unpacks as an equal result. A message without a pose unpacks with the identity
- * pose, one without a covariance with zeros, and one without an estimation report with none. An enum value that is missing, or that this
+ * A message packed from a result carries every field, and unpacks as an equal result: every number bit for bit, and every pose of a
+ * result the library decoded bit for bit too, since their rotations are ones WPILib's normalization leaves unchanged. A message without
+ * a pose unpacks with the identity pose, one without an estimation report with none, and one whose covariance does not have its 36 values
+ * as a result without a covariance: zeros, with {@code hasCovariance} false. An enum value that is missing, or that this
  * version of the library does not know, as in a log of a later version, unpacks as {@link Health#LOST} or
  * {@link FrameDecision#REJECTED_INVALID}, and an estimated quantity of such a kind is left out.
  */
@@ -62,8 +64,9 @@ public class GTSAMLocalizerResultProto implements Protobuf<GTSAMLocalizerResult,
         final Optional<EstimationReport> estimationReport = message.hasEstimationReport() ?
                 Optional.of(EstimationReportProto.unpack(message.getEstimationReport())) : Optional.empty();
         final Health health = message.hasHealth() ? unpackHealth(message.getHealth()) : Health.LOST;
+        final boolean hasCovariance = message.getHasCovariance() && message.getCovariance().length() == COVARIANCE_ELEMENT_COUNT;
         return new GTSAMLocalizerResult(message.getCycleId(), message.getHasPose(), message.getPoseTimeSeconds(),
-                unpackPose(message.hasFieldToRobot(), message.getFieldToRobot()), message.getHasCovariance(), unpackCovariance(message),
+                unpackPose(message.hasFieldToRobot(), message.getFieldToRobot()), hasCovariance, unpackCovariance(message),
                 message.getCovarianceAgeSeconds(), message.getFieldXStandardDeviationMeters(), message.getFieldYStandardDeviationMeters(),
                 message.getHeadingStandardDeviationRadians(), health, message.getSecondsSinceLastAcceptedFrame(),
                 message.getIsFaulted(), message.getFaultMessage(), unpackFrameReports(message.getFrameReports()),
@@ -73,6 +76,8 @@ public class GTSAMLocalizerResultProto implements Protobuf<GTSAMLocalizerResult,
 
     @Override
     public void pack(ProtobufGTSAMLocalizerResult message, GTSAMLocalizerResult result) {
+        // The lists below are added to the message, so whatever it held goes first.
+        message.clearQuick();
         message.setCycleId(result.cycleID())
                 .setHasPose(result.hasPose())
                 .setPoseTimeSeconds(result.poseTimeSeconds())
@@ -103,7 +108,7 @@ public class GTSAMLocalizerResultProto implements Protobuf<GTSAMLocalizerResult,
     }
 
     private static List<Double> unpackCovariance(ProtobufGTSAMLocalizerResult message) {
-        if (message.getCovariance().length() == 0)
+        if (message.getCovariance().length() != COVARIANCE_ELEMENT_COUNT)
             return Collections.nCopies(COVARIANCE_ELEMENT_COUNT, 0.0);
         return RepeatedValues.toList(message.getCovariance());
     }

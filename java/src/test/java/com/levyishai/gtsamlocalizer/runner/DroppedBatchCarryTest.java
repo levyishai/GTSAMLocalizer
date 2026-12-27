@@ -42,22 +42,20 @@ class DroppedBatchCarryTest {
     }
 
     /**
-     * Of the resets of every batch dropped in a row, the newest by time is kept, unchanged, and goes before the next batch's own resets.
-     * It is handed over once.
+     * The kept reset goes into the next batch unchanged, with the batch's own inputs, and is handed over once.
      */
     @Test
-    void theNewestResetOfTheDroppedBatchesGoesIntoTheNextBatchOnce() {
+    void theKeptResetGoesIntoTheNextBatchOnce() {
         final DroppedBatchCarry carry = new DroppedBatchCarry();
-        final PoseReset newestDroppedReset = createReset(3), ownReset = createReset(5);
-        carry.keep(createBatch(1, createReset(1), newestDroppedReset));
-        carry.keep(createBatch(2, createReset(2)));
-        final GTSAMCycleBatch batch = createBatch(3, ownReset);
+        final PoseReset droppedReset = createReset(3);
+        carry.keep(createBatch(1, droppedReset));
+        final GTSAMCycleBatch batch = createBatch(3);
 
         final GTSAMCycleBatch batchWithCarry = carry.addTo(batch);
 
         assertNotSame(batch, batchWithCarry);
-        assertEquals(List.of(newestDroppedReset, ownReset), batchWithCarry.getResets());
-        assertEquals(List.of(ownReset), batch.getResets(), "the caller's batch is not changed");
+        assertEquals(List.of(droppedReset), batchWithCarry.getResets());
+        assertTrue(batch.getResets().isEmpty(), "the caller's batch is not changed");
         assertEquals(batch.getCycleID(), batchWithCarry.getCycleID());
         assertEquals(batch.getCycleTimeSeconds(), batchWithCarry.getCycleTimeSeconds());
         assertEquals(batch.getOdometry(), batchWithCarry.getOdometry());
@@ -67,6 +65,82 @@ class DroppedBatchCarryTest {
         assertFalse(batchWithCarry.shouldFreezeMap());
         final GTSAMCycleBatch nextBatch = createBatch(4);
         assertSame(nextBatch, carry.addTo(nextBatch));
+    }
+
+    /**
+     * Of one dropped batch's resets, the one kept is the one the localizer would have used: the newest by time, and of two with the same
+     * time, the first.
+     */
+    @Test
+    void ofOneBatchsResetsTheOneTheLocalizerUsesIsKept() {
+        final DroppedBatchCarry carry = new DroppedBatchCarry();
+        final PoseReset newest = createReset(3);
+        carry.keep(createBatch(1, createReset(1), newest, createReset(2)));
+        assertEquals(List.of(newest), carry.addTo(createBatch(2)).getResets());
+
+        final PoseReset firstOfATie = new PoseReset(5, new Pose3d(1, 1, 0, new Rotation3d()), STANDARD_DEVIATIONS);
+        final PoseReset secondOfATie = new PoseReset(5, new Pose3d(2, 2, 0, new Rotation3d()), STANDARD_DEVIATIONS);
+        carry.keep(createBatch(3, firstOfATie, secondOfATie));
+        final List<PoseReset> resets = carry.addTo(createBatch(4)).getResets();
+        assertEquals(1, resets.size());
+        assertSame(firstOfATie, resets.get(0));
+    }
+
+    /**
+     * A reset given in a later batch replaces one given in an earlier batch, whatever their times, as it does when no batch is dropped.
+     * So the later dropped batch's reset is the one kept, with an older time, the same time or a newer one.
+     */
+    @Test
+    void aLaterDroppedBatchsResetReplacesAnEarlierOnes() {
+        for (double laterTimeSeconds : new double[]{1, 3, 5}) {
+            final DroppedBatchCarry carry = new DroppedBatchCarry();
+            final PoseReset laterReset = new PoseReset(laterTimeSeconds, new Pose3d(9, 9, 0, new Rotation3d()), STANDARD_DEVIATIONS);
+            carry.keep(createBatch(1, createReset(3)));
+            carry.keep(createBatch(2));
+            carry.keep(createBatch(3, laterReset));
+
+            final List<PoseReset> resets = carry.addTo(createBatch(4)).getResets();
+
+            assertEquals(1, resets.size(), "a later reset at " + laterTimeSeconds);
+            assertSame(laterReset, resets.get(0), "a later reset at " + laterTimeSeconds);
+        }
+    }
+
+    /**
+     * The batch that is taken has a reset of its own, which was given after the kept one. It stands, as it would had no batch been
+     * dropped, and the kept reset is left out, whether its time is older, the same or newer, and is not handed to a later batch either.
+     */
+    @Test
+    void theTakenBatchsOwnResetReplacesTheKeptOne() {
+        for (double keptTimeSeconds : new double[]{1, 5, 9}) {
+            final DroppedBatchCarry carry = new DroppedBatchCarry();
+            final PoseReset ownReset = createReset(5);
+            carry.keep(createBatch(1, new PoseReset(keptTimeSeconds, new Pose3d(9, 9, 0, new Rotation3d()), STANDARD_DEVIATIONS)));
+            final GTSAMCycleBatch batch = createBatch(2, ownReset);
+
+            assertSame(batch, carry.addTo(batch), "a kept reset at " + keptTimeSeconds);
+            assertEquals(List.of(ownReset), batch.getResets());
+            final GTSAMCycleBatch nextBatch = createBatch(3);
+            assertSame(nextBatch, carry.addTo(nextBatch), "the kept reset is forgotten");
+        }
+    }
+
+    /**
+     * A kept command goes with the taken batch's own reset, which replaces only the kept reset.
+     */
+    @Test
+    void aKeptCommandGoesWithTheTakenBatchsOwnReset() {
+        final DroppedBatchCarry carry = new DroppedBatchCarry();
+        final PoseReset ownReset = createReset(5);
+        final GTSAMCycleBatch dropped = createBatch(1, createReset(9));
+        dropped.freezeMap();
+        carry.keep(dropped);
+
+        final GTSAMCycleBatch batchWithCarry = carry.addTo(createBatch(2, ownReset));
+
+        assertEquals(List.of(ownReset), batchWithCarry.getResets());
+        assertTrue(batchWithCarry.shouldFreezeMap());
+        assertFalse(batchWithCarry.shouldReinit());
     }
 
     @Test

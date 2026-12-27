@@ -1,6 +1,7 @@
 package com.levyishai.gtsamlocalizer.runner.proto;
 
 import com.levyishai.gtsamlocalizer.PoseCandidate;
+import com.levyishai.gtsamlocalizer.ResultBits;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.TestFiles;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -341,6 +343,74 @@ class RunnerStatusProtoTest {
         assertEquals(Pose3d.kZero, result.fieldToRobot());
         assertEquals(Collections.nCopies(36, 0.0), result.covariance());
         assertTrue(result.estimationReport().isEmpty());
+    }
+
+    /**
+     * A covariance that does not have its 36 values, which the library never packs, unpacks as no covariance, so that reading it as a
+     * matrix cannot fail.
+     */
+    @Test
+    void aCovarianceOfAnotherLengthUnpacksAsNoCovariance() throws IOException {
+        final GTSAMLocalizerResult result = DistinctValues.createDistinctResult();
+        for (int length : new int[]{0, 35, 37}) {
+            final ProtobufGTSAMLocalizerResult message = ProtobufGTSAMLocalizerResult.newInstance();
+            GTSAMLocalizerResult.proto.pack(message, result);
+            message.setHasCovariance(true).clearCovariance();
+            for (int i = 0; i < length; i++)
+                message.addCovariance(i + 0.5);
+
+            final GTSAMLocalizerResult unpacked = resultBuffer.read(message.toByteArray());
+
+            assertFalse(unpacked.hasCovariance(), length + " values");
+            assertEquals(Collections.nCopies(36, 0.0), unpacked.covariance(), length + " values");
+            assertEquals(0, unpacked.getCovarianceMatrix().get(5, 5));
+            assertEquals(result.cycleID(), unpacked.cycleID());
+        }
+    }
+
+    /**
+     * Packing clears the message first, so a message that still holds another status gives the same bytes as an empty one.
+     */
+    @Test
+    void packingIntoAMessageThatHoldsAnotherStatusReplacesIt() {
+        final RunnerStatus larger = createDistinctStatus(DistinctValues.createDistinctResult());
+        final RunnerStatus smaller = createDistinctStatus(createBareResult(Health.DEGRADED, createFrameReports(1, 1), Optional.empty()));
+        final ProtobufRunnerStatus usedMessage = ProtobufRunnerStatus.newInstance(), freshMessage = ProtobufRunnerStatus.newInstance();
+        final ProtobufGTSAMLocalizerResult usedResultMessage = ProtobufGTSAMLocalizerResult.newInstance();
+
+        RunnerStatus.proto.pack(usedMessage, larger);
+        RunnerStatus.proto.pack(usedMessage, smaller);
+        RunnerStatus.proto.pack(freshMessage, smaller);
+        assertArrayEquals(freshMessage.toByteArray(), usedMessage.toByteArray());
+
+        RunnerStatus.proto.pack(usedMessage, RunnerStatus.EMPTY);
+        assertFalse(usedMessage.hasLatestResult());
+        assertEquals(RunnerStatus.EMPTY, RunnerStatus.proto.unpack(usedMessage));
+
+        GTSAMLocalizerResult.proto.pack(usedResultMessage, larger.latestResult());
+        GTSAMLocalizerResult.proto.pack(usedResultMessage, larger.latestResult());
+        assertEquals(36, usedResultMessage.getCovariance().length());
+        assertEquals(larger.latestResult(), GTSAMLocalizerResult.proto.unpack(usedResultMessage));
+    }
+
+    /**
+     * A replay reads the status the robot logged, and must compute with the very values the robot computed with. Every result of the
+     * simulated drive, as the binary format decodes it, comes back the same in every bit: its protobuf bytes are the same when it is packed
+     * again, and so is every component of its pose.
+     */
+    @Test
+    void theResultsOfASimulatedDriveRoundTripBitForBit() throws IOException {
+        final List<byte[]> resultMessages = TestFiles.readBatchFileMessages(TestFiles.getTestOutputPath("simulator-run.results"));
+        for (int i = 0; i < resultMessages.size(); i++) {
+            final GTSAMLocalizerResult result = WireFormat.decodeResult(resultMessages.get(i));
+            final RunnerStatus status = new RunnerStatus(result, false, false, 1, 0.004, 0.009, 0.012, 0, 0, FaultCode.NONE, "", "", false, false);
+
+            final RunnerStatus unpacked = roundTrip(status);
+
+            ResultBits.assertSameBits(result, unpacked.latestResult(), "batch " + i);
+            ResultBits.assertSameBits(result, roundTrip(unpacked).latestResult(), "batch " + i + ", read back twice");
+        }
+        assertEquals(300, resultMessages.size());
     }
 
     /**

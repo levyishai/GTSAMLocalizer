@@ -4,8 +4,9 @@
 // The Java classes in java/src/generated are made from this file by scripts/generate-protobuf.py, and are committed.
 //
 // A field's number never changes and is never reused, and a removed field's number is reserved, so that logs of every version stay
-// readable. Every enum starts with an UNKNOWN value of number 0, which is what a reader sees for a value added after it was built; the
-// other numbers are the binary format's codes plus one.
+// readable. Every enum starts with an UNKNOWN value of number 0, which is what a reader sees for a value added after it was built. The
+// other numbers of the result's enums are the binary format's codes plus one; the fault code, which the binary format does not carry, is
+// numbered here alone.
 syntax = "proto3";
 
 package gtsamlocalizer.proto;
