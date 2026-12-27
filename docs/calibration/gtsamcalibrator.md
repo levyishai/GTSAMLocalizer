@@ -32,6 +32,11 @@ Without arguments it prints its help. Opened from Windows' File Explorer, which 
 - the report, as it is written;
 - the files the run wrote, each with View and Show in folder.
 
+<figure>
+<img src="../../media/calibrator-page.png" alt="gtsamcalibrator's page in a browser: the command buttons, the batch file and the options on the left; the command line, Run and the report of a finished cameras run on the right">
+<figcaption>The page after a <code>cameras</code> run on a simulated home log.</figcaption>
+</figure>
+
 | Option | What it does |
 | --- | --- |
 | `--port <port>` | The port to serve on (default: any free one). |
