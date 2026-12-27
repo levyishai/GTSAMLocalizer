@@ -11,6 +11,7 @@ import edu.wpi.first.math.geometry.Twist2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -241,7 +242,7 @@ public class GTSAMOdometryStepBuilder {
                     wheelPositions[i].angle.getRadians()
             ));
         }
-        return moduleReadings;
+        return Collections.unmodifiableList(moduleReadings);
     }
 
     private boolean isCollision(int sampleIndex, double[] pitchDegrees, double[] rollDegrees, double[] horizontalAccelerationsG) {

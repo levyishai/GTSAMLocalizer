@@ -31,18 +31,11 @@ import java.util.List;
  * @param gyroYawChangeRadians    the gyro's yaw change over the step as it was read, in radians, or NaN when unknown. On a gyro jump it
  *                                holds the jump, which the motion does not
  * @param moduleReadings          what each swerve module read over the step, in the order of the drivetrain's module locations, or an empty
- *                                list when unknown
+ *                                list when unknown. The list is kept as it is given, so it must not change afterwards
  */
 public record OdometryStep(double startTimeSeconds, double endTimeSeconds, Transform3d motion, PoseStandardDeviations standardDeviations,
                            double wheelYawChangeRadians, double kinematicResidualMeters, boolean isCollisionDetected, boolean isGyroJump,
                            double gyroYawChangeRadians, List<SwerveModuleReading> moduleReadings) {
-    /**
-     * Copies the module readings, so the step never changes after it is made.
-     */
-    public OdometryStep {
-        moduleReadings = List.copyOf(moduleReadings);
-    }
-
     /**
      * Creates a step with quality signals and without raw readings.
      *
