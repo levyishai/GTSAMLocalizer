@@ -137,6 +137,29 @@ TEST(ResultFilesTest, somethingElseIsRefusedAndChangesNothing) {
 }
 
 /**
+ * Tags are applied only to a config in their own field coordinates; the centers of two variants of one field differ by centimeters.
+ */
+TEST(ResultFilesTest, tagsInOtherFieldCoordinatesAreRefused) {
+    const nlohmann::json tags = {{{"id", 8}, {"value", toJson(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(1.1, 2.2, 0.55)))}}};
+    const nlohmann::json cornerCenter = {{"x", 8.27}, {"y", 4.03}, {"yaw", 3.14159265}};
+    std::optional<OdometryNoiseModel> odometryNoise;
+    std::vector<std::string> notes;
+    std::string errorMessage;
+    LocalizerConfig centerConfig = createConfig();
+    LocalizerConfig cornerConfig = createConfig();
+    cornerConfig.fieldCenter = gtsam::Pose2(8.26, 4.02, -3.14159265);
+
+    EXPECT_FALSE(applyResult({{"tags", tags}, {"fieldCenter", cornerCenter}}, centerConfig, odometryNoise, notes, errorMessage));
+    EXPECT_NE(std::string::npos, errorMessage.find("other field coordinates")) << errorMessage;
+    EXPECT_DOUBLE_EQ(1, centerConfig.tags.at(8).fieldToTag.x()) << "a refused result changes nothing";
+    EXPECT_TRUE(applyResult({{"tags", tags}, {"fieldCenter", cornerCenter}}, cornerConfig, odometryNoise, notes, errorMessage)) << errorMessage;
+    EXPECT_NEAR(1.1, cornerConfig.tags.at(8).fieldToTag.x(), 1e-12);
+    EXPECT_FALSE(hasNote(notes, "which field coordinates")) << ::testing::PrintToString(notes);
+    EXPECT_TRUE(applyResult({{"tags", tags}}, centerConfig, odometryNoise, notes, errorMessage)) << errorMessage;
+    EXPECT_TRUE(hasNote(notes, "which field coordinates")) << "a result from before fieldCenter";
+}
+
+/**
  * A path in another code page than UTF-8 (a Hebrew folder on a computer set to Hebrew, say) goes into a result's createdBy; it must not
  * stop the result from being written.
  */

@@ -333,6 +333,7 @@ namespace gtsamlocalizer::tools {
                                               {"rmsPixelError", tag.statistics.rmsPixelError}}}});
         nlohmann::json json = {
                 {"tags", tags},
+                {"fieldCenter", {{"x", result.fieldCenter.x()}, {"y", result.fieldCenter.y()}, {"yaw", result.fieldCenter.theta()}}},
                 {"gauge", {{"gauge", result.tagEstimation.gauge == TagGauge::AVERAGE ? "AVERAGE" : "REFERENCE_TAG"},
                            {"referenceTagID", result.tagEstimation.referenceTagID},
                            {"referenceTagHold", result.tagEstimation.referenceTagHold == ReferenceTagHold::PLANAR_POSE ? "PLANAR_POSE" : "FULL_POSE"}}},

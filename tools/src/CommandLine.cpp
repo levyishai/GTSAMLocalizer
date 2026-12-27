@@ -362,7 +362,7 @@ The logs: drive past every tag from several distances and angles, slowly. Tags s
 layout pose and are reported as not tightened.
 
 Result: tags.json (every tag's start pose, estimate and standard deviation, and its deviation from the layout, with large ones flagged),
-map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib AprilTag field layout that robot code and PhotonVision load).
+map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib 2027 field layout).
 
   --gauge <average|reference>   How the map is pinned (default average).
   --tag <id>                    The reference tag (default: the config's).

@@ -457,7 +457,8 @@ namespace gtsamlocalizer::tools {
         for (const nlohmann::json &warning : tags.at("warnings"))
             if (std::find(warnings.begin(), warnings.end(), warning) == warnings.end())
                 warnings.push_back(warning);
-        nlohmann::json json = {{"cameras", cameras.at("cameras")}, {"tags", tags.at("tags")}, {"gauge", tags.at("gauge")},
+        nlohmann::json json = {{"cameras", cameras.at("cameras")}, {"tags", tags.at("tags")}, {"fieldCenter", tags.at("fieldCenter")},
+                               {"gauge", tags.at("gauge")},
                                {"stages", {{"cameras", toJson(result.cameras)}, {"tags", toJson(result.tags)}}},
                                {"warnings", warnings}};
         if (result.validation.has_value())

@@ -1,6 +1,7 @@
 #include "LogSegment.h"
 #include "TestOutput.h"
 
+#include "Commands.h"
 #include "Inspect.h"
 
 #include "gtsamlocalizer/BatchFile.h"
@@ -164,6 +165,34 @@ TEST(LogSegmentTest, farTagsAreLeftOutByTheirSizeInTheImage) {
     EXPECT_DOUBLE_EQ(4, frames[2].captureTimeSeconds);
     ASSERT_EQ(1u, segment.batches[0].poseCandidates.size()) << "the candidate solved with a far tag goes";
     EXPECT_DOUBLE_EQ(4, segment.batches[0].poseCandidates[0].timeSeconds);
+}
+
+/**
+ * A calibration that uses the tags refuses logs in two coordinate systems, as a 2026 and a 2027 file are, before it solves anything.
+ */
+TEST(LogSegmentTest, logsInDifferentFieldCoordinatesAreNotCalibratedTogether) {
+    const LocalizerConfig cornerConfig = simulator::Simulation::createLocalizerConfig(simulator::Simulation::createDefaultScenario());
+    LocalizerConfig centerConfig = cornerConfig;
+    centerConfig.fieldCenter = gtsam::Pose2();
+    std::vector<std::string> paths;
+    for (const LocalizerConfig &config : {cornerConfig, centerConfig}) {
+        std::vector<uint8_t> file = BatchFile::encodeHeader("9.8.7");
+        appendEntry(file, WireFormat::encodeConfig(config));
+        appendEntry(file, WireFormat::encodeMap(""));
+        paths.push_back(getTestCaseOutputPath("coordinates-" + std::to_string(paths.size()) + ".batches"));
+        writeFile(paths.back(), file);
+    }
+    for (const std::string command : {"robot", "cameras", "tags", "all"}) {
+        std::vector<std::string> writtenFiles;
+        ::testing::internal::CaptureStderr();
+
+        const int exitCode = runCommandLine({command, paths[0], paths[1], "--output", getTestCaseOutputPath("coordinates")}, writtenFiles);
+
+        const std::string errors = ::testing::internal::GetCapturedStderr();
+        EXPECT_NE(0, exitCode) << command;
+        EXPECT_NE(std::string::npos, errors.find("is in other field coordinates than")) << command << ": " << errors;
+        EXPECT_TRUE(writtenFiles.empty()) << command;
+    }
 }
 
 /**

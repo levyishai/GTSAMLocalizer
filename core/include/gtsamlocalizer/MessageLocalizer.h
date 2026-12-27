@@ -35,7 +35,7 @@ namespace gtsamlocalizer {
         /** @return the map as a map file's text, or an empty text when faulted */
         std::string exportMap() const;
 
-        /** @return the map's tags as WPILib AprilTagFieldLayout JSON, or an empty text when faulted */
+        /** @return the map's tags as WPILib 2027 field layout JSON, or an empty text when faulted */
         std::string exportLayoutJson() const;
 
         /** @return every quantity's start value, estimate and standard deviations as JSON, or an empty text when faulted */
