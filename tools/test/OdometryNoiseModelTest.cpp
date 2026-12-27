@@ -103,7 +103,6 @@ TEST(OdometryNoiseModelTest, jsonWithEveryFieldOfTheJavaConfigIsRead) {
     for (const std::vector<std::string> &row : readSharedTable("odometry-step-config-fields.csv"))
         json[row.at(0)] = 0.5;
     json["isMidpointSteeringAngleEnabled"] = true;
-    json["shouldRecordModuleReadings"] = false;
     ASSERT_GT(json.size(), 10u);
     OdometryNoiseModel read;
     std::string errorMessage;

@@ -26,8 +26,8 @@ import java.util.List;
  *     multiplied for the step and a short time after it.</li>
  * </ul>
  * Every step carries these signals too, so the offline tools can fit the formula's values and calibrate the wheel scale. It also carries
- * what the gyro read over the step and, when {@link OdometryStepConfig#shouldRecordModuleReadings} is set, what each module read, for
- * the offline tools that calibrate the modules; the localizer uses neither.
+ * what the gyro and each module read over the step, for the offline tools that calibrate the modules, so any log a robot has can be
+ * used for that; the localizer uses neither.
  * <p>
  * The step's rotation comes from the gyro, like WPILib's swerve odometry, except on a gyro jump: when the gyro is set (as a pose reset
  * usually does), the step across the jump takes its rotation from the wheels instead, with a larger uncertainty, so the jump never reaches
@@ -208,7 +208,7 @@ public class GTSAMOdometryStepBuilder {
                 isCollision,
                 isGyroJump,
                 gyroYawChangeRadians,
-                config.shouldRecordModuleReadings ? createModuleReadings(wheelPositions) : List.of()
+                createModuleReadings(wheelPositions)
         );
     }
 

@@ -35,12 +35,6 @@ class GTSAMOdometryStepBuilderOptionsTest {
         return config;
     }
 
-    private static OdometryStepConfig createRecordingConfig() {
-        final OdometryStepConfig config = new OdometryStepConfig();
-        config.shouldRecordModuleReadings = true;
-        return config;
-    }
-
     private static OdometryStepConfig createSlipRejectionConfig() {
         final OdometryStepConfig config = new OdometryStepConfig();
         config.moduleSlipRejectionSpeedMetersPerSecond = SLIP_REJECTION_SPEED_METERS_PER_SECOND;
@@ -205,36 +199,18 @@ class GTSAMOdometryStepBuilderOptionsTest {
      * so the step's rotation is the wheels', and the gyro's reading still holds the jump.
      */
     @Test
-    void aRecordingStepCarriesWhatTheGyroAndEachModuleRead() {
+    void everyStepCarriesWhatTheGyroAndEachModuleRead() {
         final SwerveModulePosition[] start = createEqualPositions(1, 0.25);
         final SwerveModulePosition[] end = createEqualPositions(1.02, 0.5);
         end[2] = new SwerveModulePosition(0.99, new Rotation2d(-0.75));
 
-        final OdometryStep step = createStep(createRecordingConfig(), start, end, 2);
+        final OdometryStep step = createStep(new OdometryStepConfig(), start, end, 2);
 
         assertTrue(step.isGyroJump());
         assertEquals(2, step.gyroYawChangeRadians(), 1e-12);
         assertEquals(MODULE_LOCATIONS.length, step.moduleReadings().size());
         assertEquals(new SwerveModuleReading(1.02 - 1, 0.25, 0.5), step.moduleReadings().get(0));
         assertEquals(new SwerveModuleReading(0.99 - 1, 0.25, -0.75), step.moduleReadings().get(2));
-    }
-
-    /**
-     * By default a step carries the gyro's reading and no module readings, and recording them changes nothing else about it.
-     */
-    @Test
-    void moduleReadingsAreLeftOutByDefaultAndRecordingThemDoesNotChangeTheStep() {
-        final SwerveModulePosition[] start = createEqualPositions(1, 0.25);
-        final SwerveModulePosition[] end = createEqualPositions(1.02, 0.5);
-
-        final OdometryStep stepWithout = createStep(new OdometryStepConfig(), start, end, 0.01);
-        final OdometryStep stepWith = createStep(createRecordingConfig(), start, end, 0.01);
-
-        assertTrue(stepWithout.moduleReadings().isEmpty());
-        assertEquals(MODULE_LOCATIONS.length, stepWith.moduleReadings().size());
-        assertEquals(0.01, stepWithout.gyroYawChangeRadians(), 1e-12);
-        assertEquals(stepWith.motion(), stepWithout.motion());
-        assertEquals(stepWith.standardDeviations(), stepWithout.standardDeviations());
     }
 
     @Test

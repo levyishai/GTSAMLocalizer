@@ -71,7 +71,7 @@ What a file holds:
 | --- | --- |
 | The config | Every setting the localizer was created with, including the swerve module locations when they are set. |
 | The map | The saved map the localizer started from, if any. |
-| Each batch's odometry steps | The motion and its standard deviations, which the localizer solves with, and what it does not use: the [quality signals](odometry.md#the-step-builder) and the [raw readings](odometry.md#the-raw-readings) of the gyro and, when they are recorded, of each module. |
+| Each batch's odometry steps | The motion and its standard deviations, which the localizer solves with, and what it does not use: the [quality signals](odometry.md#the-step-builder) and the [raw readings](odometry.md#the-raw-readings) of the gyro and of each module. |
 | Each batch's other inputs | The tag frames with every corner, the pose candidates, the resets and the requests. |
 
 A file written by an earlier release still reads: what it does not hold, such as the raw readings, is unknown.

@@ -64,17 +64,16 @@ jump. A large mismatch is a jump whenever it happens.
 
 ### The raw readings
 
-A step can also carry what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are
-saved in [batch files](logging-and-replay.md#batch-files) for the offline tools that calibrate the modules.
+Each step also carries what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are
+saved in [batch files](logging-and-replay.md#batch-files) for the offline tools that calibrate the modules, so any log a robot has
+can be used for that.
 
-- The gyro's yaw change, on every step. On a gyro jump it holds the jump, which the step's motion does not.
-- With `shouldRecordModuleReadings = true`, every module's readings: the change of its drive distance and its steering angle at the
-  step's start and end, as a list of `SwerveModuleReading` in the order of the module locations.
+- The gyro's yaw change. On a gyro jump it holds the jump, which the step's motion does not.
+- Every module's readings: the change of its drive distance and its steering angle at the step's start and end, as a list of
+  `SwerveModuleReading` in the order of the module locations.
 
-The module readings are off by default because of their size: 24 bytes per module on each step, so with four modules 96 bytes on a
-step of 154. A two-minute batch file with four cameras at 30 frames a second and 250 steps a second grows from 7.2 MB to 10.1 MB,
-and less at a lower odometry rate. Turning them on changes nothing else about the steps, so a replay that solves a log again may
-record them for a log that was driven without them.
+They cost batch file size only: 24 bytes per module on each step, so with four modules 96 bytes on a step of 154. At 250 steps a
+second that is 1.4 MB a minute, and at 50 steps a second 0.3 MB a minute.
 
 The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
 from the same array, so the two cannot differ:
@@ -166,7 +165,6 @@ odometry rate.
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
 | `isMidpointSteeringAngleEnabled` | `false` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
 | `moduleSlipRejectionSpeedMetersPerSecond` | 0 (off) | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
-| `shouldRecordModuleReadings` | `false` | Whether every step carries each module's [raw readings](#the-raw-readings). |
 
 The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
 more. A floor of zero would give a robot at rest a standard deviation of zero.

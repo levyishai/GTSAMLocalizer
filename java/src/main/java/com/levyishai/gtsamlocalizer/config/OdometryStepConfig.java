@@ -71,14 +71,6 @@ public class OdometryStepConfig {
      * turns it off.
      */
     public double moduleSlipRejectionSpeedMetersPerSecond = 0;
-    /**
-     * Whether every step carries what each module read over it: the change of its drive distance and its steering angle at the step's
-     * start and end. The localizer does not use the readings; they are saved in batch files for the offline tools that calibrate the
-     * modules. Off by default, as they add 24 bytes per module to each step: with four modules at 250 steps a second, about a third to a
-     * half more to a batch file. Turn it on for the logs a module calibration is to read; the steps' motion and uncertainty are the same
-     * either way, so a replay may turn it on for a log that was recorded with it off.
-     */
-    public boolean shouldRecordModuleReadings = false;
 
     /**
      * @param durationSeconds         the step's duration, in seconds
