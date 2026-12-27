@@ -4,7 +4,7 @@ This page follows one robot loop through the localizer, from the batch robot cod
 here are the config's; the [configuration reference](../using/configuration.md) lists them all.
 
 ```mermaid
-flowchart LR
+flowchart TB
     A[Batch: odometry, frames, resets, candidates] --> B[Check inputs]
     B --> C[Odometry joins the 50 Hz poses]
     C --> D[Each frame meets the pose at its capture time]
@@ -41,9 +41,9 @@ The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Olde
 
 A frame's capture time (plus the camera's time offset, when one is set or estimated) usually falls between two grid poses. The pose at
 that moment is the earlier grid pose moved by the odometry up to the capture time (across the camera's time offset, by the robot's
-velocity), so a frame is never applied at the wrong time, even when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s. When a camera's timestamps scatter,
-[`captureTimeStandardDeviationSeconds`](../using/cameras.md#time) lets a frame count less along the direction a timing error would
-move its corners.
+velocity), so a frame is never applied at the wrong time, even when it arrives 100 ms late. A frame newer than the odometry so far waits
+for it, up to 0.1 s. When a camera's timestamps scatter, [`captureTimeStandardDeviationSeconds`](../using/cameras.md#time) lets a frame
+count less along the direction a timing error would move its corners.
 
 ## 4. The gate
 

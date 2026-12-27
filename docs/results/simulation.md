@@ -1,9 +1,9 @@
 # Simulation results
 
-Everything on this page is measured in simulation, where the truth is known exactly. Each number names the test or the run it comes
-from: the tests run in CI on every change, with limits set from requirements, and print the numbers below
-(`ctest --preset msvc-release --output-on-failure -V` shows them). What simulation cannot show is listed [at the end](#what-simulation-does-not-model);
-the [real-robot validation](real-robot.md) is for that.
+Everything on this page is measured in simulation, where the truth is known exactly. Each number names the test or the run it comes from:
+the tests run in CI on every change, with limits set from requirements, and print the numbers below (`ctest --preset msvc-release
+--output-on-failure -V` shows them). What simulation cannot show is listed [at the end](#what-simulation-does-not-model); the [real-robot
+validation](real-robot.md) is for that.
 
 ## How it is measured
 

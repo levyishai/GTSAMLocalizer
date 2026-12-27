@@ -138,9 +138,9 @@ git push origin v26.0.1
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
 release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator for Windows, Linux and macOS, the
-coprocessor program, the example projects, the licenses, their SHA-256 sums and build attestations. Its notes list the pull requests merged since the
-previous version, with their authors. A published version never changes: a tag whose version is already published fails, and release
-tags cannot be moved or deleted. A tag on a commit that is not on `main` fails too.
+coprocessor program, the example projects, the licenses, their SHA-256 sums and build attestations. Its notes list the pull requests
+merged since the previous version, with their authors. A published version never changes: a tag whose version is already published fails,
+and release tags cannot be moved or deleted. A tag on a commit that is not on `main` fails too.
 
 After the release, raise `version.txt` to the next version (`26.0.1` after `26.0.0`) in the next pull request, with the examples' vendordeps
 on the release (`scripts/update-example-vendordeps.py`). The development builds count their commits from the newest release, so only

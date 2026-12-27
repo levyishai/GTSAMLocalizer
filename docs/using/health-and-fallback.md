@@ -25,9 +25,8 @@ double headingStandardDeviationRadians = result.headingStandardDeviationRadians(
 ```
 
 If the noise settings are right, the true position is within one standard deviation about 68% of the time per axis, and within two
-about 95%.
-Typical uses: weigh the pose in another estimator, or hold a shot until the pose is sure enough. The covariance is recalculated every
-0.1 s (`covarianceIntervalSeconds`); `result.covarianceAgeSeconds()` says how old it is.
+about 95%. Typical uses: weigh the pose in another estimator, or hold a shot until the pose is sure enough. The covariance is recalculated
+every 0.1 s (`covarianceIntervalSeconds`); `result.covarianceAgeSeconds()` says how old it is.
 
 <figure>
 <video controls autoplay loop muted playsinline src="../../media/pose-uncertainty.mp4"></video>
@@ -75,8 +74,7 @@ to see when. The runner's own limits are in the [configuration reference](config
 ## The pose now
 
 With `GTSAMAsyncRunner` or `GTSAMCoprocessorRunner`, the newest result is a loop or more old by the time it is read, and the robot has
-kept moving.
-`GTSAMSmartPoseProvider` moves it forward by the odometry since its time:
+kept moving. `GTSAMSmartPoseProvider` moves it forward by the odometry since its time:
 
 ```java
 GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(1.0);   // seconds of odometry history to keep

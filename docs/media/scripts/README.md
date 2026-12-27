@@ -12,7 +12,7 @@ checked against its run.
   `gtsamlocalizer_docs_runs`.
 
 Run the scripts from this folder. Each prints the numbers its animation shows; the renderers take `--preview <time>`, which writes a
-single still as a PNG instead of the video.
+single still instead of the video, to an output name that ends in `.png`.
 
 ## From the C++ simulator
 

@@ -1,6 +1,7 @@
 # Real-robot validation
 
-The localizer's other results on this site come from simulation. This page is written so that any team can run the same tests on its own robot.
+The localizer's other results on this site come from simulation. This page is written so that any team can run the same tests on its own
+robot.
 
 > [!NOTE]
 > **Status:** no measurements yet. This page is the protocol they will follow.

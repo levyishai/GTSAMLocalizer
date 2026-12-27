@@ -6,9 +6,10 @@ gtsamcalibrator <command> --help
 gtsamcalibrator gui [--port <port>] [--no-browser]
 ```
 
-It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs (`odometry`
-and `swerve` read the odometry steps only), and prints a report. A calibration command also writes its result as JSON, which a person reviews and `--apply` reads. Options and batch files come
-in any order; an option's value follows it or is joined with `=` (`--tag=8`). A batch file may be a pattern, such as `logs/*.batches`.
+It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs (`odometry` and
+`swerve` read the odometry steps only), and prints a report. A calibration command also writes its result as JSON, which a person reviews
+and `--apply` reads. Options and batch files come in any order; an option's value follows it or is joined with `=` (`--tag=8`). A batch
+file may be a pattern, such as `logs/*.batches`.
 
 | Command | What it does |
 | --- | --- |

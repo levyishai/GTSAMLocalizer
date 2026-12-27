@@ -87,8 +87,9 @@ void addCameraFrames(GTSAMCycleBatch batch) {
 ```
 
 **Pose resets.** A `PoseReset` is a pose robot code knows, such as the autonomous starting pose, with its time and its standard
-deviations: x, y, z in meters, then roll, pitch and yaw in radians. All six must be above zero, or the reset is dropped. The localizer needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves, passed
-as [pose candidates](../using/cameras.md#pose-candidates).
+deviations: x, y, z in meters, then roll, pitch and yaw in radians. All six must be above zero, or the reset is dropped. The localizer
+needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves, passed as [pose
+candidates](../using/cameras.md#pose-candidates).
 
 ## 4. Use the pose
 

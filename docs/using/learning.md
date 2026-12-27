@@ -127,10 +127,11 @@ first frames and its position within 2.5 s. With the configured mount kept inste
 frames.</figcaption>
 </figure>
 
-Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: while anything is estimated, the smoother
-updates at most every `estimationUpdateIntervalSeconds` (0.1 s), so frames wait up to that long before they correct the pose, and the
-slow loops get slower (see [performance](../results/performance.md#what-drives-the-cost)). The [advanced example](../getting-started/examples.md#advanced) does both live
-steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`, and a dashboard button that saves the calibration JSON.
+Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: while anything is estimated, the smoother updates
+at most every `estimationUpdateIntervalSeconds` (0.1 s), so frames wait up to that long before they correct the pose, and the slow loops
+get slower (see [performance](../results/performance.md#what-drives-the-cost)). The [advanced
+example](../getting-started/examples.md#advanced) does both live steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`, and a
+dashboard button that saves the calibration JSON.
 
 ## Watching it learn
 

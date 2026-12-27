@@ -1,8 +1,8 @@
 # Java API
 
-The full Javadoc is at **[levyishai.github.io/GTSAMLocalizer/javadoc](https://levyishai.github.io/GTSAMLocalizer/javadoc/)**, built from
-the main branch, so it can be ahead of an installed release. Everything is in `com.levyishai.gtsamlocalizer` and its packages. This
-page is a map of the classes a robot program uses.
+The full Javadoc is at **[levyishai.github.io/GTSAMLocalizer/javadoc](https://levyishai.github.io/GTSAMLocalizer/javadoc/)**, built with
+the newest release or development build, so it can be ahead of an installed release. Everything is in `com.levyishai.gtsamlocalizer` and
+its packages. This page is a map of the classes a robot program uses.
 
 ## Running the localizer
 

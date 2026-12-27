@@ -118,7 +118,7 @@ What a file holds:
 | Each batch's odometry steps | The motion and its standard deviations, which the localizer solves with, and what it does not use: the [quality signals](odometry.md#the-step-builder) and the [raw readings](odometry.md#the-raw-readings) of the gyro and of each module. |
 | Each batch's other inputs | The tag frames with every corner, the pose candidates, the resets and the requests. |
 
-A file written by an earlier release still reads: what it does not hold, such as the raw readings, is unknown.
+A file written by 26.0.0-alpha-1 or later still reads: what it does not hold, such as the raw readings, is unknown.
 
 Batch files are what [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) reads. A runner on the robot can write them, but writing
 them from a replay that solves again is the better way: the robot program stays unchanged, and nothing writes to the robot's disk

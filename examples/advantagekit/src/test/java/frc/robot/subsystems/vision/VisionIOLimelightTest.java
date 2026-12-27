@@ -83,8 +83,7 @@ class VisionIOLimelightTest {
     assertEquals(inputs.frameTimestamps[0], inputs.poseObservations[0].timestamp());
     assertEquals(0.12, inputs.poseObservations[0].ambiguity(), 1e-12);
     assertEquals(5.5, inputs.poseObservations[0].pose().getX(), 1e-12);
-    assertEquals(
-        Math.toRadians(90), inputs.poseObservations[0].pose().getRotation().getZ(), 1e-12);
+    assertEquals(Math.toRadians(90), inputs.poseObservations[0].pose().getRotation().getZ(), 1e-12);
     assertEquals(PoseObservationType.MEGATAG_2, inputs.poseObservations[1].type());
 
     io.updateInputs(inputs);

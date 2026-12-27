@@ -68,7 +68,8 @@ A camera that is not calibrated keeps its old values, and the report says why: u
 <figure>
 <video controls autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
 <figcaption>A simulated home log, with one camera's configured mount 2.2 cm and 1.9° off. Every frame in which that camera saw the trusted
-tag: the corners predicted with the configured mount miss by 25 px RMS; with the calibrated mount, by 0.5 px, the detection noise.</figcaption>
+tag: the corners predicted with the configured mount miss by 25 px RMS; with the calibrated mount, by 0.5 px, the detection
+noise.</figcaption>
 </figure>
 
 ## The wheel scale
@@ -139,9 +140,9 @@ gtsamcalibrator tags field.batches --apply robot.json
 ```
 
 Drive past every tag from several distances and angles, slowly, twice through. The map is pinned by the average of the layout's tags
-(`--gauge average`, the default), or by one tag whose pose you measured (`--gauge reference --tag 7`; see [gauges](../using/learning.md#gauges)).
-The result is `tags.json`, a `map.txt` the localizer loads (`runner.start(config, mapText)`) and a `layout.json` that robot code and
-PhotonVision load. Tags that moved clearly from the layout are flagged, to check with a tape measure.
+(`--gauge average`, the default), or by one tag whose pose you measured (`--gauge reference --tag 7`; see
+[gauges](../using/learning.md#gauges)). The result is `tags.json`, a `map.txt` the localizer loads (`runner.start(config, mapText)`) and a
+`layout.json` that robot code and PhotonVision load. Tags that moved clearly from the layout are flagged, to check with a tape measure.
 
 `all` does everything at once on a field log with one measured tag: the wheels, the cameras against that tag, the tags, and then one
 joint solve of the cameras and the tags together:

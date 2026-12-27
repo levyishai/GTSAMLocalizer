@@ -46,6 +46,6 @@ In simulation (`Constants.simMode = SIM`), the cameras render from the wheels' o
 To replay a log, set `simMode` to `REPLAY`.
 
 `./gradlew test` checks the IO layer without a robot: the gyro's signals reach the step builder and flag a collision, the Pigeon's IO
-samples them with the yaw on Phoenix's simulated device, the Limelight's IO reads results in the form a Limelight publishes them, the inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal`
-warns about a map it cannot read, and `LocalizerIOCoprocessor` reports a stall, which the fallback policy acts on, while no
-coprocessor answers.
+samples them with the yaw on Phoenix's simulated device, the Limelight's IO reads results in the form a Limelight publishes them, the
+inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal` warns about a map it cannot read, and `LocalizerIOCoprocessor`
+reports a stall, which the fallback policy acts on, while no coprocessor answers.
