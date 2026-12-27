@@ -352,19 +352,23 @@ namespace gtsamlocalizer {
         return map;
     }
 
-    std::string MapFile::exportLayoutJson(const MapState &map, double fieldLengthMeters, double fieldWidthMeters) {
-        std::string json = "{\n  \"tags\": [\n";
+    std::string MapFile::exportLayoutJson(const MapState &map, double fieldLengthMeters, double fieldWidthMeters, const gtsam::Pose2 &fieldCenter) {
+        std::string json = "{\n  \"name\": \"Learned by GTSAMLocalizer\",\n  \"season\": \"\",\n  \"game\": \"\",\n  \"program\": \"frc\",\n"
+                           "  \"field-dimensions\": {\"length\": " + formatJsonNumber(fieldLengthMeters) + ", \"width\": " +
+                           formatJsonNumber(fieldWidthMeters) + "},\n  \"field-tags\": [\n";
         bool isFirst = true;
         for (const auto &[tagID, tag] : map.tags) {
-            const gtsam::Quaternion quaternion = tag.fieldToTag.rotation().toQuaternion();
+            // Nothing is computed when the map's coordinates are the layout's, so its numbers are written exactly.
+            const gtsam::Pose3 centerToTag = fieldCenter.equals(gtsam::Pose2(), 0) ? tag.fieldToTag : gtsam::Pose3(fieldCenter).between(tag.fieldToTag);
+            const gtsam::Quaternion quaternion = centerToTag.rotation().toQuaternion();
             json += std::string(isFirst ? "" : ",\n") + "    {\"ID\": " + std::to_string(tagID) + ", \"pose\": {\"translation\": {\"x\": " +
-                    formatJsonNumber(tag.fieldToTag.x()) + ", \"y\": " + formatJsonNumber(tag.fieldToTag.y()) + ", \"z\": " +
-                    formatJsonNumber(tag.fieldToTag.z()) + "}, \"rotation\": {\"quaternion\": {\"W\": " + formatJsonNumber(quaternion.w()) +
+                    formatJsonNumber(centerToTag.x()) + ", \"y\": " + formatJsonNumber(centerToTag.y()) + ", \"z\": " +
+                    formatJsonNumber(centerToTag.z()) + "}, \"rotation\": {\"quaternion\": {\"W\": " + formatJsonNumber(quaternion.w()) +
                     ", \"X\": " + formatJsonNumber(quaternion.x()) + ", \"Y\": " + formatJsonNumber(quaternion.y()) + ", \"Z\": " +
                     formatJsonNumber(quaternion.z()) + "}}}}";
             isFirst = false;
         }
-        json += "\n  ],\n  \"field\": {\"length\": " + formatJsonNumber(fieldLengthMeters) + ", \"width\": " + formatJsonNumber(fieldWidthMeters) + "}\n}\n";
+        json += "\n  ]\n}\n";
         return json;
     }
 

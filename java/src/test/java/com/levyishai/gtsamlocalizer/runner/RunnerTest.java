@@ -14,10 +14,10 @@ import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation3d;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation3d;
 
 import java.nio.file.Files;
 import java.nio.file.Path;

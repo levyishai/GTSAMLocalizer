@@ -1,8 +1,10 @@
 package com.levyishai.gtsamlocalizer.config;
 
-import edu.wpi.first.apriltag.AprilTag;
-import edu.wpi.first.apriltag.AprilTagFieldLayout;
-import edu.wpi.first.math.geometry.Translation2d;
+import org.wpilib.fields.Field;
+import org.wpilib.fields.FieldTag;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Translation2d;
 
 import java.util.TreeMap;
 
@@ -30,6 +32,11 @@ public class GTSAMLocalizerConfig {
     public double fieldLengthMeters = 16.541;
     /** The field's width along y, in meters. The default is the 2026 field's. */
     public double fieldWidthMeters = 8.069;
+    /**
+     * The field's center in the coordinates of the tags' poses, with x toward the blue alliance wall. The default is WPILib's own
+     * coordinates, whose origin is the center. {@link #createFromLayout} takes it from the layout's origin.
+     */
+    public Pose2d fieldCenter = Pose2d.ZERO;
     /** The rate, in hertz, of the fixed time grid of robot poses the smoother estimates. Odometry connects them. */
     public double poseKeyRateHertz = 50;
     /** How far back in time the smoother keeps robot poses, in seconds. Frames captured before that are rejected. */
@@ -97,15 +104,18 @@ public class GTSAMLocalizerConfig {
     public Translation2d[] swerveModuleLocations = new Translation2d[0];
 
     /**
-     * @param layout a tag layout, such as {@code AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField)}
-     * @return a config with the layout's tags, each of the default size, and its field size; everything else at its default
+     * The localizer's coordinates are the ones the field's poses are in: an origin set with {@link Field#setOrigin} is respected.
+     *
+     * @param field a field with its tags, such as {@code Field.loadField(Fields.DEFAULT_FIELD)}
+     * @return a config with the field's tags, each of the default size, its size and its center; everything else at its default
      */
-    public static GTSAMLocalizerConfig createFromLayout(AprilTagFieldLayout layout) {
+    public static GTSAMLocalizerConfig createFromLayout(Field field) {
         final GTSAMLocalizerConfig config = new GTSAMLocalizerConfig();
-        for (AprilTag tag : layout.getTags())
-            config.tags.put(tag.ID, new TagConfig(tag.pose));
-        config.fieldLengthMeters = layout.getFieldLength();
-        config.fieldWidthMeters = layout.getFieldWidth();
+        for (FieldTag tag : field.getTags())
+            config.tags.put(tag.getID(), new TagConfig(tag.getPose().relativeTo(field.getOrigin())));
+        config.fieldLengthMeters = field.getFieldLength();
+        config.fieldWidthMeters = field.getFieldWidth();
+        config.fieldCenter = Pose3d.ZERO.relativeTo(field.getOrigin()).toPose2d();
         return config;
     }
 }

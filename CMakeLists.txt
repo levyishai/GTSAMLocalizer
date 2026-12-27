@@ -31,7 +31,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(GTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
 option(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
 option(GTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
-# Off by default, so the shipped RoboRIO library is linked as it always was until link-time optimization is timed on the hardware.
+# Off by default, so the shipped SystemCore library is linked as it always was until link-time optimization is timed on the hardware.
 option(GTSAMLOCALIZER_ENABLE_LTO "Link-time optimization of the Release configuration (not RelWithDebInfo) with GCC or Clang" OFF)
 
 if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
@@ -73,7 +73,7 @@ else()
     add_compile_options(-ffunction-sections -fdata-sections)
     # Symbols are hidden unless they are marked for export, in GTSAM and the libraries it bundles too, so a call inside the library is
     # direct and can be inlined. The JNI entry points stay exported through JNIEXPORT, which scripts/check-jni-library.sh checks on the
-    # RoboRIO library.
+    # Linux libraries.
     set(CMAKE_C_VISIBILITY_PRESET hidden)
     set(CMAKE_CXX_VISIBILITY_PRESET hidden)
     set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
@@ -84,9 +84,9 @@ else()
     # -fno-semantic-interposition: a function of the library cannot be replaced when it is loaded, so calls to it can be inlined.
     add_compile_options(-fno-math-errno -fno-trapping-math -fno-semantic-interposition)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
-        # Linux ARM64 coprocessors: the instruction set stays the baseline every ARMv8-A processor runs, and only the instruction
-        # scheduling is tuned, for the Cortex-A76 class. The coprocessor program is the one Linux ARM64 binary that ships, and it is
-        # built this way. Other ARM64 systems, such as Apple silicon, keep their compiler's defaults.
+        # SystemCore and Linux ARM64 coprocessors: the instruction set stays the baseline every ARMv8-A processor runs, and only the
+        # instruction scheduling is tuned, for the Cortex-A76 class, which SystemCore's processor is. The robot's JNI library and the
+        # coprocessor program are both built this way. Other ARM64 systems, such as Apple silicon, keep their compiler's defaults.
         add_compile_options(-march=armv8-a -mtune=cortex-a76)
     endif()
 endif()

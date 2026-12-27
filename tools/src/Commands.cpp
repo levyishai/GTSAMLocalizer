@@ -325,13 +325,12 @@ namespace gtsamlocalizer::tools {
         /**
          * Writes the learned map as the localizer loads it, and as a WPILib field layout.
          */
-        bool writeMapFiles(const Options &options, const MapState &map, double fieldLengthMeters, double fieldWidthMeters,
-                           std::vector<std::string> &writtenFiles) {
+        bool writeMapFiles(const Options &options, const TagsCalibrationResult &tags, std::vector<std::string> &writtenFiles) {
             const std::filesystem::path directory = getOutputDirectory(options);
             std::string errorMessage;
-            if (!writeResultFile(directory / "map.txt", MapFile::serialize(map), writtenFiles, errorMessage) ||
-                !writeResultFile(directory / "layout.json", MapFile::exportLayoutJson(map, fieldLengthMeters, fieldWidthMeters), writtenFiles,
-                                 errorMessage)) {
+            const std::string layout = MapFile::exportLayoutJson(tags.map, tags.fieldLengthMeters, tags.fieldWidthMeters, tags.fieldCenter);
+            if (!writeResultFile(directory / "map.txt", MapFile::serialize(tags.map), writtenFiles, errorMessage) ||
+                !writeResultFile(directory / "layout.json", layout, writtenFiles, errorMessage)) {
                 std::cerr << "error: " << errorMessage << "\n";
                 return false;
             }
@@ -348,7 +347,7 @@ namespace gtsamlocalizer::tools {
                 return 1;
             }
             const int exitCode = finish(options, "tags", toJson(result.value()), "\n" + formatTagsReport(result.value()), writtenFiles);
-            if (exitCode != 0 || !writeMapFiles(options, result->map, result->fieldLengthMeters, result->fieldWidthMeters, writtenFiles))
+            if (exitCode != 0 || !writeMapFiles(options, result.value(), writtenFiles))
                 return 1;
             return 0;
         }
@@ -368,8 +367,7 @@ namespace gtsamlocalizer::tools {
                 return 1;
             }
             const int exitCode = finish(options, "all", toJson(result.value()), "\n" + formatAllReport(result.value()), writtenFiles);
-            if (exitCode != 0 || !writeMapFiles(options, result->refinedTags.map, result->refinedTags.fieldLengthMeters,
-                                                result->refinedTags.fieldWidthMeters, writtenFiles))
+            if (exitCode != 0 || !writeMapFiles(options, result->refinedTags, writtenFiles))
                 return 1;
             return 0;
         }

@@ -6,10 +6,10 @@
 #include "gtsamlocalizer/CoprocessorProtocol.h"
 #include "gtsamlocalizer/Version.h"
 
-#include <networktables/NetworkTableInstance.h>
-#include <networktables/NetworkTableListener.h>
-#include <networktables/RawTopic.h>
-#include <wpi/Synchronization.h>
+#include <wpi/nt/NetworkTableInstance.hpp>
+#include <wpi/nt/NetworkTableListener.hpp>
+#include <wpi/nt/RawTopic.hpp>
+#include <wpi/util/Synchronization.hpp>
 
 #include <charconv>
 #include <chrono>
@@ -39,7 +39,7 @@ namespace {
 Usage: gtsamlocalizer-coprocessor --team <number> [--name <name>]
        gtsamlocalizer-coprocessor --server <address> [--port <port>] [--name <name>]
 
-  --team <number>     Connects to the robot of this team number, as WPILib does (10.TE.AM.2, roboRIO-<team>-FRC.local, ...).
+  --team <number>     Connects to the robot of this team number, as WPILib does (10.TE.AM.2, or its SystemCore's announcement).
   --server <address>  Connects to the NetworkTables server at this address instead, such as 127.0.0.1 for a simulated robot.
   --port <port>       The server's NetworkTables port, with --server (default: NetworkTables' own, 5810).
   --name <name>       The localizer's name, as robot code gives it to GTSAMCoprocessorRunner (default: localizer).
@@ -127,9 +127,9 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
         return distribution(device);
     }
 
-    nt::PubSubOptions createEveryValueOptions() {
+    wpi::nt::PubSubOptions createEveryValueOptions() {
         // Every value is sent, in order and without delay, even when two are the same: each batch and each result counts.
-        nt::PubSubOptions options;
+        wpi::nt::PubSubOptions options;
         options.sendAll = true;
         options.keepDuplicates = true;
         options.pollStorage = protocol::POLL_STORAGE;
@@ -139,7 +139,7 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
 
     /** The localizer's six topics, and the wake-up for a message on any of the three the program reads. */
     struct Topics {
-        Topics(nt::NetworkTableInstance instance, const std::string &prefix, const nt::PubSubOptions &options = createEveryValueOptions())
+        Topics(wpi::nt::NetworkTableInstance instance, const std::string &prefix, const wpi::nt::PubSubOptions &options = createEveryValueOptions())
                 : starts(instance.GetRawTopic(prefix + protocol::START_TOPIC).Subscribe(protocol::TYPE_STRING, {}, options)),
                   batches(instance.GetRawTopic(prefix + protocol::BATCH_TOPIC).Subscribe(protocol::TYPE_STRING, {}, options)),
                   requests(instance.GetRawTopic(prefix + protocol::REQUEST_TOPIC).Subscribe(protocol::TYPE_STRING, {}, options)),
@@ -147,27 +147,27 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
                   responses(instance.GetRawTopic(prefix + protocol::RESPONSE_TOPIC).Publish(protocol::TYPE_STRING, options)),
                   states(instance.GetRawTopic(prefix + protocol::STATE_TOPIC).Publish(protocol::TYPE_STRING)),
                   messageArrival(instance) {
-            messageArrival.AddListener(starts, nt::EventFlags::kValueAll);
-            messageArrival.AddListener(batches, nt::EventFlags::kValueAll);
-            messageArrival.AddListener(requests, nt::EventFlags::kValueAll);
+            messageArrival.AddListener(starts, wpi::nt::EventFlags::VALUE_ALL);
+            messageArrival.AddListener(batches, wpi::nt::EventFlags::VALUE_ALL);
+            messageArrival.AddListener(requests, wpi::nt::EventFlags::VALUE_ALL);
         }
 
         /** Waits until a message came, or the time is over. */
         void waitForMessage(std::chrono::duration<double> timeout) {
             if (timeout.count() > 0) {
                 bool hasTimedOut = false;
-                wpi::WaitForObject(messageArrival.GetHandle(), timeout.count(), &hasTimedOut);
+                wpi::util::WaitForObject(messageArrival.GetHandle(), timeout.count(), &hasTimedOut);
             }
             // The arrivals are only the wake-up; the messages are read from the subscribers, which keep every one.
             messageArrival.ReadQueue();
         }
 
-        nt::RawSubscriber starts, batches, requests;
-        nt::RawPublisher results, responses, states;
-        nt::NetworkTableListenerPoller messageArrival;
+        wpi::nt::RawSubscriber starts, batches, requests;
+        wpi::nt::RawPublisher results, responses, states;
+        wpi::nt::NetworkTableListenerPoller messageArrival;
     };
 
-    void publish(nt::RawPublisher &publisher, const std::vector<uint8_t> &message) {
+    void publish(wpi::nt::RawPublisher &publisher, const std::vector<uint8_t> &message) {
         publisher.Set(std::span<const uint8_t>(message.data(), message.size()));
     }
 
@@ -181,7 +181,7 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
     /** Hands the messages that came to the program, and publishes what it gives. */
     class Server {
     public:
-        Server(nt::NetworkTableInstance instance, CoprocessorProgram &program, Topics &topics)
+        Server(wpi::nt::NetworkTableInstance instance, CoprocessorProgram &program, Topics &topics)
                 : instance(instance), program(program), topics(topics) {
         }
 
@@ -224,22 +224,22 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
             nextStateTime = now + STATE_PERIOD;
         }
 
-        nt::NetworkTableInstance instance;
+        wpi::nt::NetworkTableInstance instance;
         CoprocessorProgram &program;
         Topics &topics;
         std::chrono::steady_clock::time_point nextStateTime = std::chrono::steady_clock::now();
     };
 
-    void connect(nt::NetworkTableInstance instance, const Arguments &arguments) {
-        instance.StartClient4("gtsamlocalizer-coprocessor");
+    void connect(wpi::nt::NetworkTableInstance instance, const Arguments &arguments) {
+        instance.StartClient("gtsamlocalizer-coprocessor");
         if (arguments.team.has_value())
-            instance.SetServerTeam(static_cast<unsigned int>(arguments.team.value()));
+            instance.SetServerTeam(std::to_string(arguments.team.value()));
         else
             instance.SetServer(arguments.server.value(), static_cast<unsigned int>(arguments.port.value_or(0)));
     }
 
     [[noreturn]] void serve(const Arguments &arguments) {
-        nt::NetworkTableInstance instance = nt::NetworkTableInstance::Create();
+        wpi::nt::NetworkTableInstance instance = wpi::nt::NetworkTableInstance::Create();
         connect(instance, arguments);
         const std::string prefix = protocol::TOPIC_PREFIX + arguments.name + "/";
         Topics topics(instance, prefix);

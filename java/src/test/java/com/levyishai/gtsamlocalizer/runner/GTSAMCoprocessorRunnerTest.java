@@ -5,10 +5,10 @@ import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import edu.wpi.first.networktables.NetworkTableInstance;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.wpilib.networktables.NetworkTableInstance;
 
 import java.util.ArrayList;
 import java.util.List;

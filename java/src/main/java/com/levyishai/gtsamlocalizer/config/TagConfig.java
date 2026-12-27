@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer.config;
 
-import edu.wpi.first.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Pose3d;
 
 /**
  * One tag of the layout.
@@ -9,13 +9,13 @@ public class TagConfig {
     /** The side length of the square whose corners the detector reports, in meters: 6.5 inches for FRC's 36h11 tags. */
     public static final double DEFAULT_SIZE_METERS = 6.5 * 0.0254;
 
-    /** The tag's pose on the field, as WPILib's AprilTagFieldLayout gives it. */
+    /** The tag's pose on the field, as WPILib's Field gives it. */
     public Pose3d fieldToTag;
     /** The side length of the tag's square, in meters. */
     public double sizeMeters;
 
     /**
-     * @param fieldToTag the tag's pose on the field, as WPILib's AprilTagFieldLayout gives it
+     * @param fieldToTag the tag's pose on the field, as WPILib's Field gives it
      * @param sizeMeters the side length of the tag's square, in meters
      */
     public TagConfig(Pose3d fieldToTag, double sizeMeters) {
@@ -26,7 +26,7 @@ public class TagConfig {
     /**
      * Creates a tag of the default size.
      *
-     * @param fieldToTag the tag's pose on the field, as WPILib's AprilTagFieldLayout gives it
+     * @param fieldToTag the tag's pose on the field, as WPILib's Field gives it
      */
     public TagConfig(Pose3d fieldToTag) {
         this(fieldToTag, DEFAULT_SIZE_METERS);

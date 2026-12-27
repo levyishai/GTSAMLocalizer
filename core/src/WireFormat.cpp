@@ -8,6 +8,7 @@
 
 namespace gtsamlocalizer {
     namespace {
+        constexpr double PI = 3.14159265358979323846;
         /** The bytes before a message's record: its type, then the format version. */
         constexpr size_t ENVELOPE_SIZE = 3;
         constexpr size_t RECORD_LENGTH_SIZE = 4;
@@ -524,6 +525,16 @@ namespace gtsamlocalizer {
             return moduleLocations;
         }
 
+        /**
+         * The center missing at the record's end is from a writer before 2027, when WPILib's field coordinates had their origin at the blue
+         * alliance wall's right corner, with x toward the red alliance.
+         */
+        gtsam::Pose2 readFieldCenter(Reader &reader, const LocalizerConfig &config) {
+            const double x = reader.readDouble(config.fieldLengthMeters / 2);
+            const double y = reader.readDouble(config.fieldWidthMeters / 2);
+            return gtsam::Pose2(x, y, reader.readDouble(PI));
+        }
+
         void writeModuleReadings(Writer &writer, const std::vector<SwerveModuleReading> &moduleReadings) {
             writer.writeCount(moduleReadings.size());
             for (const SwerveModuleReading &reading : moduleReadings) {
@@ -831,6 +842,8 @@ namespace gtsamlocalizer {
                 writer.writeDouble(*value);
             writeReinit(writer, config.reinit);
             writeModuleLocations(writer, config.swerveModuleLocations);
+            for (const double value : {config.fieldCenter.x(), config.fieldCenter.y(), config.fieldCenter.theta()})
+                writer.writeDouble(value);
         });
         return writer.takeBytes();
     }
@@ -863,6 +876,7 @@ namespace gtsamlocalizer {
                 *value = reader.readDouble(*value);
             config.reinit = readReinit(reader);
             config.swerveModuleLocations = readModuleLocations(reader);
+            config.fieldCenter = readFieldCenter(reader, config);
             return config;
         });
     }

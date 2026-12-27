@@ -174,6 +174,7 @@ namespace gtsamlocalizer::tools {
             tags.excludedSegments = cameras.excludedSegments;
             tags.fieldLengthMeters = layoutConfig.fieldLengthMeters;
             tags.fieldWidthMeters = layoutConfig.fieldWidthMeters;
+            tags.fieldCenter = layoutConfig.fieldCenter;
 
             for (const auto &[cameraID, camera] : startCameras.cameras) {
                 CameraCalibration &calibration = cameras.cameras[cameraID];

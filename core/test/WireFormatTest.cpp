@@ -14,6 +14,8 @@
 using namespace gtsamlocalizer;
 
 namespace {
+    constexpr double PI = 3.14159265358979323846;
+
     /**
      * Gives every field its own value, so a field written in the wrong place, or read into the wrong field, changes the bytes. Doubles are a
      * count plus a half and rotations are by 0 or 180 degrees about an axis, which every platform represents exactly, so the golden files are
@@ -147,6 +149,9 @@ namespace {
             location.yMeters = values.nextDouble();
             config.swerveModuleLocations.push_back(location);
         }
+        const double fieldCenterX = values.nextDouble();
+        // Half a turn is written as the same number on both sides, which a general angle need not be.
+        config.fieldCenter = gtsam::Pose2(fieldCenterX, values.nextDouble(), PI);
         return config;
     }
 
@@ -539,8 +544,9 @@ TEST(WireFormatTest, fieldsAppendedByANewerWriterAreSkipped) {
 }
 
 /**
- * Fields an older writer did not write get their defaults, so new code reads old logs. Here the config's last two fields, the reinit
- * settings and the swerve module locations, are missing.
+ * Fields an older writer did not write get their defaults, so new code reads old logs. Here the config's last three fields, the reinit
+ * settings, the swerve module locations and the field's center, are missing. The center's default is where the field of a writer before it
+ * had its center: its coordinates started at the blue alliance wall's right corner, with x toward the red alliance.
  */
 TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     const LocalizerConfig config = createDistinctConfig();
@@ -548,7 +554,8 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     // The reinit record: its length, a boolean, 13 doubles and an integer. The module locations: their count and two doubles each.
     const size_t reinitRecordSize = 4 + 1 + 13 * 8 + 4;
     const size_t moduleLocationsSize = 4 + config.swerveModuleLocations.size() * 2 * 8;
-    const size_t missingSize = reinitRecordSize + moduleLocationsSize;
+    const size_t fieldCenterSize = 3 * 8;
+    const size_t missingSize = reinitRecordSize + moduleLocationsSize + fieldCenterSize;
     std::vector<uint8_t> older(original.begin(), original.end() - static_cast<std::ptrdiff_t>(missingSize));
     writeUint32(older, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - static_cast<uint32_t>(missingSize));
     std::string errorMessage;
@@ -559,6 +566,7 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     LocalizerConfig expected = config;
     expected.reinit = LocalizerConfig::Reinit();
     expected.swerveModuleLocations.clear();
+    expected.fieldCenter = gtsam::Pose2(config.fieldLengthMeters / 2, config.fieldWidthMeters / 2, PI);
     EXPECT_EQ(WireFormat::encodeConfig(expected), WireFormat::encodeConfig(decoded.value()));
 }
 
@@ -666,11 +674,15 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
     EXPECT_TRUE(batch->shouldReinit);
 
     EXPECT_TRUE(config->swerveModuleLocations.empty());
-    // Encoding it again gives the older bytes and an empty list of module locations: nothing else moved.
+    EXPECT_TRUE(config->fieldCenter.equals(gtsam::Pose2(config->fieldLengthMeters / 2, config->fieldWidthMeters / 2, PI), 1e-12));
+    // Encoding it again gives the older bytes, an empty list of module locations and the field's center: nothing else moved.
+    const std::vector<uint8_t> encodedConfig = WireFormat::encodeConfig(config.value());
     std::vector<uint8_t> expectedConfig = olderConfig;
     expectedConfig.insert(expectedConfig.end(), {0, 0, 0, 0});
-    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 4);
-    EXPECT_EQ(expectedConfig, WireFormat::encodeConfig(config.value()));
+    const size_t fieldCenterSize = 3 * 8;
+    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 4 + static_cast<uint32_t>(fieldCenterSize));
+    ASSERT_EQ(expectedConfig.size() + fieldCenterSize, encodedConfig.size());
+    EXPECT_EQ(expectedConfig, std::vector<uint8_t>(encodedConfig.begin(), encodedConfig.end() - static_cast<std::ptrdiff_t>(fieldCenterSize)));
 }
 
 /**

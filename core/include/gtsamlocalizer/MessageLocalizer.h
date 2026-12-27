@@ -62,6 +62,7 @@ namespace gtsamlocalizer {
         const MapState startMap;
         const double fieldLengthMeters;
         const double fieldWidthMeters;
+        const gtsam::Pose2 fieldCenter;
         std::vector<std::string> warnings;
         bool shouldFailNextProcess = false;
         /** Latched when the solver throws, so every later result is faulted too. */

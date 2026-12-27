@@ -4,10 +4,10 @@ import com.levyishai.gtsamlocalizer.ResultBits;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
-import edu.wpi.first.networktables.NetworkTableInstance;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.wpilib.networktables.NetworkTableInstance;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -64,7 +64,7 @@ class GTSAMCoprocessorProgramTest {
 
     private static NetworkTableInstance startRobotServer(Path folder, int port) throws IOException {
         final NetworkTableInstance robot = NetworkTableInstance.create();
-        robot.startServer(folder.resolve("networktables.json").toString(), "127.0.0.1", findFreePort(), port);
+        robot.startServer(folder.resolve("networktables.json").toString(), "127.0.0.1", "", port);
         return robot;
     }
 

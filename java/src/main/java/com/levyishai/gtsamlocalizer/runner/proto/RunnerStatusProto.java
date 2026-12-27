@@ -5,7 +5,7 @@ import com.levyishai.gtsamlocalizer.proto.GTSAMLocalizerMessages.ProtobufRunnerS
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
-import edu.wpi.first.util.protobuf.Protobuf;
+import org.wpilib.util.protobuf.Protobuf;
 import us.hebi.quickbuf.Descriptors.Descriptor;
 
 /**

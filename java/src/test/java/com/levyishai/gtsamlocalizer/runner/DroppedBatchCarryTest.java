@@ -4,9 +4,9 @@ import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
 import com.levyishai.gtsamlocalizer.TestBatches;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation3d;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation3d;
 
 import java.util.List;
 

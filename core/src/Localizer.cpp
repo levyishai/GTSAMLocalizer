@@ -131,6 +131,8 @@ namespace gtsamlocalizer {
                                 {"maximumOdometryGapSeconds", config.maximumOdometryGapSeconds}}, isNotNanPositive, POSITIVE)});
             if (!valueError.empty())
                 return valueError;
+            if (!std::isfinite(config.fieldCenter.x()) || !std::isfinite(config.fieldCenter.y()) || !std::isfinite(config.fieldCenter.theta()))
+                return "fieldCenter must be finite";
             if (config.relinearizeSkip < 1)
                 return "relinearizeSkip must be at least 1";
             if (config.poseKeyRateHertz > MAXIMUM_POSE_KEY_RATE_HERTZ)

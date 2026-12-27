@@ -4,11 +4,20 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.jni.GTSAMLocalizerJNI;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.FrameReport;
-import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.wpilib.fields.Field;
+import org.wpilib.fields.FieldTag;
+import org.wpilib.fields.Fields;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.util.MathUtil;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,7 +47,7 @@ class GTSAMLocalizerTest {
                 actual.frameReports().stream().map(FrameReport::decision).toList(), batchName);
         assertEquals(expected.poseTimeSeconds(), actual.poseTimeSeconds(), batchName);
         assertEquals(0, expected.fieldToRobot().getTranslation().getDistance(actual.fieldToRobot().getTranslation()), ROUNDING_TOLERANCE, batchName);
-        assertEquals(0, expected.fieldToRobot().getRotation().minus(actual.fieldToRobot().getRotation()).getAngle(), ROUNDING_TOLERANCE, batchName);
+        assertEquals(0, expected.fieldToRobot().getRotation().relativeTo(actual.fieldToRobot().getRotation()).getAngle(), ROUNDING_TOLERANCE, batchName);
         for (int i = 0; i < expected.covariance().size(); i++)
             assertEquals(expected.covariance().get(i), actual.covariance().get(i), ROUNDING_TOLERANCE * Math.abs(expected.covariance().get(i)) + 1e-15,
                     batchName);
@@ -62,7 +71,7 @@ class GTSAMLocalizerTest {
                 assertSameToRounding(WireFormat.decodeResult(expectedResults.get(i - 2)),
                         WireFormat.decodeResult(localizer.processMessage(messages.get(i))), "batch " + (i - 2));
             assertTrue(localizer.exportMap().startsWith("GTSAMLocalizer map"));
-            assertTrue(localizer.exportLayoutJson().contains("\"tags\""));
+            assertTrue(localizer.exportLayoutJson().contains("\"field-tags\""));
             assertFalse(localizer.exportCalibrationJson().isEmpty());
             final EstimationReport report = localizer.createEstimationReport();
             assertFalse(report.quantities().isEmpty());
@@ -85,6 +94,33 @@ class GTSAMLocalizerTest {
 
         for (int i = 0; i < firstResults.size(); i++)
             assertArrayEquals(firstResults.get(i), secondResults.get(i), "batch " + i);
+    }
+
+    /**
+     * WPILib reads a file's poses relative to the field's center, whichever origin the robot's poses use.
+     */
+    @Test
+    void wpilibLoadsTheExportedLayout(@TempDir Path folder) throws IOException {
+        for (Field.OriginPosition origin : Field.OriginPosition.values()) {
+            final Field field = Field.loadField(Fields.DEFAULT_FIELD);
+            field.setOrigin(origin);
+            final Path file = folder.resolve(origin + ".json");
+            try (GTSAMLocalizer localizer = new GTSAMLocalizer(GTSAMLocalizerConfig.createFromLayout(field), "")) {
+                Files.writeString(file, localizer.exportLayoutJson());
+            }
+
+            final Field exported = Field.loadFromFile(file);
+            exported.setOrigin(origin);
+
+            assertEquals(field.length, exported.length);
+            assertEquals(field.width, exported.width);
+            assertEquals(field.getTags().size(), exported.getTags().size());
+            for (FieldTag tag : field.getTags()) {
+                final Pose3d expected = field.getTagPose(tag.getID()).orElseThrow(), actual = exported.getTagPose(tag.getID()).orElseThrow();
+                assertEquals(0, expected.getTranslation().getDistance(actual.getTranslation()), 1e-9, origin + ", tag " + tag.getID());
+                assertEquals(0, MathUtil.angleModulus(expected.getRotation().relativeTo(actual.getRotation()).getAngle()), 1e-6, origin + ", tag " + tag.getID());
+            }
+        }
     }
 
     @Test

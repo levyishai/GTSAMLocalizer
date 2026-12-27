@@ -1,11 +1,11 @@
 package com.levyishai.gtsamlocalizer;
 
-import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Twist2d;
-import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
-import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Twist2d;
+import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.util.MathUtil;
 
 import java.util.Arrays;
 
@@ -91,7 +91,7 @@ final class SwerveStepKinematics {
     double calculateKinematicResidualMeters(Twist2d chassisTwist, SwerveModulePosition[] moduleDisplacements) {
         double squaredResidualSum = 0;
         for (int i = 0; i < moduleLocations.length; i++) {
-            final double distanceMeters = moduleDisplacements[i].distanceMeters;
+            final double distanceMeters = moduleDisplacements[i].distance;
             final double predictedXMeters = chassisTwist.dx - chassisTwist.dtheta * moduleLocations[i].getY();
             final double predictedYMeters = chassisTwist.dy + chassisTwist.dtheta * moduleLocations[i].getX();
             final double errorXMeters = distanceMeters * moduleDisplacements[i].angle.getCos() - predictedXMeters;
@@ -133,7 +133,7 @@ final class SwerveStepKinematics {
     private Translation2d[] calculateImpliedTranslations(SwerveModulePosition[] moduleDisplacements, double yawChangeRadians) {
         final Translation2d[] impliedTranslations = new Translation2d[moduleLocations.length];
         for (int i = 0; i < moduleLocations.length; i++) {
-            final double distanceMeters = moduleDisplacements[i].distanceMeters;
+            final double distanceMeters = moduleDisplacements[i].distance;
             impliedTranslations[i] = new Translation2d(
                     distanceMeters * moduleDisplacements[i].angle.getCos() + yawChangeRadians * moduleLocations[i].getY(),
                     distanceMeters * moduleDisplacements[i].angle.getSin() - yawChangeRadians * moduleLocations[i].getX()
@@ -174,7 +174,7 @@ final class SwerveStepKinematics {
     }
 
     private static SwerveModulePosition calculateEndAngleDisplacement(SwerveModulePosition startPosition, SwerveModulePosition endPosition) {
-        return new SwerveModulePosition(endPosition.distanceMeters - startPosition.distanceMeters, endPosition.angle);
+        return new SwerveModulePosition(endPosition.distance - startPosition.distance, endPosition.angle);
     }
 
     private static SwerveModulePosition calculateMidpointAngleDisplacement(SwerveModulePosition startPosition,
@@ -185,7 +185,7 @@ final class SwerveStepKinematics {
         final double halfSteeringChangeRadians = steeringChangeRadians / 2;
         final double chordPerArcLength = Math.sin(halfSteeringChangeRadians) / halfSteeringChangeRadians;
         return new SwerveModulePosition(
-                (endPosition.distanceMeters - startPosition.distanceMeters) * chordPerArcLength,
+                (endPosition.distance - startPosition.distance) * chordPerArcLength,
                 startPosition.angle.plus(new Rotation2d(halfSteeringChangeRadians))
         );
     }

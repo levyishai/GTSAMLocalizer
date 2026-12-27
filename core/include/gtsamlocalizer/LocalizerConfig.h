@@ -3,6 +3,7 @@
 #include "gtsamlocalizer/CameraModel.h"
 #include "gtsamlocalizer/LocalizerTypes.h"
 
+#include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
 
 #include <map>
@@ -158,6 +159,12 @@ namespace gtsamlocalizer {
         /** The field's size, from the tag layout. The defaults are the 2026 field. */
         double fieldLengthMeters = 16.541;
         double fieldWidthMeters = 8.069;
+        /**
+         * The field's center, in the coordinates of the tags and the robot's poses, with x toward the blue alliance wall. WPILib's field
+         * coordinates have their origin there since 2027, so it is the identity unless the tags are given in others. Pose candidates
+         * outside the field around it are not trusted, and an exported field layout is written relative to it.
+         */
+        gtsam::Pose2 fieldCenter;
 
         /** Robot poses are created on a fixed time grid at this rate. */
         double poseKeyRateHertz = 50;

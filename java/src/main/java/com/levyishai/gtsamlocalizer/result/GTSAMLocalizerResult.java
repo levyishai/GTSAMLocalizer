@@ -1,10 +1,10 @@
 package com.levyishai.gtsamlocalizer.result;
 
 import com.levyishai.gtsamlocalizer.result.proto.GTSAMLocalizerResultProto;
-import edu.wpi.first.math.Matrix;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.numbers.N6;
-import edu.wpi.first.util.protobuf.ProtobufSerializable;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.linalg.Matrix;
+import org.wpilib.math.numbers.N6;
+import org.wpilib.util.protobuf.ProtobufSerializable;
 
 import java.util.List;
 import java.util.Optional;

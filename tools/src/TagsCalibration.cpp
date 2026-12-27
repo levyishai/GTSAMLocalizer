@@ -99,6 +99,7 @@ namespace gtsamlocalizer::tools {
         const LocalizerConfig &firstConfig = startConfigs.front();
         result.fieldLengthMeters = firstConfig.fieldLengthMeters;
         result.fieldWidthMeters = firstConfig.fieldWidthMeters;
+        result.fieldCenter = firstConfig.fieldCenter;
         const int referenceTagID = options.referenceTagID.value_or(firstConfig.tagEstimation.referenceTagID);
         if (options.gauge == TagGauge::REFERENCE_TAG && firstConfig.tags.count(referenceTagID) == 0) {
             errorMessage = "The reference tag " + std::to_string(referenceTagID) + " is not in the batch file's layout";

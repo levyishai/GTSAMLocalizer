@@ -10,7 +10,7 @@ group = 'com.levyishai'
 version = file('../version.txt').text.trim()
 
 // The one place that names the WPILib version: scripts/fetch-wpilib-native.py reads this line for the coprocessor program's libraries.
-def wpilibVersion = '2026.2.1'
+def wpilibVersion = '2027.1-1.0-beta'
 // The version is <year>.<minor>.<patch>, the year being the FRC season's, with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release; the
 // year must be the WPILib release's the library builds against.
 def versionMatch = (project.version.toString() =~ /^(20\d\d)\.(\d+)\.(\d+)(-(alpha|beta|rc)-(\d+))?$/)
@@ -32,9 +32,16 @@ def isPrerelease = versionMatch.group(4) != null
 def frcYear = versionMatch.group(1)
 if (!wpilibVersion.startsWith("${frcYear}."))
     throw new GradleException("The version ${project.version} is for ${frcYear}, but the library builds against WPILib ${wpilibVersion}")
-// WPILib installs to C:\Users\Public\wpilib on Windows and to ~/wpilib elsewhere.
-def wpilibHome = System.getProperty('os.name').startsWith('Windows') ? 'C:/Users/Public/wpilib' : "${System.getProperty('user.home')}/wpilib"
-def wpilibLocalMaven = file("$wpilibHome/2026/maven")
+// The WPILib releases a vendordep of this library works with: the image's version and WPILib's major version (2027.1-1 of
+// 2027.1-1.0-beta), which WPILib's vendordeps name in place of the year since 2027.
+def wpilibCompatibilityVersion = (wpilibVersion =~ /^\d+\.\d+-\d+/)[0]
+// WPILib installs to C:\Users\Public\wpilib on Windows, to ~/.local/share/wpilib (or $XDG_DATA_HOME/wpilib) on Linux, and to ~/wpilib on
+// macOS.
+def operatingSystem = System.getProperty('os.name')
+def userHome = System.getProperty('user.home')
+def wpilibHome = operatingSystem.startsWith('Windows') ? 'C:/Users/Public/wpilib' : operatingSystem.startsWith('Mac') ? "$userHome/wpilib" :
+        "${System.getenv('XDG_DATA_HOME') ?: "$userHome/.local/share"}/wpilib"
+def wpilibLocalMaven = file("$wpilibHome/$frcYear/maven")
 // The folder with the JNI library the tests load: the msvc preset's build by default, or -PnativeDirectory=<folder>.
 def nativeDirectory = file(project.findProperty('nativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')
 // The folder where the native simulator tests write a run as a batch file, which the Java tests replay through JNI
@@ -63,20 +70,21 @@ tasks.named('javadoc') {
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.release = 17
+    // The Java version WPILib 2027 installs, for the robot and the computer.
+    options.release = 25
     options.encoding = 'UTF-8'
 }
 
 def wpilibLibraries = [
-        "edu.wpi.first.wpimath:wpimath-java:$wpilibVersion",
-        "edu.wpi.first.wpiunits:wpiunits-java:$wpilibVersion",
-        "edu.wpi.first.wpiutil:wpiutil-java:$wpilibVersion",
-        "edu.wpi.first.ntcore:ntcore-java:$wpilibVersion",
-        "edu.wpi.first.apriltag:apriltag-java:$wpilibVersion",
-        'org.ejml:ejml-simple:0.44.0',
+        "org.wpilib.wpimath:wpimath-java:$wpilibVersion",
+        "org.wpilib.wpiunits:wpiunits-java:$wpilibVersion",
+        "org.wpilib.wpiutil:wpiutil-java:$wpilibVersion",
+        "org.wpilib.ntcore:ntcore-java:$wpilibVersion",
+        "org.wpilib.datalog:datalog-java:$wpilibVersion",
+        "org.wpilib.fields:fields-java:$wpilibVersion",
+        'org.ejml:ejml-java9module:0.46.0',
         'us.hebi.quickbuf:quickbuf-runtime:1.4',
-        'com.fasterxml.jackson.core:jackson-annotations:2.19.2',
-        'com.fasterxml.jackson.core:jackson-databind:2.19.2'
+        'io.avaje:avaje-jsonb:3.16'
 ]
 
 // NetworkTables' native libraries for this computer, for the coprocessor runner's tests (WPILib's names for the platforms).
@@ -92,8 +100,8 @@ dependencies {
         compileOnly it
         testImplementation it
     }
-    ['ntcore:ntcore-cpp', 'wpinet:wpinet-cpp', 'wpiutil:wpiutil-cpp'].each {
-        testNatives "edu.wpi.first.$it:$wpilibVersion:$hostPlatform@zip"
+    ['ntcore:ntcore-cpp', 'datalog:datalog-cpp', 'wpinet:wpinet-cpp', 'wpiutil:wpiutil-cpp'].each {
+        testNatives "org.wpilib.$it:$wpilibVersion:$hostPlatform@zip"
     }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.1'
@@ -114,7 +122,7 @@ def generateVersion = tasks.register('generateVersion') {
  * to the exact library it ran with.
  */
 public final class GTSAMLocalizerVersion {
-    /** The library's version, such as "26.0.0". */
+    /** The library's version, such as "2027.0.0". */
     public static final String VERSION = "${project.version}";
 
     private GTSAMLocalizerVersion() {
@@ -131,7 +139,7 @@ sourceSets.main.java.srcDir('src/generated/main/java')
 sourceSets.main.resources.srcDir('src/main/proto')
 
 // Packaging as a WPILib vendordep: the jar, one zip of the JNI library per platform in the layout GradleRIO unpacks, and the vendordep
-// file. The native folders hold what CMake built (-PwindowsNativeDirectory, -ProborioNativeDirectory, -PlinuxNativeDirectory and
+// file. The native folders hold what CMake built (-PwindowsNativeDirectory, -PsystemcoreNativeDirectory, -PlinuxNativeDirectory and
 // -PmacosNativeDirectory override them); a platform whose library is not there is left out of the zips and the vendordep.
 def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
 // Where releases are published: a Maven repository and the vendordeps, on the repository's GitHub Pages (-PsiteUrl for another). A
@@ -145,8 +153,9 @@ def licenseFiles = files('../LICENSE', '../THIRD-PARTY-NOTICES.md')
 def nativePlatforms = [
         [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',
          directory : file(project.findProperty('windowsNativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')],
-        [classifier: 'linuxathena', folder: 'linux/athena/shared', file: 'libgtsamlocalizerjni.so',
-         directory : file(project.findProperty('roborioNativeDirectory') ?: '../build/roborio/jni')],
+        // The robot's own controller.
+        [classifier: 'linuxsystemcore', folder: 'linux/systemcore/shared', file: 'libgtsamlocalizerjni.so',
+         directory : file(project.findProperty('systemcoreNativeDirectory') ?: '../build/systemcore/jni')],
         // Desktop Linux and macOS, for simulation and replay on those laptops; WPILib's names for the platforms.
         [classifier: 'linuxx86-64', folder: 'linux/x86-64/shared', file: 'libgtsamlocalizerjni.so',
          directory : file(project.findProperty('linuxNativeDirectory') ?: '../build/linux/jni')],
@@ -190,7 +199,7 @@ def generateVendordep = tasks.register('generateVendordep') {
     "name": "GTSAMLocalizer",
     "version": "${project.version}",
     "uuid": "${vendordepUuid}",
-    "frcYear": "${frcYear}",
+    "wpilibVersion": "${wpilibCompatibilityVersion}",
     "mavenUrls": [
         "${siteUrl}/repository/"
     ],

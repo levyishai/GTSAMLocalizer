@@ -6,11 +6,11 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import edu.wpi.first.networktables.NetworkTableInstance;
-import edu.wpi.first.networktables.PubSubOption;
-import edu.wpi.first.networktables.RawPublisher;
-import edu.wpi.first.networktables.RawSubscriber;
-import edu.wpi.first.networktables.TimestampedRaw;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.PubSubOption;
+import org.wpilib.networktables.RawPublisher;
+import org.wpilib.networktables.RawSubscriber;
+import org.wpilib.networktables.TimestampedRaw;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -143,7 +143,7 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         this.nanosecondClock = nanosecondClock;
         final String prefix = CoprocessorMessages.TOPIC_PREFIX + name + "/";
         // Every value is sent, in order and without delay, even when two are the same: each batch and each result counts.
-        final PubSubOption[] everyValue = {PubSubOption.sendAll(true), PubSubOption.keepDuplicates(true),
+        final PubSubOption[] everyValue = {PubSubOption.SEND_ALL, PubSubOption.KEEP_DUPLICATES,
                 PubSubOption.pollStorage(CoprocessorMessages.POLL_STORAGE), PubSubOption.periodic(CoprocessorMessages.SEND_PERIOD_SECONDS)};
         startPublisher = instance.getRawTopic(prefix + CoprocessorMessages.START_TOPIC).publish(CoprocessorMessages.TYPE_STRING);
         batchPublisher = instance.getRawTopic(prefix + CoprocessorMessages.BATCH_TOPIC).publish(CoprocessorMessages.TYPE_STRING, everyValue);

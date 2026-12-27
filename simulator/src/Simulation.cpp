@@ -288,6 +288,8 @@ namespace gtsamlocalizer::simulator {
         config.tags = scenario.trueLayout.tags;
         config.fieldLengthMeters = scenario.trueLayout.lengthMeters;
         config.fieldWidthMeters = scenario.trueLayout.widthMeters;
+        // The scenarios' coordinates start at the blue alliance wall's right corner, as WPILib's did until 2027.
+        config.fieldCenter = gtsam::Pose2(scenario.trueLayout.lengthMeters / 2, scenario.trueLayout.widthMeters / 2, PI);
         for (const SimulatedCamera::Config &simulatedCamera : scenario.cameras) {
             CameraConfig camera;
             camera.robotToCamera = simulatedCamera.robotToCamera;

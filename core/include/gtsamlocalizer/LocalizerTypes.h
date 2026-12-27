@@ -38,7 +38,7 @@ namespace gtsamlocalizer {
      * One odometry step: how the robot moved, in its own frame, between two times.
      * <p>
      * Every time the localizer takes or returns is in seconds on one clock, the one the odometry and the camera timestamps use (on a WPILib
-     * robot, the FPGA timestamp).
+     * robot, WPILib's Timer.getTimestamp()).
      */
     struct OdometryStep {
         double startTimeSeconds = 0;

@@ -15,8 +15,9 @@ import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
 import com.levyishai.gtsamlocalizer.result.ReinitEvent;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.util.protobuf.Protobuf;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.proto.detail.ProtobufPose3d;
+import org.wpilib.util.protobuf.Protobuf;
 import us.hebi.quickbuf.Descriptors.Descriptor;
 import us.hebi.quickbuf.RepeatedInt;
 import us.hebi.quickbuf.RepeatedMessage;
@@ -103,8 +104,8 @@ public class GTSAMLocalizerResultProto implements Protobuf<GTSAMLocalizerResult,
         packInputProblemCounts(message.getMutableInputProblemCounts(), result.inputProblemCounts());
     }
 
-    private static Pose3d unpackPose(boolean hasPose, edu.wpi.first.math.proto.Geometry3D.ProtobufPose3d message) {
-        return hasPose ? Pose3d.proto.unpack(message) : Pose3d.kZero;
+    private static Pose3d unpackPose(boolean hasPose, ProtobufPose3d message) {
+        return hasPose ? Pose3d.proto.unpack(message) : Pose3d.ZERO;
     }
 
     private static List<Double> unpackCovariance(ProtobufGTSAMLocalizerResult message) {

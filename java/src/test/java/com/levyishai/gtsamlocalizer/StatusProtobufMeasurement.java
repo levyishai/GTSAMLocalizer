@@ -5,7 +5,7 @@ import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import edu.wpi.first.util.protobuf.ProtobufBuffer;
+import org.wpilib.util.protobuf.ProtobufBuffer;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;

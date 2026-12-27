@@ -3,11 +3,11 @@ package com.levyishai.gtsamlocalizer.runner;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import edu.wpi.first.networktables.NetworkTableInstance;
-import edu.wpi.first.networktables.PubSubOption;
-import edu.wpi.first.networktables.RawPublisher;
-import edu.wpi.first.networktables.RawSubscriber;
-import edu.wpi.first.networktables.TimestampedRaw;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.PubSubOption;
+import org.wpilib.networktables.RawPublisher;
+import org.wpilib.networktables.RawSubscriber;
+import org.wpilib.networktables.TimestampedRaw;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +32,7 @@ final class InProcessCoprocessor implements AutoCloseable {
 
     InProcessCoprocessor(NetworkTableInstance instance, String name) {
         final String prefix = CoprocessorMessages.TOPIC_PREFIX + name + "/";
-        final PubSubOption[] everyValue = {PubSubOption.sendAll(true), PubSubOption.keepDuplicates(true),
+        final PubSubOption[] everyValue = {PubSubOption.SEND_ALL, PubSubOption.KEEP_DUPLICATES,
                 PubSubOption.pollStorage(CoprocessorMessages.POLL_STORAGE), PubSubOption.periodic(CoprocessorMessages.SEND_PERIOD_SECONDS)};
         startSubscriber = instance.getRawTopic(prefix + CoprocessorMessages.START_TOPIC)
                 .subscribe(CoprocessorMessages.TYPE_STRING, new byte[0], everyValue);

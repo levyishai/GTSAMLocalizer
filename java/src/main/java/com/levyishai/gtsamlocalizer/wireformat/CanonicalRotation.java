@@ -1,7 +1,7 @@
 package com.levyishai.gtsamlocalizer.wireformat;
 
-import edu.wpi.first.math.geometry.Quaternion;
-import edu.wpi.first.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Rotation3d;
 
 /**
  * Makes the rotations of decoded poses ones that WPILib's own normalization leaves unchanged, to the last bit.

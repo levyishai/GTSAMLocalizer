@@ -24,7 +24,7 @@ robot projects already have, and the vendordep ships none of it.
 
 The coprocessor program (`gtsamlocalizer-coprocessor`, a release's `linuxarm64` archive) has the same libraries compiled in. Its archive
 also holds three of [WPILib](https://github.com/wpilibsuite/allwpilib)'s shared libraries, unmodified, as WPILib publishes them: ntcore
-(NetworkTables), wpinet and wpiutil, under WPILib's BSD 3-Clause license, which follows. They have third-party code of their own
+(NetworkTables), datalog, wpinet and wpiutil, under WPILib's BSD 3-Clause license, which follows. They have third-party code of their own
 compiled in (libuv, fmtlib, LLVM's support library, JSON for Modern C++, MPack and others), whose notices are WPILib's
 `ThirdPartyNotices.txt`: the archive holds that file and WPILib's license next to the libraries, as `<library>-cpp-ThirdPartyNotices.txt`
 and `<library>-cpp-LICENSE.md`.
@@ -134,7 +134,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTH
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## WPILib (ntcore, wpinet and wpiutil, in the coprocessor program's archive only)
+## WPILib (ntcore, datalog, wpinet and wpiutil, in the coprocessor program's archive only)
 
 ```
 Copyright (c) 2009-2026 FIRST and other WPILib contributors

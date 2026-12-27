@@ -2,7 +2,7 @@ package com.levyishai.gtsamlocalizer.runner;
 
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.runner.proto.RunnerStatusProto;
-import edu.wpi.first.util.protobuf.ProtobufSerializable;
+import org.wpilib.util.protobuf.ProtobufSerializable;
 
 import java.util.Objects;
 
