@@ -1787,29 +1787,33 @@ here are the config's; the <a href="../../using/configuration/">configuration re
     H --&gt; I[Pose, covariance, health]
     A --&gt; J[Candidates: recovery only]
     J --&gt; K{Lost, or asked to?}
-    K -- agree --&gt; L[Rebuild from the candidates, replay the last seconds]
+    K -- yes --&gt; M{Candidates agree?}
+    M -- yes --&gt; L[Rebuild from the candidates, replay the last seconds]
     L --&gt; H</code></pre>
 <h2 id="1-inputs-are-checked">1. Inputs are checked<a class="headerlink" href="#1-inputs-are-checked" title="Permanent link">&para;</a></h2>
 <p>Every input is checked before it reaches the solver: times must be finite and in order, poses must be real rotations, standard
 deviations positive, corners finite and on any sensible image. A bad input is dropped and counted in the result's
 <code>inputProblemCounts</code>, so it can never fault the solver. A gap in the odometry of up to 2 s is bridged by a step with a large
-uncertainty; a longer jump in its clock starts the estimate over, from the next reset or recovery.</p>
+uncertainty; after a longer jump in its clock the localizer has no pose until the next reset or recovery.</p>
 <h2 id="2-odometry-joins-the-poses">2. Odometry joins the poses<a class="headerlink" href="#2-odometry-joins-the-poses" title="Permanent link">&para;</a></h2>
 <p>The robot's pose is an unknown every 20 ms (a time grid at <code>poseKeyRateHertz</code>, 50 Hz), whatever rate the odometry arrives at. The
 odometry steps between two grid poses are composed into one motion, with its uncertainty growing step by step, and that motion is the
-factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the floor does
-not move that way and the sensors see those directions poorly.</p>
+factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the
+floor does not move that way and the sensors see those directions poorly.</p>
 <p>The window keeps the last two seconds of grid poses (<code>smootherLagSeconds</code>). Older poses are folded into a single factor on what remains
 (the oldest pose in the window, and any estimated quantity they saw).</p>
 <h2 id="3-a-frame-meets-the-pose-at-its-capture-time">3. A frame meets the pose at its capture time<a class="headerlink" href="#3-a-frame-meets-the-pose-at-its-capture-time" title="Permanent link">&para;</a></h2>
 <p>A frame's capture time (plus the camera's time offset, when one is set or estimated) usually falls between two grid poses. The pose at
 that moment is the earlier grid pose moved by the odometry up to the capture time, so a frame is never applied at the wrong time, even
-when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s.</p>
+when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s. When a camera's timestamps scatter,
+<a href="../../using/cameras/#time"><code>captureTimeStandardDeviationSeconds</code></a> lets a frame count less along the direction a timing error would
+move its corners.</p>
 <h2 id="4-the-gate">4. The gate<a class="headerlink" href="#4-the-gate" title="Permanent link">&para;</a></h2>
 <p>Before a frame joins the graph, its corners are predicted from the current estimate and compared with the detected ones. The comparison
 accounts for how sure the pose is right now: right after a reset, when the pose is uncertain, a frame that disagrees by many pixels can
-still be right; when the pose is sure, the same disagreement is a blunder. A frame whose disagreement is beyond what happens by chance
-one time in a thousand is rejected, and its report says so. Each frame's report (accepted, or rejected and why) is in the result.</p>
+still be right; when the pose is sure, the same disagreement is a blunder. A frame whose disagreement chance alone would produce less
+than once in a thousand frames is rejected, and its report says so. Each frame's report (accepted, or rejected and why) is in the
+result.</p>
 <p>This is what stops a flipped detection, a misread tag ID or a reflection from moving the pose.</p>
 <figure>
 <video autoplay loop muted playsinline src="../../media/rejecting-bad-detections.mp4"></video>
@@ -1818,13 +1822,13 @@ disagree, the robust loss limits the rest, and the position error stays under a 
 </figure>
 
 <h2 id="5-corners-become-factors">5. Corners become factors<a class="headerlink" href="#5-corners-become-factors" title="Permanent link">&para;</a></h2>
-<p>Each accepted corner becomes a factor: "this point of this tag, projected through this camera's lens from this pose, lands at this pixel,
-give or take the camera's pixel noise" (1 px by default). The projection uses the camera's full calibration, so lens distortion is
-modeled, not ignored. A robust loss (Huber) limits how hard any one corner can pull, so a corner that slips past the gate still cannot
-drag the pose.</p>
+<p>An accepted frame's corners become one factor (one per tag while tags are learned), which says of each corner: "this point of this
+tag, projected through this camera's lens from this pose, lands at this pixel, give or take the camera's pixel noise" (1 px by
+default). The projection uses the camera's full calibration, so lens distortion is modeled, not ignored. A robust loss (Huber) limits
+how hard any one corner can pull, so a corner that slips past the gate still cannot drag the pose.</p>
 <h2 id="6-the-smoother-update">6. The smoother update<a class="headerlink" href="#6-the-smoother-update" title="Permanent link">&para;</a></h2>
-<p>The new factors go to GTSAM's incremental smoother, which updates only the part of the window they touch. The result's pose is at the
-newest odometry time: the newest grid pose, moved by the odometry since. Its covariance is computed every 0.1 s
+<p>The new factors go to the smoother (GTSAM's iSAM2, over the window), which updates only the part of the window they touch. The
+result's pose is at the newest odometry time: the newest grid pose, moved by the odometry since. Its covariance is computed every 0.1 s
 (<code>covarianceIntervalSeconds</code>), and the field-frame standard deviations in x, y and heading come from it.</p>
 <h2 id="7-health">7. Health<a class="headerlink" href="#7-health" title="Permanent link">&para;</a></h2>
 <ul>
@@ -1855,9 +1859,9 @@ rejects them; five seconds later the health is LOST, and the candidates rebuild 
 <p>Each loop's result has the pose and its time, the covariance and the standard deviations, the health, a report for every frame,
 recovery events with their evidence, and counts of dropped inputs. With an asynchronous runner the result is a loop or more old when
 read, and <code>GTSAMSmartPoseProvider</code> moves it forward by the odometry since. When anything is being learned, the result also carries an
-estimation report once a second.</p>
-<p>The solver reads no clock, file or random number, so the same inputs give the same outputs, bit for bit, on the same build. That is what
-lets AdvantageKit replay a match exactly; see <a href="../../using/logging-and-replay/">logging and replay</a>.</p>
+<a href="../../using/learning/#watching-it-learn">estimation report</a> once a second.</p>
+<p>The solver is deterministic, which is what lets AdvantageKit replay a match exactly; see
+<a href="../../using/logging-and-replay/">logging and replay</a>.</p>
 
 
 

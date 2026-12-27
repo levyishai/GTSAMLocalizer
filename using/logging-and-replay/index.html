@@ -1043,17 +1043,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#exact-and-close" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Exact and close
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -1649,17 +1638,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#exact-and-close" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Exact and close
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -1697,14 +1675,14 @@ the same build. With AdvantageKit, that makes a match replayable exactly, and le
 <ul>
 <li><strong>The inputs the batch is built from</strong>, as AdvantageKit inputs: the module positions and gyro samples, each camera's frames and
   calibration. Robot code rebuilds the batch from them, in a real run and in a replay alike.</li>
-<li><strong>The runner's status</strong>, as an input too, with the newest result's bytes, <code>status.latestResultMessage()</code>. Which result is ready in a given
-  loop depends on the solver's timing, so in a replay it is read from the log, not recomputed:</li>
+<li><strong>The runner's status</strong>, as an input too, with the newest result's bytes (<code>status.latestResultMessage()</code>). Which result is ready in
+  a given loop depends on the solver's timing, so in a replay it is read from the log, not recomputed:</li>
 </ul>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">GTSAMLocalizerResult</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">WireFormat</span><span class="p">.</span><span class="na">decodeResult</span><span class="p">(</span><span class="n">loggedResultMessage</span><span class="p">);</span>
 </code></pre></div>
 <p><code>GTSAMFallbackPolicy</code> and <code>GTSAMSmartPoseProvider</code> decide only from the values they are given, so a replay that feeds them the logged
 status makes the same decisions and gives the same poses on the same loops.</p>
-<p>The usual shape is an AdvantageKit IO layer: the real IO submits the batch and reads the status, the replay IO does nothing, and the
+<p>The usual shape is an AdvantageKit IO layer: the real IO submits the batch and reads the status, the replay IO submits nothing, and the
 code above it sees the logged status either way. The <a href="../../getting-started/examples/#advantagekit">AdvantageKit example</a> is a complete one.</p>
 <h2 id="viewing-it-in-advantagescope">Viewing it in AdvantageScope<a class="headerlink" href="#viewing-it-in-advantagescope" title="Permanent link">&para;</a></h2>
 <p>Log the localizer's pose as an output, next to the pose of any other estimator the robot runs, and AdvantageScope's 3D field draws each
@@ -1722,25 +1700,24 @@ GTSAMLocalizer's pose stays on the robot; WPILib's estimator, fed with PhotonVis
 
 <h2 id="two-ways-to-replay">Two ways to replay<a class="headerlink" href="#two-ways-to-replay" title="Permanent link">&para;</a></h2>
 <p><strong>Replaying the logged results.</strong> The default: the logged status is used as it is, and the robot code around the localizer replays
-exactly as it ran. Use it to debug robot code.</p>
+exactly as it ran. Use it to debug robot code. It is exact.</p>
 <p><strong>Solving again.</strong> In a replay, a <code>GTSAMInlineRunner</code> can solve the logged batches again, with the same or other settings, next to the
 logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
-calibration on a real match before deploying it.</p>
+calibration on a real match before deploying it. It is close, not identical: a computer's build of the library differs from the
+robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
+asynchronous runner on a loaded robot may have dropped frames from a late batch that a replay solves.</p>
 <h2 id="batch-files">Batch files<a class="headerlink" href="#batch-files" title="Permanent link">&para;</a></h2>
 <p><code>runner.startWritingBatches(path)</code>, called right after <code>start</code>, writes every batch the localizer receives to a file, in order and before
 solving it, so a crash still leaves the file complete up to it. The file starts with the config and the map, so it holds everything the
 localizer saw.</p>
-<p>Batch files are what <a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a> reads. Write them from a replay that solves again, so the
-robot program on the robot is unchanged; <code>gtsamcalibrator inspect</code> lists what a file holds. The C++ <code>BatchFile</code> reads them too.</p>
+<p>Batch files are what <a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a> reads. A runner on the robot can write them, but writing
+them from a replay that solves again is the better way: the robot program stays unchanged, and nothing writes to the robot's disk
+during a match. <code>gtsamcalibrator inspect</code> lists what a file holds. The C++ <code>BatchFile</code> reads them too.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>A replay must run with the constants the log was recorded with, such as the camera mounts and the odometry settings, since the
 batches are rebuilt from the logged inputs by the replaying code.</p>
 </div>
-<h2 id="exact-and-close">Exact and close<a class="headerlink" href="#exact-and-close" title="Permanent link">&para;</a></h2>
-<p>Replaying the logged results is exact. Solving again is close, not identical: a computer's build of the library differs from the
-robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
-asynchronous runner on a loaded robot may have dropped frames from a late batch that a replay solves.</p>
 
 
 

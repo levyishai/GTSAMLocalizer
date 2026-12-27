@@ -1742,11 +1742,10 @@
 
 
 <h1 id="real-robot-validation">Real-robot validation<a class="headerlink" href="#real-robot-validation" title="Permanent link">&para;</a></h1>
-<p>Every other result on this site comes from simulation. This page is for the tests on a real robot: the setup, how it is measured, the
-runs and what each one tests, and the results. It is written so that any team can run the same tests on its own robot.</p>
+<p>Every other result on this site comes from simulation. This page is written so that any team can run the same tests on its own robot.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p><strong>Status:</strong> the setup and the runs are planned. The measurements and the results are not yet available.</p>
+<p><strong>Status:</strong> no measurements yet. This page is the protocol they will follow.</p>
 </div>
 <h2 id="the-setup">The setup<a class="headerlink" href="#the-setup" title="Permanent link">&para;</a></h2>
 <p><img alt="The test setup seen from above: two walls meeting at a corner, two tags on one wall and one on the other, and a robot with three cameras, the front-left one with a wrong calibration" src="../../assets/diagrams/real-robot-setup.svg" /></p>
@@ -1754,86 +1753,29 @@ runs and what each one tests, and the results. It is written so that any team ca
 <li><strong>The space:</strong> two walls meeting at a right angle, with open floor in front of them.</li>
 <li><strong>The tags:</strong> three AprilTags, two on one wall and one on the other, so that from most of the floor the cameras see tags at different
   distances and from different directions.</li>
-<li><strong>The robot:</strong> a swerve robot with three cameras. The front-left camera is configured with a wrong calibration on purpose.</li>
+<li><strong>The robot:</strong> a swerve robot with three cameras. The front-left camera will be configured with a wrong calibration on purpose.</li>
 </ul>
-<table>
-<thead>
-<tr>
-<th>Detail</th>
-<th>Value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Robot and drivetrain</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Cameras and coprocessors</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Tags (family and size)</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Library version</td>
-<td>Not yet available</td>
-</tr>
-</tbody>
-</table>
+<p>The robot, its cameras and coprocessors, the tags and the library version will be listed here.</p>
 <h3 id="the-camera-with-a-wrong-calibration">The camera with a wrong calibration<a class="headerlink" href="#the-camera-with-a-wrong-calibration" title="Permanent link">&para;</a></h3>
-<p>The front-left camera runs with a wrong calibration in every run. On a real robot, one camera with a stale calibration, or a mount that moved
-after a hit, is common; this camera shows what it does. It tests:</p>
+<p>The front-left camera will run with a wrong calibration in every run, as a camera with a stale calibration, or a mount that moved
+after a hit, would. It tests:</p>
 <ul>
 <li>whether the frame gate and the robust loss keep one miscalibrated camera from pulling the pose that the other two agree on;</li>
 <li>whether the frame reports single that camera out;</li>
 <li>whether <code>gtsamcalibrator</code>, run on the same logs, flags or corrects its calibration.</li>
 </ul>
 <h2 id="measuring-the-tags">Measuring the tags<a class="headerlink" href="#measuring-the-tags" title="Permanent link">&para;</a></h2>
-<p>The tags are measured, not taken from a drawing, so the learned map can be checked against them:</p>
+<p>The tags will be measured, not taken from a drawing, so the learned map can be checked against them:</p>
 <ol>
 <li><strong>Height:</strong> the height of each tag's center above the floor.</li>
-<li><strong>No roll or pitch:</strong> each tag is mounted upright and square to the floor, checked with a level.</li>
+<li><strong>No roll or pitch:</strong> each tag mounted upright and square to the floor, checked with a level.</li>
 <li><strong>Distances:</strong> the distances between the tags' centers.</li>
 </ol>
-<p>Together these give each tag's pose relative to the others: the setup's own layout.</p>
-<table>
-<thead>
-<tr>
-<th>Measurement</th>
-<th>Value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Tag 1, height</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Tag 2, height</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Tag 3, height</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Tag 1 to tag 2</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Tag 1 to tag 3</td>
-<td>Not yet available</td>
-</tr>
-<tr>
-<td>Tag 2 to tag 3</td>
-<td>Not yet available</td>
-</tr>
-</tbody>
-</table>
+<p>Together these give each tag's pose relative to the others: the setup's own layout. The three heights and the three distances will be
+listed here.</p>
 <h2 id="ground-truth">Ground truth<a class="headerlink" href="#ground-truth" title="Permanent link">&para;</a></h2>
-<p>How the robot's true pose is measured during the runs: not yet available.</p>
+<p>How the robot's true pose will be measured during the runs is not decided yet. Until it is, only runs 7 and 8, whose reference is a
+spot marked on the floor, can give an accuracy.</p>
 <h2 id="the-runs">The runs<a class="headerlink" href="#the-runs" title="Permanent link">&para;</a></h2>
 <p>Each run is one log, and each tests something different:</p>
 <table>
@@ -1842,6 +1784,7 @@ after a hit, is common; this camera shows what it does. It tests:</p>
 <th>Run</th>
 <th>The robot</th>
 <th>What it tests</th>
+<th>Reference</th>
 </tr>
 </thead>
 <tbody>
@@ -1849,46 +1792,54 @@ after a hit, is common; this camera shows what it does. It tests:</p>
 <td>1. Far</td>
 <td>Drives far from the tags.</td>
 <td>Accuracy when the tags are small in the image, and the handling of far tags.</td>
+<td>Ground truth</td>
 </tr>
 <tr>
 <td>2. Close</td>
 <td>Drives close to the tags.</td>
 <td>The best case: large tags, many pixels per corner, and the lens model toward the edges of the image.</td>
+<td>Ground truth</td>
 </tr>
 <tr>
 <td>3. Far and close at once</td>
 <td>Stays far from some tags and close to others.</td>
 <td>How near and far tags in view at the same time are weighed against each other.</td>
+<td>Ground truth</td>
 </tr>
 <tr>
 <td>4. Close, then far</td>
 <td>Starts close to the tags and ends far from them.</td>
 <td>Whether the pose stays accurate, and its reported uncertainty grows to match, as the tags recede.</td>
+<td>Ground truth</td>
 </tr>
 <tr>
 <td>5. Far, then close</td>
 <td>Starts far from the tags and ends close to them.</td>
 <td>Starting from a weak view, and converging as the tags grow in the image.</td>
+<td>Ground truth</td>
 </tr>
 <tr>
 <td>6. Unusual driving</td>
 <td>Fast turns, sudden stops, spinning while driving.</td>
 <td>Odometry under slip and collisions, the cameras' timing, and frames blurred by motion.</td>
+<td>Ground truth</td>
 </tr>
 <tr>
 <td>7. Back to a known spot</td>
 <td>Leaves a marked spot on the floor and returns to it.</td>
 <td>Repeatability: the pose at the same spot, before and after.</td>
+<td>The marked spot</td>
 </tr>
 <tr>
 <td>8. A long drive, then a known offset</td>
 <td>Drives a lot, then stops 1 m from a marked spot.</td>
 <td>Accuracy after a long run, against a distance measured on the floor.</td>
+<td>The marked spot</td>
 </tr>
 </tbody>
 </table>
-<p>Every run records an AdvantageKit log and a <a href="../../using/logging-and-replay/#batch-files">batch file</a>, so each result can be replayed,
-and solved again with other settings.</p>
+<p>Every run will record an AdvantageKit log and a <a href="../../using/logging-and-replay/#batch-files">batch file</a>, so each result can be
+replayed, and solved again with other settings.</p>
 <h2 id="results">Results<a class="headerlink" href="#results" title="Permanent link">&para;</a></h2>
 <p>Not yet available.</p>
 <h2 id="running-these-tests-on-your-robot">Running these tests on your robot<a class="headerlink" href="#running-these-tests-on-your-robot" title="Permanent link">&para;</a></h2>

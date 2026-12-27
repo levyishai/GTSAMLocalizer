@@ -1709,8 +1709,8 @@
 
 <h1 id="java-api">Java API<a class="headerlink" href="#java-api" title="Permanent link">&para;</a></h1>
 <p>The full Javadoc is at <strong><a href="https://levyishai.github.io/GTSAMLocalizer/javadoc/">levyishai.github.io/GTSAMLocalizer/javadoc</a></strong>, built from
-the main branch. Everything is in <code>com.levyishai.gtsamlocalizer</code> and its packages. This page is a map of the classes a robot program
-uses.</p>
+the main branch, so it can be ahead of an installed release. Everything is in <code>com.levyishai.gtsamlocalizer</code> and its packages. This
+page is a map of the classes a robot program uses.</p>
 <h2 id="running-the-localizer">Running the localizer<a class="headerlink" href="#running-the-localizer" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1737,9 +1737,14 @@ uses.</p>
 <td>Solves on the calling thread: for robots whose solve fits the loop, and for replays.</td>
 </tr>
 <tr>
-<td><code>RunnerStatus</code></td>
+<td><code>RunnerStatus</code>, <code>FaultCode</code></td>
 <td><code>runner</code></td>
 <td>The newest result and its bytes, solve times, stall, overload, queue depth, drops and faults.</td>
+</tr>
+<tr>
+<td><code>SubmitReport</code></td>
+<td><code>runner</code></td>
+<td>What happened to a submitted batch: taken whole, without its frames, or dropped.</td>
 </tr>
 <tr>
 <td><code>GTSAMFallbackPolicy</code>, <code>FallbackDecision</code>, <code>FallbackReason</code></td>
@@ -1764,6 +1769,7 @@ uses.</p>
 </tbody>
 </table>
 <h2 id="inputs">Inputs<a class="headerlink" href="#inputs" title="Permanent link">&para;</a></h2>
+<p>All in the root package.</p>
 <table>
 <thead>
 <tr>
@@ -1846,8 +1852,8 @@ uses.</p>
 <p><code>wireformat.WireFormat</code> encodes and decodes configs, batches and results as bytes: what crosses JNI, what batch files hold, and what to log
 for AdvantageKit (<code>WireFormat.decodeResult</code>). <code>wireformat.BatchFileWriter</code> writes batch files.</p>
 <h2 id="threads">Threads<a class="headerlink" href="#threads" title="Permanent link">&para;</a></h2>
-<p>A runner's methods may be called from the robot's main loop. <code>GTSAMFallbackPolicy</code>, <code>GTSAMSmartPoseProvider</code> and
-<code>GTSAMOdometryStepBuilder</code> are not thread-safe: call each from one thread.</p>
+<p>Call all of a runner's methods from one thread, normally the robot's main loop. <code>GTSAMFallbackPolicy</code>, <code>GTSAMSmartPoseProvider</code> and
+<code>GTSAMOdometryStepBuilder</code> are not thread-safe either: call each from one thread.</p>
 
 
 

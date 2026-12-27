@@ -1667,8 +1667,8 @@
 <h2 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Permanent link">&para;</a></h2>
 <ul>
 <li>A Java robot project on <strong>WPILib 2026</strong> (GradleRIO 2026.2.1 or newer within 2026).</li>
-<li>Cameras on <strong>PhotonVision</strong>, each calibrated at the resolution it runs. The localizer uses each frame's raw tag corners and the camera's
-  calibration (its camera matrix and 8 distortion coefficients), both of which PhotonLib reports.</li>
+<li>Cameras that report each tag's four corners, each with a calibration at the resolution it runs (a camera matrix and OpenCV's 8
+  distortion coefficients). <strong>PhotonVision</strong> gives both through PhotonLib, and is what this site's pages, examples and tests use.</li>
 <li>Odometry that gives the robot's motion between two times. Swerve robots can use the library's
   <a href="../../using/odometry/#the-step-builder">step builder</a>.</li>
 </ul>
@@ -1706,24 +1706,27 @@ want:</p>
 <p class="admonition-title">Note</p>
 <p>Until the first full release, only pre-releases exist: install one by its version's address. The releases page lists them.</p>
 </div>
-<p>Then build the project once with an internet connection, so Gradle downloads the library. To check that the native library loads, run the robot simulation
-and read <code>runner.getStatus().faultCode()</code> after <code>start</code>: a localizer that cannot load its native library reports <code>NATIVE_LIBRARY_UNAVAILABLE</code>
-there instead of throwing. Log <code>GTSAMLocalizerVersion.VERSION</code> too, so every log says which version ran.</p>
+<p>Then:</p>
+<ol>
+<li>Build the project once with an internet connection, so Gradle downloads the library.</li>
+<li>Run the robot simulation and read <code>runner.getStatus().faultCode()</code> after <code>start</code>: <code>NATIVE_LIBRARY_UNAVAILABLE</code> means the native
+   library did not load (the runner reports it instead of throwing).</li>
+<li>Log <code>GTSAMLocalizerVersion.VERSION</code>, so every log says which version ran.</li>
+</ol>
 <h2 id="versions-and-updates">Versions and updates<a class="headerlink" href="#versions-and-updates" title="Permanent link">&para;</a></h2>
-<p>Versions follow the FRC season: <code>&lt;year&gt;.&lt;minor&gt;.&lt;patch&gt;</code>, where the year is WPILib's (<code>26</code> for 2026), as in <code>26.0.2</code>. Pre-releases add
-<code>-alpha-&lt;n&gt;</code>, <code>-beta-&lt;n&gt;</code> or <code>-rc-&lt;n&gt;</code>, as in <code>27.0.0-beta-1</code>.</p>
+<p>Versions follow the FRC season, as in <code>26.0.2</code> for WPILib 2026 (see <a href="../../reference/versions/#version-numbers">version numbers</a>).</p>
 <p>WPILib's <strong>Check for updates (online)</strong> looks at the address in the vendordep's <code>jsonUrl</code>:</p>
 <ul>
 <li>a full release is offered the newest full release of its season;</li>
 <li>a pre-release is offered the newest version of its season of any kind, so a team on a beta gets the next beta, and then the full
   release.</li>
 </ul>
-<p>No vendordep is ever offered another season's version, which needs that season's WPILib. See <a href="../../reference/versions/">Versions and releases</a>
-for the details and the changes in each release.</p>
+<p>No vendordep is ever offered another season's version, which needs that season's WPILib. See
+<a href="../../reference/versions/">Versions and releases</a> for the details and the changes in each release.</p>
 <h2 id="a-version-you-built-yourself">A version you built yourself<a class="headerlink" href="#a-version-you-built-yourself" title="Permanent link">&para;</a></h2>
-<p>To use a library you built from source (see the repository's README), run <code>scripts/PublishLocal.ps1</code>. It publishes the library to your
-local Maven repository (<code>~/.m2</code>). Copy <code>java/build/vendordep/GTSAMLocalizer.json</code> into the robot project's <code>vendordeps</code> folder, and add
-<code>mavenLocal()</code> to the repositories in its <code>build.gradle</code>.</p>
+<p>To use a library you built from source (see the repository's README), run <code>scripts/PublishLocal.ps1</code> on Windows. It publishes the
+library to your local Maven repository (<code>~/.m2</code>). Copy <code>java/build/vendordep/GTSAMLocalizer.json</code> into the robot project's
+<code>vendordeps</code> folder, and add <code>mavenLocal()</code> to the repositories in its <code>build.gradle</code>.</p>
 
 
 

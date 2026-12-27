@@ -1715,8 +1715,9 @@ frame whether it was accepted and, if not, why. Log both.</p>
 than the Java library; the fault message says which. A version mismatch means stale native files: run a clean build
 (<code>gradlew clean build</code>) and check that <code>vendordeps/GTSAMLocalizer.json</code> has the version you expect. The native library ships for
 the RoboRIO and for Windows x64 only.</p>
-<p><strong>The status has <code>CREATE_FAILED</code>.</strong> The config cannot make a localizer, for example a camera without a calibration, or a standard deviation
-of zero for something estimated. The fault message names the problem. A restart with the same config cannot fix it.</p>
+<p><strong>The status has <code>CREATE_FAILED</code>.</strong> The config or the map text cannot make a localizer, for example a camera without a calibration, a
+standard deviation of zero for something estimated, or a map text that does not parse. The fault message names the problem. A restart
+with the same config and map cannot fix it.</p>
 <h2 id="no-pose-or-lost-at-startup">No pose, or LOST at startup<a class="headerlink" href="#no-pose-or-lost-at-startup" title="Permanent link">&para;</a></h2>
 <p>The localizer needs a first pose: a <code>PoseReset</code>, or pose candidates that agree (see <a href="../health-and-fallback/#recovery">recovery</a>). Until
 then every frame is <code>REJECTED_NOT_INITIALIZED</code> and the health is LOST. Submit a reset at the start of autonomous, or pass the cameras'
@@ -1740,6 +1741,11 @@ multi-tag solves as candidates.</p>
 <td><code>REJECTED_CHI_SQUARE</code>, from every camera</td>
 <td>The pose is wrong (a bad reset that claims too much), or the field's tags are far from the layout.</td>
 <td>Give resets honest standard deviations; <a href="../learning/">learn the field</a>.</td>
+</tr>
+<tr>
+<td><code>REJECTED_CHI_SQUARE</code>, mostly while the robot turns fast</td>
+<td>The camera's timing. A constant time offset shifts the pose the same way in every turn of one direction; timestamps that scatter from frame to frame reject frames in turns both ways.</td>
+<td>Measure the camera's time offset first, then set <a href="../cameras/#time"><code>captureTimeStandardDeviationSeconds</code></a> to the scatter.</td>
 </tr>
 <tr>
 <td><code>REJECTED_TOO_NEW</code></td>
@@ -1766,6 +1772,11 @@ multi-tag solves as candidates.</p>
 <td>The estimate puts a corner behind the camera or beyond what its lens model describes: usually a mount pointing the wrong way.</td>
 <td>Check <code>robotToCamera</code>'s rotation.</td>
 </tr>
+<tr>
+<td><code>REJECTED_INVALID</code></td>
+<td>Not reported: a frame with invalid values is dropped before the gate, without a report.</td>
+<td>See <a href="#inputs-are-dropped">inputs are dropped</a>.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="the-pose-is-off">The pose is off<a class="headerlink" href="#the-pose-is-off" title="Permanent link">&para;</a></h2>
@@ -1776,7 +1787,7 @@ best result (see <a href="../learning/#gauges">gauges</a>).</p>
 <p><strong>It drifts between frames, or lags in turns.</strong> The odometry's standard deviations are too small, so the cameras cannot correct it, or
 the wheel scale is off. Calibrate the <a href="../../calibration/calibrating-a-robot/#the-wheel-scale">wheel scale</a> and the
 <a href="../../calibration/calibrating-a-robot/#the-odometry-noise">odometry noise</a>.</p>
-<p><strong>It is late when the robot turns, from one camera.</strong> That camera's clock is off: measure its time offset with the calibrator.</p>
+<p><strong>It lags in turns while one camera sees tags.</strong> That camera's clock is off: measure its time offset with the calibrator.</p>
 <h2 id="the-runner-falls-behind">The runner falls behind<a class="headerlink" href="#the-runner-falls-behind" title="Permanent link">&para;</a></h2>
 <p><strong><code>OVERLOADED</code> or <code>STALL</code>.</strong> The solver cannot keep up, so the runner drops whole batches or a batch waits too long. Learning is the usual
 cause: estimated tags make every update far more expensive. Keep the tags <code>FIXED</code> with a learned map in matches; while learning, a longer

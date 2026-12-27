@@ -1204,10 +1204,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#reading-confirmed" class="md-nav__link">
+  <a href="#what-confirmed-means" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reading "confirmed"
+        What confirmed means
       
     </span>
   </a>
@@ -1683,10 +1683,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#reading-confirmed" class="md-nav__link">
+  <a href="#what-confirmed-means" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reading "confirmed"
+        What confirmed means
       
     </span>
   </a>
@@ -1740,8 +1740,8 @@ ready to paste.</p>
    code-signed, so Windows may warn the first time; the release lists its SHA-256 sum, and
    <code>gh attestation verify gtsamcalibrator-&lt;version&gt;-windowsx86-64.exe -R levyishai/GTSAMLocalizer</code> checks it was built by this
    repository's CI.</li>
-<li><strong>Fill the odometry's quality signals.</strong> The calibrations that use the odometry need them;
-   <a href="../../using/odometry/#the-step-builder"><code>GTSAMOdometryStepBuilder</code></a> fills them.</li>
+<li><strong>Build the odometry steps with <a href="../../using/odometry/#the-step-builder"><code>GTSAMOdometryStepBuilder</code></a></strong>, or fill the steps' quality
+   signals yourself: the calibrations that use the odometry need them.</li>
 <li><strong>Write a batch file from each log.</strong> In a replay of the log, call <code>runner.startWritingBatches(path)</code> right after <code>runner.start(...)</code>
    (see <a href="../../using/logging-and-replay/#batch-files">logging and replay</a>). Check what a file holds with
    <code>gtsamcalibrator inspect &lt;file&gt;</code>.</li>
@@ -1754,7 +1754,7 @@ anything: they define where the home "field" is. Give its ID and height to the c
 upright and square to the floor.</p>
 <p><strong>The log.</strong> Record one log, of a few minutes:</p>
 <ol>
-<li>Spin in place, several full turns each way, three or more in all, at a steady speed of at least 1 rad/s.</li>
+<li>Spin in place, at least three full turns in all, some each way, at a steady speed of at least 1 rad/s.</li>
 <li>Drive slowly in front of the tag, near and far, from the side and straight on, so every camera sees it from many distances and angles.</li>
 <li>While a camera sees the tag, turn in place both ways: turning is what tells a camera's time offset from a yaw of its mount.</li>
 <li>Do it all twice through: the result is checked on each half of the log against the other.</li>
@@ -1809,7 +1809,7 @@ PhotonVision load. Tags that moved clearly from the layout are flagged, to check
 joint solve of the cameras and the tags together:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
 </code></pre></div>
-<h2 id="reading-confirmed">Reading "confirmed"<a class="headerlink" href="#reading-confirmed" title="Permanent link">&para;</a></h2>
+<h2 id="what-confirmed-means">What confirmed means<a class="headerlink" href="#what-confirmed-means" title="Permanent link">&para;</a></h2>
 <p>Every result is checked on data it was not fitted on: with several logs, each is held out in turn; with one log, its two halves are.
 <strong>Confirmed</strong> means the estimates from the separate parts agree within their uncertainties, and the values fit the data they were not
 fitted on at least as well as the old values. <strong>Not confirmed</strong> comes with the reason, such as a camera that moved between logs or a half that

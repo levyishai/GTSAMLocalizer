@@ -1850,7 +1850,7 @@ in any order; an option's value follows it or is joined with <code>=</code> (<co
 </tbody>
 </table>
 <p>Every value comes with its standard deviation and whether the data tightened it, and every result is checked on data it was not fitted on
-(see <a href="../calibrating-a-robot/#reading-confirmed">reading "confirmed"</a>). The reports print the priors the estimates used.</p>
+(see <a href="../calibrating-a-robot/#what-confirmed-means">what confirmed means</a>). The reports print the priors the estimates used.</p>
 <h2 id="odometry">odometry<a class="headerlink" href="#odometry" title="Permanent link">&para;</a></h2>
 <p>The wheel scale: how much farther the robot really moves than its wheels report. Each stretch of turning in place (at least a quarter
 turn, moving less than 0.1 m/s) gives its own scale, from the gyro's yaw against the wheels'; steps that drive, collide or set the gyro
@@ -1947,7 +1947,7 @@ start value, the estimate and its standard deviations, the stages and whether ea
 </tr>
 <tr>
 <td><code>--hold &lt;planar\|full&gt;</code></td>
-<td>What the reference tag holds: its x, y and yaw (the default), or its whole pose.</td>
+<td>What the reference tag holds: its x, y and yaw (the default here, unlike the live config's <code>FULL_POSE</code>), or its whole pose.</td>
 </tr>
 </tbody>
 </table>
@@ -1994,7 +1994,11 @@ many frames), the slowest loops, and the peak memory. Times are the computer's; 
 <td>Also writes the report there.</td>
 </tr>
 <tr>
-<td><code>--apply</code>, <code>--lag</code>, <code>--maximum-tag-distance</code></td>
+<td><code>--lag &lt;seconds&gt;</code></td>
+<td>The smoother's window (default: the batch files' own). The calibrations' 3 s minimum does not apply.</td>
+</tr>
+<tr>
+<td><code>--apply</code>, <code>--maximum-tag-distance</code></td>
 <td>As for the calibration commands.</td>
 </tr>
 </tbody>

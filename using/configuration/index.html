@@ -1105,6 +1105,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#runner-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runner limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#odometry-step-builder" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1716,6 +1727,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#runner-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runner limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#odometry-step-builder" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1754,11 +1776,13 @@
 <h1 id="configuration-reference">Configuration reference<a class="headerlink" href="#configuration-reference" title="Permanent link">&para;</a></h1>
 <p>Every setting is a public field of <code>GTSAMLocalizerConfig</code> and the classes it holds, with a default that suits a typical robot. Usually
 only the tags and the cameras need setting. The localizer copies the config when it starts, so a change takes effect at the next
-<code>runner.start(...)</code>. All times are seconds on the robot clock; angles are radians.</p>
+<code>runner.start(...)</code>. All times are seconds on the robot clock; angles are radians, and the tables give a default in degrees in
+brackets where that reads better.</p>
 <p>Start from a field layout:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">GTSAMLocalizerConfig</span><span class="w"> </span><span class="n">config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GTSAMLocalizerConfig</span><span class="p">.</span><span class="na">createFromLayout</span><span class="p">(</span><span class="n">AprilTagFieldLayout</span><span class="p">.</span><span class="na">loadField</span><span class="p">(</span><span class="n">AprilTagFields</span><span class="p">.</span><span class="na">kDefaultField</span><span class="p">));</span>
 </code></pre></div>
-<p>The C++ <code>LocalizerConfig</code> has the same fields with the same names.</p>
+<p>The C++ <code>LocalizerConfig</code> has the same fields with the same names (its recovery settings are a <code>LocalizerConfig::Reinit</code>).
+<code>OdometryStepConfig</code> is Java only.</p>
 <h2 id="the-field-and-the-solver">The field and the solver<a class="headerlink" href="#the-field-and-the-solver" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1802,12 +1826,12 @@ only the tags and the cameras need setting. The localizer copies the config when
 <tr>
 <td><code>relinearizeSkip</code></td>
 <td>10</td>
-<td>How many smoother updates pass between checks for variables to relinearize.</td>
+<td>How many smoother updates pass between checks for variables to relinearize. At least 1.</td>
 </tr>
 <tr>
 <td><code>covarianceIntervalSeconds</code></td>
 <td>0.1</td>
-<td>The shortest time between recalculations of the pose covariance, which costs solver time.</td>
+<td>The shortest time between recalculations of the pose covariance, which costs solver time. After an uncertain odometry step, such as a bridged gap, it is recalculated at the next update.</td>
 </tr>
 <tr>
 <td><code>huberThreshold</code></td>
@@ -1893,7 +1917,7 @@ only the tags and the cameras need setting. The localizer copies the config when
 </tr>
 <tr>
 <td><code>maximumAngularSpeedRadiansPerSecond</code></td>
-<td>4π</td>
+<td>12.57 (4π)</td>
 <td>Its top turn rate, for bridging gaps.</td>
 </tr>
 </tbody>
@@ -1979,13 +2003,18 @@ only the tags and the cameras need setting. The localizer copies the config when
 <td>How much later than its reported capture time the camera really captures, in seconds; negative if earlier.</td>
 </tr>
 <tr>
+<td><code>captureTimeStandardDeviationSeconds</code></td>
+<td>0</td>
+<td>How far a frame's real capture time may be from its reported one, frame to frame, in seconds. Zero trusts the timestamps exactly. See <a href="../cameras/#time">Cameras</a>.</td>
+</tr>
+<tr>
 <td><code>mountMode</code>, <code>intrinsicsMode</code>, <code>timeOffsetMode</code></td>
 <td><code>FIXED</code></td>
 <td>Whether each is estimated.</td>
 </tr>
 <tr>
 <td><code>mountPriorStandardDeviations</code></td>
-<td>1 cm and 1° on every axis</td>
+<td>0.01 m and 0.0175 rad (1°) on every axis</td>
 <td>The prior of an estimated mount, in the camera's own frame.</td>
 </tr>
 <tr>
@@ -2035,12 +2064,12 @@ cases; see <a href="../learning/">learning the field</a>.</p>
 <tr>
 <td><code>priorPositionStandardDeviationMeters</code></td>
 <td>0.02</td>
-<td>The prior every estimated tag gets at its layout pose, per translation axis...</td>
+<td>The prior every estimated tag gets at its layout pose, per translation axis.</td>
 </tr>
 <tr>
 <td><code>priorAngleStandardDeviationRadians</code></td>
-<td>1.5°</td>
-<td>...and per rotation axis.</td>
+<td>0.026 (1.5°)</td>
+<td>The same prior, per rotation axis.</td>
 </tr>
 <tr>
 <td><code>referenceTagHoldStandardDeviation</code></td>
@@ -2078,7 +2107,7 @@ cases; see <a href="../learning/">learning the field</a>.</p>
 </tr>
 <tr>
 <td><code>agreementDistanceMeters</code>, <code>agreementAngleRadians</code></td>
-<td>0.10, 2°</td>
+<td>0.10, 0.035 (2°)</td>
 <td>Candidates agree when, moved to the same time by odometry, they are this close.</td>
 </tr>
 <tr>
@@ -2089,32 +2118,32 @@ cases; see <a href="../learning/">learning the field</a>.</p>
 <tr>
 <td><code>maximumSingleTagAmbiguity</code></td>
 <td>0.2</td>
-<td>A single-tag candidate is trusted only below this ambiguity...</td>
+<td>A single-tag candidate is trusted only below this ambiguity.</td>
 </tr>
 <tr>
 <td><code>singleTagHeadingToleranceRadians</code></td>
-<td>10°</td>
-<td>...and only when its heading is this close to the gyro's, which rejects the flipped one of a tag's two solutions.</td>
+<td>0.175 (10°)</td>
+<td>A single-tag candidate is trusted only when its heading is this close to the gyro's, which rejects the flipped one of a tag's two solutions.</td>
 </tr>
 <tr>
 <td><code>maximumCandidateTagDistanceMeters</code></td>
 <td>5.0</td>
-<td>When a candidate's frame is in the same batch, the camera must have been at most this far from its tags on average...</td>
+<td>A candidate whose frame is in the same batch is trusted only when the camera was at most this far from the frame's tags on average. Without its frame, a candidate is not checked against tags or corners.</td>
 </tr>
 <tr>
 <td><code>maximumCandidateReprojectionErrorPixels</code></td>
 <td>50</td>
-<td>...and the frame's corners, projected from the candidate's pose, must land within this RMS.</td>
+<td>The corners of such a frame, projected from the candidate's pose, must land within this RMS.</td>
 </tr>
 <tr>
 <td><code>headingCorrectionMinimumAngleRadians</code></td>
-<td>15°</td>
-<td>A recovery keeps the gyro's heading unless the candidates disagree with it by more than this...</td>
+<td>0.262 (15°)</td>
+<td>A recovery takes the candidates' heading instead of the gyro's only when they disagree with the gyro by more than this.</td>
 </tr>
 <tr>
 <td><code>headingCorrectionMinimumSpanSeconds</code></td>
 <td>0.5</td>
-<td>...over at least this long; then it takes theirs.</td>
+<td>How long the candidates must disagree with the gyro by that angle before a recovery takes their heading.</td>
 </tr>
 <tr>
 <td><code>cooldownSeconds</code></td>
@@ -2125,6 +2154,34 @@ cases; see <a href="../learning/">learning the field</a>.</p>
 <td><code>positionStandardDeviationMeters</code>, <code>headingStandardDeviationRadians</code></td>
 <td>0.05, 0.05</td>
 <td>The uncertainty a recovery gives the new pose.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="runner-limits">Runner limits<a class="headerlink" href="#runner-limits" title="Permanent link">&para;</a></h2>
+<p><code>GTSAMAsyncRunner</code>'s limits are arguments of its constructor, not fields of the config.</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stallLimitSeconds</code></td>
+<td>0.2</td>
+<td>The status reports a stall when the oldest waiting batch has waited longer than this. A robot that learns live may need a longer limit.</td>
+</tr>
+<tr>
+<td><code>backlogLimit</code></td>
+<td>5</td>
+<td>From this many waiting batches on, a submitted batch loses its tag frames and pose candidates, and keeps its odometry and resets.</td>
+</tr>
+<tr>
+<td><code>queueCapacity</code></td>
+<td>50</td>
+<td>From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload.</td>
 </tr>
 </tbody>
 </table>

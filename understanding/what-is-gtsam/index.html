@@ -1688,8 +1688,8 @@
 <h1 id="what-is-gtsam">What is GTSAM?<a class="headerlink" href="#what-is-gtsam" title="Permanent link">&para;</a></h1>
 <p><a href="https://gtsam.org">GTSAM</a> (Georgia Tech Smoothing and Mapping) is an open-source C++ library for estimation with factor graphs, used
 widely in robotics research and industry for localization, mapping and calibration. GTSAMLocalizer states the FRC localization problem
-as a factor graph and solves it with GTSAM's incremental smoother. Using the library does not require knowing GTSAM; this page explains
-the formulation, because it determines how the localizer behaves.</p>
+as a factor graph and solves it incrementally with GTSAM's iSAM2, over a fixed window. Using the library does not require knowing
+GTSAM; this page explains the formulation, because it determines how the localizer behaves.</p>
 <h2 id="why-not-a-kalman-filter-on-pose-solves">Why not a Kalman filter on pose solves<a class="headerlink" href="#why-not-a-kalman-filter-on-pose-solves" title="Permanent link">&para;</a></h2>
 <p>The common FRC pipeline has each camera solve a whole robot pose from every frame (a PnP solve on the tag corners, through the camera's
 calibrated lens model), and a Kalman-style estimator, such as WPILib's <code>SwerveDrivePoseEstimator</code>, fuses those poses with the odometry,
@@ -1716,20 +1716,20 @@ offset needs the robot turning); one held at a wrong value still biases the resu
 the estimate is. Frames that disagree more than chance allows are rejected, and a robust loss limits how hard the rest can pull.</p>
 <h2 id="the-formulation">The formulation<a class="headerlink" href="#the-formulation" title="Permanent link">&para;</a></h2>
 <p><strong>The unknowns</strong> are the robot's pose every 20 ms over the last two seconds and, when configured to be estimated, each tag's pose, each
-camera's mount, lens calibration and clock offset, and the wheel scale.</p>
+camera's mount, lens calibration and time offset, and the wheel scale.</p>
 <p><strong>The factors</strong> are the measurements and constraints, each a function of a few unknowns with its own noise model:</p>
 <ul>
 <li>an odometry step between consecutive poses, with its standard deviations;</li>
-<li>one reprojection factor per detected corner: the corner's pixel, predicted from the robot's pose, the camera's mount, its lens model
-  and the tag's pose, against the detected pixel;</li>
+<li>a reprojection residual for each detected corner: the corner's pixel, predicted from the robot's pose, the camera's mount, its lens
+  model and the tag's pose, against the detected pixel;</li>
 <li>a floor factor on every pose, holding its height, roll and pitch near zero;</li>
 <li>a pose reset, when robot code makes one, and a prior on each estimated quantity, around its configured value.</li>
 </ul>
 <p><img alt="A factor graph: the robot's poses in a row joined by odometry, camera frames joining poses to tags" src="../../assets/diagrams/factor-graph.svg" /></p>
 <p><em>The robot's recent poses, joined by odometry, and camera frames that join poses to the tags they saw.</em></p>
 <p>The estimate is the assignment of the unknowns that minimizes the sum of squared errors over all factors, each weighted by its inverse
-covariance: under Gaussian noise, the most probable one given every measurement. A useful mental model is a network of springs, one per
-factor, stiff where the measurement is precise; the estimate is where the network comes to rest. Two properties follow:</p>
+covariance: under Gaussian noise, the most probable one given every measurement. Picture a network of springs, one per factor, stiff
+where the measurement is precise; the estimate is where the network comes to rest. Two properties follow:</p>
 <ul>
 <li><strong>The uncertainty comes with the estimate.</strong> The curvature of the cost at the solution gives the covariance of every unknown; the
   localizer reports the current pose's with every result.</li>
@@ -1740,7 +1740,7 @@ factor, stiff where the measurement is precise; the estimate is where the networ
 <h2 id="smoothing-over-a-window">Smoothing over a window<a class="headerlink" href="#smoothing-over-a-window" title="Permanent link">&para;</a></h2>
 <p>A filter keeps only the current state: once a measurement is applied, it cannot be revisited, and errors in its linearization stay.
 A <strong>fixed-lag smoother</strong> keeps the last two seconds of poses as unknowns and re-solves them as measurements arrive, relinearizing where
-the estimate has moved. Older information is not discarded: when a pose leaves the window, GTSAM summarizes everything it carried as a
+the estimate has moved. Older information is not discarded: when a pose leaves the window, everything it carried is summarized as a
 Gaussian prior on the variables that remain (marginalization), so the cost per loop stays bounded however long the robot runs.</p>
 <h2 id="fast-enough-for-a-robot-loop">Fast enough for a robot loop<a class="headerlink" href="#fast-enough-for-a-robot-loop" title="Permanent link">&para;</a></h2>
 <p>GTSAM's incremental solver, <a href="https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.pdf">iSAM2</a>, keeps the factorization of the problem between

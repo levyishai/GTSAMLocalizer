@@ -91,61 +91,67 @@ loadScripts(document, 'script');</script>
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Field</div>
 <div class="table-header col-last">Description</div>
-<div class="col-first even-row-color"><code>double[]</code></div>
-<div class="col-second even-row-color"><code><a href="#intrinsics" class="member-name-link">intrinsics</a></code></div>
+<div class="col-first even-row-color"><code>double</code></div>
+<div class="col-second even-row-color"><code><a href="#captureTimeStandardDeviationSeconds" class="member-name-link">captureTimeStandardDeviationSeconds</a></code></div>
 <div class="col-last even-row-color">
+<div class="block">How far a frame's real capture time may be from the one it reports, frame to frame (after <a href="#timeOffsetSeconds"><code>timeOffsetSeconds</code></a>), in seconds:
+ timestamp jitter, the exposure, a rolling shutter's readout.</div>
+</div>
+<div class="col-first odd-row-color"><code>double[]</code></div>
+<div class="col-second odd-row-color"><code><a href="#intrinsics" class="member-name-link">intrinsics</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">The lens model, {fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, k5, k6}: the focal lengths and principal point in pixels, then OpenCV's
  rational distortion coefficients.</div>
 </div>
-<div class="col-first odd-row-color"><code>static final int</code></div>
-<div class="col-second odd-row-color"><code><a href="#INTRINSICS_COUNT" class="member-name-link">INTRINSICS_COUNT</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code>static final int</code></div>
+<div class="col-second even-row-color"><code><a href="#INTRINSICS_COUNT" class="member-name-link">INTRINSICS_COUNT</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">The number of intrinsics: {fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, k5, k6}.</div>
 </div>
-<div class="col-first even-row-color"><code><a href="EstimationMode.html" title="enum class in com.levyishai.gtsamlocalizer.config">EstimationMode</a></code></div>
-<div class="col-second even-row-color"><code><a href="#intrinsicsMode" class="member-name-link">intrinsicsMode</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code><a href="EstimationMode.html" title="enum class in com.levyishai.gtsamlocalizer.config">EstimationMode</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#intrinsicsMode" class="member-name-link">intrinsicsMode</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">Whether the lens model (<a href="#intrinsics"><code>intrinsics</code></a>) is estimated.</div>
 </div>
-<div class="col-first odd-row-color"><code>double[]</code></div>
-<div class="col-second odd-row-color"><code><a href="#intrinsicsPriorStandardDeviations" class="member-name-link">intrinsicsPriorStandardDeviations</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code>double[]</code></div>
+<div class="col-second even-row-color"><code><a href="#intrinsicsPriorStandardDeviations" class="member-name-link">intrinsicsPriorStandardDeviations</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">The prior standard deviations of estimated intrinsics, in the order of <a href="#intrinsics"><code>intrinsics</code></a>.</div>
 </div>
-<div class="col-first even-row-color"><code><a href="EstimationMode.html" title="enum class in com.levyishai.gtsamlocalizer.config">EstimationMode</a></code></div>
-<div class="col-second even-row-color"><code><a href="#mountMode" class="member-name-link">mountMode</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code><a href="EstimationMode.html" title="enum class in com.levyishai.gtsamlocalizer.config">EstimationMode</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#mountMode" class="member-name-link">mountMode</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">Whether the camera's pose on the robot (<a href="#robotToCamera"><code>robotToCamera</code></a>) is estimated.</div>
 </div>
-<div class="col-first odd-row-color"><code><a href="../PoseStandardDeviations.html" title="class in com.levyishai.gtsamlocalizer">PoseStandardDeviations</a></code></div>
-<div class="col-second odd-row-color"><code><a href="#mountPriorStandardDeviations" class="member-name-link">mountPriorStandardDeviations</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code><a href="../PoseStandardDeviations.html" title="class in com.levyishai.gtsamlocalizer">PoseStandardDeviations</a></code></div>
+<div class="col-second even-row-color"><code><a href="#mountPriorStandardDeviations" class="member-name-link">mountPriorStandardDeviations</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">The prior standard deviations of an estimated camera pose, in the camera's own frame.</div>
 </div>
-<div class="col-first even-row-color"><code>double</code></div>
-<div class="col-second even-row-color"><code><a href="#pixelStandardDeviation" class="member-name-link">pixelStandardDeviation</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code>double</code></div>
+<div class="col-second odd-row-color"><code><a href="#pixelStandardDeviation" class="member-name-link">pixelStandardDeviation</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">The standard deviation of a detected corner's position, in pixels.</div>
 </div>
-<div class="col-first odd-row-color"><code><a href="https://github.wpilib.org/allwpilib/docs/release/java/edu/wpi/first/math/geometry/Transform3d.html" title="class or interface in edu.wpi.first.math.geometry" class="external-link">Transform3d</a></code></div>
-<div class="col-second odd-row-color"><code><a href="#robotToCamera" class="member-name-link">robotToCamera</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code><a href="https://github.wpilib.org/allwpilib/docs/release/java/edu/wpi/first/math/geometry/Transform3d.html" title="class or interface in edu.wpi.first.math.geometry" class="external-link">Transform3d</a></code></div>
+<div class="col-second even-row-color"><code><a href="#robotToCamera" class="member-name-link">robotToCamera</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">The camera's pose relative to the robot's origin (the point odometry tracks, normally the robot's center on the floor), in WPILib's
  convention: x forward, y left, z up, with the camera looking along its own x axis.</div>
 </div>
-<div class="col-first even-row-color"><code><a href="EstimationMode.html" title="enum class in com.levyishai.gtsamlocalizer.config">EstimationMode</a></code></div>
-<div class="col-second even-row-color"><code><a href="#timeOffsetMode" class="member-name-link">timeOffsetMode</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code><a href="EstimationMode.html" title="enum class in com.levyishai.gtsamlocalizer.config">EstimationMode</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#timeOffsetMode" class="member-name-link">timeOffsetMode</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">Whether the time offset (<a href="#timeOffsetSeconds"><code>timeOffsetSeconds</code></a>) is estimated.</div>
 </div>
-<div class="col-first odd-row-color"><code>double</code></div>
-<div class="col-second odd-row-color"><code><a href="#timeOffsetPriorStandardDeviationSeconds" class="member-name-link">timeOffsetPriorStandardDeviationSeconds</a></code></div>
-<div class="col-last odd-row-color">
+<div class="col-first even-row-color"><code>double</code></div>
+<div class="col-second even-row-color"><code><a href="#timeOffsetPriorStandardDeviationSeconds" class="member-name-link">timeOffsetPriorStandardDeviationSeconds</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">The prior standard deviation of an estimated time offset, in seconds.</div>
 </div>
-<div class="col-first even-row-color"><code>double</code></div>
-<div class="col-second even-row-color"><code><a href="#timeOffsetSeconds" class="member-name-link">timeOffsetSeconds</a></code></div>
-<div class="col-last even-row-color">
+<div class="col-first odd-row-color"><code>double</code></div>
+<div class="col-second odd-row-color"><code><a href="#timeOffsetSeconds" class="member-name-link">timeOffsetSeconds</a></code></div>
+<div class="col-last odd-row-color">
 <div class="block">How much later than its reported capture time the camera really captures a frame, in seconds; negative if earlier.</div>
 </div>
 </div>
@@ -241,6 +247,17 @@ loadScripts(document, 'script');</script>
 <h3>timeOffsetSeconds</h3>
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">double</span>&nbsp;<span class="element-name">timeOffsetSeconds</span></div>
 <div class="block">How much later than its reported capture time the camera really captures a frame, in seconds; negative if earlier.</div>
+</section>
+</li>
+<li>
+<section class="detail" id="captureTimeStandardDeviationSeconds">
+<h3>captureTimeStandardDeviationSeconds</h3>
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">double</span>&nbsp;<span class="element-name">captureTimeStandardDeviationSeconds</span></div>
+<div class="block">How far a frame's real capture time may be from the one it reports, frame to frame (after <a href="#timeOffsetSeconds"><code>timeOffsetSeconds</code></a>), in seconds:
+ timestamp jitter, the exposure, a rolling shutter's readout. A timing error moves every corner of the frame by its image velocity
+ times the error, which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's
+ corners. Zero, the default, trusts the timestamps exactly; a timing noise set where there is none costs the frames information on
+ every fast turn. Its scale is milliseconds: 0.005 is 5 ms.</div>
 </section>
 </li>
 <li>

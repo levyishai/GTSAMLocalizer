@@ -1687,7 +1687,8 @@
 
 <h1 id="cameras">Cameras<a class="headerlink" href="#cameras" title="Permanent link">&para;</a></h1>
 <p>The localizer works from each camera frame's raw tag corners, projected through the camera's lens model from the robot's pose at the
-frame's capture time. Four things about a camera matter: its calibration, its pose on the robot, its clock, and how far it sees tags.</p>
+frame's capture time. What matters about a camera: its calibration, its pose on the robot, its clock, how far it sees tags, and its
+own pose solves, which are used only to recover.</p>
 <h2 id="calibration">Calibration<a class="headerlink" href="#calibration" title="Permanent link">&para;</a></h2>
 <p>Calibrate each camera in PhotonVision at the resolution it runs at, with enough views to cover the whole image, edges included. The
 localizer uses the full calibration (the camera matrix and 8 distortion coefficients), so a tag at the edge of a wide lens's image is
@@ -1715,12 +1716,37 @@ slightly wrong one as a pose that shifts when that camera sees a tag. Calibrate 
 </code></pre></div>
 <p><code>null</code> uses the configured mount.</p>
 <h2 id="time">Time<a class="headerlink" href="#time" title="Permanent link">&para;</a></h2>
-<p>Each frame carries its capture time, on the robot clock. PhotonVision's <code>result.getTimestampSeconds()</code> is the capture time in FPGA time
-once PhotonVision's time sync with the robot is running, which it does by default. The localizer places the frame at that time, plus the
-camera's <code>timeOffsetSeconds</code>.</p>
-<p>A camera whose frames are consistently a few milliseconds late or early (a clock that drifts, an exposure the timestamp does not
-account for) puts its tags where the robot was a moment ago, which shows when the robot turns. <code>gtsamcalibrator</code> measures each camera's
-time offset; set it in <code>timeOffsetSeconds</code>.</p>
+<p>Each frame carries its capture time, on the robot clock. PhotonVision's <code>result.getTimestampSeconds()</code> is that, in FPGA time, once its
+time sync with the robot runs, which it does by default. Two settings correct a camera's timing:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>For</th>
+<th>How to find it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>timeOffsetSeconds</code></td>
+<td>Frames that are late or early by the same amount every time. The pose lags in turns while that camera sees tags.</td>
+<td><a href="../../calibration/calibrating-a-robot/"><code>gtsamcalibrator</code></a> measures it.</td>
+</tr>
+<tr>
+<td><code>captureTimeStandardDeviationSeconds</code></td>
+<td>Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags.</td>
+<td>Re-solve a log's batch file with a few values (see <a href="../logging-and-replay/#two-ways-to-replay">logging and replay</a>), as <a href="../../results/simulation/#when-timestamps-scatter">this run</a> does.</td>
+</tr>
+</tbody>
+</table>
+<p>A timing error moves every corner of a frame by the corner's image velocity times the error. Turning at 2 rad/s, 5 ms is 0.01 rad,
+which is 6 cm at 6 m; since the gyro holds the heading, the localizer reads it as that sideways step. With
+<code>captureTimeStandardDeviationSeconds</code> set, a frame counts less only along the direction a timing error moves its corners, and the
+frame gate allows for it (<a href="../../understanding/math/#capture-time-noise">the math</a>).</p>
+<p>Leave it at zero when the timestamps are exact: a timing noise that is not there costs the frames information on every fast turn.
+PhotonVision's simulation is not such a case as it ships: it stamps a frame up to 20 ms after the pose it rendered (see
+<a href="../../results/simulation/#photonvisions-simulated-timestamps">its timestamps</a>). In the C++ simulator, modeling an 8 ms scatter halved
+the error far from the tags and kept the 27% of the frames the gate otherwise rejected (<a href="../../results/simulation/#timing">result</a>).</p>
 <h2 id="far-tags">Far tags<a class="headerlink" href="#far-tags" title="Permanent link">&para;</a></h2>
 <p>A corner's error is measured in pixels, so a far tag already counts less: one pixel spans more distance the farther the tag is. Far tags
 are still the least accurate, and the ones most likely to be misread. Robot code can leave out tags beyond a distance before adding the
@@ -1736,7 +1762,7 @@ frame. A tag's distance can be estimated from its corners alone, with no robot p
 <a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">tagSizeMeters</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="p">(</span><span class="mi">2</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="na">tan</span><span class="p">(</span><span class="n">widestEdgeRadians</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">2</span><span class="p">));</span>
 <a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="p">}</span>
 <a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>
-<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="cm">/** The unit ray from the camera through a corner. */</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="cm">/** The unit ray from the camera through a corner. The lens's distortion is ignored, which is enough for a cutoff. */</span>
 <a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="kd">static</span><span class="w"> </span><span class="kt">double</span><span class="o">[]</span><span class="w"> </span><span class="nf">getRay</span><span class="p">(</span><span class="kt">double</span><span class="o">[]</span><span class="w"> </span><span class="n">cornersPixels</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">corner</span><span class="p">,</span><span class="w"> </span><span class="kt">double</span><span class="o">[]</span><span class="w"> </span><span class="n">cameraMatrix</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="w">    </span><span class="kt">double</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">cornersPixels</span><span class="o">[</span><span class="n">corner</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">2</span><span class="o">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">cameraMatrix</span><span class="o">[</span><span class="mi">2</span><span class="o">]</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">cameraMatrix</span><span class="o">[</span><span class="mi">0</span><span class="o">]</span><span class="p">;</span>
 <a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="w">    </span><span class="kt">double</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">cornersPixels</span><span class="o">[</span><span class="n">corner</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="o">]</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">cameraMatrix</span><span class="o">[</span><span class="mi">5</span><span class="o">]</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">cameraMatrix</span><span class="o">[</span><span class="mi">4</span><span class="o">]</span><span class="p">;</span>
@@ -1744,17 +1770,19 @@ frame. A tag's distance can be estimated from its corners alone, with no robot p
 <a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">double</span><span class="o">[]</span><span class="p">{</span><span class="n">x</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">length</span><span class="p">,</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">length</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">length</span><span class="p">};</span>
 <a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="p">}</span>
 </code></pre></div>
-<p>The angle, unlike the tag's size in pixels, does not grow toward the edge of the image: a wide camera's pixels would show a tag at its
-image edge at about 0.7 of its distance. When robot code leaves out a far tag, it should also leave out that frame's camera pose solve,
-if it passes pose candidates: the localizer checks a candidate against its frame's tags.</p>
+<p>A distance taken from the tag's size in pixels reads short toward the image's edge, about 0.7 of the true distance at the edge of a
+wide lens; the angle does not. When robot code leaves out a far tag, it should also leave out that frame's camera pose solve, if it
+passes pose candidates: the localizer checks a candidate against its frame's tags.</p>
 <div class="admonition tip">
 <p class="admonition-title">Tip</p>
-<p>A frame report says why each frame was accepted or rejected, and the estimation report gives each tag's pixel error by distance.
-Look at them before choosing a cutoff.</p>
+<p>A frame report says why each frame was accepted or rejected. Each tag's pixel error by distance is in the estimation report, which
+exists only while something is estimated (see <a href="../learning/#watching-it-learn">watching it learn</a>). Look at them before choosing a
+cutoff.</p>
 </div>
 <h2 id="pose-candidates">Pose candidates<a class="headerlink" href="#pose-candidates" title="Permanent link">&para;</a></h2>
 <p>A camera's own pose solve, such as PhotonVision's multi-tag result, can be passed as a <code>PoseCandidate</code>. Candidates never correct the
-pose; they are used only for <a href="../health-and-fallback/#recovery">recovery</a>, when the localizer is lost or at startup without a reset.</p>
+pose; they are used only for <a href="../../understanding/how-it-works/#8-recovery">recovery</a>, when the localizer is lost or at startup without
+a reset.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">result</span><span class="p">.</span><span class="na">getMultiTagResult</span><span class="p">().</span><span class="na">ifPresent</span><span class="p">(</span><span class="n">multiTag</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">    </span><span class="n">Pose3d</span><span class="w"> </span><span class="n">fieldToCamera</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Pose3d</span><span class="p">().</span><span class="na">plus</span><span class="p">(</span><span class="n">multiTag</span><span class="p">.</span><span class="na">estimatedPose</span><span class="p">.</span><span class="na">best</span><span class="p">);</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="n">Pose3d</span><span class="w"> </span><span class="n">fieldToRobot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fieldToCamera</span><span class="p">.</span><span class="na">plus</span><span class="p">(</span><span class="n">robotToCamera</span><span class="p">.</span><span class="na">inverse</span><span class="p">());</span>
