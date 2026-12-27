@@ -52,6 +52,10 @@ def build_version(repository, kind):
     previous_tag = newest_release_tag(repository, order)
     suffix = ""
     if kind == "dev":
+        # A shallow clone holds neither the tags nor the commits to count, and would give a wrong version without a word.
+        if git(repository, "rev-parse", "--is-shallow-repository") == "true":
+            raise SystemExit("A development build's version counts the commits since the newest release tag, which a shallow clone "
+                             "does not hold: fetch the whole history and the tags (git fetch --unshallow --tags)")
         commits = git(repository, "rev-list", "--count", f"{previous_tag}..HEAD" if previous_tag else "HEAD")
         suffix = f"dev-{commits}-g{git(repository, 'rev-parse', '--short=7', 'HEAD')}"
     version = f"{base}-{suffix}" if suffix else base

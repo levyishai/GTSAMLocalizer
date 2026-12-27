@@ -82,6 +82,20 @@ class BuildVersionTest(unittest.TestCase):
         self.assertNotEqual(self.run_script("dev").returncode, 0)
         self.assertNotEqual(self.run_script("release").returncode, 0)
 
+    def test_a_shallow_clone_is_refused_for_a_development_build(self):
+        self.commit("26.0.0", tag="v26.0.0")
+        self.commit("26.0.0")
+        self.commit("26.0.0")
+        with tempfile.TemporaryDirectory() as folder:
+            clone = Path(folder) / "clone"
+            subprocess.run(["git", "clone", "--quiet", "--depth", "1", self.repository.as_uri(), str(clone)], check=True,
+                           capture_output=True)
+            arguments = [sys.executable, str(SCRIPT), "--repository", str(clone)]
+            development = subprocess.run([*arguments, "dev"], capture_output=True, text=True)
+            self.assertNotEqual(development.returncode, 0)
+            self.assertIn("shallow clone", development.stderr)
+            self.assertEqual(subprocess.run([*arguments, "release"], capture_output=True, text=True).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
