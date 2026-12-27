@@ -23,7 +23,7 @@ Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) sco
 [More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
 
 > [!WARNING]
-> **Status: not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
+> **Status: alpha, not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
 > simulation, and the RoboRIO build under emulation.
 >
 > **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily
@@ -39,7 +39,7 @@ https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 ```
 
 To pin a version, use its own address, such as
-`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0.json`. The newest commit of `main` is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-4.json`. The newest commit of `main` is at
 `https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json`, as a development build that only CI has tested. See
 [installation](https://levyishai.github.io/GTSAMLocalizer/getting-started/installation/).
 

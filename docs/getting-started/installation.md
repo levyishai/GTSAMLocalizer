@@ -28,11 +28,14 @@ The vendordep has no native library for Linux ARM64, so robot code and simulatio
 In VS Code, run **WPILib: Manage Vendor Libraries**, choose **Install new library (online)**, and enter the address of the version you
 want:
 
-**The newest release:**
+**The newest release** (the newest full release once there is one, until then the newest pre-release):
 
 ```
 https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 ```
+
+A pre-release installed from this address checks for updates as any pre-release does: it is offered the next pre-release, and then the
+full release.
 
 **A specific version:**
 
@@ -40,7 +43,7 @@ https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json
 ```
 
-For example `GTSAMLocalizer-26.0.0.json`. Every version is listed on the
+For example `GTSAMLocalizer-26.0.0-alpha-4.json`. Every version is listed on the
 [releases page](https://github.com/levyishai/GTSAMLocalizer/releases), with its vendordep attached.
 
 **The development build** (the newest commit of the main branch):
