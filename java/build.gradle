@@ -9,6 +9,7 @@ plugins {
 group = 'com.levyishai'
 version = file('../version.txt').text.trim()
 
+// The one place that names the WPILib version: scripts/fetch-wpilib-native.py reads this line for the coprocessor program's libraries.
 def wpilibVersion = '2026.2.1'
 // The version is <year>.<minor>.<patch>, the year being the FRC season's, with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release; the
 // year must be the WPILib release's the library builds against.
@@ -67,8 +68,9 @@ def wpilibLibraries = [
 ]
 
 // NetworkTables' native libraries for this computer, for the coprocessor runner's tests (WPILib's names for the platforms).
+def isArm64Host = System.getProperty('os.arch') in ['aarch64', 'arm64']
 def hostPlatform = System.getProperty('os.name').startsWith('Windows') ? 'windowsx86-64' :
-        System.getProperty('os.name').startsWith('Mac') ? 'osxuniversal' : 'linuxx86-64'
+        System.getProperty('os.name').startsWith('Mac') ? 'osxuniversal' : isArm64Host ? 'linuxarm64' : 'linuxx86-64'
 configurations {
     testNatives
 }
@@ -268,10 +270,11 @@ def extractTestNatives = tasks.register('extractTestNatives', Sync) {
 test {
     useJUnitPlatform()
     dependsOn extractTestNatives
-    // The coprocessor program to test the coprocessor runner against, when it was built (-PcoprocessorProgram=<path>); its test is
-    // skipped otherwise.
+    // The coprocessor program to test the coprocessor runner against, when it was built (-PcoprocessorProgram=<path>). Without it those
+    // tests are skipped, unless -PrequireCoprocessorProgram makes a missing program a failure, as CI does where it builds the program.
     if (project.hasProperty('coprocessorProgram'))
         systemProperty 'gtsamlocalizer.coprocessorProgram', file(project.property('coprocessorProgram')).absolutePath
+    systemProperty 'gtsamlocalizer.requireCoprocessorProgram', project.hasProperty('requireCoprocessorProgram')
     systemProperty 'java.library.path', nativeDirectory.absolutePath + File.pathSeparator + testNativeDirectory.get().asFile.absolutePath
     systemProperty 'gtsamlocalizer.coreTestDataDirectory', file('../core/test/data').absolutePath
     systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
