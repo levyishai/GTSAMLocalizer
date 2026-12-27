@@ -64,13 +64,17 @@ jump. A large mismatch is a jump whenever it happens.
 
 ### The raw readings
 
-Each step also carries what the sensors read over it, before anything is fitted: the gyro's yaw change (on a gyro jump it holds the
-jump, which the step's motion does not), and for every module the change of its drive distance and its steering angle at the step's
-start and end, as a list of `SwerveModuleReading` in the order of the module locations. The localizer does not use them. They are
+A step can also carry what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are
 saved in [batch files](logging-and-replay.md#batch-files) for the offline tools that calibrate the modules.
 
-The module readings add 24 bytes per module to each step of a batch file: with four modules, 96 bytes on a step of 154.
-`shouldRecordModuleReadings = false` leaves them out, and changes nothing else about the steps.
+- The gyro's yaw change, on every step. On a gyro jump it holds the jump, which the step's motion does not.
+- With `shouldRecordModuleReadings = true`, every module's readings: the change of its drive distance and its steering angle at the
+  step's start and end, as a list of `SwerveModuleReading` in the order of the module locations.
+
+The module readings are off by default because of their size: 24 bytes per module on each step, so with four modules 96 bytes on a
+step of 154. A two-minute batch file with four cameras at 30 frames a second and 250 steps a second grows from 7.2 MB to 10.1 MB,
+and less at a lower odometry rate. Turning them on changes nothing else about the steps, so a replay that solves a log again may
+record them for a log that was driven without them.
 
 The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
 from the same array, so the two cannot differ:
@@ -133,7 +137,7 @@ odometry rate.
 | `collisionTiltThresholdDegrees` | 5 | A pitch or roll beyond this, in degrees, is a collision. |
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
 | `isMidpointSteeringAngleEnabled` | `false` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
-| `shouldRecordModuleReadings` | `true` | Whether every step carries each module's [raw readings](#the-raw-readings). |
+| `shouldRecordModuleReadings` | `false` | Whether every step carries each module's [raw readings](#the-raw-readings). |
 
 The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
 more. A floor of zero would give a robot at rest a standard deviation of zero.
