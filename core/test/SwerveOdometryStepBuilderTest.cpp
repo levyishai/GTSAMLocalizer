@@ -69,8 +69,15 @@ namespace {
         return parts;
     }
 
+    /**
+     * @return the lines of a table in the core's test data that the Java tests read too, without its comment lines. The folder is the
+     * source tree's, or the one the environment names, for a test program that runs on another machine than the one that built it.
+     */
     std::vector<std::string> readSharedLines(const std::string &fileName) {
-        std::ifstream file(std::string(GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY) + "/" + fileName);
+        const char *overridingDirectory = std::getenv("GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY");
+        const std::string directory = overridingDirectory != nullptr && *overridingDirectory != '\0' ? overridingDirectory
+                                                                                                      : GTSAMLOCALIZER_CORE_TEST_DATA_DIRECTORY;
+        std::ifstream file(directory + "/" + fileName);
         std::vector<std::string> lines;
         std::string line;
         while (std::getline(file, line)) {
