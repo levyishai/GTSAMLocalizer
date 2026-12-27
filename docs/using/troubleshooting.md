@@ -8,7 +8,7 @@ frame whether it was accepted and, if not, why. Log both.
 **The status has `NATIVE_LIBRARY_UNAVAILABLE`.** The native library is missing, cannot load on this platform, or has another version
 than the Java library; the fault message says which. A version mismatch means stale native files: run a clean build
 (`gradlew clean build`) and check that `vendordeps/GTSAMLocalizer.json` has the version you expect. The native library ships for
-the RoboRIO and for Windows x64 only.
+the platforms on the [installation](../getting-started/installation.md#requirements) page.
 
 **The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration, or a standard deviation
 of zero for something estimated. The fault message names the problem. A restart with the same config cannot fix it.

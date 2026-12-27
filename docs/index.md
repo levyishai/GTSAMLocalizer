@@ -5,7 +5,7 @@ and the pose resets robot code already makes, and estimates where the robot is o
 also learn where a field's tags really are, and calibrate the cameras and the wheels.
 
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
-Windows.
+Windows, Linux and macOS.
 
 > [!WARNING]
 > **Status: alpha, not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
