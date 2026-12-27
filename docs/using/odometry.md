@@ -72,8 +72,16 @@ which calibrates the modules against each other, so any log a robot has can be u
 - Every module's readings: the change of its drive distance and its steering angle at the step's start and end, as a list of
   `SwerveModuleReading` in the order of the module locations.
 
-They cost batch file size only: 24 bytes per module on each step, so with four modules 96 bytes on a step of 154. At 250 steps a
-second that is 1.4 MB a minute, and at 50 steps a second 0.3 MB a minute.
+What they cost, with four modules:
+
+| Where | Cost |
+| --- | --- |
+| Each step, in every batch message and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
+| The step builder, in the robot program | 248 bytes per step in 7 short-lived objects, of the 1.7 kB the builder allocates per step in all (measured on a desktop JVM, one sample per call). |
+| The localizer, where it reads the message (the robot program, or the coprocessor) | Two blocks of 96 bytes per step: one for the step as it is read, one for the copy that is checked. |
+
+The localizer reads the message's bytes and does nothing else with the readings. The step builder has no switch for them. A step
+made without it has no module readings and carries 12 bytes.
 
 The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
 from the same array, so the two cannot differ:

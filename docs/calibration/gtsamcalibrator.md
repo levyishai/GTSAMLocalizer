@@ -85,7 +85,8 @@ The logs:
 - Any driving that also turns, such as a match, or a minute of driving around while turning both ways.
 - The batch files must carry the [module locations and the module readings](../using/odometry.md#the-raw-readings) of every step.
   A file without them is refused, with what to set.
-- Steps with a collision or a gyro jump, and stretches standing still, are left out; the report counts them.
+- Steps with a collision, a gyro jump or a steering angle set anew, and stretches standing still, are left out, and a gap in time
+  ends the stretch before it; the report counts them.
 
 How it works:
 
@@ -93,9 +94,22 @@ How it works:
   so the encoders' noise does not pull the factors down, and windows that fit badly (a wheel slipping) get less weight.
 - A value's standard deviation is the larger of two: what the residuals' variance gives, and the spread of the value when each eighth
   of the logs is left out in turn, which also sees errors that last longer than a window.
-- A value is confirmed when it is certain enough (0.005 for a factor, 0.5° for an offset), the logs' two parts (alternating eighths),
-  each solved alone, agree on it, and each part's values lower the other part's kinematic residual. A drivetrain with nothing to
-  correct is reported as not confirmed.
+- A value is confirmed when it is certain enough (0.005 for a factor, 0.5° for an offset) and the values of each of the logs' two
+  parts (alternating eighths), solved alone, lower the kinematic residual in more of the other part's windows than chance gives.
+  Values that are noise lower it in about half of the windows; the count has to be above half by three standard deviations of a
+  count of coin flips (94 of 150 windows). The report gives both counts.
+- A drivetrain with nothing to correct is reported as "not confirmed: the logs show no module error to correct": its values are
+  noise. So is a log whose module errors do not hold from one eighth to the next.
+
+Refused, with the reason:
+
+- Logs that do not determine the values. Driving without turning leaves the steering offset all modules share open, and turning in
+  place leaves the modules' differences open. With sensor noise both would still give values, so the command compares what each
+  direction of the values leaves with what the solution leaves, which is noise, and refuses under twice that.
+- Module locations that fit the driving only in another order, or with y negated. Up to four modules every order is tried, and the
+  one that fits is named. Driving cannot tell a layout from the same layout turned by half a turn, so the named order may be that one.
+- Values no working drivetrain has: a factor more than 25% from 1, or an offset beyond 0.5 rad.
+- Module locations that are not numbers or all at one place, fewer than three modules, and too little driving.
 
 Result: `swerve.json` and the report. Per module, in the order of the module locations:
 
@@ -105,7 +119,8 @@ Result: `swerve.json` and the report. Per module, in the order of the module loc
 | `steeringOffsetChangeRadians`, with `degrees` and `rotations` | Add it to the steering angle the robot code reads, counter-clockwise positive. An offset that is added to the encoder's raw angle, as a CANcoder's `MagnetOffset` is (in rotations), becomes the old offset plus the change. An offset the code subtracts from the raw angle becomes the old offset minus the change. |
 
 Each value has its standard deviation, the two parts' values, and whether it is confirmed. The result also has the kinematic
-residual without and with the values. `--apply` does not take `swerve.json`.
+residual without and with the values, and for each part (`heldOutParts`) its windows, how many of them the other part's values
+lower, and how many it takes. `--apply` does not take `swerve.json`.
 
 Limits:
 
@@ -114,8 +129,10 @@ Limits:
 - The gyro's scale and drift are not estimated. The gyro only gives the direction of each stretch's turn, so its scale does not
   reach the values, and nothing in a batch file can tell it from the wheels' common scale.
 - The module locations are taken as exact.
-- A wheel that slips more than the others through the whole log reads as a larger wheel, and a module whose readings arrive later
-  than the gyro's reads as a steering offset while the robot turns one way. Turning both ways cancels the second.
+- A wheel that spins more than the others through the whole log reports more than it drove, and reads as a smaller wheel (a factor
+  below 1); one that drags reads as a larger one. Slip now and then is weighted down; slip all the way through is not.
+- A module whose readings arrive later than the gyro's reads as a steering offset while the robot turns one way. Turning both ways
+  cancels it.
 - The part of the steering offsets that all modules share shows only while the robot turns, and is the least certain.
 
 ## cameras
