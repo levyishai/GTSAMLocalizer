@@ -58,6 +58,7 @@ def wpilibLibraries = [
         "edu.wpi.first.wpimath:wpimath-java:$wpilibVersion",
         "edu.wpi.first.wpiunits:wpiunits-java:$wpilibVersion",
         "edu.wpi.first.wpiutil:wpiutil-java:$wpilibVersion",
+        "edu.wpi.first.ntcore:ntcore-java:$wpilibVersion",
         "edu.wpi.first.apriltag:apriltag-java:$wpilibVersion",
         'org.ejml:ejml-simple:0.44.0',
         'us.hebi.quickbuf:quickbuf-runtime:1.4',
@@ -65,10 +66,20 @@ def wpilibLibraries = [
         'com.fasterxml.jackson.core:jackson-databind:2.19.2'
 ]
 
+// NetworkTables' native libraries for this computer, for the coprocessor runner's tests (WPILib's names for the platforms).
+def hostPlatform = System.getProperty('os.name').startsWith('Windows') ? 'windowsx86-64' :
+        System.getProperty('os.name').startsWith('Mac') ? 'osxuniversal' : 'linuxx86-64'
+configurations {
+    testNatives
+}
+
 dependencies {
     wpilibLibraries.each {
         compileOnly it
         testImplementation it
+    }
+    ['ntcore:ntcore-cpp', 'wpinet:wpinet-cpp', 'wpiutil:wpiutil-cpp'].each {
+        testNatives "edu.wpi.first.$it:$wpilibVersion:$hostPlatform@zip"
     }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.1'
@@ -243,12 +254,31 @@ tasks.register('jniSoak', JavaExec) {
     environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
 }
 
+def testNativeDirectory = layout.buildDirectory.dir('test-natives')
+def extractTestNatives = tasks.register('extractTestNatives', Sync) {
+    from(configurations.testNatives.collect { zipTree(it) }) {
+        include '**/shared/*'
+        exclude '**/*.pdb'
+        eachFile { path = name }
+    }
+    includeEmptyDirs = false
+    into testNativeDirectory
+}
+
 test {
     useJUnitPlatform()
-    systemProperty 'java.library.path', nativeDirectory.absolutePath
+    dependsOn extractTestNatives
+    // The coprocessor program to test the coprocessor runner against, when it was built (-PcoprocessorProgram=<path>); its test is
+    // skipped otherwise.
+    if (project.hasProperty('coprocessorProgram'))
+        systemProperty 'gtsamlocalizer.coprocessorProgram', file(project.property('coprocessorProgram')).absolutePath
+    systemProperty 'java.library.path', nativeDirectory.absolutePath + File.pathSeparator + testNativeDirectory.get().asFile.absolutePath
     systemProperty 'gtsamlocalizer.coreTestDataDirectory', file('../core/test/data').absolutePath
     systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
-    environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
+    environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + testNativeDirectory.get().asFile.absolutePath + File.pathSeparator +
+            System.getenv('PATH')
+    environment 'LD_LIBRARY_PATH', testNativeDirectory.get().asFile.absolutePath
+    environment 'DYLD_LIBRARY_PATH', testNativeDirectory.get().asFile.absolutePath
     testLogging {
         events 'failed'
         exceptionFormat 'full'

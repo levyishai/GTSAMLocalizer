@@ -3,6 +3,7 @@ add_executable(gtsamlocalizer_core_tests
         BayesTreeCovarianceTest.cpp
         CameraModelTest.cpp
         CaptureTimeNoiseTest.cpp
+        CoprocessorTest.cpp
         CoreMathTest.cpp
         LocalizerTest.cpp
         MapFileTest.cpp

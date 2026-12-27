@@ -109,6 +109,7 @@ add_subdirectory(simulator)
 if(GTSAMLOCALIZER_BUILD_JNI)
     add_subdirectory(jni)
 endif()
+add_subdirectory(coprocessor)
 # The calibration tools run on a laptop, so they are not built for the robot or a coprocessor.
 if(NOT CMAKE_CROSSCOMPILING)
     set(GTSAMLOCALIZER_BUILD_TOOLS_DEFAULT ON)

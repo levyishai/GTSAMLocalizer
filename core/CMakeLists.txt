@@ -4,12 +4,15 @@ add_library(gtsamlocalizer_core STATIC
         src/BayesTreeCovariance.cpp
         src/CameraModel.cpp
         src/ChiSquare.cpp
+        src/CoprocessorProgram.cpp
+        src/CoprocessorProtocol.cpp
         src/EstimatedQuantities.cpp
         src/FieldPlanarPriorFactor.cpp
         src/Localizer.cpp
         src/LocalizerCore.cpp
         src/MapFile.cpp
         src/MapState.cpp
+        src/MessageLocalizer.cpp
         src/OdometryChain.cpp
         src/OrderedFixedLagSmoother.cpp
         src/PlanarFactor.cpp
