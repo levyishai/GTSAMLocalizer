@@ -3,7 +3,6 @@ package frc.robot.subsystems.localizer;
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner;
-import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import edu.wpi.first.wpilibj.DriverStation;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -61,21 +60,8 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
 
   @Override
   public void updateInputs(LocalizerIOInputs inputs) {
-    final RunnerStatus status = runner.getStatus();
     inputs.isStarted = isStarted;
-    inputs.latestResultMessage =
-        status.latestResultMessage() == null ? new byte[0] : status.latestResultMessage();
-    inputs.isStalled = status.isStalled();
-    inputs.isOverloaded = status.isOverloaded();
-    inputs.queueDepth = status.queueDepth();
-    inputs.meanSolveTimeSeconds = status.meanSolveTimeSeconds();
-    inputs.p99SolveTimeSeconds = status.p99SolveTimeSeconds();
-    inputs.maximumSolveTimeSeconds = status.maximumSolveTimeSeconds();
-    inputs.droppedVisionCycleCount = status.droppedVisionCycleCount();
-    inputs.droppedBatchCount = status.droppedBatchCount();
-    inputs.faultCode = status.faultCode().name();
-    inputs.faultMessage = status.faultMessage();
-    inputs.batchFileError = status.batchFileError();
+    inputs.status = runner.getStatus();
     inputs.mapText = mapText;
   }
 

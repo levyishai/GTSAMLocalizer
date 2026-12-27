@@ -16,12 +16,32 @@ Then, every loop:
 
 - **The inputs the batch is built from**, as AdvantageKit inputs: the module positions and gyro samples, each camera's frames and
   calibration. Robot code rebuilds the batch from them, in a real run and in a replay alike.
-- **The runner's status**, as an input too, with the newest result's bytes (`status.latestResultMessage()`). Which result is ready in
-  a given loop depends on the solver's timing, so in a replay it is read from the log, not recomputed:
+- **The runner's status**, as an input too. Which result is ready in a given loop depends on the solver's timing, so in a replay it
+  is read from the log, not recomputed.
+
+`RunnerStatus` is a WPILib protobuf type that holds the newest result with everything in it, so the whole status is one field of the
+inputs:
 
 ```java
-GTSAMLocalizerResult result = WireFormat.decodeResult(loggedResultMessage);
+@AutoLog
+public static class LocalizerIOInputs {
+    public RunnerStatus status = RunnerStatus.EMPTY;
+    /** The map the localizer started from. */
+    public String mapText = "";
+}
 ```
+
+The real IO fills it with `inputs.status = runner.getStatus()`, and the code above the IO reads `inputs.status.latestResult()` and
+passes `inputs.status` to the fallback policy, in a real run and in a replay alike. Three things to know:
+
+- The field starts as `RunnerStatus.EMPTY`, never as null: AdvantageKit finds the protobuf type from the field's value.
+- AdvantageKit warns when a protobuf type is logged for the first time while the robot is enabled, because that first value takes
+  longer. Process the inputs from the first loop on, as an IO layer does, and the first status is logged while the robot is disabled.
+- The map file is read from the disk when the localizer starts, so its text is an input of its own, as are the runner's warnings:
+  a replay then needs no file.
+
+The status also says whether the batch submitted last was dropped, or lost its tag frames (`wasLatestBatchDropped()` and
+`wasLatestVisionDropped()`), so the log holds what `submit` returned without another input.
 
 `GTSAMFallbackPolicy` and `GTSAMSmartPoseProvider` decide only from the values they are given, so a replay that feeds them the logged
 status makes the same decisions and gives the same poses on the same loops.
@@ -29,7 +49,19 @@ status makes the same decisions and gives the same poses on the same loops.
 The usual shape is an AdvantageKit IO layer: the real IO submits the batch and reads the status, the replay IO submits nothing, and the
 code above it sees the logged status either way. The [AdvantageKit example](../getting-started/examples.md#advantagekit) is a complete one.
 
+A status is about 0.7 kB in the log in a typical loop, and several kB in the loops whose result carries an estimation report; packing
+one takes about a microsecond on a desktop computer.
+
+`GTSAMLocalizerResult` is a protobuf type as well. It is a record, which AdvantageKit logs in another way, so to log one on its own,
+pass the type: `Logger.recordOutput("Localizer/Result", GTSAMLocalizerResult.proto, result)`. Without AdvantageKit, WPILib's own
+protobuf log entries and NetworkTables publishers take `RunnerStatus.proto` and `GTSAMLocalizerResult.proto` the same way.
+
 ## Viewing it in AdvantageScope
+
+AdvantageKit writes the status's protobuf schema into the log, and AdvantageScope reads the status with it, so the status opens in
+the sidebar into its fields: the result's pose, health and standard deviations, each frame report, the solve times and the faults.
+Where an enum shows as a number, `gtsamlocalizer.proto`, in the library's jar and repository, lists the numbers: the binary format's
+code plus one.
 
 Log the localizer's pose as an output, next to the pose of any other estimator the robot runs, and AdvantageScope's 3D field draws each
 as a ghost over the robot:

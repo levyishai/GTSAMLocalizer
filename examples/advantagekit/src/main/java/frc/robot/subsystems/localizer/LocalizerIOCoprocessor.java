@@ -9,8 +9,8 @@ import java.nio.file.Path;
  * cycle's batch goes to it over NetworkTables, and its result comes back about one cycle later, so
  * the robot's CPU does none of the solving.
  *
- * <p>The batches are still built on the robot from the logged inputs, and the status this logs has
- * the same fields as {@link LocalizerIOReal}'s, so both replay modes read a log recorded with it
+ * <p>The batches are still built on the robot from the logged inputs, and the status this logs is
+ * the same type as {@link LocalizerIOReal}'s, so both replay modes read a log recorded with it
  * unchanged. Its solve times are round trips, from submitting a batch to reading its result. A
  * coprocessor that is off, late or restarted shows in the status as a stall or a fault, which the
  * fallback policy handles as with any runner.

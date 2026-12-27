@@ -14,11 +14,7 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
-import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
-import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
-import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import com.levyishai.gtsamlocalizer.wireformat.WireFormatException;
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
@@ -62,7 +58,6 @@ public class Localizer {
   private boolean wasResetBeforeStart = false;
   private double firstUpdateTimeSeconds = Double.NaN;
   private long cycleID = 0;
-  private byte[] decodedResultMessage = null;
   private GTSAMLocalizerResult latestResult = null;
   private Optional<Pose2d> usablePose = Optional.empty();
 
@@ -167,8 +162,8 @@ public class Localizer {
 
     io.updateInputs(inputs);
     Logger.processInputs("Localizer", inputs);
-    latestResult = decodeResult(inputs.latestResultMessage);
-    final FallbackDecision decision = fallbackPolicy.update(true, createRunnerStatus());
+    latestResult = inputs.status.latestResult();
+    final FallbackDecision decision = fallbackPolicy.update(true, inputs.status);
     if (decision.shouldRestart() && config != null) {
       io.start(config);
       setReset(estimatorPose);
@@ -287,49 +282,6 @@ public class Localizer {
         new PoseReset(
             timeSeconds, new Pose3d(robotPose), LocalizerConstants.RESET_STANDARD_DEVIATIONS);
     poseProvider.addReset(cycleID, resetForNextBatch);
-  }
-
-  private GTSAMLocalizerResult decodeResult(byte[] resultMessage) {
-    if (resultMessage.length == 0) {
-      return null;
-    }
-    if (resultMessage == decodedResultMessage) {
-      return latestResult;
-    }
-    decodedResultMessage = resultMessage;
-    try {
-      return WireFormat.decodeResult(resultMessage);
-    } catch (WireFormatException exception) {
-      // A log from another version of the library: the replay goes on without the localizer's
-      // results.
-      Logger.recordOutput("Localizer/ResultDecodingError", exception.toString());
-      return null;
-    }
-  }
-
-  private RunnerStatus createRunnerStatus() {
-    return new RunnerStatus(
-        latestResult,
-        inputs.latestResultMessage,
-        inputs.isStalled,
-        inputs.isOverloaded,
-        inputs.queueDepth,
-        inputs.meanSolveTimeSeconds,
-        inputs.p99SolveTimeSeconds,
-        inputs.maximumSolveTimeSeconds,
-        inputs.droppedVisionCycleCount,
-        inputs.droppedBatchCount,
-        parseFaultCode(inputs.faultCode),
-        inputs.faultMessage,
-        inputs.batchFileError);
-  }
-
-  private static FaultCode parseFaultCode(String name) {
-    try {
-      return FaultCode.valueOf(name);
-    } catch (IllegalArgumentException exception) {
-      return FaultCode.UNEXPECTED_EXCEPTION;
-    }
   }
 
   private void log(FallbackDecision decision) {

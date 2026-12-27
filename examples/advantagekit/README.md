@@ -7,8 +7,9 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
 - `subsystems/localizer/Localizer.java` builds every batch on the robot loop's thread from logged inputs: the template's odometry samples
   (timestamped by its odometry thread) and each camera's raw tag corners, pose solves and calibration, which `VisionIOPhotonVision` now
   logs too. So a replay rebuilds the same batches.
-- `LocalizerIO` logs the runner's status, with the newest result's bytes, as an input. `LocalizerIOReal` runs `GTSAMAsyncRunner`; in a
-  replay, `LocalizerIOReplay` reads the logged status, so the replay is exact.
+- `LocalizerIO` logs the runner's status, with the newest result inside, as one input: `RunnerStatus` is a WPILib protobuf type, so
+  AdvantageScope shows its fields. `LocalizerIOReal` runs `GTSAMAsyncRunner`; in a replay, `LocalizerIOReplay` reads the logged
+  status, so the replay is exact.
 - **A coprocessor**: with `LocalizerConstants.SHOULD_USE_COPROCESSOR` set, `RobotContainer` creates `LocalizerIOCoprocessor` instead of
   `LocalizerIOReal`, on a real and on a simulated robot. It runs `GTSAMCoprocessorRunner`, so a coprocessor running the
   `gtsamlocalizer-coprocessor` program solves instead of the robot. It logs the same inputs as `LocalizerIOReal`, so both replay modes

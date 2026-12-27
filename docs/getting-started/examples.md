@@ -60,8 +60,8 @@ the template's files:
 - The vision IO also logs each frame's raw tag corners and the camera's calibration, flattened into arrays, as inputs.
 - The localizer builds every batch on the robot loop's thread from those logged inputs and the logged odometry samples, so a replay
   rebuilds the same batches.
-- Its IO layer logs the runner's status, with the newest result's bytes, as an input. In a replay, the logged status is read back, so
-  the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged results, and
+- Its IO layer logs the runner's status, with the newest result inside, as one protobuf input. In a replay, the logged status is read
+  back, so the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged results, and
   writes a batch file for `gtsamcalibrator`. See [logging and replay](../using/logging-and-replay.md).
 - `Drive.getPose()` is the localizer's pose while it is usable, brought forward to the newest odometry by `GTSAMSmartPoseProvider`,
   and the template's estimator's otherwise.
