@@ -1,5 +1,6 @@
 #include "gtsamlocalizer/FdlibmMath.h"
 #include "gtsamlocalizer/SwerveOdometryStepBuilder.h"
+#include "gtsamlocalizer/SwerveStepArrays.h"
 
 #include <gtest/gtest.h>
 
@@ -523,4 +524,97 @@ TEST(FdlibmMathTest, valuesAgreeWithThePlatformsToRounding) {
         ASSERT_NEAR(length, fdlibm::hypot(x, y), 4 * std::numeric_limits<double>::epsilon() * length) << x << ", " << y;
         ASSERT_NEAR(angle, fdlibm::atan2(y, x), 4 * std::numeric_limits<double>::epsilon() * std::abs(angle)) << x << ", " << y;
     }
+}
+
+/**
+ * A robot loop's samples go to the native builder as one array of numbers, and its step fits come back as one, in the layouts the Java
+ * library writes and reads.
+ */
+TEST(SwerveStepArraysTest, samplesAreReadFromTheirNumbers) {
+    const size_t moduleCount = 2;
+    const std::vector<double> values = {
+            // The first sample: time, gyro cosine and sine, inverse gyro cosine and sine, pitch, roll, acceleration, then two modules.
+            1.5, 0.8, 0.6, 0.8, -0.6, 3, std::numeric_limits<double>::quiet_NaN(), 0.4,
+            10, 0.25, 0.9, 0.1, 11, -0.5, 0.7, -0.2,
+            1.504, 1, 0, 1, 0, 0, 0, 0,
+            10.1, 0.3, 0.9, 0.2, 11.1, -0.4, 0.7, -0.3
+    };
+    ASSERT_EQ(2 * SwerveStepArrays::getSampleSize(moduleCount), values.size());
+    std::vector<SwerveOdometrySample> samples(5);
+
+    ASSERT_TRUE(SwerveStepArrays::decodeSamples(values.data(), values.size(), 2, moduleCount, samples));
+
+    ASSERT_EQ(2u, samples.size());
+    EXPECT_EQ(1.5, samples[0].timeSeconds);
+    EXPECT_EQ(0.8, samples[0].gyroYaw.cosine);
+    EXPECT_EQ(0.6, samples[0].gyroYaw.sine);
+    EXPECT_EQ(-0.6, samples[0].inverseGyroYaw.sine);
+    EXPECT_EQ(3, samples[0].pitchDegrees);
+    EXPECT_TRUE(std::isnan(samples[0].rollDegrees));
+    EXPECT_EQ(0.4, samples[0].horizontalAccelerationG);
+    ASSERT_EQ(moduleCount, samples[0].modulePositions.size());
+    EXPECT_EQ(11, samples[0].modulePositions[1].distanceMeters);
+    EXPECT_EQ(-0.5, samples[0].modulePositions[1].steeringAngle.radians);
+    EXPECT_EQ(0.7, samples[0].modulePositions[1].steeringAngle.cosine);
+    EXPECT_EQ(-0.2, samples[0].modulePositions[1].steeringAngle.sine);
+    EXPECT_EQ(1.504, samples[1].timeSeconds);
+    EXPECT_EQ(10.1, samples[1].modulePositions[0].distanceMeters);
+
+    EXPECT_FALSE(SwerveStepArrays::decodeSamples(values.data(), values.size(), 3, moduleCount, samples)) << "fewer numbers than 3 samples take";
+    EXPECT_TRUE(SwerveStepArrays::decodeSamples(values.data(), values.size(), 1, moduleCount, samples)) << "an array longer than its samples";
+    EXPECT_EQ(1u, samples.size());
+}
+
+TEST(SwerveStepArraysTest, fitsAreWrittenAsNumbers) {
+    SwerveOdometryStepBuilder builder(MODULE_LOCATIONS, OdometryStepConfig());
+    SwerveOdometrySample dropped = createSample(1.002, 0, 0, 0);
+    dropped.timeSeconds = std::numeric_limits<double>::quiet_NaN();
+    SwerveOdometrySample tilted = createSample(1.004, 0.03, 0.01, 0.2);
+    tilted.pitchDegrees = 9;
+    std::vector<SwerveStepFit> fits;
+    builder.fitSamples({createSample(1, 0, 0, 0.1), dropped, tilted, createSample(1.008, 0.03, 0.02, 0.2)}, fits);
+    ASSERT_EQ(2u, fits.size());
+    std::vector<double> values = {99};
+
+    SwerveStepArrays::encodeFits(builder, fits, values);
+
+    const size_t fitSize = SwerveStepArrays::FIT_HEADER_SIZE + SwerveStepArrays::MODULE_READING_SIZE * MODULE_LOCATIONS.size();
+    ASSERT_EQ(SwerveStepArrays::FITS_HEADER_SIZE + 2 * fitSize, values.size());
+    EXPECT_EQ(2, values[0]);
+    EXPECT_EQ(builder.getLatestKinematicResidualMeters(), values[1]);
+    EXPECT_EQ(builder.getLatestYawMismatchRadians(), values[2]);
+    EXPECT_EQ(1, values[3]) << "a collision was detected in the call";
+    EXPECT_EQ(1, values[4]) << "one sample was dropped";
+    EXPECT_EQ(0, values[5]);
+    const double *first = values.data() + SwerveStepArrays::FITS_HEADER_SIZE;
+    EXPECT_EQ(1, first[0]);
+    EXPECT_EQ(1.004, first[1]);
+    EXPECT_EQ(fits[0].twist.xMeters, first[2]);
+    EXPECT_EQ(fits[0].twist.yMeters, first[3]);
+    EXPECT_EQ(fits[0].twist.yawRadians, first[4]);
+    EXPECT_EQ(fits[0].wheelYawChangeRadians, first[5]);
+    EXPECT_EQ(fits[0].kinematicResidualMeters, first[6]);
+    EXPECT_EQ(fits[0].yawMismatchRadians, first[7]);
+    EXPECT_EQ(1, first[8]);
+    EXPECT_EQ(0, first[9]);
+    EXPECT_EQ(fits[0].gyroYawChangeRadians, first[10]);
+    EXPECT_EQ(0.01, first[11]) << "the first module's drive distance change";
+    EXPECT_EQ(0.1, first[12]);
+    EXPECT_EQ(0.2, first[13]);
+    EXPECT_EQ(1.004, first[fitSize]) << "the second step starts where the first ended";
+}
+
+/**
+ * A step finished from its fit is the step the builder makes from the samples in one go.
+ */
+TEST(SwerveStepArraysTest, aFitFinishedIsTheStep) {
+    const std::vector<SwerveOdometrySample> samples = {createSample(1, 0, 0, 0.1), createSample(1.004, 0.03, 0.01, 0.2)};
+    SwerveOdometryStepBuilder stepBuilder(MODULE_LOCATIONS, OdometryStepConfig()), fitBuilder(MODULE_LOCATIONS, OdometryStepConfig());
+    std::vector<SwerveStepFit> fits;
+
+    fitBuilder.fitSamples(samples, fits);
+
+    ASSERT_EQ(1u, fits.size());
+    EXPECT_TRUE(hasSameBits(toValues(buildSteps(stepBuilder, samples).at(0)), toValues(fitBuilder.createStep(fits[0]))));
+    EXPECT_EQ(MODULE_LOCATIONS.size(), fitBuilder.createStep(fits[0]).moduleReadings.size());
 }

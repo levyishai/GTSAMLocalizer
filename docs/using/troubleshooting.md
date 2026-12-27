@@ -8,7 +8,9 @@ frame whether it was accepted and, if not, why. Log both.
 **The status has `NATIVE_LIBRARY_UNAVAILABLE`.** The native library is missing, cannot load on this platform, or has another version
 than the Java library; the fault message says which. A version mismatch means stale native files: run a clean build
 (`gradlew clean build`) and check that `vendordeps/GTSAMLocalizer.json` has the version you expect. The native library ships for
-the platforms on the [installation](../getting-started/installation.md#requirements) page.
+the platforms on the [installation](../getting-started/installation.md#requirements) page. `GTSAMOdometryStepBuilder` keeps
+working without it: it builds its steps [in Java](odometry.md#where-the-steps-are-built), and `getNativeLibraryProblem()` gives the
+same reason.
 
 **The status has `CREATE_FAILED`.** The config or the map text cannot make a localizer, for example a camera without a calibration, a
 standard deviation of zero for something estimated, or a map text that does not parse. The fault message names the problem. A restart

@@ -55,7 +55,7 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | --- | --- |
 | `core/` | The C++17 solver, on GTSAM and Eigen only, with no WPILib. It also has the binary format (`WireFormat`) shared with Java and batch files. |
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
-| `jni/` | The JNI glue, with no logic: bytes in and out. |
+| `jni/` | The JNI glue, with no logic: arrays in and out. |
 | `coprocessor/` | The program that solves on a coprocessor for robot code, over NetworkTables, and its service installer. |
 | `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |

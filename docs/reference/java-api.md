@@ -28,7 +28,7 @@ All in the root package.
 | `GTSAMCycleBatch` | One loop's inputs: `addOdometry`, `addTagFrame`, `addReset`, `addPoseCandidate`, `requestReinit`, `freezeMap`. |
 | `OdometryStep` | The robot's motion between two times, with its standard deviations and optional quality signals and raw readings. |
 | `SwerveModuleReading` | What one swerve module read over a step: its drive distance change and its steering angle at the start and end. |
-| `GTSAMOdometryStepBuilder` | An optional helper that makes odometry steps from swerve module positions and the gyro. |
+| `GTSAMOdometryStepBuilder` | An optional helper that makes odometry steps from swerve module positions and the gyro, in the native library, or in Java when the native library cannot be used. |
 | `TagFrame`, `TagObservation` | One camera frame: its capture time and each tag's four corners in pixels. |
 | `PoseReset` | A known pose with its standard deviations. |
 | `PoseCandidate` | A camera's pose solve, for recovery only. |

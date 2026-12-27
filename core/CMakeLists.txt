@@ -22,6 +22,7 @@ add_library(gtsamlocalizer_core STATIC
         src/ReprojectionFactor.cpp
         src/ScaledOdometryFactor.cpp
         src/SwerveOdometryStepBuilder.cpp
+        src/SwerveStepArrays.cpp
         src/SwerveStepKinematics.cpp
         src/WireFormat.cpp
 )

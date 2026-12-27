@@ -1,18 +1,13 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
-import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Pose3d;
+import com.levyishai.gtsamlocalizer.jni.NativeLibrary;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Twist2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * An optional helper that turns consecutive swerve odometry samples (module positions and gyro yaw) into odometry steps. Robot code may
@@ -38,19 +33,20 @@ import java.util.List;
  * through the step ({@link OdometryStepConfig#isMidpointSteeringAngleEnabled}), and less weight for a module that disagrees with the
  * others ({@link OdometryStepConfig#moduleSlipRejectionSpeedMetersPerSecond}).
  * <p>
+ * The steps are built by the native library, with the builder the offline tools build a log's steps again with, in one native call per
+ * call of {@link #addSamples}. When the native library cannot be used, the steps are built in Java instead, so odometry never stops,
+ * and {@link #getNativeLibraryProblem} says why. The steps are the same either way: to the last bit with the midpoint steering angle
+ * off, and to rounding with it on.
+ * <p>
  * It is not thread-safe: call it from one thread (the odometry thread, say), or synchronize the calls.
  */
 public class GTSAMOdometryStepBuilder {
+    private final Translation2d[] moduleLocations;
     private final OdometryStepConfig config;
-    private final SwerveStepKinematics kinematics;
-    private SwerveModulePosition[] previousWheelPositions = null;
-    private Rotation2d previousGyroRotation = null;
-    private double previousTimestampSeconds = 0;
-    private double collisionEndTimestampSeconds = Double.NEGATIVE_INFINITY;
-    private double expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
-    private double latestKinematicResidualMeters = 0, latestYawMismatchRadians = 0;
-    private boolean wasCollisionDetected = false;
-    private int droppedSampleCount = 0, gyroJumpCount = 0;
+    private SwerveStepBuilder stepBuilder;
+    private String nativeLibraryProblem;
+    /** The counts of the native builder when the Java one took over from it, which the Java builder's counts continue from. */
+    private int droppedSampleCountBefore = 0, gyroJumpCountBefore = 0;
 
     /**
      * @param moduleLocations the swerve modules' locations relative to the robot's center, in the order of the wheel positions
@@ -58,9 +54,18 @@ public class GTSAMOdometryStepBuilder {
      * @throws IllegalArgumentException if a value of the config cannot be used (see {@link OdometryStepConfig#validate})
      */
     public GTSAMOdometryStepBuilder(Translation2d[] moduleLocations, OdometryStepConfig config) {
+        this(moduleLocations, config, true);
+    }
+
+    /**
+     * @param shouldUseNativeLibrary false builds the steps in Java, as when the native library cannot be used
+     */
+    GTSAMOdometryStepBuilder(Translation2d[] moduleLocations, OdometryStepConfig config, boolean shouldUseNativeLibrary) {
         config.validate();
-        this.kinematics = new SwerveStepKinematics(moduleLocations);
+        this.moduleLocations = moduleLocations.clone();
         this.config = config;
+        this.nativeLibraryProblem = shouldUseNativeLibrary ? NativeLibrary.load().orElse(null) : "The native library was not asked for";
+        this.stepBuilder = nativeLibraryProblem == null ? createNativeStepBuilder() : new JavaOdometryStepBuilder(this.moduleLocations, config);
     }
 
     /**
@@ -79,23 +84,12 @@ public class GTSAMOdometryStepBuilder {
      */
     public List<OdometryStep> addSamples(SwerveModulePosition[][] wheelPositions, Rotation2d[] gyroRotations, double[] timestampsSeconds,
                                          double[] pitchDegrees, double[] rollDegrees, double[] horizontalAccelerationsG) {
-        final List<OdometryStep> steps = new ArrayList<>();
-        final int sampleCount = Math.min(wheelPositions.length, Math.min(gyroRotations.length, timestampsSeconds.length));
-        wasCollisionDetected = false;
-        for (int i = 0; i < sampleCount; i++) {
-            if (shouldDropSample(wheelPositions[i], gyroRotations[i], timestampsSeconds[i])) {
-                droppedSampleCount++;
-                continue;
-            }
-            if (isCollision(i, pitchDegrees, rollDegrees, horizontalAccelerationsG))
-                collisionEndTimestampSeconds = Math.max(collisionEndTimestampSeconds, timestampsSeconds[i] + config.collisionHoldSeconds);
-            if (previousWheelPositions != null)
-                steps.add(createStep(wheelPositions[i], gyroRotations[i], timestampsSeconds[i]));
-            previousWheelPositions = copy(wheelPositions[i]);
-            previousGyroRotation = gyroRotations[i];
-            previousTimestampSeconds = timestampsSeconds[i];
+        try {
+            return stepBuilder.addSamples(wheelPositions, gyroRotations, timestampsSeconds, pitchDegrees, rollDegrees, horizontalAccelerationsG);
+        } catch (IllegalStateException exception) {
+            continueInJava(exception);
+            return stepBuilder.addSamples(wheelPositions, gyroRotations, timestampsSeconds, pitchDegrees, rollDegrees, horizontalAccelerationsG);
         }
-        return steps;
     }
 
     /**
@@ -105,176 +99,78 @@ public class GTSAMOdometryStepBuilder {
      * @param timestampSeconds the time the gyro is set, on the robot clock; a time that is not finite is ignored
      */
     public void expectGyroJump(double timestampSeconds) {
-        if (!Double.isFinite(timestampSeconds))
-            return;
-        expectedGyroJumpEndTimestampSeconds = timestampSeconds + config.expectedGyroJumpWindowSeconds;
+        try {
+            stepBuilder.expectGyroJump(timestampSeconds);
+        } catch (IllegalStateException exception) {
+            continueInJava(exception);
+            stepBuilder.expectGyroJump(timestampSeconds);
+        }
     }
 
     /**
      * @return the kinematic residual of the newest step, in meters
      */
     public double getLatestKinematicResidualMeters() {
-        return latestKinematicResidualMeters;
+        return stepBuilder.getLatestKinematicResidualMeters();
     }
 
     /**
      * @return the wheel versus gyro yaw mismatch of the newest step, in radians
      */
     public double getLatestYawMismatchRadians() {
-        return latestYawMismatchRadians;
+        return stepBuilder.getLatestYawMismatchRadians();
     }
 
     /**
      * @return whether a collision was detected, or was still being held, during the last call's samples
      */
     public boolean wasCollisionDetected() {
-        return wasCollisionDetected;
+        return stepBuilder.wasCollisionDetected();
     }
 
     /**
      * @return how many samples were skipped since this builder was created, for any of the reasons {@link #addSamples} lists
      */
     public int getDroppedSampleCount() {
-        return droppedSampleCount;
+        return droppedSampleCountBefore + stepBuilder.getDroppedSampleCount();
     }
 
     /**
      * @return how many steps were taken as gyro jumps since this builder was created
      */
     public int getGyroJumpCount() {
-        return gyroJumpCount;
+        return gyroJumpCountBefore + stepBuilder.getGyroJumpCount();
     }
 
     /**
-     * A sample without a usable time or value would hold every later one back, as no step could be built from it, and a sample whose time
-     * does not move forward cannot end a step. Either is dropped before it changes the collision hold or the previous sample.
+     * @return nothing while the native library builds the steps, or why they are built in Java instead: the reason the native library
+     * could not be loaded, or how its step builder failed. It is worth logging once after the builder is created, since a native library
+     * that cannot be loaded keeps a localizer on the robot from starting too
      */
-    private boolean shouldDropSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
-        if (!Double.isFinite(timestampSeconds) || !isValidSample(wheelPositions, gyroRotation))
-            return true;
-        return previousWheelPositions != null && !(timestampSeconds > previousTimestampSeconds);
+    public Optional<String> getNativeLibraryProblem() {
+        return Optional.ofNullable(nativeLibraryProblem);
     }
 
-    private boolean isValidSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation) {
-        if (wheelPositions == null || wheelPositions.length != kinematics.getModuleCount() || gyroRotation == null)
-            return false;
-        if (!Double.isFinite(gyroRotation.getCos()) || !Double.isFinite(gyroRotation.getSin()))
-            return false;
-        for (SwerveModulePosition position : wheelPositions) {
-            if (position == null || position.angle == null || !Double.isFinite(position.distanceMeters) ||
-                    !Double.isFinite(position.angle.getCos()) || !Double.isFinite(position.angle.getSin()))
-                return false;
+    private SwerveStepBuilder createNativeStepBuilder() {
+        try {
+            return new NativeOdometryStepBuilder(moduleLocations, config);
+        } catch (IllegalStateException | LinkageError exception) {
+            nativeLibraryProblem = exception.toString();
+            return new JavaOdometryStepBuilder(moduleLocations, config);
         }
-        return true;
-    }
-
-    private OdometryStep createStep(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
-        final SwerveModulePosition[] moduleDisplacements = calculateModuleDisplacements(wheelPositions);
-        final Twist2d wheelTwist = kinematics.fitChassisTwist(moduleDisplacements);
-        final double gyroYawChangeRadians = MathUtil.angleModulus(gyroRotation.minus(previousGyroRotation).getRadians());
-        final double yawMismatchRadians = Math.abs(MathUtil.angleModulus(wheelTwist.dtheta - gyroYawChangeRadians));
-        latestKinematicResidualMeters = kinematics.calculateKinematicResidualMeters(wheelTwist, moduleDisplacements);
-        latestYawMismatchRadians = yawMismatchRadians;
-        final boolean isGyroJump = isGyroJump(yawMismatchRadians, timestampSeconds);
-        if (isGyroJump) {
-            gyroJumpCount++;
-            expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
-        }
-
-        final double durationSeconds = timestampSeconds - previousTimestampSeconds;
-        final double yawChangeRadians = isGyroJump ? wheelTwist.dtheta : gyroYawChangeRadians;
-        final Translation2d translation = shouldRejectSlip(isGyroJump) ?
-                kinematics.calculateSlipRejectingTranslation(moduleDisplacements, gyroYawChangeRadians,
-                        config.moduleSlipRejectionSpeedMetersPerSecond * durationSeconds) :
-                new Translation2d(wheelTwist.dx, wheelTwist.dy);
-        final Pose2d endPose = Pose2d.kZero.exp(new Twist2d(translation.getX(), translation.getY(), yawChangeRadians));
-        final boolean isCollision = timestampSeconds <= collisionEndTimestampSeconds;
-        wasCollisionDetected |= isCollision;
-        return new OdometryStep(
-                previousTimestampSeconds,
-                timestampSeconds,
-                new Transform3d(Pose3d.kZero, new Pose3d(endPose)),
-                calculateStandardDeviations(
-                        durationSeconds,
-                        endPose.getTranslation().getNorm(),
-                        Math.abs(yawChangeRadians),
-                        latestKinematicResidualMeters,
-                        isGyroJump ? 0 : yawMismatchRadians,
-                        isGyroJump,
-                        isCollision
-                ),
-                wheelTwist.dtheta,
-                latestKinematicResidualMeters,
-                isCollision,
-                isGyroJump,
-                gyroYawChangeRadians,
-                createModuleReadings(wheelPositions)
-        );
-    }
-
-    private SwerveModulePosition[] calculateModuleDisplacements(SwerveModulePosition[] wheelPositions) {
-        return config.isMidpointSteeringAngleEnabled ?
-                kinematics.calculateMidpointAngleDisplacements(previousWheelPositions, wheelPositions) :
-                kinematics.calculateEndAngleDisplacements(previousWheelPositions, wheelPositions);
-    }
-
-    private boolean isGyroJump(double yawMismatchRadians, double timestampSeconds) {
-        if (yawMismatchRadians > config.unexpectedGyroJumpThresholdRadians)
-            return true;
-        // No lower bound: robot code may set the gyro and stamp the call a little after the sample that carries the jump.
-        return timestampSeconds <= expectedGyroJumpEndTimestampSeconds && yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
     }
 
     /**
-     * The slip rejection takes the gyro's yaw change as the chassis's, which a gyro jump's is not.
+     * The native builder failed in a call, which should never happen. The Java builder takes over from here: it starts without a previous
+     * sample, so the one step that would have ended at this call's first sample is missing, which the localizer bridges as it bridges any
+     * short gap, and the counts go on from the native builder's.
      */
-    private boolean shouldRejectSlip(boolean isGyroJump) {
-        return config.moduleSlipRejectionSpeedMetersPerSecond > 0 && !isGyroJump && kinematics.canRejectSlip();
-    }
-
-    private PoseStandardDeviations calculateStandardDeviations(double durationSeconds, double stepLengthMeters, double stepRotationRadians,
-                                                               double kinematicResidualMeters, double yawMismatchRadians, boolean isGyroJump,
-                                                               boolean isCollision) {
-        final double translationStandardDeviationMeters = config.calculateTranslationStandardDeviationMeters(durationSeconds, stepLengthMeters,
-                kinematicResidualMeters, yawMismatchRadians, isCollision);
-        final double rotationStandardDeviationRadians = config.calculateRotationStandardDeviationRadians(durationSeconds, stepRotationRadians,
-                isGyroJump, isCollision);
-        return new PoseStandardDeviations(
-                translationStandardDeviationMeters,
-                translationStandardDeviationMeters,
-                translationStandardDeviationMeters,
-                rotationStandardDeviationRadians,
-                rotationStandardDeviationRadians,
-                rotationStandardDeviationRadians
-        );
-    }
-
-    private List<SwerveModuleReading> createModuleReadings(SwerveModulePosition[] wheelPositions) {
-        final List<SwerveModuleReading> moduleReadings = new ArrayList<>(wheelPositions.length);
-        for (int i = 0; i < wheelPositions.length; i++) {
-            moduleReadings.add(new SwerveModuleReading(
-                    wheelPositions[i].distanceMeters - previousWheelPositions[i].distanceMeters,
-                    previousWheelPositions[i].angle.getRadians(),
-                    wheelPositions[i].angle.getRadians()
-            ));
-        }
-        return Collections.unmodifiableList(moduleReadings);
-    }
-
-    private boolean isCollision(int sampleIndex, double[] pitchDegrees, double[] rollDegrees, double[] horizontalAccelerationsG) {
-        return isAbove(pitchDegrees, sampleIndex, config.collisionTiltThresholdDegrees) ||
-                isAbove(rollDegrees, sampleIndex, config.collisionTiltThresholdDegrees) ||
-                isAbove(horizontalAccelerationsG, sampleIndex, config.collisionHorizontalAccelerationThresholdG);
-    }
-
-    private boolean isAbove(double[] values, int index, double threshold) {
-        return values != null && index < values.length && Double.isFinite(values[index]) && Math.abs(values[index]) > threshold;
-    }
-
-    private static SwerveModulePosition[] copy(SwerveModulePosition[] wheelPositions) {
-        final SwerveModulePosition[] copied = new SwerveModulePosition[wheelPositions.length];
-        for (int i = 0; i < wheelPositions.length; i++)
-            copied[i] = wheelPositions[i].copy();
-        return copied;
+    private void continueInJava(IllegalStateException exception) {
+        if (stepBuilder instanceof JavaOdometryStepBuilder)
+            throw exception;
+        nativeLibraryProblem = exception.toString();
+        droppedSampleCountBefore = stepBuilder.getDroppedSampleCount();
+        gyroJumpCountBefore = stepBuilder.getGyroJumpCount();
+        stepBuilder = new JavaOdometryStepBuilder(moduleLocations, config);
     }
 }

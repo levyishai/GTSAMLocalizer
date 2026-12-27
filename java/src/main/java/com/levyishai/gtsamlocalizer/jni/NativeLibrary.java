@@ -7,7 +7,8 @@ import java.util.Optional;
 /**
  * Loads the native library once, on first use, and checks that its version equals the Java library's, so a stale native file, such as one
  * left in a Maven cache, is caught at once. A library that cannot be used becomes a reason, not an exception. Nothing loads it until a
- * localizer is created, so robot code that never creates one runs without it.
+ * localizer or a {@link com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder} is created, and robot code runs without it: a localizer
+ * then reports the fault, and the step builder builds its steps in Java.
  */
 public final class NativeLibrary {
     /** The native library's name, as {@link System#loadLibrary(String)} takes it. */
