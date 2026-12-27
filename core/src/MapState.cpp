@@ -1,5 +1,7 @@
 #include "gtsamlocalizer/MapState.h"
 
+#include "gtsamlocalizer/PoseValidation.h"
+
 #include <Eigen/Cholesky>
 
 #include <algorithm>
@@ -8,16 +10,7 @@
 
 namespace gtsamlocalizer {
     namespace {
-        constexpr double ROTATION_MATRIX_TOLERANCE = 1e-6;
         constexpr double COVARIANCE_SYMMETRY_TOLERANCE = 1e-6;
-
-        bool isValidPose(const gtsam::Pose3 &pose) {
-            const gtsam::Matrix3 rotation = pose.rotation().matrix();
-            if (!pose.translation().allFinite() || !rotation.allFinite())
-                return false;
-            const double orthonormalityError = (rotation.transpose() * rotation - gtsam::Matrix3::Identity()).cwiseAbs().maxCoeff();
-            return orthonormalityError <= ROTATION_MATRIX_TOLERANCE && rotation.determinant() > 0;
-        }
     }
 
     int MapState::getDimension(QuantityKind kind) {
@@ -36,13 +29,13 @@ namespace gtsamlocalizer {
         for (const auto &[tagID, tag] : tags) {
             if (tagID < 0 || !std::isfinite(tag.sizeMeters) || !(tag.sizeMeters > 0))
                 return "tag " + std::to_string(tagID) + " needs a non-negative ID and a finite positive size";
-            if (!isValidPose(tag.fieldToTag))
+            if (!isPoseValid(tag.fieldToTag))
                 return "tag " + std::to_string(tagID) + " has an invalid pose";
         }
         for (const auto &[cameraID, camera] : cameras) {
             if (cameraID < 0)
                 return "camera IDs must not be negative";
-            if (!isValidPose(camera.robotToCamera))
+            if (!isPoseValid(camera.robotToCamera))
                 return "camera " + std::to_string(cameraID) + " has an invalid mount pose";
             if (!camera.intrinsics.allFinite() || !(camera.intrinsics(0) > 0) || !(camera.intrinsics(1) > 0) ||
                 !std::isfinite(camera.timeOffsetSeconds))

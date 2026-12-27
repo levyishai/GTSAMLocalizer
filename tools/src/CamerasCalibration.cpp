@@ -256,22 +256,33 @@ namespace gtsamlocalizer::tools {
                 return tagIDs;
             }
 
+            static std::map<int, std::vector<TagSighting>> groupByTag(const std::vector<TagSighting> &sightings,
+                                                                      std::map<int, std::vector<TagSighting>> sightingsByTag = {}) {
+                for (const TagSighting &sighting : sightings)
+                    sightingsByTag[sighting.tag.tagID].push_back(sighting);
+                return sightingsByTag;
+            }
+
+            /**
+             * @param warnings gets a warning for every tag whose sightings disagree or cannot place it
+             * @return the tags placed from their sightings, with the given camera values
+             */
             std::map<int, TagConfig> placeOtherTagsFromSightings(const std::map<int, std::vector<TagSighting>> &sightingsByTag,
-                                                                 const std::map<int, CameraValues> &cameraValues, bool shouldReportWarnings) {
+                                                                 const std::map<int, CameraValues> &cameraValues,
+                                                                 std::vector<std::string> &warnings) const {
                 std::map<int, TagConfig> placed;
                 for (const auto &[tagID, sightings] : sightingsByTag) {
                     const double sizeMeters = getTagSize(startConfigs.front(), tagID);
                     double agreeingFraction = 1;
                     const std::optional<gtsam::Pose3> pose = placeTag(sightings, createFixedConfig(startConfigs.front(), cameraValues, {}, 0),
                                                                       sizeMeters, 3, &agreeingFraction);
-                    if (shouldReportWarnings && pose.has_value() && agreeingFraction < 0.5)
-                        addWarning("Tag " + std::to_string(tagID) + "'s sightings disagree on its orientation (" +
+                    if (pose.has_value() && agreeingFraction < 0.5)
+                        warnings.push_back("Tag " + std::to_string(tagID) + "'s sightings disagree on its orientation (" +
                                    format("%.0f", agreeingFraction * 100) + "% agree with its placement): a tag seen steeply from one side "
                                    "can be read flipped, so check the tag's pose in the report");
                     if (!pose.has_value()) {
-                        if (shouldReportWarnings)
-                            result.warnings.push_back("Tag " + std::to_string(tagID) + " was seen " + std::to_string(sightings.size()) +
-                                                      " times but could not be placed from its sightings, so it is left out");
+                        warnings.push_back("Tag " + std::to_string(tagID) + " was seen " + std::to_string(sightings.size()) +
+                                           " times but could not be placed from its sightings, so it is left out");
                         continue;
                     }
                     TagConfig tag;
@@ -285,9 +296,11 @@ namespace gtsamlocalizer::tools {
             void placeOtherTags(const std::vector<RunResult> &evaluations) {
                 std::map<int, std::vector<TagSighting>> sightingsByTag;
                 for (const size_t index : activeSegments())
-                    for (const TagSighting &sighting : evaluations[index].sightings)
-                        sightingsByTag[sighting.tag.tagID].push_back(sighting);
-                otherTags = placeOtherTagsFromSightings(sightingsByTag, values, true);
+                    sightingsByTag = groupByTag(evaluations[index].sightings, std::move(sightingsByTag));
+                std::vector<std::string> warnings;
+                otherTags = placeOtherTagsFromSightings(sightingsByTag, values, warnings);
+                for (const std::string &warning : warnings)
+                    addWarning(warning);
                 log << "Placed " << otherTags.size() << " other tags from their sightings\n";
             }
 
@@ -453,13 +466,23 @@ namespace gtsamlocalizer::tools {
             /**
              * @return an evaluation run of one segment, or a part of one, with the reference tags and the given values
              */
+            RunResult evaluateOn(const LogSegment &segment, size_t index, const std::map<int, CameraValues> &cameraValues) const {
+                return evaluateOn(segment, index, cameraValues, {});
+            }
+
+            /**
+             * @return the same evaluation run, which also records every sighting of a tag that is not a reference tag
+             */
+            RunResult evaluateWithSightings(const LogSegment &segment, size_t index, const std::map<int, CameraValues> &cameraValues) const {
+                return evaluateOn(segment, index, cameraValues, findOtherTagIDs(segment));
+            }
+
             RunResult evaluateOn(const LogSegment &segment, size_t index, const std::map<int, CameraValues> &cameraValues,
-                                 bool shouldRecordSightings = false) const {
+                                 const std::set<int> &sightingTagIDs) const {
                 RunOptions runOptions;
                 runOptions.shouldEvaluate = true;
                 runOptions.odometryNoise = settings.odometryNoise;
-                if (shouldRecordSightings && options.shouldUseOtherTags)
-                    runOptions.sightingTagIDs = findOtherTagIDs(segment);
+                runOptions.sightingTagIDs = sightingTagIDs;
                 return runSegment(segment, createFixedConfig(startConfigs[index], cameraValues, referenceTags, getLagSeconds(settings, segment)),
                                   runOptions);
             }
@@ -480,11 +503,10 @@ namespace gtsamlocalizer::tools {
                     log << "Checking: " << folds.segments[fold].name << " alone\n";
                     std::map<int, TagConfig> foldOtherTags;
                     if (options.shouldUseOtherTags && !options.heldTags.has_value()) {
-                        const RunResult foldStartEval = evaluateOn(folds.segments[fold], folds.segmentIndices[fold], startValues, true);
-                        std::map<int, std::vector<TagSighting>> sightingsByTag;
-                        for (const TagSighting &sighting : foldStartEval.sightings)
-                            sightingsByTag[sighting.tag.tagID].push_back(sighting);
-                        foldOtherTags = placeOtherTagsFromSightings(sightingsByTag, startValues, false);
+                        const RunResult foldStartEvaluation = evaluateWithSightings(folds.segments[fold], folds.segmentIndices[fold], startValues);
+                        // The whole calibration already warned about its tags, so a fold's warnings are not reported again.
+                        std::vector<std::string> ignoredWarnings;
+                        foldOtherTags = placeOtherTagsFromSightings(groupByTag(foldStartEvaluation.sightings), startValues, ignoredWarnings);
                     }
                     LocalizerConfig runConfig;
                     const RunResult run = runEstimation(stage, folds.segments[fold], folds.segmentIndices[fold], startValues, foldOtherTags, runConfig);

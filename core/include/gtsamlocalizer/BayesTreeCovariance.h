@@ -18,22 +18,45 @@ namespace gtsamlocalizer {
      */
     namespace BayesTreeCovariance {
         /**
-         * @return the exact marginal covariance of one key, or std::nullopt if the tree structure requires fallback
+         * @return the marginal covariance of one key
          */
-        std::optional<gtsam::Matrix> calculateSingleKeyCovariance(const gtsam::ISAM2 &isam, gtsam::Key key);
+        gtsam::Matrix calculateMarginalCovariance(const gtsam::ISAM2 &isam, gtsam::Key key);
 
         /**
-         * @return the exact joint marginal covariance of the given keys in their given order, or std::nullopt on fallback
+         * @return the joint marginal covariance of the keys, with the blocks in the keys' given order
          */
-        std::optional<gtsam::Matrix> calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys);
+        gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys);
 
         /**
-         * Computes each key's individual diagonal marginal covariance block in a single bottom-up pass (avoiding off-diagonal
-         * cross-products).
+         * Calculates each key's own marginal covariance in one pass over the tree, without the blocks between the keys.
          *
-         * @return true on success, false if the caller should fall back to jointMarginalCovariance
+         * @return the marginal covariance of every key
          */
-        bool calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys,
-                                          std::map<gtsam::Key, gtsam::Matrix> &covariances);
+        std::map<gtsam::Key, gtsam::Matrix> calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys);
+
+        /**
+         * The calculations on the tree alone, which the functions above try first. They give nothing when the tree cannot be read this
+         * way: a key that is not in it, a constrained noise model or a conditional that is not square on the way to the root, or a result
+         * that is not finite. The functions above then return GTSAM's own marginals, which re-eliminate and give the same covariance.
+         * They are declared for the tests that compare them with GTSAM's.
+         */
+        namespace detail {
+            /**
+             * @return the marginal covariance of one key, or nothing when the tree cannot be read this way
+             */
+            std::optional<gtsam::Matrix> calculateSingleKeyCovariance(const gtsam::ISAM2 &isam, gtsam::Key key);
+
+            /**
+             * @return the joint marginal covariance of the keys in their given order, or nothing when the tree cannot be read this way
+             */
+            std::optional<gtsam::Matrix> calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys);
+
+            /**
+             * @param covariances gets every key's marginal covariance; when the function returns false, it may hold some of the keys
+             * @return false when the tree cannot be read this way
+             */
+            bool calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys,
+                                              std::map<gtsam::Key, gtsam::Matrix> &covariances);
+        }
     }
 }

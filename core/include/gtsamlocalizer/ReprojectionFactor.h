@@ -37,6 +37,9 @@ namespace gtsamlocalizer {
      * -> robot at the capture time (through the odometry between the key and the capture, and the camera's time offset)
      * -> camera (through the mount) -> optical frame -> distorted pixel (through the intrinsics).
      * All derivatives are analytic, chained from GTSAM's geometry derivatives and {@link CameraModel}'s.
+     * <p>
+     * This is the reference factor, one corner at a time: the solver's graph holds {@link BatchedReprojectionFactor}s, which the tests
+     * compare with this one, and the localizer uses {@link #predictPixel} for the reprojection error of a pose.
      */
     class ReprojectionFactor : public gtsam::NoiseModelFactor {
     public:
@@ -59,6 +62,7 @@ namespace gtsamlocalizer {
             Eigen::Matrix<double, 2, 1> timeOffset;
         };
 
+        /** Which of {@link Jacobians} a call of {@link #predictPixel} calculates: a sum of these values. */
         enum JacobianMask : uint8_t {
             JACOBIAN_NONE = 0,
             JACOBIAN_ROBOT_POSE = 1 << 0,
@@ -111,6 +115,15 @@ namespace gtsamlocalizer {
             product.col(1) = J.col(2) * p.x() - J.col(0) * p.z();
             product.col(2) = J.col(0) * p.y() - J.col(1) * p.x();
             return product;
+        }
+
+        /**
+         * @param fx the camera's horizontal focal length, in pixels
+         * @return the residual of a corner that is out of view: constant and far larger than any residual in view, so with no derivative
+         * the corner cannot pull the solution
+         */
+        static Eigen::Vector2d createOutOfViewResidual(double fx) {
+            return Eigen::Vector2d::Constant(2 * fx);
         }
 
         ReprojectionFactor(gtsam::Key robotPoseKey, const Measurement &measurement,

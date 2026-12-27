@@ -3,6 +3,7 @@
 #include <gtsam/linear/GaussianConditional.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/ISAM2Clique.h>
+#include <gtsam/nonlinear/Marginals.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -162,7 +163,7 @@ namespace gtsamlocalizer::BayesTreeCovariance {
         };
     }
 
-    std::optional<gtsam::Matrix> calculateSingleKeyCovariance(const gtsam::ISAM2 &isam, gtsam::Key key) {
+    std::optional<gtsam::Matrix> detail::calculateSingleKeyCovariance(const gtsam::ISAM2 &isam, gtsam::Key key) {
         const auto nodeIt = isam.nodes().find(key);
         if (nodeIt == isam.nodes().end() || nodeIt->second == nullptr)
             return std::nullopt;
@@ -316,7 +317,7 @@ namespace gtsamlocalizer::BayesTreeCovariance {
         return 0.5 * (covariance + covariance.transpose());
     }
 
-    std::optional<gtsam::Matrix> calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
+    std::optional<gtsam::Matrix> detail::calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
         if (keys.empty())
             return gtsam::Matrix();
         if (keys.size() == 1)
@@ -436,8 +437,8 @@ namespace gtsamlocalizer::BayesTreeCovariance {
         return 0.5 * (covariance + covariance.transpose());
     }
 
-    bool calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys,
-                                      std::map<gtsam::Key, gtsam::Matrix> &covariances) {
+    bool detail::calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys,
+                                              std::map<gtsam::Key, gtsam::Matrix> &covariances) {
         if (keys.empty())
             return true;
 
@@ -540,5 +541,48 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             covariances[keys[i]] = 0.5 * (diagCovs[i] + diagCovs[i].transpose());
         }
         return true;
+    }
+
+    gtsam::Matrix calculateMarginalCovariance(const gtsam::ISAM2 &isam, gtsam::Key key) {
+        const std::optional<gtsam::Matrix> covariance = detail::calculateSingleKeyCovariance(isam, key);
+        return covariance.has_value() ? covariance.value() : isam.marginalCovariance(key);
+    }
+
+    gtsam::Matrix calculateJointCovariance(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
+        const std::optional<gtsam::Matrix> covariance = detail::calculateJointCovariance(isam, keys);
+        if (covariance.has_value())
+            return covariance.value();
+
+        const gtsam::JointMarginal jointMarginal = isam.jointMarginalCovariance(keys);
+        std::vector<Eigen::Index> offsets;
+        Eigen::Index dimension = 0;
+        for (const gtsam::Key key : keys) {
+            offsets.push_back(dimension);
+            dimension += getKeyDimension(isam, key);
+        }
+        offsets.push_back(dimension);
+        gtsam::Matrix jointCovariance(dimension, dimension);
+        for (size_t row = 0; row < keys.size(); row++)
+            for (size_t column = 0; column < keys.size(); column++)
+                jointCovariance.block(offsets[row], offsets[column], offsets[row + 1] - offsets[row], offsets[column + 1] - offsets[column]) =
+                        jointMarginal(keys[row], keys[column]);
+        return jointCovariance;
+    }
+
+    std::map<gtsam::Key, gtsam::Matrix> calculateMarginalCovariances(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
+        std::map<gtsam::Key, gtsam::Matrix> covariances;
+        if (detail::calculateMarginalCovariances(isam, keys, covariances))
+            return covariances;
+
+        // Each key's own block of the joint covariance; whatever the tree gave before it stopped is replaced.
+        covariances.clear();
+        const gtsam::Matrix jointCovariance = calculateJointCovariance(isam, keys);
+        Eigen::Index offset = 0;
+        for (const gtsam::Key key : keys) {
+            const Eigen::Index dimension = getKeyDimension(isam, key);
+            covariances[key] = jointCovariance.block(offset, offset, dimension, dimension);
+            offset += dimension;
+        }
+        return covariances;
     }
 }

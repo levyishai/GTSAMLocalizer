@@ -126,23 +126,43 @@ class GTSAMSmartPoseProviderTest {
     }
 
     @Test
-    void nonFiniteTimestampsNegativeHistoryAndSmallOverlapsAreHandledSafely() {
+    void aHistoryThatIsNegativeOrNotFiniteIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(-1.0));
         assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(Double.NaN));
+    }
 
-        final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(1.0);
-        poseProvider.addOdometry(new OdometryStep(0.0, 0.02, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
-        poseProvider.addOdometry(new OdometryStep(0.02, 0.04, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
-        // 10 us overlap is within C++ OdometryChain's 1e-4 s tolerance and must not wipe history.
-        poseProvider.addOdometry(new OdometryStep(0.04 - 1e-5, 0.06, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
-        poseProvider.addReset(2, new PoseReset(0.02, new Pose3d(1, 2, 0, new Rotation3d()), STANDARD_DEVIATIONS));
-        // Older reset must not overwrite newer reset.
-        poseProvider.addReset(1, new PoseReset(0.01, new Pose3d(9, 9, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+    @Test
+    void aTimeThatIsNotFiniteHasNoPose() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addReset(1, new PoseReset(0.5, new Pose3d(), STANDARD_DEVIATIONS));
 
         assertTrue(poseProvider.getPoseAt(null, Double.NaN).isEmpty());
         assertTrue(poseProvider.getPoseAt(null, Double.POSITIVE_INFINITY).isEmpty());
-        final Optional<Pose3d> newestPose = poseProvider.getNewestPose(null);
-        assertTrue(newestPose.isPresent());
-        assertEquals(1.10, newestPose.get().getX(), 1e-3);
+    }
+
+    /**
+     * Steps overlapping by 10 microseconds, less than the tolerance the localizer's odometry history has too, follow each other, so the
+     * history is kept.
+     */
+    @Test
+    void stepsOverlappingWithinTheToleranceKeepTheHistory() {
+        final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(1.0);
+        poseProvider.addOdometry(new OdometryStep(0.0, 0.02, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(0.02, 0.04, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addOdometry(new OdometryStep(0.04 - 1e-5, 0.06, new Transform3d(0.05, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addReset(1, new PoseReset(0.02, new Pose3d(1, 2, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        assertEquals(1.10, poseProvider.getNewestPose(null).orElseThrow().getX(), 1e-3);
+    }
+
+    @Test
+    void aResetOlderThanTheNewestOneIsIgnored() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addReset(2, new PoseReset(0.5, new Pose3d(1, 2, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        poseProvider.addReset(1, new PoseReset(0.6, new Pose3d(9, 9, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        poseProvider.addReset(2, new PoseReset(0.4, new Pose3d(8, 8, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        assertEquals(1, poseProvider.getPoseAt(null, 0.5).orElseThrow().getX(), 1e-9);
     }
 }

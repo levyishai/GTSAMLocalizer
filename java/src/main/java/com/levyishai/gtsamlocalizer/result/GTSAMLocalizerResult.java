@@ -46,6 +46,10 @@ public record GTSAMLocalizerResult(long cycleID, boolean hasPose, double poseTim
                                    long factorCount) {
     /** The covariance's number of rows and of columns. */
     public static final int COVARIANCE_SIZE = 6;
+    /** How the native localizer starts the fault message of a config or a map it could not be created from. */
+    private static final String
+            INVALID_CONFIG_FAULT_PREFIX = "Invalid config:",
+            INVALID_MAP_FAULT_PREFIX = "Invalid map:";
 
     /**
      * @return the covariance as a 6 by 6 matrix, in the same order and frame
@@ -56,5 +60,14 @@ public record GTSAMLocalizerResult(long cycleID, boolean hasPose, double poseTim
             for (int column = 0; column < COVARIANCE_SIZE; column++)
                 matrix.set(row, column, covariance.get(row * COVARIANCE_SIZE + column));
         return matrix;
+    }
+
+    /**
+     * @return whether the fault is a config or a map the localizer could not be created from, which starting it again with the same config
+     * and map cannot fix
+     */
+    public boolean isCreationFault() {
+        return isFaulted && faultMessage != null &&
+                (faultMessage.startsWith(INVALID_CONFIG_FAULT_PREFIX) || faultMessage.startsWith(INVALID_MAP_FAULT_PREFIX));
     }
 }

@@ -252,15 +252,8 @@ namespace gtsamlocalizer {
     void EstimatedQuantities::updateCovariances(const gtsam::ISAM2 &smoother) {
         if (keys.empty())
             return;
-        if (BayesTreeCovariance::calculateMarginalCovariances(smoother, keys, smootherCovariances))
-            return;
-        const gtsam::Matrix jointCovariance = calculateJointCovariance(smoother);
-        size_t offset = 0;
-        for (const gtsam::Key key : keys) {
-            const size_t dimension = estimates.at(key).dim();
-            smootherCovariances[key] = jointCovariance.block(offset, offset, dimension, dimension);
-            offset += dimension;
-        }
+        for (auto &[key, covariance] : BayesTreeCovariance::calculateMarginalCovariances(smoother, keys))
+            smootherCovariances[key] = std::move(covariance);
     }
 
     void EstimatedQuantities::recordTagObservation(int tagID, double timeSeconds, double distanceMeters, double viewAngleRadians,
@@ -335,9 +328,7 @@ namespace gtsamlocalizer {
     }
 
     gtsam::Matrix EstimatedQuantities::calculateJointCovariance(const gtsam::ISAM2 &smoother) const {
-        if (const std::optional<gtsam::Matrix> fast = BayesTreeCovariance::calculateJointCovariance(smoother, keys))
-            return *fast;
-        return assembleJointCovariance(smoother.jointMarginalCovariance(keys));
+        return BayesTreeCovariance::calculateJointCovariance(smoother, keys);
     }
 
     gtsam::Matrix EstimatedQuantities::assembleJointCovariance(const gtsam::JointMarginal &jointMarginal) const {

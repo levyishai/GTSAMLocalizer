@@ -17,6 +17,10 @@ namespace gtsamlocalizer {
         constexpr size_t POSE_SIZE = 7 * DOUBLE_SIZE;
         constexpr size_t STANDARD_DEVIATIONS_SIZE = 6 * DOUBLE_SIZE;
         constexpr size_t INTRINSICS_SIZE = CameraModel::INTRINSICS_DIMENSION * DOUBLE_SIZE;
+        /** A tag's four corners, two pixel coordinates each. */
+        constexpr size_t TAG_CORNERS_SIZE = 8 * DOUBLE_SIZE;
+        /** A pose's 6 by 6 covariance. */
+        constexpr size_t COVARIANCE_SIZE = 36 * DOUBLE_SIZE;
 
         /*
          * The smallest size of each kind of list element: its record's length and the fields of format version 1, which every writer writes,
@@ -29,7 +33,7 @@ namespace gtsamlocalizer {
         constexpr size_t ODOMETRY_STEP_SIZE = RECORD_LENGTH_SIZE + 2 * DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
         constexpr size_t POSE_RESET_SIZE = RECORD_LENGTH_SIZE + DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
         constexpr size_t TAG_FRAME_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + DOUBLE_SIZE + COUNT_SIZE + 1;
-        constexpr size_t TAG_OBSERVATION_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + 8 * DOUBLE_SIZE;
+        constexpr size_t TAG_OBSERVATION_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + TAG_CORNERS_SIZE;
         constexpr size_t POSE_CANDIDATE_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 2 * DOUBLE_SIZE + POSE_SIZE;
         constexpr size_t FRAME_REPORT_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + 4 * DOUBLE_SIZE + 1 + COUNT_SIZE;
         constexpr size_t REINIT_EVENT_SIZE = RECORD_LENGTH_SIZE + 3 * DOUBLE_SIZE + 3 + 2 * POSE_SIZE + 4 * INT32_SIZE + COUNT_SIZE;
@@ -543,7 +547,7 @@ namespace gtsamlocalizer {
                 Reader tagReader = reader.readRecord(true);
                 TagObservation tag;
                 tag.tagID = tagReader.readInt32(tag.tagID);
-                if (tagReader.getRemainingSize() > 0 && tagReader.getRemainingSize() < 8 * DOUBLE_SIZE)
+                if (tagReader.getRemainingSize() > 0 && tagReader.getRemainingSize() < TAG_CORNERS_SIZE)
                     tagReader.fail("Tag corners are cut off");
                 for (double &corner : tag.cornersPixels)
                     corner = tagReader.readDouble(0);
@@ -938,10 +942,9 @@ namespace gtsamlocalizer {
             if (result.hasPose && reader.getRemainingSize() < DOUBLE_SIZE + POSE_SIZE)
                 reader.fail("Pose fields are cut off");
             result.poseTimeSeconds = reader.readDouble(result.poseTimeSeconds);
-            result.fieldToRobot = readPose(reader, result.hasPose);
+            result.fieldToRobot = readPose(reader);
             result.hasCovariance = reader.readBool(result.hasCovariance);
-            if ((result.hasCovariance && reader.getRemainingSize() < 36 * DOUBLE_SIZE) ||
-                (reader.getRemainingSize() > 0 && reader.getRemainingSize() < 36 * DOUBLE_SIZE))
+            if (reader.getRemainingSize() < COVARIANCE_SIZE && (result.hasCovariance || reader.getRemainingSize() > 0))
                 reader.fail("Covariance is cut off");
             for (int row = 0; row < 6; row++)
                 for (int column = 0; column < 6; column++)

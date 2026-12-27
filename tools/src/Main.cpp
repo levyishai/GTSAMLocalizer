@@ -374,15 +374,9 @@ namespace {
                 std::string ignoredError;
                 if (overrides.has_value())
                     applyConfigOverrides(overrides.value(), config, ignoredError, OverrideScope::BENCHMARK);
-                if (inputs.odometryNoise.has_value()) {
-                    for (CycleBatch &batch : segments[i].batches) {
-                        for (OdometryStep &step : batch.odometry) {
-                            const std::optional<PoseStandardDeviations> standardDeviations = inputs.odometryNoise->calculateStandardDeviations(step);
-                            if (standardDeviations.has_value())
-                                step.standardDeviations = standardDeviations.value();
-                        }
-                    }
-                }
+                if (inputs.odometryNoise.has_value())
+                    for (CycleBatch &batch : segments[i].batches)
+                        inputs.odometryNoise->applyTo(batch);
                 segments[i].config = config;
                 if (!options.applyFiles.empty())
                     segments[i].mapText.clear();

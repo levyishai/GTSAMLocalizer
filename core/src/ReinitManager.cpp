@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <tuple>
 
 namespace gtsamlocalizer {
     namespace {
@@ -124,6 +125,12 @@ namespace gtsamlocalizer {
 
     ReinitManager::AgreeingSet ReinitManager::findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const LocalizerConfig::Reinit &config) {
         AgreeingSet largestSet;
+        // An eligible set beats one that is not; then the set with more candidates, then the one seen by more cameras.
+        const auto getRank = [&](const AgreeingSet &agreeingSet) {
+            const bool isEligible = agreeingSet.candidateCount >= config.minimumAgreeingCandidates ||
+                                    (agreeingSet.cameraCount >= 2 && agreeingSet.candidateCount >= 2);
+            return std::make_tuple(isEligible, agreeingSet.candidateCount, agreeingSet.cameraCount);
+        };
 
         for (const PoseCandidate &center : candidates) {
             AgreeingSet set;
@@ -150,15 +157,7 @@ namespace gtsamlocalizer {
             }
 
             set.cameraCount = static_cast<int>(cameras.size());
-            const auto isEligible = [&](const AgreeingSet &candidateSet) {
-                return candidateSet.candidateCount >= config.minimumAgreeingCandidates ||
-                       (candidateSet.cameraCount >= 2 && candidateSet.candidateCount >= 2);
-            };
-            const bool isBetter = isEligible(set) != isEligible(largestSet)
-                                          ? isEligible(set)
-                                          : (set.candidateCount != largestSet.candidateCount ? set.candidateCount > largestSet.candidateCount
-                                                                                             : set.cameraCount > largestSet.cameraCount);
-            if (!isBetter)
+            if (!(getRank(set) > getRank(largestSet)))
                 continue;
             set.meanX /= set.candidateCount;
             set.meanY /= set.candidateCount;
