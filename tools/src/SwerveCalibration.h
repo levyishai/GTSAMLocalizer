@@ -33,11 +33,25 @@ namespace gtsamlocalizer::tools {
         SwerveModuleValue steeringOffsetChangeRadians;
     };
 
+    /** How the values fitted on one part of the logs do on the windows of the other part, which they were not fitted on. */
+    struct SwerveHeldOutPart {
+        size_t windowCount = 0;
+        /** The windows whose kinematic residual is lower with the values than without them. */
+        size_t loweredWindowCount = 0;
+        /** The fewest such windows that are more than chance gives values that are noise. */
+        size_t minimumLoweredWindowCount = 0;
+        /** The part's kinematic residual without the values and with them, in meters. */
+        double startResidualMeters = NAN;
+        double residualMeters = NAN;
+    };
+
     struct SwerveCalibrationResult {
         std::vector<SwerveModuleResult> modules;
         size_t windowCount = 0;
         size_t stepCount = 0;
         LeftOutStepCounts leftOutSteps;
+        /** How many times a step did not follow the one before it. */
+        size_t timeGapCount = 0;
         /** How far the gyro turned in the windows, each way, in turns. */
         double leftTurns = 0;
         double rightTurns = 0;
@@ -52,6 +66,8 @@ namespace gtsamlocalizer::tools {
         /** The same on each part of the logs with the values fitted on the other part, averaged. NaN when a part could not be solved. */
         double heldOutStartResidualMeters = NAN;
         double heldOutResidualMeters = NAN;
+        /** Each part's windows under the other part's values. Empty when a part could not be solved. */
+        std::vector<SwerveHeldOutPart> heldOutParts;
         std::vector<std::string> usedSegments;
         std::vector<std::string> warnings;
         bool isConfirmed = false;
@@ -76,13 +92,14 @@ namespace gtsamlocalizer::tools {
      * have left, and the spread of the value when each eighth of the logs is left out in turn, which also sees errors that last longer
      * than a window.
      *
-     * The result is confirmed when the logs' two parts (alternating eighths), each solved alone, agree on every value within their
-     * uncertainties, and each part's values lower the other part's kinematic residual.
+     * The result is confirmed when every value is certain enough and the values of each of the logs' two parts (alternating eighths),
+     * solved alone, lower the kinematic residual in more of the other part's windows than chance gives. Values that are noise, as those
+     * of a drivetrain with nothing to correct are, lower it in half of them at most.
      *
      * @param segments     segments of one robot, each with its module locations and readings (hasSwerveModuleReadings)
      * @param errorMessage set to the reason when there is no result
-     * @return the result, or nothing when the segments do not fit together, hold too little driving, do not determine the values, or
-     * give values no working drivetrain has
+     * @return the result, or nothing when the segments do not fit together, hold too little driving, do not determine the values, fit
+     * another layout of the module locations, or give values no working drivetrain has
      */
     std::optional<SwerveCalibrationResult> calibrateSwerveModules(const std::vector<LogSegment> &segments, std::string &errorMessage);
 

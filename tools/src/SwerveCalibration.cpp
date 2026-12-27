@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <numeric>
 #include <sstream>
 
 namespace gtsamlocalizer::tools {
@@ -28,27 +29,45 @@ namespace gtsamlocalizer::tools {
         constexpr double CONVERGED_CORRECTION_CHANGE = 1e-10;
         constexpr int MAXIMUM_ITERATION_COUNT = 200;
         /**
-         * The values are determined when the residuals grow in every direction but the common scale's: the second smallest eigenvalue
-         * over the largest. Driving without turning, or turning without driving, leaves it at zero but for rounding.
+         * The smallest eigenvalue of the windows' summed residuals is what the solution leaves, which is noise. The driving determines
+         * the values when every other direction leaves this many times more: under it, the noise picks the direction, as it does for the
+         * steering offset all modules share after driving without turning, and for the modules' differences after turning in place.
          */
-        constexpr double MINIMUM_DETERMINED_EIGENVALUE_RATIO = 1e-9;
-        /** Values beyond these are no working drivetrain's, and point at the input: a module order, a location's sign. */
+        constexpr double MINIMUM_DETERMINED_EIGENVALUE_RATIO = 2;
+        /** Without noise the smallest eigenvalue is zero but for rounding, and so is an undetermined direction's: this part of the largest. */
+        constexpr double ROUNDING_EIGENVALUE_RATIO = 1e-9;
+        /** The least determined direction is the steering offset all modules share when it is this close to it, as a cosine. */
+        constexpr double MINIMUM_SHARED_OFFSET_DIRECTION_COSINE = 0.9;
+        /** Values beyond these are no working drivetrain's, and point at the input: the order of the module locations. */
         constexpr double MAXIMUM_PLAUSIBLE_FACTOR_DIFFERENCE = 0.25;
         constexpr double MAXIMUM_PLAUSIBLE_OFFSET_RADIANS = 0.5;
         /**
+         * The module locations are taken as wrong when another layout of them (another order, y negated) leaves less than this part of
+         * their kinematic residual. Slip and noise leave every layout about the same residual.
+         */
+        constexpr double MAXIMUM_OTHER_LAYOUT_RESIDUAL_RATIO = 0.5;
+        /**
+         * Of the other layouts, a later one is taken over an earlier one only when it leaves less than this part of its residual. The
+         * driving cannot tell a layout from the same layout turned by half a turn, and of two such the first is named, whatever the
+         * rounding.
+         */
+        constexpr double CLEARLY_LOWER_RESIDUAL_RATIO = 0.99;
+        /** Up to this many modules, every order of the locations is tried: 24 orders for four modules. */
+        constexpr size_t MAXIMUM_REORDERED_MODULE_COUNT = 4;
+        /**
+         * Values that are noise lower the residual of a window they were not fitted on in half the windows at most. A part's values
+         * count as lowering the other part's residual when they lower it in more windows than that by this many standard deviations
+         * of a count of coin flips, which chance alone gives about once in 700 logs.
+         */
+        constexpr double HELD_OUT_STANDARD_DEVIATIONS = 3;
+        /**
          * A value this uncertain is not confirmed: it is the size of the errors the calibration is for. A value that changed during the
-         * logs, or a wheel that slipped through a stretch of them, shows here too, through the blocks' spread.
+         * logs, or a wheel that slipped through a stretch of them, shows here too, through the blocks' spread. The spread also holds
+         * any difference between the two parts' values (they are alternating blocks: values that differ by some amount between the
+         * parts have a spread of at least 0.19 of it), so the parts' values are reported and not compared again.
          */
         constexpr double MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION = 0.005;
         constexpr double MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS = 0.5 / DEGREES_PER_RADIAN;
-        /**
-         * The parts disagree on a value when they differ by more than this and by more than three standard deviations of their
-         * difference. Each part holds half the windows, so the difference's standard deviation is twice the value's.
-         */
-        constexpr double MINIMUM_REPORTED_FACTOR_DISAGREEMENT = 0.002;
-        constexpr double MINIMUM_REPORTED_OFFSET_DISAGREEMENT_RADIANS = 0.1 / DEGREES_PER_RADIAN;
-        constexpr double DISAGREEMENT_STANDARD_DEVIATIONS = 3;
-        constexpr double PART_DIFFERENCE_STANDARD_DEVIATION_FACTOR = 2;
         /** Turning this much more one way than the other is warned about. */
         constexpr double ONE_SIDED_TURNING_RATIO = 4;
 
@@ -227,16 +246,23 @@ namespace gtsamlocalizer::tools {
 
         /** What solving a set of windows gives. */
         struct Solution {
+            /** The corrections that leave the least residual, also when the windows do not determine them. */
             Corrections corrections;
             /** The standard deviations of the values, as the residuals' variance gives them. */
             Eigen::VectorXd standardDeviations;
             int iterationCount = 0;
+            /** Why the corrections are no result: the windows do not determine them, or the weighting did not settle. Empty when they are. */
+            std::string unsolvedReason;
+
+            bool isSolved() const {
+                return unsolvedReason.empty();
+            }
         };
 
         /**
-         * @return the values' standard deviations as the residuals give them: the weighted residual variance, over the degrees of freedom the windows have left
-         * after their rigid motions and the corrections, spread by how strongly the residuals grow away from the solution in every
-         * direction but the common scale's
+         * @return the values' standard deviations as the residuals give them: the weighted residual variance, over the degrees of
+         * freedom the windows have left after their rigid motions and the corrections, spread by how much more than the solution each
+         * other direction leaves (its eigenvalue less the smallest one)
          */
         Eigen::VectorXd getStandardDeviations(const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> &eigenSolver, const Corrections &corrections,
                                               const std::vector<double> &squaredResiduals, const std::vector<double> &weights) {
@@ -248,44 +274,80 @@ namespace gtsamlocalizer::tools {
             const double freeCorrectionCount = static_cast<double>(corrections.size() - 1);
             const double degreesOfFreedom = getWindowDegreesOfFreedom(corrections.size()) * weightSum - freeCorrectionCount;
             const double variance = weightedSquaredResidualSum / std::max(1.0, degreesOfFreedom);
+            const Eigen::VectorXd &eigenvalues = eigenSolver.eigenvalues();
             Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(corrections.size(), corrections.size());
             for (Eigen::Index i = 1; i < corrections.size(); i++)
-                covariance += variance / eigenSolver.eigenvalues()(i) * eigenSolver.eigenvectors().col(i) * eigenSolver.eigenvectors().col(i).transpose();
+                covariance += variance / (eigenvalues(i) - eigenvalues(0)) * eigenSolver.eigenvectors().col(i) * eigenSolver.eigenvectors().col(i).transpose();
             const Eigen::MatrixXd jacobian = getValueJacobian(corrections);
             return (jacobian * covariance * jacobian.transpose()).diagonal().cwiseMax(0).cwiseSqrt();
         }
 
         /**
-         * Solves for the corrections that leave the least residual: the smallest eigenvector of the windows' summed forms, with the
-         * windows weighted again by how well they fit until the corrections stop changing.
-         *
-         * @return the solution, or nothing with the reason when the windows do not determine it or the weighting does not settle
+         * @return whether the windows determine the corrections: every direction but the solution's leaves clearly more than the noise
          */
-        std::optional<Solution> solve(const std::vector<Eigen::MatrixXd> &forms, std::string &errorMessage) {
+        bool isDetermined(const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> &eigenSolver) {
+            const Eigen::VectorXd &eigenvalues = eigenSolver.eigenvalues();
+            return eigenSolver.info() == Eigen::Success && eigenvalues(1) > MINIMUM_DETERMINED_EIGENVALUE_RATIO * eigenvalues(0) &&
+                   eigenvalues(1) > ROUNDING_EIGENVALUE_RATIO * eigenvalues(eigenvalues.size() - 1);
+        }
+
+        /**
+         * @return the direction in which the corrections change when every module's steering offset grows alike, at unit length
+         */
+        Eigen::VectorXd getSharedOffsetDirection(const Corrections &corrections) {
+            Eigen::VectorXd direction(corrections.size());
+            for (Eigen::Index i = 0; i < corrections.size(); i += 2)
+                direction.segment<2>(i) << -corrections(i + 1), corrections(i);
+            return direction.normalized();
+        }
+
+        /**
+         * @return what the driving lacks, from the direction it determines least: the steering offset all modules share needs turning
+         * while driving, and anything else is put as both
+         */
+        std::string describeUndetermined(const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> &eigenSolver, const Corrections &corrections) {
+            const bool isSharedOffset = eigenSolver.info() == Eigen::Success &&
+                                        std::abs(eigenSolver.eigenvectors().col(1).dot(getSharedOffsetDirection(corrections))) >=
+                                        MINIMUM_SHARED_OFFSET_DIRECTION_COSINE;
+            if (isSharedOffset)
+                return "the driving does not determine the steering offset all modules share, which shows only while the robot turns: the "
+                       "values need the robot both to drive and to turn, and it barely turned";
+            return "the driving does not determine the modules' values: they need the robot both to drive and to turn, and the windows "
+                   "hold too little of one of the two";
+        }
+
+        /**
+         * Solves for the corrections that leave the least residual: the smallest eigenvector of the windows' summed forms, with the
+         * windows weighted again by how well they fit until the corrections stop changing. Whether the windows determine the corrections
+         * is judged with the last weights, once slipping windows no longer raise the noise.
+         */
+        Solution solve(const std::vector<Eigen::MatrixXd> &forms) {
             const Eigen::Index correctionCount = forms.front().rows();
             const double windowDegreesOfFreedom = getWindowDegreesOfFreedom(correctionCount);
             std::vector<double> weights(forms.size(), 1);
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenSolver;
             Solution solution;
             solution.corrections = createUnchangedCorrections(correctionCount);
-            for (solution.iterationCount = 1; solution.iterationCount <= MAXIMUM_ITERATION_COUNT; solution.iterationCount++) {
-                const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenSolver(sumForms(forms, weights));
-                const Eigen::VectorXd &eigenvalues = eigenSolver.eigenvalues();
-                if (eigenSolver.info() != Eigen::Success || !(eigenvalues(1) > MINIMUM_DETERMINED_EIGENVALUE_RATIO * eigenvalues(correctionCount - 1))) {
-                    errorMessage = "the driving does not determine the modules' values: they need the robot both to drive and to turn";
-                    return std::nullopt;
-                }
+            bool isSettled = false;
+            while (!isSettled && solution.iterationCount < MAXIMUM_ITERATION_COUNT) {
+                solution.iterationCount++;
+                eigenSolver.compute(sumForms(forms, weights));
+                if (eigenSolver.info() != Eigen::Success)
+                    break;
                 const Corrections corrections = normalize(eigenSolver.eigenvectors().col(0));
-                const double change = (corrections - solution.corrections).cwiseAbs().maxCoeff();
+                isSettled = (corrections - solution.corrections).cwiseAbs().maxCoeff() <= CONVERGED_CORRECTION_CHANGE;
                 solution.corrections = corrections;
-                const std::vector<double> squaredResiduals = getSquaredResiduals(forms, corrections);
-                if (change <= CONVERGED_CORRECTION_CHANGE) {
-                    solution.standardDeviations = getStandardDeviations(eigenSolver, corrections, squaredResiduals, weights);
-                    return solution;
-                }
-                weights = getWeights(squaredResiduals, windowDegreesOfFreedom);
+                if (!isSettled)
+                    weights = getWeights(getSquaredResiduals(forms, corrections), windowDegreesOfFreedom);
             }
-            errorMessage = "the solve did not settle in " + std::to_string(MAXIMUM_ITERATION_COUNT) + " rounds of weighting the windows";
-            return std::nullopt;
+            if (!isDetermined(eigenSolver))
+                solution.unsolvedReason = describeUndetermined(eigenSolver, solution.corrections);
+            else if (!isSettled)
+                solution.unsolvedReason = "the solve did not settle in " + std::to_string(MAXIMUM_ITERATION_COUNT) + " rounds of weighting the windows";
+            else
+                solution.standardDeviations = getStandardDeviations(eigenSolver, solution.corrections,
+                                                                    getSquaredResiduals(forms, solution.corrections), weights);
+            return solution;
         }
 
         double getResidualMeters(const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
@@ -319,13 +381,11 @@ namespace gtsamlocalizer::tools {
         std::optional<Eigen::VectorXd> getBlockSpreadStandardDeviations(const std::vector<Eigen::MatrixXd> &forms) {
             std::vector<Eigen::VectorXd> values;
             Eigen::VectorXd sum = Eigen::VectorXd::Zero(forms.front().rows());
-            std::string ignoredReason;
             for (size_t leftOutBlock = 0; leftOutBlock < BLOCK_COUNT; leftOutBlock++) {
-                const std::optional<Solution> solution = solve(selectBlocks(forms, [leftOutBlock](size_t block) { return block != leftOutBlock; }),
-                                                               ignoredReason);
-                if (!solution.has_value())
+                const Solution solution = solve(selectBlocks(forms, [leftOutBlock](size_t block) { return block != leftOutBlock; }));
+                if (!solution.isSolved())
                     return std::nullopt;
-                values.push_back(getValues(solution->corrections));
+                values.push_back(getValues(solution.corrections));
                 sum += values.back();
             }
             const Eigen::VectorXd mean = sum / static_cast<double>(BLOCK_COUNT);
@@ -371,34 +431,73 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * Checks that the segments can be solved together, and cuts them into windows.
+         * @return nothing for locations a drivetrain can have, or what is wrong with them
          */
-        std::optional<SwerveMotionWindows> collectWindows(const std::vector<LogSegment> &segments, std::string &errorMessage) {
-            SwerveMotionWindows windows;
+        std::optional<std::string> findUnusableLocations(const std::vector<SwerveModuleLocation> &locations) {
+            if (locations.size() < MINIMUM_MODULE_COUNT)
+                return "The swerve calibration needs at least " + std::to_string(MINIMUM_MODULE_COUNT) + " modules, and the config's "
+                       "swerveModuleLocations has " + std::to_string(locations.size());
+            bool isAllAtOnePlace = true;
+            for (size_t i = 0; i < locations.size(); i++) {
+                if (!std::isfinite(locations[i].xMeters) || !std::isfinite(locations[i].yMeters))
+                    return "The config's swerveModuleLocations[" + std::to_string(i) + "] is not a finite number";
+                isAllAtOnePlace &= hasSameLocations({locations[i]}, {locations.front()});
+            }
+            if (isAllAtOnePlace)
+                return std::string("The config's swerveModuleLocations are all at one place: set each module's location relative to the "
+                                   "robot's center");
+            return std::nullopt;
+        }
+
+        /**
+         * @return whether the segments can be solved together: each has its readings and locations a drivetrain can have, and all have
+         * the same locations
+         */
+        bool areSegmentsUsable(const std::vector<LogSegment> &segments, std::string &errorMessage) {
+            if (segments.empty()) {
+                errorMessage = "The swerve calibration needs a batch file";
+                return false;
+            }
             for (const LogSegment &segment : segments) {
                 if (!hasSwerveModuleReadings(segment, errorMessage))
-                    return std::nullopt;
+                    return false;
+                if (const std::optional<std::string> unusableLocations = findUnusableLocations(segment.config.swerveModuleLocations)) {
+                    errorMessage = segment.name + ": " + unusableLocations.value();
+                    return false;
+                }
                 if (!hasSameLocations(segment.config.swerveModuleLocations, segments.front().config.swerveModuleLocations)) {
                     errorMessage = segment.name + " has other swerve module locations than " + segments.front().name +
                                    ": calibrate each robot from its own logs";
-                    return std::nullopt;
+                    return false;
                 }
-                addMotionWindows(segment, windows);
             }
-            if (segments.empty() || segments.front().config.swerveModuleLocations.size() < MINIMUM_MODULE_COUNT) {
-                errorMessage = "The swerve calibration needs at least " + std::to_string(MINIMUM_MODULE_COUNT) + " modules";
+            return true;
+        }
+
+        /**
+         * Checks that the segments can be solved together, and cuts them into windows.
+         */
+        std::optional<SwerveMotionWindows> collectWindows(const std::vector<LogSegment> &segments, std::string &errorMessage) {
+            if (!areSegmentsUsable(segments, errorMessage))
                 return std::nullopt;
-            }
+            SwerveMotionWindows windows;
+            for (const LogSegment &segment : segments)
+                addMotionWindows(segment, windows);
             return windows;
         }
 
-        std::string describeLeftOutSteps(const LeftOutStepCounts &counts) {
+        std::string describeLeftOutSteps(const LeftOutStepCounts &counts, size_t timeGapCount) {
             std::ostringstream out;
-            out << counts.collision << " in a collision, " << counts.gyroJump << " with a gyro jump, " << counts.timeGap << " after a gap in time, "
-                << counts.steeringJump << " with a steering angle set anew, " << counts.tooSlow << " standing still or creeping, "
-                << counts.unfinishedWindow << " in a stretch cut short by one of these";
+            out << counts.collision << " in a collision, " << counts.gyroJump << " with a gyro jump, " << counts.unusableTime
+                << " without a duration, " << counts.unusableReading << " with a reading no sensor gives, " << counts.steeringJump
+                << " with a steering angle set anew, " << counts.tooSlow << " standing still or creeping, " << counts.unfinishedWindow
+                << " in a stretch cut short by one of these or by one of " << timeGapCount << " gaps in time";
             return out.str();
         }
+
+        const char *const LOCATIONS_ADVICE = "Check that the config's swerveModuleLocations are in the order of the modules given to the "
+                                             "step builder, with x forward and y to the left, and that the steering angles are "
+                                             "counter-clockwise positive";
 
         /**
          * @return nothing for values a drivetrain can have, or what is wrong with the first module whose values are not
@@ -409,11 +508,94 @@ namespace gtsamlocalizer::tools {
                 if (std::abs(factors(i) - 1) <= MAXIMUM_PLAUSIBLE_FACTOR_DIFFERENCE && std::abs(offsetsRadians(i)) <= MAXIMUM_PLAUSIBLE_OFFSET_RADIANS)
                     continue;
                 return "Module " + std::to_string(i) + " came out with a wheel radius factor of " + formatFactor(factors(i)) +
-                       " and a steering offset change of " + formatDegrees(offsetsRadians(i)) + " deg, which no working drivetrain has: check that "
-                       "the config's swerveModuleLocations are in the order of the modules given to the step builder, with x forward and y to "
-                       "the left, and that the steering angles are counter-clockwise positive";
+                       " and a steering offset change of " + formatDegrees(offsetsRadians(i)) + " deg, which no working drivetrain has. " +
+                       LOCATIONS_ADVICE;
             }
             return std::nullopt;
+        }
+
+        /** The module locations in another order, mirrored or not. */
+        struct LocationsLayout {
+            /** For each module, the index of the location it is given. */
+            std::vector<size_t> order;
+            bool isMirrored = false;
+        };
+
+        std::vector<SwerveModuleLocation> applyLayout(const std::vector<SwerveModuleLocation> &locations, const LocationsLayout &layout) {
+            std::vector<SwerveModuleLocation> changedLocations;
+            for (const size_t index : layout.order)
+                changedLocations.push_back({locations[index].xMeters, layout.isMirrored ? -locations[index].yMeters : locations[index].yMeters});
+            return changedLocations;
+        }
+
+        /**
+         * @return every other layout of the locations a mistake in the config gives: with y negated, in every other order, and both. For
+         * more than MAXIMUM_REORDERED_MODULE_COUNT modules only the first, since the orders grow with the factorial.
+         */
+        std::vector<LocationsLayout> createOtherLayouts(size_t moduleCount) {
+            std::vector<size_t> order(moduleCount);
+            std::iota(order.begin(), order.end(), size_t(0));
+            std::vector<LocationsLayout> layouts = {{order, true}};
+            while (moduleCount <= MAXIMUM_REORDERED_MODULE_COUNT && std::next_permutation(order.begin(), order.end())) {
+                layouts.push_back({order, false});
+                layouts.push_back({order, true});
+            }
+            return layouts;
+        }
+
+        std::string describeLayout(const LocationsLayout &layout) {
+            std::string description;
+            if (!std::is_sorted(layout.order.begin(), layout.order.end())) {
+                description = "in the order";
+                for (size_t i = 0; i < layout.order.size(); i++)
+                    description += (i == 0 ? " " : ", ") + std::to_string(layout.order[i]);
+            }
+            if (layout.isMirrored)
+                description += description.empty() ? "with y negated" : ", with y negated";
+            return description;
+        }
+
+        /**
+         * A wrong layout of the locations cannot be seen in the values: the solve then fits the driving as if the robot did not turn,
+         * with values that may look sound, and a residual that grows with the turning only. So the other layouts are solved too.
+         *
+         * @return nothing for locations that fit the driving, or what is wrong when another layout of them is determined and leaves
+         * less than MAXIMUM_OTHER_LAYOUT_RESIDUAL_RATIO of their residual
+         */
+        std::optional<std::string> findBetterFittingLayout(const std::vector<SwerveMotionWindow> &windows,
+                                                           const std::vector<SwerveModuleLocation> &locations, double residualMeters) {
+            std::optional<LocationsLayout> bestLayout;
+            double bestResidualMeters = NAN;
+            double maximumResidualMeters = MAXIMUM_OTHER_LAYOUT_RESIDUAL_RATIO * residualMeters;
+            for (const LocationsLayout &layout : createOtherLayouts(locations.size())) {
+                const std::vector<Eigen::MatrixXd> forms = createResidualForms(windows, applyLayout(locations, layout));
+                const Solution solution = solve(forms);
+                const double layoutResidualMeters = getResidualMeters(forms, solution.corrections);
+                if (!solution.isSolved() || !(layoutResidualMeters < maximumResidualMeters))
+                    continue;
+                bestLayout = layout;
+                bestResidualMeters = layoutResidualMeters;
+                maximumResidualMeters = CLEARLY_LOWER_RESIDUAL_RATIO * layoutResidualMeters;
+            }
+            if (!bestLayout.has_value())
+                return std::nullopt;
+            return "The modules' readings do not fit the config's swerveModuleLocations as they are (a kinematic residual of " +
+                   formatMillimeters(residualMeters) + " mm), and fit them " + describeLayout(bestLayout.value()) + " (" +
+                   formatMillimeters(bestResidualMeters) + " mm), or that layout turned by half a turn, which driving cannot tell from "
+                   "it. " + LOCATIONS_ADVICE;
+        }
+
+        /**
+         * @return nothing for windows that give a result, or why they give none: the locations are wrong, the driving does not determine
+         * the values, or the values are no drivetrain's. In this order, since wrong locations look like either of the others.
+         */
+        std::optional<std::string> findUnusableInput(const std::vector<SwerveMotionWindow> &windows, const std::vector<SwerveModuleLocation> &locations,
+                                                     const Solution &solution, double residualMeters) {
+            if (const std::optional<std::string> betterFittingLayout = findBetterFittingLayout(windows, locations, residualMeters))
+                return betterFittingLayout;
+            if (!solution.isSolved())
+                return "No result: " + solution.unsolvedReason;
+            return findImplausibleModule(solution.corrections);
         }
 
         void countTurns(const std::vector<SwerveMotionWindow> &windows, SwerveCalibrationResult &result) {
@@ -427,67 +609,96 @@ namespace gtsamlocalizer::tools {
 
         /** The values of one part of the logs, and how the two parts were checked against each other. */
         struct PartCheck {
-            std::optional<Solution> first;
-            std::optional<Solution> second;
-            std::string unsolvedReason;
+            Solution first;
+            Solution second;
+
+            bool isSolved() const {
+                return first.isSolved() && second.isSolved();
+            }
         };
+
+        /**
+         * @return the fewest windows a part's values must lower the residual of, for it to be more than chance
+         */
+        size_t getMinimumLoweredWindowCount(size_t windowCount) {
+            const double count = static_cast<double>(windowCount);
+            return static_cast<size_t>(std::floor(count / 2 + HELD_OUT_STANDARD_DEVIATIONS * std::sqrt(count) / 2)) + 1;
+        }
+
+        /**
+         * @return how the values fitted on the other part do on a part's windows
+         */
+        SwerveHeldOutPart checkHeldOut(const std::vector<Eigen::MatrixXd> &forms, const Corrections &otherPartCorrections) {
+            const Corrections unchanged = createUnchangedCorrections(forms.front().rows());
+            const std::vector<double> startSquaredResiduals = getSquaredResiduals(forms, unchanged);
+            const std::vector<double> squaredResiduals = getSquaredResiduals(forms, otherPartCorrections);
+            SwerveHeldOutPart heldOut;
+            heldOut.windowCount = forms.size();
+            heldOut.minimumLoweredWindowCount = getMinimumLoweredWindowCount(forms.size());
+            for (size_t i = 0; i < forms.size(); i++)
+                heldOut.loweredWindowCount += squaredResiduals[i] < startSquaredResiduals[i] ? 1 : 0;
+            heldOut.startResidualMeters = getResidualMeters(forms, unchanged);
+            heldOut.residualMeters = getResidualMeters(forms, otherPartCorrections);
+            return heldOut;
+        }
 
         PartCheck checkParts(const std::vector<Eigen::MatrixXd> &forms, SwerveCalibrationResult &result) {
             PartCheck check;
             const std::vector<Eigen::MatrixXd> firstForms = selectPart(forms, 0), secondForms = selectPart(forms, 1);
-            check.first = solve(firstForms, check.unsolvedReason);
-            check.second = solve(secondForms, check.unsolvedReason);
-            if (!check.first.has_value() || !check.second.has_value())
+            check.first = solve(firstForms);
+            check.second = solve(secondForms);
+            if (!check.isSolved())
                 return check;
-            const Corrections unchanged = createUnchangedCorrections(forms.front().rows());
-            result.heldOutStartResidualMeters = (getResidualMeters(firstForms, unchanged) + getResidualMeters(secondForms, unchanged)) / 2;
-            result.heldOutResidualMeters = (getResidualMeters(firstForms, check.second->corrections) +
-                                            getResidualMeters(secondForms, check.first->corrections)) / 2;
+            result.heldOutParts = {checkHeldOut(firstForms, check.second.corrections), checkHeldOut(secondForms, check.first.corrections)};
+            result.heldOutStartResidualMeters = (result.heldOutParts[0].startResidualMeters + result.heldOutParts[1].startResidualMeters) / 2;
+            result.heldOutResidualMeters = (result.heldOutParts[0].residualMeters + result.heldOutParts[1].residualMeters) / 2;
             return check;
+        }
+
+        bool isResidualLowered(const SwerveHeldOutPart &heldOut) {
+            return heldOut.loweredWindowCount >= heldOut.minimumLoweredWindowCount;
+        }
+
+        std::string describeHeldOutResiduals(const SwerveCalibrationResult &result) {
+            return formatMillimeters(result.heldOutStartResidualMeters) + " mm without the values, " +
+                   formatMillimeters(result.heldOutResidualMeters) + " mm with them";
         }
 
         /**
          * @return why no value of the result is confirmed, or nothing when each value is left to check on its own
          */
         std::optional<std::string> findUnconfirmedReason(const SwerveCalibrationResult &result, const PartCheck &check) {
-            if (!check.first.has_value() || !check.second.has_value())
-                return "not confirmed: in one part of the logs alone, " + check.unsolvedReason;
-            if (!(result.heldOutResidualMeters < result.heldOutStartResidualMeters))
-                return "not confirmed: each part's values do not lower the other part's kinematic residual (" +
-                       formatMillimeters(result.heldOutStartResidualMeters) + " mm without them, " + formatMillimeters(result.heldOutResidualMeters) +
-                       " mm with them), so the logs show no module error to correct";
+            if (!check.isSolved())
+                return "not confirmed: in one part of the logs alone, " + (check.first.isSolved() ? check.second : check.first).unsolvedReason;
+            for (const SwerveHeldOutPart &heldOut : result.heldOutParts)
+                if (!isResidualLowered(heldOut))
+                    return "not confirmed: the logs show no module error to correct, or none that holds through them. One part's values "
+                           "lower the kinematic residual in " + std::to_string(heldOut.loweredWindowCount) + " of the other part's " +
+                           std::to_string(heldOut.windowCount) + " windows, and fewer than " +
+                           std::to_string(heldOut.minimumLoweredWindowCount) + " is what chance gives (" + describeHeldOutResiduals(result) + ")";
             return std::nullopt;
         }
 
-        /** What confirming one kind of value takes: its limits, and how it is written. */
+        /** What confirming one kind of value takes: its limit, and how it is written. */
         struct ValueConfirmationRule {
             double maximumStandardDeviation;
-            double minimumReportedDisagreement;
             std::string (*format)(double value);
             const char *unit;
         };
 
         /**
          * Sets a value's confirmation: the whole result's reason when it has one; otherwise the value is confirmed when it is certain
-         * enough and the two parts agree on it.
+         * enough.
          */
         void confirmValue(SwerveModuleValue &value, const ValueConfirmationRule &rule, const std::optional<std::string> &unconfirmedReason) {
+            value.isConfirmed = false;
             if (unconfirmedReason.has_value()) {
                 value.confirmation = unconfirmedReason.value();
                 return;
             }
-            const double difference = std::abs(value.firstPartValue - value.secondPartValue);
-            const double differenceStandardDeviation = PART_DIFFERENCE_STANDARD_DEVIATION_FACTOR * value.standardDeviation;
-            const bool doPartsDisagree = difference > rule.minimumReportedDisagreement &&
-                                         !(difference <= DISAGREEMENT_STANDARD_DEVIATIONS * differenceStandardDeviation);
             const std::string partValues = "the parts give " + rule.format(value.firstPartValue) + " and " + rule.format(value.secondPartValue) + rule.unit;
-            if (!(value.standardDeviation <= rule.maximumStandardDeviation))
-                value.confirmation = "not confirmed: too uncertain (" + partValues + ")";
-            else if (doPartsDisagree)
-                value.confirmation = "not confirmed: " + partValues;
-            else
-                value.confirmation = "confirmed: " + partValues;
-            value.isConfirmed = value.confirmation.rfind("confirmed", 0) == 0;
+            value.isConfirmed = value.standardDeviation <= rule.maximumStandardDeviation;
+            value.confirmation = value.isConfirmed ? "confirmed: " + partValues : "not confirmed: too uncertain (" + partValues + ")";
         }
 
         SwerveModuleValue createValue(Eigen::Index index, const Eigen::VectorXd &values, const Eigen::VectorXd &standardDeviations,
@@ -495,9 +706,9 @@ namespace gtsamlocalizer::tools {
             SwerveModuleValue value;
             value.value = values(index);
             value.standardDeviation = standardDeviations(index);
-            if (check.first.has_value() && check.second.has_value()) {
-                value.firstPartValue = getValues(check.first->corrections)(index);
-                value.secondPartValue = getValues(check.second->corrections)(index);
+            if (check.isSolved()) {
+                value.firstPartValue = getValues(check.first.corrections)(index);
+                value.secondPartValue = getValues(check.second.corrections)(index);
             }
             return value;
         }
@@ -515,11 +726,13 @@ namespace gtsamlocalizer::tools {
             }
         }
 
+        std::string describeLoweredWindows(const SwerveHeldOutPart &heldOut) {
+            return std::to_string(heldOut.loweredWindowCount) + " of " + std::to_string(heldOut.windowCount);
+        }
+
         void confirm(const PartCheck &check, SwerveCalibrationResult &result) {
-            static const ValueConfirmationRule FACTOR_RULE = {MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION, MINIMUM_REPORTED_FACTOR_DISAGREEMENT,
-                                                              formatFactor, ""};
-            static const ValueConfirmationRule OFFSET_RULE = {MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS,
-                                                              MINIMUM_REPORTED_OFFSET_DISAGREEMENT_RADIANS, formatDegrees, " deg"};
+            static const ValueConfirmationRule FACTOR_RULE = {MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION, formatFactor, ""};
+            static const ValueConfirmationRule OFFSET_RULE = {MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS, formatDegrees, " deg"};
             const std::optional<std::string> unconfirmedReason = findUnconfirmedReason(result, check);
             size_t unconfirmedCount = 0;
             for (SwerveModuleResult &module : result.modules) {
@@ -527,17 +740,19 @@ namespace gtsamlocalizer::tools {
                 confirmValue(module.steeringOffsetChangeRadians, OFFSET_RULE, unconfirmedReason);
                 unconfirmedCount += (module.wheelRadiusFactor.isConfirmed ? 0 : 1) + (module.steeringOffsetChangeRadians.isConfirmed ? 0 : 1);
             }
-            const std::string residualDrop = "each part's values lower the other part's kinematic residual, from " +
-                                             formatMillimeters(result.heldOutStartResidualMeters) + " mm to " +
-                                             formatMillimeters(result.heldOutResidualMeters) + " mm";
-            if (unconfirmedReason.has_value())
+            result.isConfirmed = !unconfirmedReason.has_value() && unconfirmedCount == 0;
+            if (unconfirmedReason.has_value()) {
                 result.confirmation = unconfirmedReason.value();
-            else if (unconfirmedCount > 0)
-                result.confirmation = "not confirmed: " + std::to_string(unconfirmedCount) + " of the " + std::to_string(2 * result.modules.size()) +
-                                      " values (each says why below); " + residualDrop;
+                return;
+            }
+            const std::string residualDrop = "each part's values lower the kinematic residual in most of the other part's windows (" +
+                                             describeLoweredWindows(result.heldOutParts[0]) + " and " +
+                                             describeLoweredWindows(result.heldOutParts[1]) + "; " + describeHeldOutResiduals(result) + ")";
+            if (result.isConfirmed)
+                result.confirmation = "confirmed by the logs' two parts: every value is certain enough, and " + residualDrop;
             else
-                result.confirmation = "confirmed by the logs' two parts, which agree on every value, and " + residualDrop;
-            result.isConfirmed = result.confirmation.rfind("confirmed by", 0) == 0;
+                result.confirmation = "not confirmed: " + std::to_string(unconfirmedCount) + " of the " + std::to_string(2 * result.modules.size()) +
+                                      " values are too uncertain (each below); " + residualDrop;
         }
 
         nlohmann::json toJsonNumber(double value) {
@@ -569,18 +784,15 @@ namespace gtsamlocalizer::tools {
         if (windows->windows.size() < MINIMUM_WINDOW_COUNT) {
             errorMessage = "Too little driving: " + std::to_string(windows->windows.size()) + " windows of driving (at least " +
                            std::to_string(MINIMUM_WINDOW_COUNT) + " needed). Drive and turn the robot for a minute or more. Of the " +
-                           std::to_string(windows->stepCount) + " odometry steps, left out: " + describeLeftOutSteps(windows->leftOutSteps);
+                           std::to_string(windows->stepCount) + " odometry steps, left out: " + describeLeftOutSteps(windows->leftOutSteps, windows->timeGapCount);
             return std::nullopt;
         }
         const std::vector<SwerveModuleLocation> &locations = segments.front().config.swerveModuleLocations;
         const std::vector<Eigen::MatrixXd> forms = createResidualForms(windows->windows, locations);
-        const std::optional<Solution> solution = solve(forms, errorMessage);
-        if (!solution.has_value()) {
-            errorMessage = "No result: " + errorMessage;
-            return std::nullopt;
-        }
-        if (const std::optional<std::string> implausibleModule = findImplausibleModule(solution->corrections)) {
-            errorMessage = implausibleModule.value();
+        const Solution solution = solve(forms);
+        const double residualMeters = getResidualMeters(forms, solution.corrections);
+        if (const std::optional<std::string> unusableInput = findUnusableInput(windows->windows, locations, solution, residualMeters)) {
+            errorMessage = unusableInput.value();
             return std::nullopt;
         }
 
@@ -588,14 +800,15 @@ namespace gtsamlocalizer::tools {
         result.windowCount = windows->windows.size();
         result.stepCount = windows->stepCount;
         result.leftOutSteps = windows->leftOutSteps;
-        result.iterationCount = solution->iterationCount;
+        result.timeGapCount = windows->timeGapCount;
+        result.iterationCount = solution.iterationCount;
         result.startResidualMeters = getResidualMeters(forms, createUnchangedCorrections(forms.front().rows()));
-        result.residualMeters = getResidualMeters(forms, solution->corrections);
+        result.residualMeters = residualMeters;
         for (const LogSegment &segment : segments)
             result.usedSegments.push_back(segment.name);
         countTurns(windows->windows, result);
         const PartCheck check = checkParts(forms, result);
-        fillModules(locations, solution.value(), getReportedStandardDeviations(forms, solution.value()), check, result);
+        fillModules(locations, solution, getReportedStandardDeviations(forms, solution), check, result);
         confirm(check, result);
         return result;
     }
@@ -617,8 +830,8 @@ namespace gtsamlocalizer::tools {
                "    is added to the encoder's raw angle, as a CANcoder's MagnetOffset is, becomes the old offset plus the change (in rotations\n"
                "    for a MagnetOffset). An offset the code subtracts from the raw angle becomes the old offset minus the change.\n";
         out << "  Limits: the module locations are taken as exact, the gyro's scale is not estimated and does not reach the values, and a\n"
-               "  wheel that slips more than the others over the whole log reads as a larger wheel.\n";
-        out << "  odometry steps: " << result.stepCount << "; left out: " << describeLeftOutSteps(result.leftOutSteps) << "\n";
+               "  wheel that spins more than the others through the whole log reads as a smaller wheel, one that drags as a larger one.\n";
+        out << "  odometry steps: " << result.stepCount << "; left out: " << describeLeftOutSteps(result.leftOutSteps, result.timeGapCount) << "\n";
         out << "Segments used: " << result.usedSegments.size() << "\n";
         for (const std::string &warning : result.warnings)
             out << "warning: " << warning << "\n";
@@ -635,6 +848,11 @@ namespace gtsamlocalizer::tools {
             modules.push_back({{"index", i}, {"location", {{"x", module.location.xMeters}, {"y", module.location.yMeters}}},
                                {"wheelRadiusFactor", toJson(module.wheelRadiusFactor)}, {"steeringOffsetChangeRadians", offset}});
         }
+        nlohmann::json heldOutParts = nlohmann::json::array();
+        for (const SwerveHeldOutPart &heldOut : result.heldOutParts)
+            heldOutParts.push_back({{"windows", heldOut.windowCount}, {"loweredWindows", heldOut.loweredWindowCount},
+                                    {"minimumLoweredWindows", heldOut.minimumLoweredWindowCount},
+                                    {"kinematicResidualMeters", {{"start", heldOut.startResidualMeters}, {"withValues", heldOut.residualMeters}}}});
         const LeftOutStepCounts &leftOut = result.leftOutSteps;
         return {
                 {"modules", modules},
@@ -643,11 +861,14 @@ namespace gtsamlocalizer::tools {
                 {"kinematicResidualMeters", {{"start", toJsonNumber(result.startResidualMeters)}, {"withValues", toJsonNumber(result.residualMeters)},
                                              {"heldOutStart", toJsonNumber(result.heldOutStartResidualMeters)},
                                              {"heldOutWithValues", toJsonNumber(result.heldOutResidualMeters)}}},
+                {"heldOutParts", heldOutParts},
                 {"windows", result.windowCount},
                 {"turns", {{"left", result.leftTurns}, {"right", result.rightTurns}}},
                 {"iterations", result.iterationCount},
                 {"steps", {{"total", result.stepCount},
-                           {"leftOut", {{"collision", leftOut.collision}, {"gyroJump", leftOut.gyroJump}, {"timeGap", leftOut.timeGap},
+                           {"timeGaps", result.timeGapCount},
+                           {"leftOut", {{"collision", leftOut.collision}, {"gyroJump", leftOut.gyroJump}, {"unusableTime", leftOut.unusableTime},
+                                        {"unusableReading", leftOut.unusableReading},
                                         {"steeringJump", leftOut.steeringJump}, {"tooSlow", leftOut.tooSlow},
                                         {"unfinishedWindow", leftOut.unfinishedWindow}}}}},
                 {"segments", {{"used", result.usedSegments}}},

@@ -18,6 +18,8 @@ namespace gtsamlocalizer::tools {
         constexpr double TIME_TOLERANCE_SECONDS = 1e-4;
         /** A steering angle that changes by more than this within one step was set anew, as the step builder takes it. */
         constexpr double MAXIMUM_STEERING_CHANGE_RADIANS = PI / 2;
+        /** No module drives this far in one odometry step: a reading beyond it is not a distance. */
+        constexpr double MAXIMUM_STEP_DISTANCE_METERS = 1;
         /** Below this angle the chord of an arc equals the arc to double precision. */
         constexpr double MINIMUM_ARC_ANGLE_RADIANS = 1e-8;
 
@@ -44,12 +46,18 @@ namespace gtsamlocalizer::tools {
             return false;
         }
 
-        bool hasFiniteReadings(const OdometryStep &step) {
+        bool hasUsableReadings(const OdometryStep &step) {
+            if (!(std::abs(step.gyroYawChangeRadians) <= PI))
+                return false;
             for (const SwerveModuleReading &reading : step.moduleReadings)
-                if (!std::isfinite(reading.driveDistanceChangeMeters) || !std::isfinite(reading.startSteeringAngleRadians) ||
-                    !std::isfinite(reading.endSteeringAngleRadians))
+                if (!(std::abs(reading.driveDistanceChangeMeters) <= MAXIMUM_STEP_DISTANCE_METERS) ||
+                    !std::isfinite(reading.startSteeringAngleRadians) || !std::isfinite(reading.endSteeringAngleRadians))
                     return false;
             return true;
+        }
+
+        bool hasUsableTime(const OdometryStep &step) {
+            return std::isfinite(step.startTimeSeconds) && std::isfinite(step.endTimeSeconds) && step.endTimeSeconds > step.startTimeSeconds;
         }
 
         /** The stretch of steps being summed into the next window. */
@@ -66,9 +74,12 @@ namespace gtsamlocalizer::tools {
                 stepCount = 0;
             }
 
+            /**
+             * @return whether the step follows the last one added, for a stretch that has one
+             */
             bool follows(const OdometryStep &step) const {
                 const double gapSeconds = step.startTimeSeconds - endTimeSeconds;
-                return stepCount == 0 || (gapSeconds >= -TIME_TOLERANCE_SECONDS && gapSeconds <= MAXIMUM_STEP_GAP_SECONDS);
+                return gapSeconds >= -TIME_TOLERANCE_SECONDS && gapSeconds <= MAXIMUM_STEP_GAP_SECONDS;
             }
 
             /**
@@ -120,9 +131,10 @@ namespace gtsamlocalizer::tools {
                 return &counts.collision;
             if (step.isGyroJump)
                 return &counts.gyroJump;
-            if (!std::isfinite(step.startTimeSeconds) || !std::isfinite(step.endTimeSeconds) || !(step.endTimeSeconds > step.startTimeSeconds) ||
-                !hasFiniteReadings(step))
-                return &counts.timeGap;
+            if (!hasUsableTime(step))
+                return &counts.unusableTime;
+            if (!hasUsableReadings(step))
+                return &counts.unusableReading;
             if (hasSteeringJump(step))
                 return &counts.steeringJump;
             return nullptr;
@@ -155,6 +167,7 @@ namespace gtsamlocalizer::tools {
 
     void addMotionWindows(const LogSegment &segment, SwerveMotionWindows &windows) {
         OpenWindow open(segment.config.swerveModuleLocations.size());
+        bool hasPreviousStep = false;
         const auto leaveOut = [&](size_t &counter) {
             counter += open.stepCount;
             open.reset();
@@ -163,12 +176,17 @@ namespace gtsamlocalizer::tools {
             for (const OdometryStep &step : batch.odometry) {
                 windows.stepCount++;
                 size_t *const leftOutCounter = findLeftOutCounter(step, windows.leftOutSteps);
-                if (leftOutCounter != nullptr || !open.follows(step))
-                    leaveOut(windows.leftOutSteps.unfinishedWindow);
                 if (leftOutCounter != nullptr) {
+                    leaveOut(windows.leftOutSteps.unfinishedWindow);
                     (*leftOutCounter)++;
+                    hasPreviousStep = false;
                     continue;
                 }
+                if (hasPreviousStep && !open.follows(step)) {
+                    leaveOut(windows.leftOutSteps.unfinishedWindow);
+                    windows.timeGapCount++;
+                }
+                hasPreviousStep = true;
                 open.add(step);
                 if (open.isComplete()) {
                     windows.windows.push_back(open.window);

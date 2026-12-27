@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -215,6 +216,17 @@ namespace {
         return statistics;
     }
 
+    /** @return why the drive's log gives no result, after checking that it gives none */
+    std::string getRefusal(const LogSegment &segment) {
+        std::string errorMessage;
+        EXPECT_FALSE(calibrateSwerveModules({segment}, errorMessage).has_value());
+        return errorMessage;
+    }
+
+    bool contains(const std::string &text, const std::string &part) {
+        return text.find(part) != std::string::npos;
+    }
+
     std::string readFile(const std::string &path) {
         std::ifstream file(path, std::ios::binary);
         return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -245,6 +257,27 @@ TEST(SwerveCalibrationTest, eachModulesWheelRadiusFactorAndSteeringOffsetAreFoun
     EXPECT_LT(result.heldOutResidualMeters, 0.5 * result.heldOutStartResidualMeters);
     EXPECT_LT(result.iterationCount, 50);
     EXPECT_TRUE(result.warnings.empty());
+}
+
+/**
+ * The confirmation does not hang on one drive's noise: 40 drives that differ in their noise only are each confirmed, with every value,
+ * and so are 40 whose modules are a tenth as far off (0.12% and 0.11 degrees at most), which is near the least the command can tell.
+ */
+TEST(SwerveCalibrationTest, modulesThatAreOffAreConfirmedOnEveryDrive) {
+    for (const double errorScale : {1.0, 0.1}) {
+        SwerveDrive drive;
+        for (size_t i = 0; i < drive.wheelRadiusFactors.size(); i++) {
+            drive.wheelRadiusFactors[i] = 1 + errorScale * (drive.wheelRadiusFactors[i] - 1);
+            drive.steeringOffsetsRadians[i] *= errorScale;
+        }
+        for (std::uint64_t seed = 1; seed <= 40; seed++) {
+            drive.seed = seed;
+
+            const SwerveCalibrationResult result = calibrate(drive);
+
+            EXPECT_TRUE(result.isConfirmed) << "seed " << seed << ", errors times " << errorScale << ": " << result.confirmation;
+        }
+    }
 }
 
 /**
@@ -383,21 +416,34 @@ TEST(SwerveCalibrationTest, standingStillChangesNothing) {
 }
 
 /**
- * A drivetrain with nothing to correct is not confirmed: its values, a few hundredths of a percent, do not lower the residual of the
- * part of the log they were not fitted on.
+ * A drivetrain with nothing to correct is reported as such, on every one of 40 drives that differ in their noise only. Its values, a
+ * few hundredths of a percent, are noise: fitted on one part of the log, they lower the residual in about half of the other part's
+ * windows, where values that correct something lower it in most. Whether the residual of the whole part comes out lower is a coin flip
+ * here, so it is not the rule.
  */
-TEST(SwerveCalibrationTest, modulesWithNothingToCorrectAreNotConfirmed) {
+TEST(SwerveCalibrationTest, modulesWithNothingToCorrectAreReportedAsSuchOnEveryDrive) {
     SwerveDrive drive;
     drive.wheelRadiusFactors = {1, 1, 1, 1};
     drive.steeringOffsetsRadians = {0, 0, 0, 0};
+    int lowerResidualCount = 0;
+    for (std::uint64_t seed = 1; seed <= 40; seed++) {
+        drive.seed = seed;
 
-    const SwerveCalibrationResult result = calibrate(drive);
+        const SwerveCalibrationResult result = calibrate(drive);
 
-    expectValues(drive, result, 0.001, 0.1 * DEGREES);
-    EXPECT_FALSE(result.isConfirmed);
-    EXPECT_NE(std::string::npos, result.confirmation.find("no module error to correct")) << result.confirmation;
-    for (const SwerveModuleResult &module : result.modules)
-        EXPECT_FALSE(module.wheelRadiusFactor.isConfirmed);
+        expectValues(drive, result, 0.001, 0.1 * DEGREES);
+        EXPECT_FALSE(result.isConfirmed) << "seed " << seed;
+        EXPECT_TRUE(contains(result.confirmation, "no module error to correct")) << "seed " << seed << ": " << result.confirmation;
+        for (const SwerveModuleResult &module : result.modules) {
+            EXPECT_FALSE(module.wheelRadiusFactor.isConfirmed) << "seed " << seed;
+            EXPECT_FALSE(module.steeringOffsetChangeRadians.isConfirmed) << "seed " << seed;
+        }
+        ASSERT_EQ(2u, result.heldOutParts.size());
+        for (const SwerveHeldOutPart &heldOut : result.heldOutParts)
+            EXPECT_LT(heldOut.loweredWindowCount, heldOut.minimumLoweredWindowCount) << "seed " << seed;
+        lowerResidualCount += result.heldOutResidualMeters < result.heldOutStartResidualMeters ? 1 : 0;
+    }
+    EXPECT_GT(lowerResidualCount, 5) << "the held-out residual alone would have confirmed these";
 }
 
 /**
@@ -424,47 +470,123 @@ TEST(SwerveCalibrationTest, anOffsetThatChangesDuringTheLogIsNotConfirmed) {
 }
 
 /**
- * Driving without turning cannot tell the steering offset all modules share, and turning in place cannot tell the modules apart: both
- * are refused with what the logs need, rather than answered with a value.
+ * Driving without turning cannot tell the steering offset all modules share, and turning in place cannot tell the modules apart. With
+ * the sensors' noise both still give values, which the noise picks (shared offsets of tens of degrees), so they are refused by what the
+ * driving determines, with what the logs need: on every one of 10 drives each, and without noise too.
  */
 TEST(SwerveCalibrationTest, drivingWithoutTurningAndTurningWithoutDrivingAreRefused) {
-    SwerveDrive straight;
-    straight.turnRateRadiansPerSecond = 0;
-    straight.gyroNoiseRadians = 0;
-    straight.distanceNoiseMeters = 0;
-    straight.steeringNoiseRadians = 0;
-    std::string errorMessage;
-    EXPECT_FALSE(calibrateSwerveModules({record(straight)}, errorMessage).has_value());
-    EXPECT_NE(std::string::npos, errorMessage.find("both to drive and to turn")) << errorMessage;
+    for (std::uint64_t seed = 1; seed <= 10; seed++) {
+        SwerveDrive straight;
+        straight.turnRateRadiansPerSecond = 0;
+        straight.seed = seed;
+        const std::string straightRefusal = getRefusal(record(straight));
+        EXPECT_TRUE(contains(straightRefusal, "does not determine the steering offset all modules share")) << "seed " << seed << ": " << straightRefusal;
+        EXPECT_TRUE(contains(straightRefusal, "both to drive and to turn, and it barely turned")) << "seed " << seed << ": " << straightRefusal;
 
-    // With noise the values come out, far too uncertain to be confirmed.
-    SwerveDrive noisyStraight;
-    noisyStraight.turnRateRadiansPerSecond = 0;
-    const std::optional<SwerveCalibrationResult> noisy = calibrateSwerveModules({record(noisyStraight)}, errorMessage);
-    if (noisy.has_value())
-        EXPECT_FALSE(noisy->isConfirmed) << noisy->confirmation;
+        SwerveDrive spinning;
+        spinning.speedMetersPerSecond = 0;
+        spinning.seed = seed;
+        const std::string spinningRefusal = getRefusal(record(spinning));
+        EXPECT_TRUE(contains(spinningRefusal, "does not determine the modules' values: they need the robot both to drive and to turn"))
+                            << "seed " << seed << ": " << spinningRefusal;
+    }
 
-    SwerveDrive spinning;
-    spinning.speedMetersPerSecond = 0;
-    spinning.gyroNoiseRadians = 0;
-    spinning.distanceNoiseMeters = 0;
-    spinning.steeringNoiseRadians = 0;
-    EXPECT_FALSE(calibrateSwerveModules({record(spinning)}, errorMessage).has_value());
-    EXPECT_NE(std::string::npos, errorMessage.find("both to drive and to turn")) << errorMessage;
+    SwerveDrive exactStraight;
+    exactStraight.turnRateRadiansPerSecond = 0;
+    SwerveDrive exactSpinning;
+    exactSpinning.speedMetersPerSecond = 0;
+    for (SwerveDrive drive : {exactStraight, exactSpinning}) {
+        drive.gyroNoiseRadians = 0;
+        drive.distanceNoiseMeters = 0;
+        drive.steeringNoiseRadians = 0;
+        const std::string refusal = getRefusal(record(drive));
+        EXPECT_TRUE(contains(refusal, "both to drive and to turn")) << refusal;
+    }
 }
 
 /**
- * Module locations in another order than the modules give values no drivetrain has, which is an error that names the likely cause, not
- * a result.
+ * A little turning is enough for a result, and its standard deviations say how little it was: at a turn rate of at most 0.05 rad/s
+ * (3 degrees a second), on 10 drives, the offsets come out within 4 of their standard deviations, which are 0.2 to 0.5 degrees where
+ * the default drive's are 0.01. The standard deviation of a direction the driving barely determines grows without bound as it
+ * comes to leave no more than the noise.
  */
-TEST(SwerveCalibrationTest, moduleLocationsInAnotherOrderAreRefused) {
-    LogSegment segment = record(SwerveDrive());
-    std::swap(segment.config.swerveModuleLocations[0], segment.config.swerveModuleLocations[3]);
-    std::string errorMessage;
+TEST(SwerveCalibrationTest, barelyTurningGivesHonestStandardDeviations) {
+    SwerveDrive drive;
+    drive.turnRateRadiansPerSecond = 0.05;
+    for (std::uint64_t seed = 1; seed <= 10; seed++) {
+        drive.seed = seed;
 
-    EXPECT_FALSE(calibrateSwerveModules({segment}, errorMessage).has_value());
+        const SwerveCalibrationResult result = calibrate(drive);
 
-    EXPECT_NE(std::string::npos, errorMessage.find("in the order of the modules")) << errorMessage;
+        ASSERT_EQ(drive.locations.size(), result.modules.size());
+        for (size_t i = 0; i < result.modules.size(); i++) {
+            const SwerveModuleValue &offset = result.modules[i].steeringOffsetChangeRadians;
+            EXPECT_LT(std::abs(offset.value - drive.steeringOffsetsRadians[i]), 4 * offset.standardDeviation) << "seed " << seed << ", module " << i;
+            EXPECT_GT(offset.standardDeviation, 0.15 * DEGREES) << "seed " << seed << ", module " << i;
+            EXPECT_LT(offset.standardDeviation, 0.6 * DEGREES) << "seed " << seed << ", module " << i;
+        }
+    }
+}
+
+/**
+ * Module locations in another order than the modules, or with y to the right, are an error that names a layout the readings do fit,
+ * not a result. With such locations the solve fits the driving as if the robot did not turn, and its values can look sound (factors
+ * within 4% and offsets within 5 degrees for the mirrored layout), so the other layouts are solved and compared. It holds for a
+ * robot that turns a tenth as fast too, where the wrong layout leaves 5 mm of residual, less than a match's slip does.
+ *
+ * The layout named is the first that fits. On this layout, which is the same turned by half a turn, swapping modules 0 and 3 cannot
+ * be told from swapping 1 and 2, and the order shifted by one is also the mirrored layout with two pairs swapped: each expectation
+ * below is the true layout, or it turned by half a turn.
+ */
+TEST(SwerveCalibrationTest, moduleLocationsInAnotherOrderOrMirroredAreRefused) {
+    for (const double turnRateRadiansPerSecond : {1.5, 0.15}) {
+        SwerveDrive drive;
+        drive.turnRateRadiansPerSecond = turnRateRadiansPerSecond;
+        const LogSegment segment = record(drive);
+
+        LogSegment swapped = segment;
+        std::swap(swapped.config.swerveModuleLocations[0], swapped.config.swerveModuleLocations[3]);
+        const std::string swappedRefusal = getRefusal(swapped);
+        EXPECT_TRUE(contains(swappedRefusal, "fit them in the order 0, 2, 1, 3 (")) << swappedRefusal;
+        EXPECT_TRUE(contains(swappedRefusal, "or that layout turned by half a turn")) << swappedRefusal;
+        EXPECT_TRUE(contains(swappedRefusal, "in the order of the modules given to the step builder")) << swappedRefusal;
+
+        LogSegment shifted = segment;
+        std::rotate(shifted.config.swerveModuleLocations.begin(), shifted.config.swerveModuleLocations.begin() + 1,
+                    shifted.config.swerveModuleLocations.end());
+        const std::string shiftedRefusal = getRefusal(shifted);
+        EXPECT_TRUE(contains(shiftedRefusal, "fit them in the order 0, 3, 2, 1, with y negated (")) << shiftedRefusal;
+
+        LogSegment mirrored = segment;
+        for (SwerveModuleLocation &location : mirrored.config.swerveModuleLocations)
+            location.yMeters = -location.yMeters;
+        const std::string mirroredRefusal = getRefusal(mirrored);
+        EXPECT_TRUE(contains(mirroredRefusal, "fit them with y negated (")) << mirroredRefusal;
+        EXPECT_TRUE(contains(mirroredRefusal, "with x forward and y to the left")) << mirroredRefusal;
+    }
+}
+
+/**
+ * Locations no drivetrain has are refused before anything is solved, with the config's field named: fewer than three modules, a
+ * location that is not a number, and all modules at one place.
+ */
+TEST(SwerveCalibrationTest, moduleLocationsNoDrivetrainHasAreRefused) {
+    const LogSegment segment = record(SwerveDrive());
+
+    LogSegment twoModules = segment;
+    twoModules.config.swerveModuleLocations.resize(2);
+    for (CycleBatch &batch : twoModules.batches)
+        batch.odometry[0].moduleReadings.resize(2);
+    EXPECT_TRUE(contains(getRefusal(twoModules), "needs at least 3 modules, and the config's swerveModuleLocations has 2"));
+
+    LogSegment notANumber = segment;
+    notANumber.config.swerveModuleLocations[2].yMeters = NAN;
+    EXPECT_TRUE(contains(getRefusal(notANumber), "drive: The config's swerveModuleLocations[2] is not a finite number"));
+
+    LogSegment onePlace = segment;
+    for (SwerveModuleLocation &location : onePlace.config.swerveModuleLocations)
+        location = onePlace.config.swerveModuleLocations.front();
+    EXPECT_TRUE(contains(getRefusal(onePlace), "swerveModuleLocations are all at one place"));
 }
 
 TEST(SwerveCalibrationTest, aLogWithoutModuleLocationsOrReadingsIsRefused) {
@@ -517,6 +639,96 @@ TEST(SwerveCalibrationTest, collisionsAndGyroJumpsAreLeftOut) {
 }
 
 /**
+ * A gap in time ends the stretch before it: the steps on its two sides are not summed into one window, as if the robot had not moved
+ * in between. A log with a second of its steps missing in two places counts two gaps, and its values are as good as the whole log's.
+ * Two logs do not run into each other either.
+ */
+TEST(SwerveCalibrationTest, gapsInTimeEndAStretch) {
+    const SwerveDrive drive;
+    LogSegment segment = record(drive);
+    std::string errorMessage;
+    const std::optional<SwerveCalibrationResult> whole = calibrateSwerveModules({segment}, errorMessage);
+    ASSERT_TRUE(whole.has_value()) << errorMessage;
+    EXPECT_EQ(0u, whole->timeGapCount);
+    segment.batches.erase(segment.batches.begin() + 2000, segment.batches.begin() + 2050);
+    segment.batches.erase(segment.batches.begin() + 1000, segment.batches.begin() + 1050);
+
+    const std::optional<SwerveCalibrationResult> result = calibrateSwerveModules({segment}, errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage;
+    EXPECT_EQ(2u, result->timeGapCount);
+    EXPECT_EQ(2900u, result->stepCount);
+    EXPECT_LT(result->windowCount, whole->windowCount);
+    EXPECT_GT(result->leftOutSteps.unfinishedWindow, whole->leftOutSteps.unfinishedWindow);
+    EXPECT_LT(result->residualMeters, 1.1 * whole->residualMeters);
+    expectValues(drive, result.value(), 0.001, 0.1 * DEGREES);
+    EXPECT_TRUE(contains(formatSwerveReport(result.value()), "by one of 2 gaps in time")) << formatSwerveReport(result.value());
+    EXPECT_EQ(2u, toJson(result.value()).at("steps").at("timeGaps").get<size_t>());
+}
+
+/**
+ * A gap the robot turned through would put the steps after it in the wrong frame. With a gap of half a second after every second of
+ * driving, taken as following, half the windows would hold one and the kinematic residual would be many times the sensors' noise; it
+ * stays as it is without the gaps.
+ */
+TEST(SwerveCalibrationTest, drivingMissedInAGapDoesNotReachTheWindows) {
+    const SwerveDrive drive;
+    const LogSegment whole = record(drive);
+    LogSegment segment = whole;
+    segment.batches.clear();
+    for (size_t i = 0; i < whole.batches.size(); i++)
+        if (i % 75 < 50)
+            segment.batches.push_back(whole.batches[i]);
+    std::string errorMessage;
+    const std::optional<SwerveCalibrationResult> wholeResult = calibrateSwerveModules({whole}, errorMessage);
+    ASSERT_TRUE(wholeResult.has_value()) << errorMessage;
+
+    const std::optional<SwerveCalibrationResult> result = calibrateSwerveModules({segment}, errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage;
+    EXPECT_EQ(39u, result->timeGapCount);
+    EXPECT_LT(result->startResidualMeters, 1.2 * wholeResult->startResidualMeters);
+    EXPECT_LT(result->residualMeters, 1.2 * wholeResult->residualMeters);
+    expectValues(drive, result.value(), 0.0015, 0.15 * DEGREES);
+}
+
+/**
+ * A step in which a steering angle changes by more than a quarter turn holds a reading set anew, not steering, and takes no part: 30
+ * such steps, each with one module's end angle 2 rad off, are counted and leave the values as they are. Steps with a reading no sensor
+ * gives (a distance of 1e300 m, a distance that is not a number, a yaw change of ten turns) and steps without a duration are counted
+ * apart.
+ */
+TEST(SwerveCalibrationTest, steeringJumpsAndUnusableStepsAreLeftOut) {
+    const SwerveDrive drive;
+    LogSegment segment = record(drive);
+    for (size_t i = 100; i < 3000; i += 100)
+        segment.batches[i].odometry[0].moduleReadings[i % 4].endSteeringAngleRadians += 2;
+    segment.batches[150].odometry[0].moduleReadings[1].endSteeringAngleRadians += 2;
+    segment.batches[250].odometry[0].moduleReadings[0].driveDistanceChangeMeters = 1e300;
+    segment.batches[350].odometry[0].moduleReadings[3].driveDistanceChangeMeters = NAN;
+    segment.batches[450].odometry[0].gyroYawChangeRadians = 20 * PI;
+    segment.batches[550].odometry[0].endTimeSeconds = segment.batches[550].odometry[0].startTimeSeconds;
+    segment.batches[650].odometry[0].startTimeSeconds = NAN;
+    std::string errorMessage;
+
+    const std::optional<SwerveCalibrationResult> result = calibrateSwerveModules({segment}, errorMessage);
+
+    ASSERT_TRUE(result.has_value()) << errorMessage;
+    EXPECT_EQ(30u, result->leftOutSteps.steeringJump);
+    EXPECT_EQ(3u, result->leftOutSteps.unusableReading);
+    EXPECT_EQ(2u, result->leftOutSteps.unusableTime);
+    EXPECT_EQ(0u, result->timeGapCount);
+    expectValues(drive, result.value(), 0.001, 0.1 * DEGREES);
+    EXPECT_TRUE(result->isConfirmed) << result->confirmation;
+    const std::string report = formatSwerveReport(result.value());
+    EXPECT_TRUE(contains(report, "2 without a duration, 3 with a reading no sensor gives, 30 with a steering angle set anew")) << report;
+    const nlohmann::json leftOut = toJson(result.value()).at("steps").at("leftOut");
+    EXPECT_EQ(30u, leftOut.at("steeringJump").get<size_t>());
+    EXPECT_EQ(3u, leftOut.at("unusableReading").get<size_t>());
+    EXPECT_EQ(2u, leftOut.at("unusableTime").get<size_t>());
+}
+
+/**
  * The report gives each value as the drivetrain's constants take it, with the sign of the steering offset spelled out, and the JSON
  * has each value in the shape of the other results.
  */
@@ -531,6 +743,9 @@ TEST(SwerveCalibrationTest, theReportAndTheJsonGiveTheValuesAsTheDrivetrainTakes
     EXPECT_NE(std::string::npos, report.find("a CANcoder's MagnetOffset is, becomes the old offset plus the change")) << report;
     EXPECT_NE(std::string::npos, report.find("applying both corrects nothing twice")) << report;
     EXPECT_NE(std::string::npos, report.find("Limits:")) << report;
+    EXPECT_TRUE(contains(report, "spins more than the others through the whole log reads as a smaller wheel, one that drags as a larger one")) << report;
+    EXPECT_TRUE(contains(report, "confirmed by the logs' two parts: every value is certain enough, and each part's values lower the kinematic "
+                                 "residual in most of the other part's windows (")) << report;
 
     const nlohmann::json json = toJson(result);
     ASSERT_EQ(4u, json.at("modules").size());
@@ -546,6 +761,12 @@ TEST(SwerveCalibrationTest, theReportAndTheJsonGiveTheValuesAsTheDrivetrainTakes
     EXPECT_TRUE(json.at("confirmed").get<bool>());
     EXPECT_GT(json.at("kinematicResidualMeters").at("heldOutStart").get<double>(),
               json.at("kinematicResidualMeters").at("heldOutWithValues").get<double>());
+    ASSERT_EQ(2u, json.at("heldOutParts").size());
+    for (const nlohmann::json &heldOut : json.at("heldOutParts")) {
+        EXPECT_GE(heldOut.at("loweredWindows").get<size_t>(), heldOut.at("minimumLoweredWindows").get<size_t>());
+        EXPECT_LE(heldOut.at("loweredWindows").get<size_t>(), heldOut.at("windows").get<size_t>());
+        EXPECT_GT(heldOut.at("kinematicResidualMeters").at("start").get<double>(), heldOut.at("kinematicResidualMeters").at("withValues").get<double>());
+    }
 }
 
 /**
