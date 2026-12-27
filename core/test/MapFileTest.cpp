@@ -23,7 +23,10 @@ namespace {
 
         map.estimatedQuantities = {{QuantityKind::TAG_POSE, 3}, {QuantityKind::CAMERA_TIME_OFFSET, 0}};
         gtsam::Matrix square = gtsam::Matrix::Random(7, 7);
-        map.covariance = square * square.transpose() / 1000 + gtsam::Matrix::Identity(7, 7) * 1e-6;
+        const gtsam::Matrix product = square * square.transpose() / 1000 + gtsam::Matrix::Identity(7, 7) * 1e-6;
+        // Symmetric to the last bit, as the file holds one half only: a product's two halves can differ by a rounding where the
+        // processor fuses multiplications and additions.
+        map.covariance = (product + product.transpose()) / 2;
         map.priorStandardDeviations = (gtsam::Vector(7) << 0.087, 0.087, 0.087, 0.1, 0.1, 0.1, 0.005).finished();
         return map;
     }
