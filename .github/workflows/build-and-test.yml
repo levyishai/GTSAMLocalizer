@@ -62,8 +62,9 @@ jobs:
       - name: Configure
         run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON
 
-      # Two projects at a time, each compiling its files in parallel (/MP): four compilers at once on the runner's four cores, and memory
-      # for each, as Eigen's templates take a lot.
+      # Two projects at a time, each compiling its files on all four cores (/MP), so the cores stay busy while one project links or
+      # compiles its last file: up to eight compilers at once. They fit the runner's 16 GB, since only the library's own projects build
+      # side by side; GTSAM, which they all wait for, builds beside nothing but the small test libraries.
       - name: Build
         id: build
         run: cmake --build --preset msvc-release --parallel 2
@@ -75,9 +76,10 @@ jobs:
           path: build/msvc
           key: ${{ steps.restore.outputs.cache-primary-key }}
 
-      # Each test case is its own process (gtest_discover_tests), so four run at once; the calibration tests take most of the time.
+      # Each test case is its own process (gtest_discover_tests), so four run at once; the calibration tests take most of the time. Each
+      # writes its files into a folder of its own (tools/test/TestOutput.h).
       - name: Test
-        run: ctest --preset msvc-release --output-on-failure --parallel 4
+        run: ctest --preset msvc-release --parallel 4
 
       # After the native tests, which write the simulator run the Java tests replay through JNI.
       - name: Test the Java side
