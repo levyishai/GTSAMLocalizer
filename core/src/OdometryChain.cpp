@@ -60,16 +60,16 @@ namespace gtsamlocalizer {
      */
     gtsam::Matrix6 OdometryChain::getMotionCovariance(double fromTimeSeconds, double toTimeSeconds) const {
         gtsam::Matrix6 covariance = gtsam::Matrix6::Zero();
-        gtsam::Matrix6 tmp;
-        forEachStepPart(fromTimeSeconds, toTimeSeconds, [&covariance, &tmp](const Step &step, double fraction) {
-            if (fraction == 1.0) {
-                tmp.noalias() = step.inverseAdjoint * covariance;
-                covariance.noalias() = tmp * step.inverseAdjoint.transpose() + step.covariance;
-            } else {
-                const gtsam::Matrix6 adjoint = gtsam::Pose3::Expmap(step.twist * fraction).inverse().AdjointMap();
-                tmp.noalias() = adjoint * covariance;
-                covariance.noalias() = tmp * adjoint.transpose() + step.covariance * fraction;
-            }
+        gtsam::Matrix6 movedCovariance;
+        forEachStepPart(fromTimeSeconds, toTimeSeconds, [&covariance, &movedCovariance](const Step &step, double fraction) {
+            // A whole step has its adjoint stored; a part of one needs the adjoint of the part's own motion.
+            const bool isWholeStep = fraction == 1.0;
+            gtsam::Matrix6 partInverseAdjoint;
+            if (!isWholeStep)
+                partInverseAdjoint = gtsam::Pose3::Expmap(step.twist * fraction).inverse().AdjointMap();
+            const gtsam::Matrix6 &inverseAdjoint = isWholeStep ? step.inverseAdjoint : partInverseAdjoint;
+            movedCovariance.noalias() = inverseAdjoint * covariance;
+            covariance.noalias() = movedCovariance * inverseAdjoint.transpose() + step.covariance * fraction;
         });
         return covariance;
     }

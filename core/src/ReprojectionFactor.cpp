@@ -8,35 +8,36 @@ namespace gtsamlocalizer {
                                                                     const CameraModel::Intrinsics &intrinsics, double timeOffsetSeconds,
                                                                     Jacobians *jacobians, uint8_t jacobianMask) {
         const uint8_t mask = jacobians != nullptr ? jacobianMask : JACOBIAN_NONE;
-        const bool needPose = (mask & JACOBIAN_ROBOT_POSE) != 0;
-        const bool needTag = (mask & JACOBIAN_TAG_POSE) != 0;
-        const bool needMount = (mask & JACOBIAN_MOUNT) != 0;
-        const bool needIntrinsics = (mask & JACOBIAN_INTRINSICS) != 0;
-        const bool needTimeOffset = (mask & JACOBIAN_TIME_OFFSET) != 0;
-        const bool needPointJacobian = needPose || needTag || needMount || needTimeOffset;
-        const bool needCapturePointChain = needPose || needTag || needTimeOffset;
-        const bool needKeyRobotPointChain = needPose || needTag;
+        const bool shouldCalculateRobotPose = (mask & JACOBIAN_ROBOT_POSE) != 0;
+        const bool shouldCalculateTagPose = (mask & JACOBIAN_TAG_POSE) != 0;
+        const bool shouldCalculateMount = (mask & JACOBIAN_MOUNT) != 0;
+        const bool shouldCalculateIntrinsics = (mask & JACOBIAN_INTRINSICS) != 0;
+        const bool shouldCalculateTimeOffset = (mask & JACOBIAN_TIME_OFFSET) != 0;
+        const bool shouldCalculatePointJacobian = shouldCalculateRobotPose || shouldCalculateTagPose || shouldCalculateMount ||
+                                                  shouldCalculateTimeOffset;
+        const bool shouldCalculateCapturePointChain = shouldCalculateRobotPose || shouldCalculateTagPose || shouldCalculateTimeOffset;
+        const bool shouldCalculateKeyRobotPointChain = shouldCalculateRobotPose || shouldCalculateTagPose;
 
         gtsam::Matrix36 cornerInFieldByTagPose, cornerInKeyRobotByRobotPose, cornerInCaptureRobotByCorrection, cornerInCameraByMount;
         gtsam::Matrix3 cornerInKeyRobotByCornerInField, cornerInCaptureRobotByCornerInKeyRobot, cornerInCameraByCornerInCaptureRobot;
 
         const gtsam::Point3 cornerInField = fieldToTag.transformFrom(
-                measurement.cornerInTagFrame, needTag ? &cornerInFieldByTagPose : nullptr);
+                measurement.cornerInTagFrame, shouldCalculateTagPose ? &cornerInFieldByTagPose : nullptr);
         const gtsam::Point3 cornerInKeyRobot = fieldToKeyRobot.transformTo(
                 cornerInField,
-                needPose ? &cornerInKeyRobotByRobotPose : nullptr,
-                needTag ? &cornerInKeyRobotByCornerInField : nullptr);
+                shouldCalculateRobotPose ? &cornerInKeyRobotByRobotPose : nullptr,
+                shouldCalculateTagPose ? &cornerInKeyRobotByCornerInField : nullptr);
         const gtsam::Pose3 keyToCorrectedCapture = (timeOffsetSeconds == 0.0)
                 ? measurement.keyToCapture
                 : (measurement.keyToCapture * gtsam::Pose3::Expmap(measurement.captureVelocity * timeOffsetSeconds));
         const gtsam::Point3 cornerInCaptureRobot = keyToCorrectedCapture.transformTo(
                 cornerInKeyRobot,
-                needTimeOffset ? &cornerInCaptureRobotByCorrection : nullptr,
-                needKeyRobotPointChain ? &cornerInCaptureRobotByCornerInKeyRobot : nullptr);
+                shouldCalculateTimeOffset ? &cornerInCaptureRobotByCorrection : nullptr,
+                shouldCalculateKeyRobotPointChain ? &cornerInCaptureRobotByCornerInKeyRobot : nullptr);
         const gtsam::Point3 cornerInCamera = robotToCamera.transformTo(
                 cornerInCaptureRobot,
-                needMount ? &cornerInCameraByMount : nullptr,
-                needCapturePointChain ? &cornerInCameraByCornerInCaptureRobot : nullptr);
+                shouldCalculateMount ? &cornerInCameraByMount : nullptr,
+                shouldCalculateCapturePointChain ? &cornerInCameraByCornerInCaptureRobot : nullptr);
         const Eigen::Vector3d cornerInOpticalFrame = CameraModel::toOpticalFrame(cornerInCamera);
         if (!CameraModel::canProject(cornerInOpticalFrame, measurement.maximumNormalizedRadius))
             return std::nullopt;
@@ -44,9 +45,9 @@ namespace gtsamlocalizer {
         CameraModel::PointJacobian pixelByOpticalPoint;
         const Eigen::Vector2d pixel = CameraModel(intrinsics).project(
                 cornerInOpticalFrame,
-                needPointJacobian ? &pixelByOpticalPoint : nullptr,
-                needIntrinsics ? &jacobians->intrinsics : nullptr);
-        if (!needPointJacobian)
+                shouldCalculatePointJacobian ? &pixelByOpticalPoint : nullptr,
+                shouldCalculateIntrinsics ? &jacobians->intrinsics : nullptr);
+        if (!shouldCalculatePointJacobian)
             return pixel;
 
         // cameraToOptical = [0 -1 0; 0 0 -1; 1 0 0], so J * R = [J.col(2), -J.col(0), -J.col(1)].
@@ -55,17 +56,17 @@ namespace gtsamlocalizer {
         pixelByCornerInCamera.col(1) = -pixelByOpticalPoint.col(0);
         pixelByCornerInCamera.col(2) = -pixelByOpticalPoint.col(1);
 
-        if (needMount)
+        if (shouldCalculateMount)
             jacobians->robotToCamera.noalias() = pixelByCornerInCamera * cornerInCameraByMount;
-        if (needCapturePointChain) {
+        if (shouldCalculateCapturePointChain) {
             const Eigen::Matrix<double, 2, 3> pixelByCornerInCaptureRobot = pixelByCornerInCamera * cornerInCameraByCornerInCaptureRobot;
-            if (needTimeOffset)
+            if (shouldCalculateTimeOffset)
                 jacobians->timeOffset.noalias() = (pixelByCornerInCaptureRobot * cornerInCaptureRobotByCorrection) * measurement.captureVelocity;
-            if (needKeyRobotPointChain) {
+            if (shouldCalculateKeyRobotPointChain) {
                 const Eigen::Matrix<double, 2, 3> pixelByCornerInKeyRobot = pixelByCornerInCaptureRobot * cornerInCaptureRobotByCornerInKeyRobot;
-                if (needPose)
+                if (shouldCalculateRobotPose)
                     jacobians->robotPose.noalias() = pixelByCornerInKeyRobot * cornerInKeyRobotByRobotPose;
-                if (needTag)
+                if (shouldCalculateTagPose)
                     jacobians->tagPose.noalias() = (pixelByCornerInKeyRobot * cornerInKeyRobotByCornerInField) * cornerInFieldByTagPose;
             }
         }
@@ -112,7 +113,7 @@ namespace gtsamlocalizer {
             // Out of view: a constant large error with no gradient, so the corner cannot pull the solution.
             if (jacobians != nullptr)
                 writeJacobians(createZeroJacobians(), *jacobians);
-            return gtsam::Vector2::Constant(2 * fx);
+            return createOutOfViewResidual(fx);
         }
 
         if (jacobians != nullptr)

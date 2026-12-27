@@ -1,7 +1,6 @@
 #include "gtsamlocalizer/BatchedReprojectionFactor.h"
 
 #include <gtsam/linear/JacobianFactor.h>
-#include <gtsam/linear/LossFunctions.h>
 #include <gtsam/nonlinear/Values.h>
 
 #include <Eigen/QR>
@@ -68,14 +67,16 @@ namespace gtsamlocalizer {
               corners(std::move(corners)) {
         if (!(huberThreshold > 0))
             throw std::invalid_argument("BatchedReprojectionFactor: the Huber threshold must be positive");
+        if (!(pixelStandardDeviation > 0))
+            throw std::invalid_argument("BatchedReprojectionFactor: the pixel standard deviation must be positive");
         if (!this->robotToCamera.isVariable() && !this->timeOffsetSeconds.isVariable()) {
-            const double dt = this->timeOffsetSeconds.constantValue;
-            const gtsam::Pose3 keyToCorrectedCapture = (dt == 0.0)
-                                                       ? this->keyToCapture
-                                                       : (this->keyToCapture * gtsam::Pose3::Expmap(this->captureVelocity * dt));
-            precomputedKeyToCamera = keyToCorrectedCapture * this->robotToCamera.constantValue;
+            precomputedKeyToCamera = calculateKeyToCorrectedCapture(this->timeOffsetSeconds.constantValue) * this->robotToCamera.constantValue;
             hasPrecomputedKeyToCamera = true;
         }
+    }
+
+    gtsam::Pose3 BatchedReprojectionFactor::calculateKeyToCorrectedCapture(double timeOffsetSeconds) const {
+        return timeOffsetSeconds == 0.0 ? keyToCapture : keyToCapture * gtsam::Pose3::Expmap(captureVelocity * timeOffsetSeconds);
     }
 
     gtsam::KeyVector BatchedReprojectionFactor::createKeys(gtsam::Key robotPoseKey,
@@ -122,9 +123,7 @@ namespace gtsamlocalizer {
             keyToCam = precomputedKeyToCamera;
         } else {
             const gtsam::Pose3 mountVal = getSlotValue(robotToCamera, values);
-            const double dt = getSlotValue(timeOffsetSeconds, values);
-            const gtsam::Pose3 keyToCorrected = (dt == 0.0) ? keyToCapture : (keyToCapture * gtsam::Pose3::Expmap(captureVelocity * dt));
-            keyToCam = keyToCorrected * mountVal;
+            keyToCam = calculateKeyToCorrectedCapture(getSlotValue(timeOffsetSeconds, values)) * mountVal;
         }
         const gtsam::Pose3 fieldToCamera = fieldToKeyRobot * keyToCam;
 
@@ -136,7 +135,7 @@ namespace gtsamlocalizer {
 
             Eigen::Vector2d residual;
             if (!CameraModel::canProject(optical, maximumNormalizedRadius)) {
-                residual = Eigen::Vector2d::Constant(2.0 * fx);
+                residual = ReprojectionFactor::createOutOfViewResidual(fx);
             } else {
                 residual = cameraModel.project(optical) - corner.pixel;
             }
@@ -188,8 +187,7 @@ namespace gtsamlocalizer {
             keyToCamRotT = precomputedKeyToCamera.rotation().matrix().transpose();
         } else {
             mountVal = getSlotValue(robotToCamera, values);
-            const double dt = getSlotValue(timeOffsetSeconds, values);
-            keyToCorrectedCapture = (dt == 0.0) ? keyToCapture : (keyToCapture * gtsam::Pose3::Expmap(captureVelocity * dt));
+            keyToCorrectedCapture = calculateKeyToCorrectedCapture(getSlotValue(timeOffsetSeconds, values));
         }
 
         for (size_t c = 0; c < corners.size(); c++) {
@@ -225,7 +223,7 @@ namespace gtsamlocalizer {
 
             const Eigen::Vector3d optical(-cornerInCamera.y(), -cornerInCamera.z(), cornerInCamera.x());
             if (!CameraModel::canProject(optical, maximumNormalizedRadius)) {
-                const Eigen::Vector2d residual = Eigen::Vector2d::Constant(2.0 * fx);
+                const Eigen::Vector2d residual = ReprojectionFactor::createOutOfViewResidual(fx);
                 const double d = residual.norm() * inversePixelStandardDeviation;
                 const double scale = huberSqrtWeight(d, huberThreshold) * inversePixelStandardDeviation;
                 // Jacobians remain zero, matching ReprojectionFactor out-of-view semantics.

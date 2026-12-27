@@ -13,10 +13,10 @@ namespace gtsamlocalizer {
      * Batches multiple tag-corner reprojection observations that share the exact same variable keys into one NonlinearFactor with
      * exact per-corner 2D Huber robust loss and IRLS linearization.
      * <p>
-     * - When tags are FIXED (MATCH, LEARN_CALIB, LEARN_INTR), all known tags of a frame share the exact same keys
+     * - When no tag of the frame is estimated, all known tags of the frame share the exact same keys
      *   (poseKey, [mountKey], [intrinsicsKey], [timeOffsetKey]), so one factor covers the entire frame with corner positions
      *   pre-transformed into the field frame.
-     * - When tags are ESTIMATED (LEARN_TAGS, LEARN_FULL), one factor covers all 4 corners of one tag observation
+     * - When a tag is estimated, one factor covers all 4 corners of that tag's observation
      *   (poseKey, tagKey, [mountKey], [intrinsicsKey], [timeOffsetKey]).
      * <p>
      * When the linearized whitened Jacobian has more rows than total variable columns, linearize() applies an exact
@@ -55,6 +55,11 @@ namespace gtsamlocalizer {
                                            const FactorSlot<gtsam::Pose3> &robotToCamera,
                                            const FactorSlot<CameraModel::Intrinsics> &intrinsics,
                                            const FactorSlot<double> &timeOffsetSeconds);
+
+        /**
+         * @return the robot's motion from the pose key's time to the capture time corrected by the camera's time offset
+         */
+        gtsam::Pose3 calculateKeyToCorrectedCapture(double timeOffsetSeconds) const;
 
         gtsam::Pose3 keyToCapture;
         gtsam::Pose3 precomputedKeyToCamera;

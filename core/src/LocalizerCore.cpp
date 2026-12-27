@@ -566,10 +566,10 @@ namespace gtsamlocalizer {
             report.chiSquare = calculateSingleTagChiSquare(residuals, residualsByPose, getGatePoseCovariance(getKeyTimeSeconds(keyIndex)),
                                                            camera.pixelStandardDeviation);
         } else {
-            const Eigen::MatrixXd innovationCov = calculateInnovationCovariance(
+            const Eigen::MatrixXd innovationCovariance = calculateInnovationCovariance(
                     frame.cameraID, getKeyTimeSeconds(keyIndex), knownTags, residualsByPose, residualsByTag, hasVariableTag,
                     mountSlot, residualsByMount, intrinsicsSlot, residualsByIntrinsics, timeOffsetSlot, residualsByTimeOffset);
-            report.chiSquare = residuals.dot(innovationCov.ldlt().solve(residuals));
+            report.chiSquare = residuals.dot(innovationCovariance.ldlt().solve(residuals));
         }
         report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
         report.rmsPixelError = std::sqrt(residuals.squaredNorm() / pixelValueCount);
@@ -705,12 +705,7 @@ namespace gtsamlocalizer {
         lastKeyEstimate = smoother->calculateEstimate<gtsam::Pose3>(getPoseKey(lastKeyIndex));
         const double keyTimeSeconds = getKeyTimeSeconds(lastKeyIndex);
         if (!hasKeyCovariance || isKeyCovarianceStale || keyTimeSeconds - keyCovarianceTimeSeconds >= config.covarianceIntervalSeconds) {
-            const std::optional<gtsam::Matrix> fastCov =
-                    BayesTreeCovariance::calculateSingleKeyCovariance(smoother->getISAM2(), getPoseKey(lastKeyIndex));
-            if (fastCov.has_value())
-                keyCovariance = *fastCov;
-            else
-                keyCovariance = smoother->marginalCovariance(getPoseKey(lastKeyIndex));
+            keyCovariance = BayesTreeCovariance::calculateMarginalCovariance(smoother->getISAM2(), getPoseKey(lastKeyIndex));
             keyCovarianceTimeSeconds = keyTimeSeconds;
             hasKeyCovariance = true;
             isKeyCovarianceStale = false;
