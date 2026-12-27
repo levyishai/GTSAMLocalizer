@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -109,8 +110,10 @@ public final class WireFormat {
                     config.maximumStandardDeviation, config.maximumOdometryGapSeconds, config.maximumSpeedMetersPerSecond,
                     config.maximumAngularSpeedRadiansPerSecond});
             writeReinit(writer, config.reinit);
-            writer.writeCount(config.swerveModuleLocations.length);
-            for (Translation2d moduleLocation : config.swerveModuleLocations) {
+            final Translation2d[] moduleLocations = Objects.requireNonNull(config.swerveModuleLocations,
+                    "GTSAMLocalizerConfig.swerveModuleLocations must not be null: leave it empty when the module locations are unknown");
+            writer.writeCount(moduleLocations.length);
+            for (Translation2d moduleLocation : moduleLocations) {
                 writer.writeDouble(moduleLocation.getX());
                 writer.writeDouble(moduleLocation.getY());
             }

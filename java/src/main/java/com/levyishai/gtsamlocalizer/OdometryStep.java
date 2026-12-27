@@ -3,6 +3,7 @@ package com.levyishai.gtsamlocalizer;
 import edu.wpi.first.math.geometry.Transform3d;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * How the robot moved between two times, as its odometry (wheels and gyro) measured it.
@@ -31,11 +32,31 @@ import java.util.List;
  * @param gyroYawChangeRadians    the gyro's yaw change over the step as it was read, in radians, or NaN when unknown. On a gyro jump it
  *                                holds the jump, which the motion does not
  * @param moduleReadings          what each swerve module read over the step, in the order of the drivetrain's module locations, or an empty
- *                                list when unknown. The list is kept as it is given, so it must not change afterwards
+ *                                list when unknown, never null. The step keeps a copy that cannot change (a list that cannot
+ *                                change, as {@link List#of} gives, is kept as it is)
  */
 public record OdometryStep(double startTimeSeconds, double endTimeSeconds, Transform3d motion, PoseStandardDeviations standardDeviations,
                            double wheelYawChangeRadians, double kinematicResidualMeters, boolean isCollisionDetected, boolean isGyroJump,
                            double gyroYawChangeRadians, List<SwerveModuleReading> moduleReadings) {
+    /**
+     * Creates a step with quality signals and raw readings, keeping a copy of the readings that cannot change.
+     *
+     * @param startTimeSeconds        the robot clock time the motion starts, in seconds
+     * @param endTimeSeconds          the robot clock time the motion ends, in seconds
+     * @param motion                  the motion in the robot's frame at the start time
+     * @param standardDeviations      the motion's uncertainty, in the robot's frame at the end time; every value must be above zero
+     * @param wheelYawChangeRadians   the yaw change the wheels alone imply over the step, in radians, or NaN when unknown
+     * @param kinematicResidualMeters what the wheels measured that no rigid motion of the chassis explains, in meters, or NaN when unknown
+     * @param isCollisionDetected     whether a collision or airtime was detected during the step or shortly before it
+     * @param isGyroJump              whether the gyro was set during the step, so its rotation came from the wheels instead
+     * @param gyroYawChangeRadians    the gyro's yaw change over the step as it was read, in radians, or NaN when unknown
+     * @param moduleReadings          what each swerve module read over the step, or an empty list when unknown, never null
+     */
+    public OdometryStep {
+        moduleReadings = List.copyOf(Objects.requireNonNull(moduleReadings,
+                "OdometryStep.moduleReadings must not be null: give an empty list when the readings are unknown"));
+    }
+
     /**
      * Creates a step with quality signals and without raw readings.
      *

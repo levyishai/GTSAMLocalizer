@@ -7,9 +7,11 @@ import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -359,6 +361,68 @@ class GTSAMOdometryStepBuilderOptionsTest {
 
         assertEquals(fittedStep.motion().getX(), rejectingStep.motion().getX(), 1e-15);
         assertEquals(fittedStep.motion().getY(), rejectingStep.motion().getY(), 1e-15);
+    }
+
+    /**
+     * With two modules, one that disagrees with the other cannot be told from the other disagreeing with it, so the slip rejection
+     * stays out: the step is the fit of both modules. Here the left module drives 2 mm farther than the right one while the gyro
+     * does not turn. The fit reads that as the wheels turning, and moves the robot 1 mm sideways; the slip rejection would take
+     * the gyro's word and move it straight ahead.
+     */
+    @Test
+    void slipRejectionStaysOutWithTwoModules() {
+        final Translation2d[] twoModuleLocations = {MODULE_LOCATIONS[0], MODULE_LOCATIONS[1]};
+        final SwerveModulePosition[] start = {new SwerveModulePosition(0, Rotation2d.kZero), new SwerveModulePosition(0, Rotation2d.kZero)};
+        final SwerveModulePosition[] end = {new SwerveModulePosition(ROBOT_METERS + 0.002, Rotation2d.kZero),
+                new SwerveModulePosition(ROBOT_METERS, Rotation2d.kZero)};
+        final Rotation2d[] gyroYaws = {Rotation2d.kZero, Rotation2d.kZero};
+        final double[] timestampsSeconds = {0, SLIP_STEP_SECONDS};
+
+        final OdometryStep rejectingStep = new GTSAMOdometryStepBuilder(twoModuleLocations, createSlipRejectionConfig()).addSamples(
+                new SwerveModulePosition[][]{start, end}, gyroYaws, timestampsSeconds, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).get(0);
+        final OdometryStep fittedStep = new GTSAMOdometryStepBuilder(twoModuleLocations, new OdometryStepConfig()).addSamples(
+                new SwerveModulePosition[][]{start, end}, gyroYaws, timestampsSeconds, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).get(0);
+
+        assertFalse(fittedStep.isGyroJump());
+        assertEquals(0.001, fittedStep.motion().getY(), 1e-12);
+        assertEquals(fittedStep.motion(), rejectingStep.motion());
+    }
+
+    /**
+     * A slip rejection speed so small that every module's weight rounds to zero keeps the median of the modules, and not a step that
+     * is not a number.
+     */
+    @Test
+    void aSlipRejectionSpeedNearZeroKeepsTheMedianOfTheModules() {
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.moduleSlipRejectionSpeedMetersPerSecond = 1e-200;
+        final SwerveModulePosition[] start = createEqualPositions(0, 0);
+        final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 1);
+        end[1] = new SwerveModulePosition(ROBOT_METERS + 0.001, Rotation2d.kZero);
+
+        final OdometryStep step = createStep(config, start, end, 0, SLIP_STEP_SECONDS);
+
+        assertEquals(ROBOT_METERS + 0.0005, step.motion().getX(), 1e-12);
+        assertEquals(0, step.motion().getY(), 1e-12);
+    }
+
+    /**
+     * A step keeps its own copy of the readings, so the caller's list can change afterwards, and a missing list is refused where the
+     * step is made, by name.
+     */
+    @Test
+    void aStepKeepsItsReadingsAndRefusesAMissingList() {
+        final List<SwerveModuleReading> readings = new ArrayList<>(List.of(new SwerveModuleReading(0.02, 0.25, 0.5)));
+        final PoseStandardDeviations standardDeviations = new PoseStandardDeviations(1, 1, 1, 1, 1, 1);
+
+        final OdometryStep step = new OdometryStep(0, STEP_SECONDS, new Transform3d(), standardDeviations, 0.01, 0.001, false, false, 0.1, readings);
+        readings.clear();
+
+        assertEquals(List.of(new SwerveModuleReading(0.02, 0.25, 0.5)), step.moduleReadings());
+        assertThrows(UnsupportedOperationException.class, () -> step.moduleReadings().clear());
+        final NullPointerException error = assertThrows(NullPointerException.class,
+                () -> new OdometryStep(0, STEP_SECONDS, new Transform3d(), standardDeviations, 0.01, 0.001, false, false, 0.1, null));
+        assertTrue(error.getMessage().contains("OdometryStep.moduleReadings"), error.getMessage());
     }
 
     @Test
