@@ -43,8 +43,10 @@ namespace gtsamlocalizer {
             Eigen::Vector3d keyToCamTrans;
             gtsam::Matrix3 pointRot;
             Eigen::Vector3d pointTrans;
-            Eigen::Vector3d camAngularVel;
-            Eigen::Vector3d camLinearVel;
+            /** The camera's velocity in its own frame, when the time offset is a variable or the capture time is uncertain. */
+            gtsam::Vector6 cameraVelocity;
+            /** Where to write each row's derivative by the capture time, for its uncertainty; null when it is known exactly. */
+            double *timeDerivatives;
             double fx;
             double maxRadius;
             double invPixelSigma;
@@ -93,10 +95,16 @@ namespace gtsamlocalizer {
             if (ctx.isIntrVar) {
                 Ab.template block<2, CameraModel::INTRINSICS_DIMENSION>(row, ctx.intrCol) = scale * (*pixelByIntrinsics);
             }
-            if (ctx.isTimeVar) {
-                const Eigen::Vector2d dtJac = pixelByCam * (pCam.cross(ctx.camAngularVel) - ctx.camLinearVel);
-                Ab(row, ctx.timeCol) = dtJac.x();
-                Ab(row + 1, ctx.timeCol) = dtJac.y();
+            if (ctx.isTimeVar || ctx.timeDerivatives != nullptr) {
+                const Eigen::Vector2d pixelByTime = ReprojectionFactor::calculatePixelVelocity(pixelByCam, pCam, ctx.cameraVelocity);
+                if (ctx.isTimeVar) {
+                    Ab(row, ctx.timeCol) = pixelByTime.x();
+                    Ab(row + 1, ctx.timeCol) = pixelByTime.y();
+                }
+                if (ctx.timeDerivatives != nullptr) {
+                    ctx.timeDerivatives[row] = pixelByTime.x();
+                    ctx.timeDerivatives[row + 1] = pixelByTime.y();
+                }
             }
         }
 
@@ -164,6 +172,26 @@ namespace gtsamlocalizer {
                 }
             }
         }
+        constexpr Eigen::Index MAXIMUM_AUGMENTED_COLUMNS = 32;
+
+        /**
+         * Eliminates the frame's capture-time error from [A | b]: whitens the rows by W = (I + sigma_t^2 u u^T)^(-1/2) =
+         * I - c u u^T / (u^T u), with c = 1 - 1 / sqrt(1 + sigma_t^2 u^T u) and u the rows' derivatives by the capture time. Then
+         * |W (A x - b)|^2 = (A x - b)^T (I + sigma_t^2 u u^T)^(-1) (A x - b), the error with the timing error's own Gaussian
+         * eliminated, and the rank-one W costs O(rows * columns).
+         */
+        template<typename MatrixType>
+        void eliminateCaptureTimeError(MatrixType &Ab, const double *timeDerivatives, double captureTimeVariance) {
+            const Eigen::Map<const Eigen::VectorXd> u(timeDerivatives, Ab.rows());
+            const double uSquaredNorm = u.squaredNorm();
+            if (!(uSquaredNorm > 0))
+                return;
+            const double c = 1.0 - 1.0 / std::sqrt(1.0 + captureTimeVariance * uSquaredNorm);
+            Eigen::Matrix<double, 1, Eigen::Dynamic, Eigen::RowMajor, 1, MAXIMUM_AUGMENTED_COLUMNS> projection(Ab.cols());
+            projection.noalias() = (c / uSquaredNorm) * (u.transpose() * Ab);
+            Ab.noalias() -= u * projection;
+        }
+
         // The column sizes are given as a std::array as long as the number of keys, as GTSAM's own JacobianFactor constructors
         // give theirs: they then need no container on the heap, and the loop that fills the block offsets has a length known
         // when compiling.
@@ -188,8 +216,7 @@ namespace gtsamlocalizer {
                                                          const gtsam::Pose3 &keyToCapture,
                                                          const gtsam::Vector6 &captureVelocity,
                                                          double maximumNormalizedRadius,
-                                                         double pixelStandardDeviation,
-                                                         double huberThreshold,
+                                                         const Noise &noise,
                                                          const FactorSlot<gtsam::Pose3> &tagPose,
                                                          const FactorSlot<gtsam::Pose3> &robotToCamera,
                                                          const FactorSlot<CameraModel::Intrinsics> &intrinsics,
@@ -202,8 +229,9 @@ namespace gtsamlocalizer {
               precomputedKeyToCamTrans(Eigen::Vector3d::Zero()),
               captureVelocity(captureVelocity),
               maximumNormalizedRadius(maximumNormalizedRadius),
-              inversePixelStandardDeviation(1.0 / pixelStandardDeviation),
-              huberThreshold(huberThreshold),
+              inversePixelStandardDeviation(1.0 / noise.pixelStandardDeviation),
+              huberThreshold(noise.huberThreshold),
+              captureTimeVariance(noise.captureTimeStandardDeviationSeconds * noise.captureTimeStandardDeviationSeconds),
               tagPose(tagPose),
               robotToCamera(robotToCamera),
               intrinsics(intrinsics),
@@ -211,6 +239,8 @@ namespace gtsamlocalizer {
               corners(std::move(corners)) {
         if (!(huberThreshold > 0))
             throw std::invalid_argument("BatchedReprojectionFactor: the Huber threshold must be positive");
+        if (!(captureTimeVariance >= 0) || !std::isfinite(captureTimeVariance))
+            throw std::invalid_argument("BatchedReprojectionFactor: the capture time standard deviation must be finite and not negative");
         if (!this->robotToCamera.isVariable() && !this->timeOffsetSeconds.isVariable()) {
             const double dt = this->timeOffsetSeconds.constantValue;
             const gtsam::Pose3 keyToCorrectedCapture = (dt == 0.0)
@@ -316,7 +346,38 @@ namespace gtsamlocalizer {
                                         : Eigen::Vector2d(2.0 * fx, 2.0 * fx);
             totalLoss += huberLoss(res.norm() * inversePixelStandardDeviation, huberThreshold);
         }
+        if (captureTimeVariance > 0)
+            totalLoss -= calculateCaptureTimeErrorReduction(values);
         return totalLoss;
+    }
+
+    double BatchedReprojectionFactor::calculateCaptureTimeErrorReduction(const gtsam::Values &values) const {
+        const gtsam::Pose3 fieldToKeyRobot = values.at<gtsam::Pose3>(keys()[0]);
+        const CameraModel cameraModel(getSlotValue(intrinsics, values));
+        const gtsam::Pose3 mountVal = getSlotValue(robotToCamera, values);
+        const double dt = getSlotValue(timeOffsetSeconds, values);
+        const gtsam::Pose3 keyToCorrected = (dt == 0.0) ? keyToCapture : (keyToCapture * gtsam::Pose3::Expmap(captureVelocity * dt));
+        const gtsam::Pose3 fieldToCamera = fieldToKeyRobot * (keyToCorrected * mountVal);
+        const gtsam::Pose3 cameraToPoints = tagPose.isVariable() ? fieldToCamera.between(values.at<gtsam::Pose3>(tagPose.key.value()))
+                                                                 : fieldToCamera.inverse();
+        const gtsam::Vector6 cameraVelocity = mountVal.inverse().AdjointMap() * captureVelocity;
+
+        double uDotR = 0.0;
+        double uSquaredNorm = 0.0;
+        for (const Corner &corner : corners) {
+            const Eigen::Vector3d pCam = cameraToPoints.transformFrom(corner.point);
+            const Eigen::Vector3d opt(-pCam.y(), -pCam.z(), pCam.x());
+            if (!CameraModel::canProject(opt, maximumNormalizedRadius))
+                continue;
+            CameraModel::PointJacobian pixelByOptical;
+            const Eigen::Vector2d residual = cameraModel.project(opt, &pixelByOptical) - corner.pixel;
+            const double scale = huberSqrtWeight(residual.norm() * inversePixelStandardDeviation, huberThreshold) * inversePixelStandardDeviation;
+            const Eigen::Vector2d u = scale * ReprojectionFactor::calculatePixelVelocity(
+                    ReprojectionFactor::multiplyByCameraToOpticalRotation(pixelByOptical), pCam, cameraVelocity);
+            uDotR += u.dot(scale * residual);
+            uSquaredNorm += u.squaredNorm();
+        }
+        return 0.5 * uDotR * uDotR / (uSquaredNorm + 1.0 / captureTimeVariance);
     }
 
     gtsam::GaussianFactor::shared_ptr BatchedReprojectionFactor::linearize(const gtsam::Values &values) const {
@@ -335,10 +396,23 @@ namespace gtsamlocalizer {
         ctx.isMountVar = robotToCamera.isVariable();
         ctx.isIntrVar = intrinsics.isVariable();
         ctx.isTimeVar = timeOffsetSeconds.isVariable();
-        ctx.camAngularVel = Eigen::Vector3d::Zero();
-        ctx.camLinearVel = Eigen::Vector3d::Zero();
+        ctx.cameraVelocity = gtsam::Vector6::Zero();
+        ctx.timeDerivatives = nullptr;
 
         const Eigen::Index totalRows = static_cast<Eigen::Index>(corners.size() * 2);
+        constexpr Eigen::Index MAX_STACK_ROWS = 32;
+        std::array<double, MAX_STACK_ROWS> stackTimeDerivatives{};
+        Eigen::VectorXd heapTimeDerivatives;
+        if (captureTimeVariance > 0) {
+            if (totalRows <= MAX_STACK_ROWS) {
+                ctx.timeDerivatives = stackTimeDerivatives.data();
+            } else {
+                heapTimeDerivatives = Eigen::VectorXd::Zero(totalRows);
+                ctx.timeDerivatives = heapTimeDerivatives.data();
+            }
+        }
+        if (ctx.isTimeVar || ctx.timeDerivatives != nullptr)
+            ctx.cameraVelocity = getSlotValue(robotToCamera, values).inverse().AdjointMap() * captureVelocity;
         std::array<size_t, 5> colDims{};
         size_t numKeys = 0;
         Eigen::Index totalCols = 0;
@@ -372,11 +446,6 @@ namespace gtsamlocalizer {
             ctx.keyToCamRotT = ctx.keyToCamRot.transpose();
             ctx.keyToCamTrans = keyToCam.translation();
             fieldToCamera = fieldToKeyRobot * keyToCam;
-            if (ctx.isTimeVar) {
-                const gtsam::Vector6 vCam = mountVal.inverse().AdjointMap() * captureVelocity;
-                ctx.camAngularVel = vCam.head<3>();
-                ctx.camLinearVel = vCam.tail<3>();
-            }
         }
 
         if (ctx.isTagVar) {
@@ -395,17 +464,20 @@ namespace gtsamlocalizer {
             gtsam::VerticalBlockMatrix vbm = makeVerticalBlockMatrix(colDims, numKeys, totalRows);
             vbm.matrix().setZero();
             fillAugmentedMatrix(vbm.matrix(), ctx);
+            if (ctx.timeDerivatives != nullptr)
+                eliminateCaptureTimeError(vbm.matrix(), ctx.timeDerivatives, captureTimeVariance);
             return std::make_shared<gtsam::JacobianFactor>(keys(), std::move(vbm), gtsam::SharedDiagonal());
         }
 
         // Fast path 2: Overdetermined & fits on stack (up to 16 corners / 25 cols) -> zero-heap stack Ab + stack Householder QR.
-        constexpr Eigen::Index MAX_STACK_ROWS = 32;
         constexpr Eigen::Index MAX_STACK_COLS = 26;
         if (totalRows <= MAX_STACK_ROWS && totalCols + 1 <= MAX_STACK_COLS) {
             using StackAb = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor, MAX_STACK_ROWS, MAX_STACK_COLS>;
             using StackVec = Eigen::Matrix<double, Eigen::Dynamic, 1, Eigen::ColMajor, MAX_STACK_COLS, 1>;
             StackAb Ab = StackAb::Zero(totalRows, totalCols + 1);
             fillAugmentedMatrix(Ab, ctx);
+            if (ctx.timeDerivatives != nullptr)
+                eliminateCaptureTimeError(Ab, ctx.timeDerivatives, captureTimeVariance);
 
             StackVec hCoeffs(totalCols + 1);
             double temp[MAX_STACK_COLS];
@@ -420,6 +492,8 @@ namespace gtsamlocalizer {
         // General dynamic fallback for very large frames (> 16 corners).
         Eigen::MatrixXd Ab = Eigen::MatrixXd::Zero(totalRows, totalCols + 1);
         fillAugmentedMatrix(Ab, ctx);
+        if (ctx.timeDerivatives != nullptr)
+            eliminateCaptureTimeError(Ab, ctx.timeDerivatives, captureTimeVariance);
         Eigen::VectorXd hCoeffs(totalCols + 1);
         Eigen::VectorXd temp(totalCols + 1);
         Eigen::internal::householder_qr_inplace_unblocked(Ab, hCoeffs, temp.data());

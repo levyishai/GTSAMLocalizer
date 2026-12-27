@@ -429,6 +429,7 @@ namespace gtsamlocalizer {
                 writeStandardDeviations(writer, camera.mountPriorStandardDeviations);
                 writeIntrinsics(writer, camera.intrinsicsPriorStandardDeviations);
                 writer.writeDouble(camera.timeOffsetPriorStandardDeviationSeconds);
+                writer.writeDouble(camera.captureTimeStandardDeviationSeconds);
             });
         }
 
@@ -446,6 +447,7 @@ namespace gtsamlocalizer {
             camera.mountPriorStandardDeviations = readStandardDeviations(reader, camera.mountPriorStandardDeviations);
             camera.intrinsicsPriorStandardDeviations = readIntrinsics(reader, camera.intrinsicsPriorStandardDeviations);
             camera.timeOffsetPriorStandardDeviationSeconds = reader.readDouble(camera.timeOffsetPriorStandardDeviationSeconds);
+            camera.captureTimeStandardDeviationSeconds = reader.readDouble(camera.captureTimeStandardDeviationSeconds);
             return {cameraID, camera};
         }
 

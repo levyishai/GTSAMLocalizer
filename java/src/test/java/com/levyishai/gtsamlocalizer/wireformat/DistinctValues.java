@@ -76,6 +76,7 @@ class DistinctValues {
             camera.mountPriorStandardDeviations = values.nextStandardDeviations();
             camera.intrinsicsPriorStandardDeviations = values.nextDoubles(12);
             camera.timeOffsetPriorStandardDeviationSeconds = values.nextDouble();
+            camera.captureTimeStandardDeviationSeconds = values.nextDouble();
             config.cameras.put(cameraID, camera);
         }
         config.fieldLengthMeters = values.nextDouble();

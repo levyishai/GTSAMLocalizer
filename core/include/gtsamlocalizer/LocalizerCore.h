@@ -153,13 +153,19 @@ namespace gtsamlocalizer {
         const EstimatedQuantities &getEstimatedQuantities() const;
 
         /**
-         * @param HtH                the sum over the frame's pixel values of H^T H, with H the derivative of the pixels by the robot pose
-         * @param Htr                the sum of H^T r, with r the residuals
+         * The gate's chi-square of a frame whose only uncertain inputs are N: the robot pose (6), and its capture time (a seventh) when
+         * the camera's timestamps are uncertain.
+         *
+         * @param GtG                the sum over the frame's pixel values of G^T G, with G the derivative of the pixels by the inputs
+         * @param Gtr                the sum of G^T r, with r the residuals
          * @param squaredResidualSum r^T r
-         * @return the gate's chi-square of a frame when only the robot pose is uncertain: r^T S^-1 r with S = H P H^T + sigma^2 I
+         * @param covariance         the inputs' covariance
+         * @return r^T S^-1 r with S = G C G^T + sigma^2 I; defined for N = 6 and 7
          */
-        static double calculatePoseOnlyChiSquare(const gtsam::Matrix6 &HtH, const gtsam::Vector6 &Htr, double squaredResidualSum,
-                                                 const gtsam::Matrix6 &poseCovariance, double pixelStandardDeviation);
+        template<int N>
+        static double calculateWoodburyChiSquare(const Eigen::Matrix<double, N, N> &GtG, const Eigen::Matrix<double, N, 1> &Gtr,
+                                                 double squaredResidualSum, const Eigen::Matrix<double, N, N> &covariance,
+                                                 double pixelStandardDeviation);
 
     private:
         void tryInitializeFromPendingReset();
@@ -186,7 +192,7 @@ namespace gtsamlocalizer {
                                                       const FactorSlot<gtsam::Pose3> &mountSlot, const Eigen::MatrixXd &residualsByMount,
                                                       const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
                                                       const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
-                                                      const Eigen::MatrixXd &residualsByTimeOffset) const;
+                                                      const Eigen::MatrixXd &residualsByTime) const;
 
         /**
          * @return the covariance of the pose at a key's time that the gate measures a frame against

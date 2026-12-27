@@ -172,12 +172,12 @@ namespace {
                 }
                 if (slots.tags)
                     graph.emplace_shared<BatchedReprojectionFactor>(
-                            POSE_KEY, keyToCapture, captureVelocity, maximumNormalizedRadius, pixelStandardDeviation, huberThreshold,
+                            POSE_KEY, keyToCapture, captureVelocity, maximumNormalizedRadius, BatchedReprojectionFactor::Noise{pixelStandardDeviation, huberThreshold, 0},
                             getTagSlot(tag, slots), getMountSlot(slots), getIntrinsicsSlot(slots), getTimeOffsetSlot(slots), tagCorners);
             }
             if (!slots.tags)
                 graph.emplace_shared<BatchedReprojectionFactor>(
-                        POSE_KEY, keyToCapture, captureVelocity, maximumNormalizedRadius, pixelStandardDeviation, huberThreshold,
+                        POSE_KEY, keyToCapture, captureVelocity, maximumNormalizedRadius, BatchedReprojectionFactor::Noise{pixelStandardDeviation, huberThreshold, 0},
                         FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), getMountSlot(slots), getIntrinsicsSlot(slots),
                         getTimeOffsetSlot(slots), fieldCorners);
             return graph;
@@ -363,7 +363,7 @@ TEST(BatchedReprojectionFactorTest, huberThresholdMustBePositive) {
     const Frame frame(1, 0.004);
     const auto createFactor = [&](double huberThreshold) {
         return BatchedReprojectionFactor(
-                POSE_KEY, frame.keyToCapture, frame.captureVelocity, frame.maximumNormalizedRadius, frame.pixelStandardDeviation, huberThreshold,
+                POSE_KEY, frame.keyToCapture, frame.captureVelocity, frame.maximumNormalizedRadius, BatchedReprojectionFactor::Noise{frame.pixelStandardDeviation, huberThreshold, 0},
                 FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), FactorSlot<gtsam::Pose3>::constant(frame.robotToCamera),
                 FactorSlot<CameraModel::Intrinsics>::constant(frame.intrinsics), FactorSlot<double>::constant(0), {});
     };
@@ -432,7 +432,7 @@ TEST(BatchedReprojectionFactorTest, matchesIndividualReprojectionFactors) {
             batchedCorners.push_back({fieldToTag.transformFrom(cornersTag[c]), observedPixels[c]});
         }
         BatchedReprojectionFactor batched(
-                X(0), keyToCapture, velocity, maxRadius, sigma, huberK,
+                X(0), keyToCapture, velocity, maxRadius, BatchedReprojectionFactor::Noise{sigma, huberK, 0},
                 FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), FactorSlot<gtsam::Pose3>::constant(robotToCamera),
                 FactorSlot<CameraModel::Intrinsics>::constant(intrinsics), FactorSlot<double>::constant(0.004), batchedCorners);
 
@@ -466,7 +466,7 @@ TEST(BatchedReprojectionFactorTest, matchesIndividualReprojectionFactors) {
             batchedCorners.push_back({cornersTag[c], observedPixels[c]});
         }
         BatchedReprojectionFactor batched(
-                X(0), keyToCapture, velocity, maxRadius, sigma, huberK,
+                X(0), keyToCapture, velocity, maxRadius, BatchedReprojectionFactor::Noise{sigma, huberK, 0},
                 FactorSlot<gtsam::Pose3>::variable(T(1)), FactorSlot<gtsam::Pose3>::variable(C(0)),
                 FactorSlot<CameraModel::Intrinsics>::constant(intrinsics), FactorSlot<double>::constant(0.004), batchedCorners);
 
@@ -504,7 +504,7 @@ TEST(BatchedReprojectionFactorTest, matchesIndividualReprojectionFactors) {
             batchedCorners.push_back({cornersTag[c], observedPixels[c]});
         }
         BatchedReprojectionFactor batched(
-                X(0), keyToCapture, velocity, maxRadius, sigma, huberK,
+                X(0), keyToCapture, velocity, maxRadius, BatchedReprojectionFactor::Noise{sigma, huberK, 0},
                 FactorSlot<gtsam::Pose3>::variable(T(1)), FactorSlot<gtsam::Pose3>::variable(C(0)),
                 FactorSlot<CameraModel::Intrinsics>::variable(K(0)), FactorSlot<double>::variable(D(0)), batchedCorners);
 

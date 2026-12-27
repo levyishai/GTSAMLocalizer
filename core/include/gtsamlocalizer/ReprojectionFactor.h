@@ -113,6 +113,17 @@ namespace gtsamlocalizer {
             return product;
         }
 
+        /**
+         * @param pixelByCameraPoint the derivative of a pixel by its point in the camera frame
+         * @param cameraPoint        the point, in the camera frame
+         * @param cameraVelocity     the camera's velocity in its own frame, in GTSAM's tangent order {angular, linear}, per second
+         * @return the pixel's derivative by the capture time: how fast the point moves across the image as the camera moves
+         */
+        static Eigen::Vector2d calculatePixelVelocity(const Eigen::Matrix<double, 2, 3> &pixelByCameraPoint, const Eigen::Vector3d &cameraPoint,
+                                                      const gtsam::Vector6 &cameraVelocity) {
+            return pixelByCameraPoint * (cameraPoint.cross(cameraVelocity.head<3>()) - cameraVelocity.tail<3>());
+        }
+
         ReprojectionFactor(gtsam::Key robotPoseKey, const Measurement &measurement,
                            const FactorSlot<gtsam::Pose3> &tagPose, const FactorSlot<gtsam::Pose3> &robotToCamera,
                            const FactorSlot<CameraModel::Intrinsics> &intrinsics, const FactorSlot<double> &timeOffsetSeconds,

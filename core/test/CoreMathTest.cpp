@@ -298,7 +298,7 @@ TEST(LocalizerCoreTest, poseOnlyGateMatchesInnovationCovariance) {
                 innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
                 const double expectedChiSquare = residuals.dot(innovationCovariance.ldlt().solve(residuals));
 
-                const double chiSquare = gtsamlocalizer::LocalizerCore::calculatePoseOnlyChiSquare(
+                const double chiSquare = gtsamlocalizer::LocalizerCore::calculateWoodburyChiSquare<6>(
                         residualsByPose.transpose() * residualsByPose, residualsByPose.transpose() * residuals, residuals.squaredNorm(),
                         poseCovariance, pixelStandardDeviation);
 

@@ -208,12 +208,12 @@ TEST(BayesTreeCovarianceTest, matchesGTSAMInFixedLagSmootherOfLocalizerLikeGraph
             seenTagCorners.push_back({cornersInTagFrame[corner], detectCorner(index, fieldToSeenTag, corner)});
         }
         newFactors.emplace_shared<BatchedReprojectionFactor>(
-                X(index), gtsam::Pose3(), gtsam::Vector6::Zero(), maximumNormalizedRadius, pixelStandardDeviation, huberThreshold,
+                X(index), gtsam::Pose3(), gtsam::Vector6::Zero(), maximumNormalizedRadius, BatchedReprojectionFactor::Noise{pixelStandardDeviation, huberThreshold, 0},
                 FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), mountSlot, intrinsicsSlot, timeOffsetSlot, fixedTagCorners);
         // The estimated tag's corners come as one factor on one frame and as a factor per corner on the next, so both kinds are in the tree.
         if (index % 2 == 0) {
             newFactors.emplace_shared<BatchedReprojectionFactor>(
-                    X(index), gtsam::Pose3(), gtsam::Vector6::Zero(), maximumNormalizedRadius, pixelStandardDeviation, huberThreshold,
+                    X(index), gtsam::Pose3(), gtsam::Vector6::Zero(), maximumNormalizedRadius, BatchedReprojectionFactor::Noise{pixelStandardDeviation, huberThreshold, 0},
                     FactorSlot<gtsam::Pose3>::variable(seenTagKey), mountSlot, intrinsicsSlot, timeOffsetSlot, seenTagCorners);
         } else {
             for (int corner = 0; corner < 4; corner++) {

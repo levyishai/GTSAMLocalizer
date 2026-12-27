@@ -107,6 +107,13 @@ namespace gtsamlocalizer {
         double pixelStandardDeviation = 1.0;
         /** How much later than its reported capture time the camera really captures a frame. */
         double timeOffsetSeconds = 0;
+        /**
+         * How far a frame's real capture time may be from the one it reports, frame to frame (after the time offset): timestamp jitter,
+         * the exposure, a rolling shutter's readout. A timing error moves every corner of the frame by its image velocity times the error,
+         * which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's corners. Zero trusts
+         * the timestamps exactly.
+         */
+        double captureTimeStandardDeviationSeconds = 0.003;
 
         EstimationMode mountMode = EstimationMode::FIXED;
         EstimationMode intrinsicsMode = EstimationMode::FIXED;

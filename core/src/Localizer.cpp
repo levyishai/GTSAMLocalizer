@@ -257,6 +257,8 @@ namespace gtsamlocalizer {
                 return cameraName + "'s estimated intrinsics need finite positive prior standard deviations";
             if (camera.timeOffsetMode == EstimationMode::ESTIMATE && !isFinitePositive(camera.timeOffsetPriorStandardDeviationSeconds))
                 return cameraName + "'s estimated time offset needs a finite positive prior standard deviation";
+            if (!isFiniteNonNegative(camera.captureTimeStandardDeviationSeconds))
+                return cameraName + " needs a finite non-negative capture time standard deviation";
         }
         return "";
     }
