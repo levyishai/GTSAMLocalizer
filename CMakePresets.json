@@ -52,6 +52,27 @@
       "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
     },
     {
+      "name": "linux",
+      "displayName": "Desktop Linux (x86-64), for simulation, replay and the calibrator",
+      "inherits": "cross",
+      "binaryDir": "${sourceDir}/build/linux"
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS, one universal build for Apple silicon and Intel Macs",
+      "inherits": "cross",
+      "binaryDir": "${sourceDir}/build/macos",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "12.0"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
       "name": "roborio-windows",
       "displayName": "RoboRIO, cross-compiled on Windows with the toolchain WPILib installs, reusing the sources the msvc build downloaded",
       "inherits": "cross",

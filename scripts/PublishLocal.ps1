@@ -35,7 +35,8 @@ try {
     $env:JAVA_HOME = $wpilibJdk
     Push-Location java
     try {
-        Invoke-Checked 'Publish to the local Maven repository' { & .\gradlew.bat publishToMavenLocal --offline --console=plain }
+        # This computer builds Windows and the RoboRIO only; the desktop Linux and macOS libraries come from CI.
+        Invoke-Checked 'Publish to the local Maven repository' { & .\gradlew.bat publishToMavenLocal --offline --console=plain -PallowMissingPlatforms }
     } finally {
         Pop-Location
     }

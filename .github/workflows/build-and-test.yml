@@ -3,7 +3,9 @@
 # - The RoboRIO: cross-compiled with WPILib's toolchain, tested under qemu, since GitHub has no RoboRIO.
 # - Linux ARM64: for an ARM64 coprocessor, and the same kind of build SystemCore needs. Cross-compiled the same way, then tested on a real
 #   ARM64 runner.
-# Then it packs both JNI libraries, the jar and the vendordep into one Maven repository.
+# - Desktop Linux (x86-64) and macOS (one universal build for Apple silicon and Intel): simulation, replay and the calibrator on those
+#   computers.
+# Then it packs every JNI library, the jar and the vendordep into one Maven repository.
 # A tag v<version> (the version in version.txt) releases it: the Maven repository and the vendordep go to the repository's GitHub Pages
 # site, which keeps every version, and a GitHub release gets the vendordep. The documentation site and the Javadoc go to the same site on
 # every push to main and on every release. A pull request runs the same publishing without pushing it, and keeps the site it would
@@ -29,6 +31,8 @@ env:
   # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower, and the check
   # that results depend on nothing but the inputs.
   ROBORIO_SIMULATOR_TEST_FILTER: "SimulatedCameraTest.*:TrajectoryTest.*:FieldLayoutTest.*:RandomTest.*:ReinitScenarioTest.*:ScenarioTest.*:EstimationScenarioTest.mountErrorIsRecovered:EstimationScenarioTest.timeOffsetIsRecovered:EstimationScenarioTest.odometryScaleIsRecovered:EstimationScenarioTest.intrinsicsErrorIsRecovered:BatchFileScenarioTest.resultsDependOnNothingButTheBatches"
+  # The calibrator's quick tests, for the desktop Linux and macOS builds; its calibrations, minutes long, run on Windows.
+  DESKTOP_TOOLS_TEST_FILTER: "CalibratorPageTest.*:CommandLineTest.*:ConfigOverridesTest.*:LogSegmentTest.*:ResultFilesTest.*:OdometryNoiseModelTest.*"
 
 # Windows and the RoboRIO test the very builds that ship. ARM64 does not ship yet, so its build is the checked one: assertions on, and every
 # Eigen value that was never set starts as NaN, which turns a read of one into a test failure on every platform.
@@ -240,9 +244,149 @@ jobs:
           arm64-tests/core/test/gtsamlocalizer_core_tests
           arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
 
-  # The vendordep as a team would get it: the jar, both JNI libraries and the vendordep file in one Maven repository.
+  # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on the oldest
+  # supported Ubuntu (glibc 2.35), so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick
+  # ones (the calibrations themselves run on Windows) and the Java side against this build's JNI library.
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install the build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Restore the build folder
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build/linux
+          key: linux-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            linux-v1-
+
+      - name: Configure
+        run: cmake --preset linux -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build/linux --parallel 4
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/linux
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      - name: Test
+        run: |
+          build/linux/core/test/gtsamlocalizer_core_tests
+          build/linux/simulator/test/gtsamlocalizer_simulator_tests
+          build/linux/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
+
+      - name: Test the Java side
+        working-directory: java
+        run: bash ./gradlew test -PnativeDirectory=../build/linux/jni -PtestOutputDirectory=../build/linux/test-output --console=plain
+
+      - name: Check the JNI library
+        run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.35 3.4.30
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: linuxx86-64-jni
+          retention-days: 7
+          path: build/linux/jni/libgtsamlocalizerjni.so
+
+      - name: Keep the calibrator
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtsamcalibrator-linuxx86-64
+          retention-days: 7
+          path: build/linux/tools/gtsamcalibrator
+
+  # macOS, one universal build for Apple silicon and Intel Macs: the JNI library and the calibrator. The runner is Apple silicon, so the
+  # tests run the arm64 half.
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install the build tools
+        run: brew install ninja
+
+      - name: Restore the build folder
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build/macos
+          key: macos-v1-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/CMakeLists.txt') }}
+          restore-keys: |
+            macos-v1-
+
+      - name: Configure
+        run: cmake --preset macos -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+
+      - name: Build
+        id: build
+        run: cmake --build build/macos --parallel 3
+
+      - name: Save the build folder
+        if: always() && steps.build.outcome == 'success' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/macos
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      - name: Test
+        run: |
+          build/macos/core/test/gtsamlocalizer_core_tests
+          build/macos/simulator/test/gtsamlocalizer_simulator_tests
+          build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
+
+      - name: Test the Java side
+        working-directory: java
+        run: bash ./gradlew test -PnativeDirectory=../build/macos/jni -PtestOutputDirectory=../build/macos/test-output --console=plain
+
+      - name: Check the universal binaries
+        run: |
+          for binary in build/macos/jni/libgtsamlocalizerjni.dylib build/macos/tools/gtsamcalibrator; do
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+
+      - name: Keep the JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: osxuniversal-jni
+          retention-days: 7
+          path: build/macos/jni/libgtsamlocalizerjni.dylib
+
+      - name: Keep the calibrator
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtsamcalibrator-osxuniversal
+          retention-days: 7
+          path: build/macos/tools/gtsamcalibrator
+
+  # The vendordep as a team would get it: the jar, every JNI library and the vendordep file in one Maven repository.
   package:
-    needs: [windows, roborio]
+    needs: [windows, roborio, linux, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -264,6 +408,16 @@ jobs:
         with:
           name: linuxathena-jni
           path: build/roborio/jni
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linuxx86-64-jni
+          path: build/linux/jni
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: osxuniversal-jni
+          path: build/macos/jni
 
       - name: Publish to a Maven repository in the build folder
         working-directory: java
@@ -324,7 +478,7 @@ jobs:
   # request it is all a dry run: the same site is built, kept as an artifact, and not pushed.
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [windows, roborio, arm64-test, package, examples]
+    needs: [windows, roborio, linux, macos, arm64-test, package, examples]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -368,13 +522,21 @@ jobs:
           name: linuxathena-jni
           path: build/roborio/jni
 
-      # The calibrator, where this version builds it, goes into the GitHub release.
       - uses: actions/download-artifact@v4
-        continue-on-error: true
+        with:
+          name: linuxx86-64-jni
+          path: build/linux/jni
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: osxuniversal-jni
+          path: build/macos/jni
+
+      # The calibrator for each platform goes into the GitHub release, each in a folder named after its artifact (their files share a name).
+      - uses: actions/download-artifact@v4
         with:
           pattern: gtsamcalibrator-*
           path: calibrator
-          merge-multiple: true
 
       - name: Check out the site
         uses: actions/checkout@v4
@@ -450,9 +612,10 @@ jobs:
         run: |
           mkdir release
           cp java/build/vendordep/GTSAMLocalizer.json release/
-          if [ -f calibrator/gtsamcalibrator.exe ]; then
-            cp calibrator/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
-          fi
+          cp calibrator/gtsamcalibrator-windowsx86-64/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
+          cp calibrator/gtsamcalibrator-linuxx86-64/gtsamcalibrator "release/gtsamcalibrator-${VERSION}-linuxx86-64"
+          cp calibrator/gtsamcalibrator-osxuniversal/gtsamcalibrator "release/gtsamcalibrator-${VERSION}-osxuniversal"
+          chmod +x release/gtsamcalibrator-*
           # Each example as a zip, with this release's vendordep.
           python3 scripts/update-example-vendordeps.py java/build/vendordep/GTSAMLocalizer.json
           for example in examples/*/; do

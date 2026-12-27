@@ -101,8 +101,8 @@ public final class GTSAMLocalizerVersion {
 sourceSets.main.java.srcDir(generateVersion)
 
 // Packaging as a WPILib vendordep: the jar, one zip of the JNI library per platform in the layout GradleRIO unpacks, and the vendordep
-// file. The native folders hold what CMake built (-PwindowsNativeDirectory and -ProborioNativeDirectory override them); a platform whose
-// library is not there is left out of the zips and the vendordep.
+// file. The native folders hold what CMake built (-PwindowsNativeDirectory, -ProborioNativeDirectory, -PlinuxNativeDirectory and
+// -PmacosNativeDirectory override them); a platform whose library is not there is left out of the zips and the vendordep.
 def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
 // Where releases are published: a Maven repository and the vendordeps, on the repository's GitHub Pages (-PsiteUrl for another). A
 // vendordep checks for updates at its year's newest full release, or a pre-release at its year's newest version of any kind, so a team on
@@ -114,7 +114,12 @@ def nativePlatforms = [
         [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',
          directory : file(project.findProperty('windowsNativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')],
         [classifier: 'linuxathena', folder: 'linux/athena/shared', file: 'libgtsamlocalizerjni.so',
-         directory : file(project.findProperty('roborioNativeDirectory') ?: '../build/roborio/jni')]
+         directory : file(project.findProperty('roborioNativeDirectory') ?: '../build/roborio/jni')],
+        // Desktop Linux and macOS, for simulation and replay on those laptops; WPILib's names for the platforms.
+        [classifier: 'linuxx86-64', folder: 'linux/x86-64/shared', file: 'libgtsamlocalizerjni.so',
+         directory : file(project.findProperty('linuxNativeDirectory') ?: '../build/linux/jni')],
+        [classifier: 'osxuniversal', folder: 'osx/universal/shared', file: 'libgtsamlocalizerjni.dylib',
+         directory : file(project.findProperty('macosNativeDirectory') ?: '../build/macos/jni')]
 ]
 def packagedPlatforms = nativePlatforms.findAll { new File(it.directory, it.file).exists() }
 def nativeZips = packagedPlatforms.collect { platform ->

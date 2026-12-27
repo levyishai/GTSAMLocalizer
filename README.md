@@ -5,7 +5,7 @@ and pose resets, and estimates where the robot is, with its uncertainty. It can 
 and calibrate the cameras and the wheels.
 
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and replay on
-Windows.
+Windows, Linux and macOS.
 
 **Documentation: [levyishai.github.io/GTSAMLocalizer](https://levyishai.github.io/GTSAMLocalizer/)**
 
@@ -73,6 +73,10 @@ ctest --preset msvc-release
 cd java
 gradlew test
 ```
+
+On Linux and macOS, with a C++17 compiler, Ninja and a JDK: `cmake --preset linux` (or `macos`), `cmake --build build/linux`, then the
+test programs under `build/linux` and `./gradlew test -PnativeDirectory=../build/linux/jni -PtestOutputDirectory=../build/linux/test-output`
+in `java`.
 
 The Java tests run after the C++ ones, which write a simulator run that the Java tests replay through JNI. `scripts/PublishLocal.ps1`
 also cross-builds the RoboRIO library (the `roborio-windows` preset) and publishes everything to the local Maven repository (`~/.m2`).

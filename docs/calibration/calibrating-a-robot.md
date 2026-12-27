@@ -7,10 +7,12 @@ ready to paste.
 
 ## Before you start
 
-1. **Download `gtsamcalibrator`** (Windows) from the [releases page](https://github.com/levyishai/GTSAMLocalizer/releases). It is not
-   code-signed, so Windows may warn the first time; the release lists its SHA-256 sum, and
-   `gh attestation verify gtsamcalibrator-<version>-windowsx86-64.exe -R levyishai/GTSAMLocalizer` checks it was built by this
-   repository's CI.
+1. **Download `gtsamcalibrator`** for Windows, Linux or macOS from the
+   [releases page](https://github.com/levyishai/GTSAMLocalizer/releases). It is one file. It is not code-signed, so Windows and macOS
+   may warn the first time (on macOS, open it from Finder with Control-click, Open; on Linux and macOS, `chmod +x` it); the release
+   lists its SHA-256 sum, and `gh attestation verify <file> -R levyishai/GTSAMLocalizer` checks it was built by this repository's CI.
+   Opened without arguments, it shows [its page](gtsamcalibrator.md#the-page) in the browser, where every command below is a form;
+   the page shows the command line it runs, so the commands on this page can also be typed in a terminal.
 2. **Fill the odometry's quality signals.** The calibrations that use the odometry need them;
    [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder) fills them.
 3. **Write a batch file from each log.** In a replay of the log, call `runner.startWritingBatches(path)` right after `runner.start(...)`

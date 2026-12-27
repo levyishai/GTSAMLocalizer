@@ -3,6 +3,7 @@
 ```
 gtsamcalibrator <command> [options] <batch files...>
 gtsamcalibrator <command> --help
+gtsamcalibrator gui [--port <port>] [--no-browser]
 ```
 
 It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs, and prints a
@@ -18,6 +19,22 @@ in any order; an option's value follows it or is joined with `=` (`--tag=8`). A 
 | [`all`](#all) | `odometry`, `cameras` and `tags`, then one joint solve of the cameras and the tags. |
 | [`benchmark`](#benchmark) | The solver's time per loop and its memory, on a log. |
 | [`inspect`](#inspect) | What a batch file holds. |
+
+## The page
+
+Opened without arguments, as from a file manager, or as `gtsamcalibrator gui`, the calibrator serves a page and opens it in the
+browser: the same commands as a form. Pick a command, add the batch files (Browse… opens a file picker; a pattern such as
+`logs/*.batches` also works), set the options it needs, and Run. The page shows the exact command line it runs, so the same run can be
+repeated from a terminal or a script; the report as it is written; and, when it finishes, the files it wrote, each with View and Show in
+folder.
+
+| Option | What it does |
+| --- | --- |
+| `--port <port>` | The port to serve on (default: any free one). |
+| `--no-browser` | Only prints the page's address, without opening it. |
+
+The page is served on this computer only (127.0.0.1), and answers only the page it served: another website open in the same browser
+cannot start a command. One command runs at a time. Closing the calibrator's window stops it.
 
 ## Options of every calibration command
 

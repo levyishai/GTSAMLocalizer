@@ -26,6 +26,15 @@ target_link_libraries(gtsamlocalizerjni PRIVATE gtsamlocalizer_core)
 target_include_directories(gtsamlocalizerjni PRIVATE "${javaHome}/include")
 if(WIN32)
     target_include_directories(gtsamlocalizerjni PRIVATE "${javaHome}/include/win32")
+elseif(APPLE)
+    target_include_directories(gtsamlocalizerjni PRIVATE "${javaHome}/include/darwin")
+    # As on Linux, only the JNI functions are exported, the parts of GTSAM the library never calls are dropped, and the local symbols
+    # are stripped.
+    set_target_properties(gtsamlocalizerjni PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    target_link_options(gtsamlocalizerjni PRIVATE
+            "-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/exports-macos.txt"
+            -Wl,-dead_strip
+            -Wl,-x)
 else()
     target_include_directories(gtsamlocalizerjni PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include-linux")
     # Only the JNI functions are exported, so the library's GTSAM and Eigen never clash with the copies inside WPILib's own libraries.

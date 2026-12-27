@@ -14,6 +14,8 @@ The native library ships for these platforms:
 | --- | --- |
 | RoboRIO (2026) | On the robot. |
 | Windows x64 | Robot simulation and log replay on a computer, and the [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) tool. |
+| Linux x64 | The same, on a Linux computer (glibc 2.35 or newer, as on Ubuntu 22.04). |
+| macOS | The same, on a Mac with Apple silicon or Intel (macOS 12 or newer), as one universal library. |
 
 ## Install the vendordep
 
