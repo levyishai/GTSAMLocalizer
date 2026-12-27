@@ -264,7 +264,7 @@ tag. The last row places each tag from the camera's true view of it, without det
 <figure>
 <video autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
 <figcaption>Every frame in which camera 0 saw the trusted tag: the corners predicted with the configured mount (red) and with the
-calibrated one (blue), against the detected corners (green).</figcaption>
+calibrated one (green), against the detected corners (blue).</figcaption>
 </figure>
 
 <figure>

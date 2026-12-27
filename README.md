@@ -9,9 +9,9 @@ Windows.
 
 **Documentation: [levyishai.github.io/GTSAMLocalizer](https://levyishai.github.io/GTSAMLocalizer/)**
 
-![A simulated drive: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red](docs/media/comparison.gif)
+![A simulated drive: the true pose in blue, GTSAMLocalizer's in green, WPILib's estimator's in red](docs/media/comparison.gif)
 
-*In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (blue) against WPILib's estimator fed
+*In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (green) against WPILib's estimator fed
 with PhotonVision's pose solves (red).*
 
 ![AdvantageScope replaying a simulated drive far from the tags: the true pose as a solid robot, GTSAMLocalizer's in green, WPILib's estimator's in red](docs/media/advantagescope-far-tags.gif)

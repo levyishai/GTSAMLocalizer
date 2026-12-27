@@ -36,8 +36,8 @@ matches.
 <figure>
 <video autoplay loop muted playsinline src="../../media/learning-the-field.mp4"></video>
 <figcaption>A simulated drive on a field whose tags are off the official layout, with one tag measured (a reference-tag gauge). The
-close-ups follow, from above and at their true scale, the six tags the official layout puts farthest off: each learned position (blue)
-moves from the official one (×) toward where the tag really is (green).</figcaption>
+close-ups follow, from above and at their true scale, the six tags the official layout puts farthest off: each learned position (green)
+moves from the official one (×) toward where the tag really is (blue).</figcaption>
 </figure>
 
 ### Gauges

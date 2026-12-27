@@ -50,7 +50,7 @@ development, before the first release.
 
 <figure>
 <video autoplay loop muted playsinline src="media/comparison-reference-tag.mp4"></video>
-<figcaption>The first run, at three times real speed: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red.</figcaption>
+<figcaption>The first run, at three times real speed: the true pose in blue, GTSAMLocalizer's in green, WPILib's estimator's in red.</figcaption>
 </figure>
 
 Far from the tags, on a field built exactly to its layout, with every camera calibrated and the wheels slipping hard, the robot's two

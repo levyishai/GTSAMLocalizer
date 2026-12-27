@@ -8,7 +8,7 @@ from matplotlib.patches import Rectangle
 
 import style
 
-HEALTH_COLORS = {0: style.TRUTH, 1: style.WARNING, 2: style.OTHER}
+HEALTH_COLORS = {0: style.GOOD, 1: style.WARNING, 2: style.OTHER}
 HEALTH_NAMES = {0: "OK", 1: "DEGRADED", 2: "LOST"}
 ACCEPTED = 0
 
