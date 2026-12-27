@@ -86,7 +86,8 @@ namespace gtsamlocalizer {
         fitSamples(samples, fitsOfLastCall);
         for (SwerveStepFit &fit : fitsOfLastCall) {
             steps.push_back(createStepWithoutReadings(fit));
-            steps.back().moduleReadings = std::move(fit.moduleReadings);
+            if (config.shouldRecordModuleReadings)
+                steps.back().moduleReadings = std::move(fit.moduleReadings);
         }
     }
 
@@ -108,7 +109,8 @@ namespace gtsamlocalizer {
 
     OdometryStep SwerveOdometryStepBuilder::createStep(const SwerveStepFit &fit) const {
         OdometryStep step = createStepWithoutReadings(fit);
-        step.moduleReadings = fit.moduleReadings;
+        if (config.shouldRecordModuleReadings)
+            step.moduleReadings = fit.moduleReadings;
         return step;
     }
 
@@ -144,8 +146,10 @@ namespace gtsamlocalizer {
                               PlanarRotation::fromRadians(reading.endSteeringAngleRadians)};
         }
         const WheelFit wheelFit = fitWheels(step.gyroYawChangeRadians);
-        step = createStep(createFit(step.startTimeSeconds, step.endTimeSeconds, wheelFit, step.gyroYawChangeRadians, step.isGyroJump,
-                                    step.isCollisionDetected));
+        SwerveStepFit fit = createFit(step.startTimeSeconds, step.endTimeSeconds, wheelFit, step.gyroYawChangeRadians, step.isGyroJump,
+                                      step.isCollisionDetected);
+        step = createStepWithoutReadings(fit);
+        step.moduleReadings = std::move(fit.moduleReadings);
         return true;
     }
 

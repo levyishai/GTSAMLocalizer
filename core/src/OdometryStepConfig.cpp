@@ -11,7 +11,7 @@ namespace gtsamlocalizer {
             double OdometryStepConfig::*value;
         };
 
-        constexpr size_t MIDPOINT_FLAG_INDEX = 14;
+        constexpr size_t MIDPOINT_FLAG_INDEX = 14, SLIP_REJECTION_INDEX = 15, MODULE_READINGS_FLAG_INDEX = 16;
 
         const std::array<const char *, OdometryStepConfig::FIELD_COUNT> FIELD_NAMES = {
                 "translationStandardDeviationFloorMetersPerSquareRootSecond",
@@ -29,11 +29,12 @@ namespace gtsamlocalizer {
                 "collisionHoldSeconds",
                 "collisionStandardDeviationFactor",
                 "isMidpointSteeringAngleEnabled",
-                "moduleSlipRejectionSpeedMetersPerSecond"
+                "moduleSlipRejectionSpeedMetersPerSecond",
+                "shouldRecordModuleReadings"
         };
 
-        /** The fields that hold numbers, in the order of the names; the flag between them is handled on its own. */
-        double OdometryStepConfig::*const NUMBERS_BEFORE_THE_FLAG[] = {
+        /** The fields that hold numbers, in the order of the names; the fields from the first flag on are handled on their own. */
+        double OdometryStepConfig::*const NUMBERS_BEFORE_THE_FLAGS[] = {
                 &OdometryStepConfig::translationStandardDeviationFloorMetersPerSquareRootSecond,
                 &OdometryStepConfig::translationStandardDeviationPerMeter,
                 &OdometryStepConfig::kinematicResidualGain,
@@ -121,24 +122,26 @@ namespace gtsamlocalizer {
     }
 
     bool OdometryStepConfig::isFlag(size_t fieldIndex) {
-        return fieldIndex == MIDPOINT_FLAG_INDEX;
+        return fieldIndex == MIDPOINT_FLAG_INDEX || fieldIndex == MODULE_READINGS_FLAG_INDEX;
     }
 
     std::array<double, OdometryStepConfig::FIELD_COUNT> OdometryStepConfig::toValues() const {
         std::array<double, FIELD_COUNT> values{};
         for (size_t i = 0; i < MIDPOINT_FLAG_INDEX; i++)
-            values[i] = this->*NUMBERS_BEFORE_THE_FLAG[i];
+            values[i] = this->*NUMBERS_BEFORE_THE_FLAGS[i];
         values[MIDPOINT_FLAG_INDEX] = isMidpointSteeringAngleEnabled ? 1 : 0;
-        values[MIDPOINT_FLAG_INDEX + 1] = moduleSlipRejectionSpeedMetersPerSecond;
+        values[SLIP_REJECTION_INDEX] = moduleSlipRejectionSpeedMetersPerSecond;
+        values[MODULE_READINGS_FLAG_INDEX] = shouldRecordModuleReadings ? 1 : 0;
         return values;
     }
 
     OdometryStepConfig OdometryStepConfig::fromValues(const std::array<double, FIELD_COUNT> &values) {
         OdometryStepConfig config;
         for (size_t i = 0; i < MIDPOINT_FLAG_INDEX; i++)
-            config.*NUMBERS_BEFORE_THE_FLAG[i] = values[i];
+            config.*NUMBERS_BEFORE_THE_FLAGS[i] = values[i];
         config.isMidpointSteeringAngleEnabled = values[MIDPOINT_FLAG_INDEX] != 0;
-        config.moduleSlipRejectionSpeedMetersPerSecond = values[MIDPOINT_FLAG_INDEX + 1];
+        config.moduleSlipRejectionSpeedMetersPerSecond = values[SLIP_REJECTION_INDEX];
+        config.shouldRecordModuleReadings = values[MODULE_READINGS_FLAG_INDEX] != 0;
         return config;
     }
 }

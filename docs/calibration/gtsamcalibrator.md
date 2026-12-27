@@ -73,8 +73,8 @@ follows the one robot code runs calculation by calculation. A log can so be solv
 [step builder option](../using/odometry.md#the-midpoint-steering-angle) the robot did not run with, to see what the option would
 have done on that match.
 
-It needs what `GTSAMOdometryStepBuilder` records: the gyro's yaw change and each module's readings on every step, and the swerve
-module locations in the config (`config.swerveModuleLocations`). A file without module locations, or without a single step that
+It needs what `GTSAMOdometryStepBuilder` records unless `shouldRecordModuleReadings` is off: the gyro's yaw change and each
+module's readings on every step, and the swerve module locations in the config (`config.swerveModuleLocations`). A file without module locations, or without a single step that
 carries readings, is refused. A step without readings, such as one robot code built another way, is kept as logged, and the report
 counts both kinds.
 

@@ -78,7 +78,7 @@ namespace gtsamlocalizer::tools {
         if (summary.rebuiltStepCount == 0) {
             errorMessage = segment.name + ": none of its odometry steps carries the readings of " +
                            std::to_string(segment.config.swerveModuleLocations.size()) + " modules, which building the steps again needs " +
-                           "(GTSAMOdometryStepBuilder records them)";
+                           "(GTSAMOdometryStepBuilder records them, unless its config's shouldRecordModuleReadings is off)";
             return std::nullopt;
         }
         return summary;

@@ -16,7 +16,7 @@ namespace gtsamlocalizer {
      */
     struct OdometryStepConfig {
         /** How many fields the config has, which is how many values toValues gives. */
-        static constexpr size_t FIELD_COUNT = 16;
+        static constexpr size_t FIELD_COUNT = 17;
 
         /** The translation standard deviation of a step that does not move, per square root of its duration, in meters per sqrt(second). */
         double translationStandardDeviationFloorMetersPerSquareRootSecond = 0.003;
@@ -61,6 +61,11 @@ namespace gtsamlocalizer {
          * and a drive of fewer than three modules, keep the fit of all modules. Zero, the default, turns it off.
          */
         double moduleSlipRejectionSpeedMetersPerSecond = 0;
+        /**
+         * Whether a step built from samples carries what each module read over it. It changes neither the step's motion nor its
+         * uncertainty. A step built again from its readings keeps them either way.
+         */
+        bool shouldRecordModuleReadings = true;
 
         /**
          * @param durationSeconds         the step's duration, in seconds

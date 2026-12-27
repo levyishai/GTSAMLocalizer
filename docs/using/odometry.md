@@ -97,8 +97,8 @@ What they cost, with four modules:
 
 They are recorded by default, so a log recorded for another reason can calibrate the modules later. To leave the module readings out,
 set `shouldRecordModuleReadings = false` in the `OdometryStepConfig`. A step then carries 12 bytes instead of 108, and moves the robot
-exactly as before, but `gtsamcalibrator swerve` cannot use the log. A step made without the step builder has no module readings
-either.
+exactly as before, but neither `gtsamcalibrator swerve` nor `--rebuild-odometry` can use the log. A step made without the step
+builder has no module readings either.
 
 The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
 from the same array, so the two cannot differ:

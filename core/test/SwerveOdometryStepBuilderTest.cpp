@@ -184,6 +184,24 @@ TEST(SwerveOdometryStepBuilderTest, everyStepCarriesWhatTheGyroAndEachModuleRead
     }
 }
 
+/**
+ * A step built from samples can leave the modules' readings out, with the same motion; one built again from its readings keeps them.
+ */
+TEST(SwerveOdometryStepBuilderTest, moduleReadingsCanBeLeftOut) {
+    const std::vector<SwerveOdometrySample> samples = {createSample(1, 0.2, 0.5, 0.1), createSample(1.004, 0.23, 0.51, 0.4)};
+    OdometryStepConfig config;
+    config.shouldRecordModuleReadings = false;
+    SwerveOdometryStepBuilder recordingBuilder(MODULE_LOCATIONS, OdometryStepConfig()), builder(MODULE_LOCATIONS, config);
+    OdometryStep recordedStep = buildSteps(recordingBuilder, samples).at(0);
+    const OdometryStep step = buildSteps(builder, samples).at(0);
+
+    EXPECT_TRUE(step.moduleReadings.empty());
+    EXPECT_TRUE(hasSameBits(toValues(recordedStep), toValues(step))) << "the gyro's reading and the motion are the same";
+
+    ASSERT_TRUE(builder.rebuildStep(recordedStep));
+    EXPECT_EQ(MODULE_LOCATIONS.size(), recordedStep.moduleReadings.size());
+}
+
 TEST(SwerveOdometryStepBuilderTest, unusableSamplesAreSkippedAndTheNextStepSpansThem) {
     SwerveOdometryStepBuilder builder(MODULE_LOCATIONS, OdometryStepConfig());
     SwerveOdometrySample notFinite = createSample(1.002, 0, 0.005, 0);
@@ -479,7 +497,9 @@ TEST(OdometryStepConfigTest, valuesGoThroughTheirListUnchanged) {
     EXPECT_DOUBLE_EQ(13.25, config.collisionStandardDeviationFactor);
     EXPECT_TRUE(config.isMidpointSteeringAngleEnabled);
     EXPECT_DOUBLE_EQ(15.25, config.moduleSlipRejectionSpeedMetersPerSecond);
+    EXPECT_TRUE(config.shouldRecordModuleReadings);
     EXPECT_EQ(0, OdometryStepConfig().toValues()[14]);
+    EXPECT_EQ(1, OdometryStepConfig().toValues()[16]);
 }
 
 /**

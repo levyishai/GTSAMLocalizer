@@ -147,6 +147,7 @@ TEST(OdometryRebuildTest, settingsAreReadByTheJavaConfigsNames) {
     for (const std::string &name : readSharedLines("odometry-step-config-fields.csv"))
         json[name] = 0.5;
     json["isMidpointSteeringAngleEnabled"] = true;
+    json["shouldRecordModuleReadings"] = true;
     ASSERT_EQ(OdometryStepConfig::FIELD_COUNT, json.size());
     OdometryStepConfig config;
     std::string errorMessage;
