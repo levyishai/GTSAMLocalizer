@@ -39,6 +39,8 @@ if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER OR GTSAMLOCALIZER_ENABLE_ASSERTIONS)
 endif()
 
 if(MSVC)
+    # The Visual Studio generator compiles one file at a time within a project; /MP compiles a project's files in parallel.
+    add_compile_options(/MP)
     # RelWithDebInfo is the configuration that ships, with its PDB: it gets the full inlining of Release, which Eigen needs to be fast.
     string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
     # The shipped DLL is linked once, not incrementally, without the code it never calls, and with identical functions folded.
