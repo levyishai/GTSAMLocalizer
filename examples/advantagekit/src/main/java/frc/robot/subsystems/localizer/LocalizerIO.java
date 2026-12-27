@@ -14,11 +14,15 @@ import org.littletonrobotics.junction.AutoLog;
 public interface LocalizerIO {
   @AutoLog
   public static class LocalizerIOInputs {
-    public boolean isStarted = false;
     /** The runner's status, with the newest result. A protobuf input needs a value to start as. */
     public RunnerStatus status = RunnerStatus.EMPTY;
     /** The map the localizer started from. */
     public String mapText = "";
+    /**
+     * What the running localizer warned about since it started: a map file or text that cannot be
+     * read, and settings that work against each other.
+     */
+    public String[] warnings = new String[0];
   }
 
   /** Starts the localizer, replacing a running one. */

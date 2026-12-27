@@ -1,5 +1,6 @@
 package frc.robot.subsystems.localizer;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,6 +39,7 @@ class LocalizerIOInputsTest {
     final LocalizerIOInputsAutoLogged logged = new LocalizerIOInputsAutoLogged();
     logged.status = createStatus();
     logged.mapText = "a saved map";
+    logged.warnings = new String[] {"a warning"};
     final LogTable table = new LogTable(0);
     logged.toLog(table);
 
@@ -47,6 +49,7 @@ class LocalizerIOInputsTest {
     assertEquals(logged.status, replayed.status);
     assertEquals(logged.status.latestResult(), replayed.status.latestResult());
     assertEquals("a saved map", replayed.mapText);
+    assertArrayEquals(new String[] {"a warning"}, replayed.warnings);
     assertEquals(
         "proto:gtsamlocalizer.proto.ProtobufRunnerStatus", table.get("Status").customTypeStr);
     final LogTable root = new LogTable(0);

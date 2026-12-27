@@ -7,6 +7,8 @@ import edu.wpi.first.wpilibj.DriverStation;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -19,8 +21,9 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
   private final Path mapPath;
   private final Path savedMapPath;
   private final Path savedCalibrationPath;
+  private final List<String> warnings = new ArrayList<>();
   private String mapText = "";
-  private boolean isStarted = false;
+  private CompletableFuture<List<String>> runnerWarnings = null;
 
   /**
    * @param runner the runner that solves
@@ -38,9 +41,10 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
 
   @Override
   public void start(GTSAMLocalizerConfig config) {
+    warnings.clear();
     mapText = readMap();
     runner.start(config, mapText);
-    isStarted = true;
+    runnerWarnings = runner.getWarnings();
   }
 
   @Override
@@ -60,9 +64,10 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
 
   @Override
   public void updateInputs(LocalizerIOInputs inputs) {
-    inputs.isStarted = isStarted;
     inputs.status = runner.getStatus();
     inputs.mapText = mapText;
+    addRunnerWarnings();
+    inputs.warnings = warnings.toArray(new String[0]);
   }
 
   /** Stops the runner. */
@@ -78,11 +83,24 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
     try {
       return Files.readString(mapPath);
     } catch (IOException exception) {
-      DriverStation.reportWarning(
-          "The map " + mapPath + " cannot be read, so the field layout is used: " + exception,
-          false);
+      warnings.add(
+          "The map " + mapPath + " cannot be read, so the field layout is used: " + exception);
       return "";
     }
+  }
+
+  /**
+   * Adds the localizer's own warnings about its config and map, such as a map text it cannot read,
+   * once the runner has them. The runner never waits for them on the robot loop.
+   */
+  private void addRunnerWarnings() {
+    if (runnerWarnings == null || !runnerWarnings.isDone()) {
+      return;
+    }
+    if (!runnerWarnings.isCompletedExceptionally()) {
+      warnings.addAll(runnerWarnings.join());
+    }
+    runnerWarnings = null;
   }
 
   /**

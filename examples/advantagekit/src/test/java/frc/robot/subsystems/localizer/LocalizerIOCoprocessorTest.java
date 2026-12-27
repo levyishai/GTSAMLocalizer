@@ -10,6 +10,7 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
 import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
+import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import frc.robot.subsystems.localizer.LocalizerIO.LocalizerIOInputs;
 import frc.robot.subsystems.vision.VisionConstants;
@@ -43,13 +44,12 @@ class LocalizerIOCoprocessorTest {
         new LocalizerIOCoprocessor(instance, mapPath, savedMapPath, savedCalibrationPath)) {
       final LocalizerIOInputs inputs = new LocalizerIOInputs();
       io.updateInputs(inputs);
-      assertFalse(inputs.isStarted);
+      assertEquals(RunnerStatus.EMPTY, inputs.status);
       assertEquals("", inputs.mapText);
 
       io.start(GTSAMLocalizerConfig.createFromLayout(VisionConstants.aprilTagLayout));
       io.submit(new GTSAMCycleBatch(0, 1.0));
       io.updateInputs(inputs);
-      assertTrue(inputs.isStarted);
       assertEquals(MAP_TEXT, inputs.mapText);
       assertEquals(1, inputs.status.queueDepth());
       assertFalse(inputs.status.isStalled());

@@ -70,10 +70,12 @@ Log the localizer's pose as an output, next to the pose of any other estimator t
 as a ghost over the robot:
 
 ```java
-Logger.recordOutput("Localizer/Pose", result.fieldToRobot().toPose2d());
+poseProvider.getNewestPose(result).ifPresent(pose -> Logger.recordOutput("Localizer/Pose", pose.toPose2d()));
 ```
 
-The learned map's tag poses, from the result's estimation report, can be logged as a `Pose3d[]` and drawn as axes or AprilTags.
+The learned map's tag poses, from the result's estimation report, can be logged as a `Pose3d[]` and drawn as axes or AprilTags; the
+AdvantageKit and advanced examples do. Log the pose that `GTSAMSmartPoseProvider` brings forward to the newest odometry, as above, not
+the result's own, which is a loop or more old and trails the other estimator's in every turn.
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>

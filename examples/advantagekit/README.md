@@ -20,7 +20,10 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   replay too (`Localizer/WasCollisionDetected`). The simulated robot has no gyro IO, so it passes none.
 - **Maps**: the localizer starts from `src/main/deploy/gtsam/map.txt` when it exists, and the dashboard's `Localizer/Save Map` button
   saves what it learned (with `LocalizerConstants.SHOULD_LEARN_FIELD` set) to `gtsam/learned-map.txt` in the robot's operating
-  directory. The IO reads and writes the files, and logs the map it started from, so a replay touches no file.
+  directory. The IO reads and writes the files, and logs the map it started from, so a replay touches no file. The tag poses being
+  learned are logged as `Localizer/Map/TagPoses`, for AdvantageScope's 3D field, with their IDs and how far each has moved.
+- **Warnings**: the localizer's warnings about its config and map, such as a map it cannot read, are a logged input, and `Localizer`
+  reports each one to the Driver Station, in a replay too.
 - **Camera mounts**: with `LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS` set, the localizer learns every camera's mount and time
   offset as the robot drives, and the dashboard's `Localizer/Save Calibration` button writes them, with their standard deviations, to
   `gtsam/calibration.json` in the robot's operating directory.
@@ -28,7 +31,10 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   those results under `Localizer/Resolved`, next to the logged ones: a way to try new settings on a real log. With
   `RESOLVE_BATCH_FILE_PATH` set, it also writes a batch file for `gtsamcalibrator`.
 - `Drive.getPose()` is the localizer's pose, brought forward to the newest odometry by `GTSAMSmartPoseProvider`, while
-  `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise.
+  `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise. `Localizer/Pose` logs the pose brought forward
+  whether it is used or not, so it lines up with `Odometry/Estimator` in AdvantageScope.
+- The dashboard's `Localizer/Use Localizer` switch turns the localizer's pose off, for the template's estimator alone. It is read
+  through AdvantageKit's `LoggedNetworkBoolean`, so a replay sees the value the robot saw.
 - `Drive.periodic` runs before `Vision.periodic`, so each batch carries the frames read in the previous loop. A frame still attaches at
   its own capture time, so this costs one loop of correction latency, not accuracy, and a replay runs in the same order.
 
@@ -36,5 +42,6 @@ In simulation (`Constants.simMode = SIM`), the cameras render from the wheels' o
 To replay a log, set `simMode` to `REPLAY`.
 
 `./gradlew test` checks the IO layer without a robot: the gyro's signals reach the step builder and flag a collision, the Pigeon's IO
-samples them with the yaw on Phoenix's simulated device, and `LocalizerIOCoprocessor` reports a stall, which the fallback policy acts
-on, while no coprocessor answers.
+samples them with the yaw on Phoenix's simulated device, the inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal`
+warns about a map it cannot read, and `LocalizerIOCoprocessor` reports a stall, which the fallback policy acts on, while no
+coprocessor answers.
