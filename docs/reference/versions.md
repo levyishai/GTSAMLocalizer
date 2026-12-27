@@ -60,7 +60,7 @@ and differs in three things:
   `26.0.0-alpha-3-dev-12-g1a2b3c4`. It is never a release's version. `GTSAMLocalizerVersion.VERSION` and the native library report
   it, so a log says which commit ran.
 - **Only the newest one is kept.** Its vendordep is always at `vendordeps/GTSAMLocalizer-dev.json`; its files are on the one GitHub
-  pre-release [Development build](https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev), under the tag `dev`, which moves with
+  pre-release [Latest Development Build](https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev), under the tag `dev`, which moves with
   each build; and the build before it is removed from the site's Maven repository. A project whose vendordep names a removed build
   keeps building on a computer that already downloaded it, and fails to download it on any other: update the vendordep, which
   **Check for updates (online)** does.
