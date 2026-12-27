@@ -162,7 +162,7 @@ public class GTSAMOdometryStepBuilder {
     }
 
     private OdometryStep createStep(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
-        final SwerveModulePosition[] moduleDisplacements = kinematics.calculateModuleDisplacements(previousWheelPositions, wheelPositions);
+        final SwerveModulePosition[] moduleDisplacements = calculateModuleDisplacements(wheelPositions);
         final Twist2d wheelTwist = kinematics.fitChassisTwist(moduleDisplacements);
         final double gyroYawChangeRadians = MathUtil.angleModulus(gyroRotation.minus(previousGyroRotation).getRadians());
         final double yawMismatchRadians = Math.abs(MathUtil.angleModulus(wheelTwist.dtheta - gyroYawChangeRadians));
@@ -196,6 +196,12 @@ public class GTSAMOdometryStepBuilder {
                 isCollision,
                 isGyroJump
         );
+    }
+
+    private SwerveModulePosition[] calculateModuleDisplacements(SwerveModulePosition[] wheelPositions) {
+        return config.isMidpointSteeringAngleEnabled ?
+                kinematics.calculateMidpointAngleDisplacements(previousWheelPositions, wheelPositions) :
+                kinematics.calculateEndAngleDisplacements(previousWheelPositions, wheelPositions);
     }
 
     private boolean isGyroJump(double yawMismatchRadians, double timestampSeconds) {

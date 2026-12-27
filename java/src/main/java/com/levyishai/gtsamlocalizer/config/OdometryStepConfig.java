@@ -48,6 +48,15 @@ public class OdometryStepConfig {
     public double collisionStandardDeviationFactor = 10;
 
     /**
+     * Whether a module's displacement over a step is taken along its steering angle halfway through the step, and shortened to the chord of
+     * the arc it drove, instead of along its steering angle at the step's end. It is exact for a module that steers at a steady rate, where
+     * the end angle is off by half the steering change. Off by default, so steps stay as they were; turning it on changes the motion, the
+     * kinematic residual and the wheels' yaw change of every step in which a module steers, so noise values fitted with it off are to be
+     * fitted again.
+     */
+    public boolean isMidpointSteeringAngleEnabled = false;
+
+    /**
      * @param durationSeconds         the step's duration, in seconds
      * @param lengthMeters            how far the step moved, in meters
      * @param kinematicResidualMeters the step's kinematic residual, in meters
