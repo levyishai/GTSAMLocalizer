@@ -124,6 +124,7 @@ TEST(CommandLineTest, helpNeedsNoBatchFiles) {
 TEST(CommandLineTest, everyCommandsHelpNamesItsOptions) {
     const std::vector<std::pair<Command, std::vector<std::string>>> commandOptions = {
             {Command::ODOMETRY, {"--fit-noise", "--output", "--apply", "--priors", "--lag", "--maximum-tag-distance"}},
+            {Command::SWERVE, {"--output"}},
             {Command::CAMERAS, {"--tag ", "--tag-height", "--tag-roll", "--tag-pitch", "--refine-intrinsics", "--keep-time-offsets", "--ignore-other-tags",
                                  "--apply"}},
             {Command::ROBOT, {"--fit-noise", "--tag-height", "--keep-time-offsets", "--ignore-other-tags", "--apply"}},
@@ -132,6 +133,7 @@ TEST(CommandLineTest, everyCommandsHelpNamesItsOptions) {
             {Command::BENCHMARK, {"--output", "--priors", "--apply", "--lag", "--maximum-tag-distance"}},
             {Command::INSPECT, {"--maximum-tag-distance"}}
     };
+    EXPECT_EQ(getCommands().size(), commandOptions.size()) << "a command is missing here";
     for (const auto &[command, names] : commandOptions) {
         const std::string help = getHelpText(command);
         for (const std::string &name : names)

@@ -198,7 +198,8 @@ robot code.
 Calibration commands:
   odometry   The wheel scale (the wheel radius error), from spinning in place, with the gyro as the reference. No camera is needed.
              --fit-noise also fits the odometry noise formula, from logs with tags.
-  swerve     Per-module wheel radius scales and steering zero offsets (and gyro scale/bias with reference poses) from raw swerve CSV logs.
+  swerve     Each swerve module's wheel radius relative to the others, and its steering offset, from driving and turning. No camera
+             is needed. Optional: its values go into the drivetrain's own constants.
   cameras    The camera mounts and time offsets (and with --refine-intrinsics the lens calibration), against one trusted tag whose height,
              roll and pitch are known.
   robot      odometry, then cameras with its result: the usual calibration of a robot at home, on the same logs.
@@ -267,6 +268,32 @@ radius.
                 The report gives each value with its standard deviation, which quality signals helped (by the likelihood each adds)
                 and which to drop, the predicted against the actual error, and a check on each half of the logs by values fitted on
                 the other. The result's odometryNoise has every value: the fitted ones, and the kept ones as they were.
+)";
+
+        const char *const SWERVE_HELP = R"(gtsamcalibrator swerve [options] <batch files...>
+
+Calibrates each swerve module against the others: the factor its wheel radius is off by, relative to the modules' mean, and the error
+of its steering offset. A rigid robot's modules move together, so over any stretch of driving each module's displacement must equal
+the robot's translation plus its turn about the module's location; what is left over, the kinematic residual, is smallest with the
+right values. No camera or tag is needed. The command is optional: nothing else needs its result, and the library applies none of it.
+
+The logs: any driving with turning, such as a match or a minute of driving around while turning both ways; both are needed, and
+turning both ways cancels a delay between the modules' readings and the gyro's. The batch files must carry the modules' locations
+(the config's swerveModuleLocations) and the module readings of every odometry step (GTSAMOdometryStepBuilder records them); a file
+without them is refused. Steps with a collision or a gyro jump, and stretches standing still, are left out. The result is confirmed when
+the logs' two parts (alternating eighths), each solved alone, agree on every value, and each part's values lower the other part's
+kinematic residual. A drivetrain with nothing to correct is so reported as not confirmed.
+
+Result (swerve.json): per module, in the order of the module locations, the factor to multiply its wheel radius by and the change of
+its steering offset, in degrees, radians and rotations, each with its standard deviation and the two parts' values; the kinematic
+residual before and after. The values go into the drivetrain's own constants: the change is added to the steering angle the robot code
+reads, so an offset that is added to the encoder's raw angle (a CANcoder's MagnetOffset) grows by it. --apply does not take the file.
+
+Limits: the factors' mean is 1, since driving cannot tell the scale all wheels share; gtsamcalibrator odometry finds that one, and
+applying both corrects nothing twice. The gyro's scale is not estimated and does not reach the result. The module locations are taken
+as exact. A wheel that slips more than the others through the whole log reads as a larger wheel.
+
+  --output <directory>   Where swerve.json and swerve-report.txt are written (default: gtsamcalibrator-output in the current directory).
 )";
 
         const char *const CAMERAS_HELP = R"(gtsamcalibrator cameras [options] <batch files...>
@@ -360,26 +387,6 @@ computer's; a robot's processor is slower. A localizer that faults is reported, 
                          here may also set smootherLagSeconds and the tag gauge. May be given more than once; each file is run, after
                          the batch files' own config, and the report ends with a table of them.
   --apply, --lag, --maximum-tag-distance   As for the calibration commands.
-)";
-
-        const char *const SWERVE_HELP = R"(gtsamcalibrator swerve [options] <swerve-log.csv...>
-
-Calibrates each swerve module's individual wheel radius scale and steering encoder zero offset from raw swerve + gyro CSV logs, using
-Cauchy-weighted Levenberg-Marquardt on midpoint kinematic consistency. When the CSV also includes tag-anchored reference poses
-(ref_x_m,ref_y_m,ref_yaw_rad), the gyro's scale factor and constant bias are jointly estimated too, separating gyro scale error from the
-common wheel radius scale.
-
-The CSV logs:
-  # module: x,y                                   (one line per module, in meters in robot frame, before the header)
-  timestamp_s,gyro_yaw_rad,collision,m0_dist_m,m0_angle_rad,...[,ref_x_m,ref_y_m,ref_yaw_rad]
-
-Drive straight, strafe, and spin in place both left and right (at least half a turn each way and 2 m of translation) so every module's
-wheel scale and steering offset are individually observable.
-
-Result (swerve.json, swerve-report.txt): per-module wheelRadiusScales, steerZeroOffsetsRadians, gyro scale/bias (when estimated),
-uncertainties, before/after RMS kinematic residual, and confirmation status.
-
-  --output <directory>   Where swerve.json and swerve-report.txt are written (default: gtsamcalibrator-output).
 )";
 
         const char *const INSPECT_HELP = R"(gtsamcalibrator inspect [options] <batch files...>
@@ -523,5 +530,12 @@ turns in place, and whether the steps carry the quality signals. Use it to check
             if (value == command)
                 return name;
         return "";
+    }
+
+    std::vector<Command> getCommands() {
+        std::vector<Command> commands;
+        for (const auto &[name, command] : COMMAND_NAMES)
+            commands.push_back(command);
+        return commands;
     }
 }

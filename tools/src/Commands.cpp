@@ -11,6 +11,7 @@
 #include "OdometryNoiseFit.h"
 #include "ResultFiles.h"
 #include "RobotCalibration.h"
+#include "SwerveCalibration.h"
 #include "TagsCalibration.h"
 
 #include "gtsamlocalizer/MapFile.h"
@@ -266,6 +267,16 @@ namespace gtsamlocalizer::tools {
             return finish(options, "odometry", json, odometryReport + "\n" + formatNoiseFitReport(noiseFit.value()) + check, writtenFiles);
         }
 
+        int runSwerve(const Options &options, const Inputs &inputs, std::vector<std::string> &writtenFiles) {
+            std::string errorMessage;
+            const std::optional<SwerveCalibrationResult> result = calibrateSwerveModules(inputs.segments, errorMessage);
+            if (!result.has_value()) {
+                std::cerr << "error: " << errorMessage << "\n";
+                return 1;
+            }
+            return finish(options, "swerve", toJson(result.value()), formatSwerveReport(result.value()), writtenFiles);
+        }
+
         CamerasOptions createCamerasOptions(const Options &options) {
             CamerasOptions camerasOptions;
             camerasOptions.trustedTagID = options.tagID;
@@ -443,6 +454,8 @@ namespace gtsamlocalizer::tools {
                     return runBenchmark(options, inputs, writtenFiles);
                 case Command::ODOMETRY:
                     return runOdometry(options, inputs, writtenFiles);
+                case Command::SWERVE:
+                    return runSwerve(options, inputs, writtenFiles);
                 case Command::CAMERAS:
                     return runCameras(options, inputs, writtenFiles);
                 case Command::ROBOT:

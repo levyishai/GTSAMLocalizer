@@ -3,705 +3,651 @@
 #include <Eigen/Dense>
 
 #include <algorithm>
-#include <cctype>
-#include <cmath>
 #include <cstdio>
-#include <fstream>
 #include <sstream>
 
 namespace gtsamlocalizer::tools {
     namespace {
         constexpr double PI = 3.14159265358979323846;
-        constexpr double MINIMUM_CONFIRMING_TRANSLATION_METERS = 2.0;
-        constexpr double MINIMUM_CONFIRMING_TURNS_EACH_WAY = 0.5;
-        constexpr double MAXIMUM_CONFIRMING_SCALE_STD = 0.01;
-        constexpr double MAXIMUM_CONFIRMING_STEER_STD_RAD = 0.015; // ~0.86 deg
-        constexpr double MINIMUM_GYRO_CALIBRATION_TURNS = 0.5;
-        constexpr int MAX_LM_ITERATIONS = 50;
+        constexpr double DEGREES_PER_RADIAN = 180 / PI;
+        constexpr double MILLIMETERS_PER_METER = 1000;
+        /** With fewer modules a window has too little left once its rigid motion is fitted. */
+        constexpr size_t MINIMUM_MODULE_COUNT = 3;
+        /** What a window's rigid motion takes from its residual: the translation's two coordinates and how far the robot turned. */
+        constexpr int RIGID_MOTION_SIZE = 3;
+        /** A result needs this many windows, so that each part of the logs has enough to be solved alone. */
+        constexpr size_t MINIMUM_WINDOW_COUNT = 80;
+        /**
+         * The logs are cut into this many blocks of windows. The blocks go to the two parts in turn, so both parts see every kind of
+         * driving, and the spread of the values with each block left out in turn is one of the two measures of their uncertainty.
+         */
+        constexpr size_t BLOCK_COUNT = 8;
+        /** A window whose residual is this many standard deviations gets half the weight: beyond it a wheel was slipping. */
+        constexpr double HALF_WEIGHT_STANDARD_DEVIATIONS = 3;
+        /** The solve is done when weighting the windows again changes no correction by more than this. */
+        constexpr double CONVERGED_CORRECTION_CHANGE = 1e-10;
+        constexpr int MAXIMUM_ITERATION_COUNT = 200;
+        /**
+         * The values are determined when the residuals grow in every direction but the common scale's: the second smallest eigenvalue
+         * over the largest. Driving without turning, or turning without driving, leaves it at zero but for rounding.
+         */
+        constexpr double MINIMUM_DETERMINED_EIGENVALUE_RATIO = 1e-9;
+        /** Values beyond these are no working drivetrain's, and point at the input: a module order, a location's sign. */
+        constexpr double MAXIMUM_PLAUSIBLE_FACTOR_DIFFERENCE = 0.25;
+        constexpr double MAXIMUM_PLAUSIBLE_OFFSET_RADIANS = 0.5;
+        /**
+         * A value this uncertain is not confirmed: it is the size of the errors the calibration is for. A value that changed during the
+         * logs, or a wheel that slipped through a stretch of them, shows here too, through the blocks' spread.
+         */
+        constexpr double MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION = 0.005;
+        constexpr double MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS = 0.5 / DEGREES_PER_RADIAN;
+        /**
+         * The parts disagree on a value when they differ by more than this and by more than three standard deviations of their
+         * difference. Each part holds half the windows, so the difference's standard deviation is twice the value's.
+         */
+        constexpr double MINIMUM_REPORTED_FACTOR_DISAGREEMENT = 0.002;
+        constexpr double MINIMUM_REPORTED_OFFSET_DISAGREEMENT_RADIANS = 0.1 / DEGREES_PER_RADIAN;
+        constexpr double DISAGREEMENT_STANDARD_DEVIATIONS = 3;
+        constexpr double PART_DIFFERENCE_STANDARD_DEVIATION_FACTOR = 2;
+        /** Turning this much more one way than the other is warned about. */
+        constexpr double ONE_SIDED_TURNING_RATIO = 4;
 
-        double wrapAngle(double radians) {
-            return std::remainder(radians, 2.0 * PI);
-        }
+        /**
+         * The corrections of every module as the solve holds them: per module, its wheel radius factor times the cosine and the sine of
+         * its steering offset. A module's corrected displacement is linear in the two.
+         */
+        using Corrections = Eigen::VectorXd;
 
-        double cauchyWeight(double residualNorm, double scale) {
-            if (!(scale > 0))
-                return 1.0;
-            const double ratio = residualNorm / scale;
-            return 1.0 / (1.0 + ratio * ratio);
-        }
-
-        double medianOf(std::vector<double> &buf) {
-            const size_t n = buf.size();
-            std::sort(buf.begin(), buf.end());
-            const size_t mid = n / 2;
-            return (n % 2 == 1) ? buf[mid] : 0.5 * (buf[mid - 1] + buf[mid]);
-        }
-
-        std::string trim(const std::string &text) {
-            size_t start = 0;
-            while (start < text.size() && std::isspace(static_cast<unsigned char>(text[start])))
-                start++;
-            size_t end = text.size();
-            while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1])))
-                end--;
-            return text.substr(start, end - start);
-        }
-
-        std::vector<std::string> splitCsv(const std::string &line) {
-            std::vector<std::string> fields;
-            std::stringstream ss(line);
-            std::string item;
-            while (std::getline(ss, item, ','))
-                fields.push_back(trim(item));
-            if (!line.empty() && line.back() == ',')
-                fields.emplace_back();
-            return fields;
-        }
-
-        bool parseFiniteDouble(const std::string &text, double &out) {
-            if (text.empty())
-                return false;
-            try {
-                size_t consumed = 0;
-                const double v = std::stod(text, &consumed);
-                if (consumed != text.size() || !std::isfinite(v))
-                    return false;
-                out = v;
-                return true;
-            } catch (const std::logic_error &) {
-                return false;
+        Corrections createCorrections(const Eigen::VectorXd &factors, const Eigen::VectorXd &offsetsRadians) {
+            Corrections corrections(2 * factors.size());
+            for (Eigen::Index i = 0; i < factors.size(); i++) {
+                corrections(2 * i) = factors(i) * std::cos(offsetsRadians(i));
+                corrections(2 * i + 1) = factors(i) * std::sin(offsetsRadians(i));
             }
+            return corrections;
+        }
+
+        Eigen::VectorXd getFactors(const Corrections &corrections) {
+            Eigen::VectorXd factors(corrections.size() / 2);
+            for (Eigen::Index i = 0; i < factors.size(); i++)
+                factors(i) = std::hypot(corrections(2 * i), corrections(2 * i + 1));
+            return factors;
+        }
+
+        Eigen::VectorXd getOffsetsRadians(const Corrections &corrections) {
+            Eigen::VectorXd offsetsRadians(corrections.size() / 2);
+            for (Eigen::Index i = 0; i < offsetsRadians.size(); i++)
+                offsetsRadians(i) = std::atan2(corrections(2 * i + 1), corrections(2 * i));
+            return offsetsRadians;
         }
 
         /**
-         * Exact inverse SE(2) exponential mapping body-frame relative displacement (dx_body, dy_body, dtheta) to planar twist
-         * (tx, ty, dtheta) matching Pose2d.kZero.exp(Twist2d).
+         * @return the values as they are reported: the wheel radius factors, then the steering offsets
          */
-        Eigen::Vector2d relativeDisplacementToTwistTranslation(double dxBody, double dyBody, double dtheta) {
-            if (std::abs(dtheta) < 1e-9)
-                return {dxBody, dyBody};
-            const double half = 0.5 * dtheta;
-            const double halfCot = half / std::tan(half);
-            return {
-                    halfCot * dxBody + half * dyBody,
-                    -half * dxBody + halfCot * dyBody
-            };
+        Eigen::VectorXd getValues(const Corrections &corrections) {
+            Eigen::VectorXd values(corrections.size());
+            values << getFactors(corrections), getOffsetsRadians(corrections);
+            return values;
         }
 
-        struct SwerveStep {
-            double dt = 0;
-            double rawGyroDtheta = 0;
-            std::vector<double> deltaDist;
-            std::vector<double> midAngle;
-
-            bool hasReference = false;
-            Eigen::Vector2d refTwistTranslation = Eigen::Vector2d::Zero();
-            double refDtheta = 0;
-        };
-
-        struct CostAndLinearSystem {
-            double cost = 0;
-            double unweightedResidualSqSum = 0;
-            size_t kinematicResidualCount = 0;
-            size_t totalScalarResiduals = 0;
-            Eigen::MatrixXd H;
-            Eigen::VectorXd g;
-        };
-
-        CostAndLinearSystem evaluateSystem(const std::vector<SwerveStep> &steps,
-                                           const std::vector<Eigen::Vector2d> &moduleLocations,
-                                           const Eigen::VectorXd &params,
-                                           bool estimateGyro,
-                                           const SwerveCalibrationOptions &options,
-                                           bool buildLinearSystem) {
-            const size_t nMod = moduleLocations.size();
-            const Eigen::Index dim = params.size();
-            const double invN = 1.0 / static_cast<double>(nMod);
-            const double gyroScale = estimateGyro ? params(static_cast<Eigen::Index>(2 * nMod)) : 1.0;
-            const double gyroBias = estimateGyro ? params(static_cast<Eigen::Index>(2 * nMod + 1)) : 0.0;
-
-            CostAndLinearSystem out;
-            if (buildLinearSystem) {
-                out.H = Eigen::MatrixXd::Zero(dim, dim);
-                out.g = Eigen::VectorXd::Zero(dim);
-            }
-
-            std::vector<Eigen::Vector2d> implied(nMod);
-            std::vector<Eigen::Vector2d> dImplied_dScale(nMod);
-            std::vector<Eigen::Vector2d> dImplied_dSteer(nMod);
-            std::vector<double> modWeights(nMod, 1.0);
-            std::vector<double> txBuf(nMod);
-            std::vector<double> tyBuf(nMod);
-
-            Eigen::Matrix<double, 2, Eigen::Dynamic> J(2, dim);
-
-            for (const SwerveStep &step : steps) {
-                const double dtheta = gyroScale * step.rawGyroDtheta - gyroBias * step.dt;
-                for (size_t i = 0; i < nMod; i++) {
-                    const double s = params(static_cast<Eigen::Index>(2 * i));
-                    const double delta = params(static_cast<Eigen::Index>(2 * i + 1));
-                    const double phi = step.midAngle[i] + delta;
-                    const double c = std::cos(phi);
-                    const double sn = std::sin(phi);
-                    const double dd = step.deltaDist[i];
-
-                    const Eigen::Vector2d lever(moduleLocations[i].y(), -moduleLocations[i].x());
-                    implied[i] = Eigen::Vector2d(s * dd * c, s * dd * sn) + dtheta * lever;
-                    txBuf[i] = implied[i].x();
-                    tyBuf[i] = implied[i].y();
-
-                    if (buildLinearSystem) {
-                        dImplied_dScale[i] = Eigen::Vector2d(dd * c, dd * sn);
-                        dImplied_dSteer[i] = Eigen::Vector2d(-s * dd * sn, s * dd * c);
-                    }
-                }
-
-                // Median-initialized Cauchy IRLS consensus translation for this step so a single slipping wheel does not pull meanT.
-                Eigen::Vector2d meanT(medianOf(txBuf), medianOf(tyBuf));
-                double weightSum = static_cast<double>(nMod);
-                if (options.robustScaleMeters > 0) {
-                    for (int inner = 0; inner < 4; inner++) {
-                        Eigen::Vector2d num = Eigen::Vector2d::Zero();
-                        weightSum = 0.0;
-                        for (size_t i = 0; i < nMod; i++) {
-                            const double w = cauchyWeight((implied[i] - meanT).norm(), options.robustScaleMeters);
-                            modWeights[i] = w;
-                            num += w * implied[i];
-                            weightSum += w;
-                        }
-                        if (weightSum > 1e-12)
-                            meanT = num / weightSum;
-                    }
-                } else {
-                    meanT.setZero();
-                    for (size_t i = 0; i < nMod; i++) {
-                        modWeights[i] = 1.0;
-                        meanT += implied[i];
-                    }
-                    meanT *= invN;
-                }
-                const double invWeightSum = weightSum > 1e-12 ? (1.0 / weightSum) : invN;
-
-                Eigen::Vector2d weightedLever = Eigen::Vector2d::Zero();
-                if (buildLinearSystem && estimateGyro) {
-                    for (size_t i = 0; i < nMod; i++)
-                        weightedLever += (modWeights[i] * invWeightSum) * Eigen::Vector2d(moduleLocations[i].y(), -moduleLocations[i].x());
-                }
-                const Eigen::Vector2d meanDImplied_dGyroScale = step.rawGyroDtheta * weightedLever;
-                const Eigen::Vector2d meanDImplied_dGyroBias = -step.dt * weightedLever;
-
-                // 1. Multi-module kinematic consistency residuals: r_i = implied_i - meanT (Cauchy robust M-estimator).
-                for (size_t i = 0; i < nMod; i++) {
-                    const Eigen::Vector2d r = implied[i] - meanT;
-                    const double rSq = r.squaredNorm();
-                    out.unweightedResidualSqSum += rSq;
-                    out.kinematicResidualCount += 1;
-                    out.totalScalarResiduals += 2;
-
-                    const double k = options.robustScaleMeters;
-                    const double w = modWeights[i];
-                    if (k > 0)
-                        out.cost += 0.5 * k * k * std::log(1.0 + rSq / (k * k));
-                    else
-                        out.cost += 0.5 * rSq;
-
-                    if (buildLinearSystem) {
-                        J.setZero();
-                        for (size_t j = 0; j < nMod; j++) {
-                            const double coeff = (j == i ? 1.0 : 0.0) - modWeights[j] * invWeightSum;
-                            J.col(static_cast<Eigen::Index>(2 * j)) = coeff * dImplied_dScale[j];
-                            J.col(static_cast<Eigen::Index>(2 * j + 1)) = coeff * dImplied_dSteer[j];
-                        }
-                        if (estimateGyro) {
-                            const Eigen::Vector2d lever(moduleLocations[i].y(), -moduleLocations[i].x());
-                            J.col(static_cast<Eigen::Index>(2 * nMod)) = step.rawGyroDtheta * lever - meanDImplied_dGyroScale;
-                            J.col(static_cast<Eigen::Index>(2 * nMod + 1)) = -step.dt * lever - meanDImplied_dGyroBias;
-                        }
-                        out.H.noalias() += w * (J.transpose() * J);
-                        out.g.noalias() += w * (J.transpose() * r);
-                    }
-                }
-
-                // 2. Optional reference-pose anchors (separate global wheel scale from gyro scale & bias).
-                if (step.hasReference) {
-                    if (options.referenceTranslationWeight > 0) {
-                        const Eigen::Vector2d rTrans = options.referenceTranslationWeight * (meanT - step.refTwistTranslation);
-                        const double kRef = options.robustScaleMeters * 2.0;
-                        const double w = cauchyWeight(rTrans.norm(), kRef);
-                        if (kRef > 0)
-                            out.cost += 0.5 * kRef * kRef * std::log(1.0 + rTrans.squaredNorm() / (kRef * kRef));
-                        else
-                            out.cost += 0.5 * rTrans.squaredNorm();
-                        out.totalScalarResiduals += 2;
-
-                        if (buildLinearSystem) {
-                            J.setZero();
-                            for (size_t j = 0; j < nMod; j++) {
-                                const double c = options.referenceTranslationWeight * modWeights[j] * invWeightSum;
-                                J.col(static_cast<Eigen::Index>(2 * j)) = c * dImplied_dScale[j];
-                                J.col(static_cast<Eigen::Index>(2 * j + 1)) = c * dImplied_dSteer[j];
-                            }
-                            if (estimateGyro) {
-                                J.col(static_cast<Eigen::Index>(2 * nMod)) = options.referenceTranslationWeight * meanDImplied_dGyroScale;
-                                J.col(static_cast<Eigen::Index>(2 * nMod + 1)) = options.referenceTranslationWeight * meanDImplied_dGyroBias;
-                            }
-                            out.H.noalias() += w * (J.transpose() * J);
-                            out.g.noalias() += w * (J.transpose() * rTrans);
-                        }
-                    }
-                    if (estimateGyro && options.referenceYawWeight > 0) {
-                        const double rYaw = options.referenceYawWeight * (dtheta - step.refDtheta);
-                        const double kYaw = options.referenceYawWeight * 0.02;
-                        const double w = cauchyWeight(std::abs(rYaw), kYaw);
-                        out.cost += 0.5 * kYaw * kYaw * std::log(1.0 + (rYaw * rYaw) / (kYaw * kYaw));
-                        out.totalScalarResiduals += 1;
-
-                        if (buildLinearSystem) {
-                            const Eigen::Index gsIdx = static_cast<Eigen::Index>(2 * nMod);
-                            const Eigen::Index gbIdx = static_cast<Eigen::Index>(2 * nMod + 1);
-                            const double jGs = options.referenceYawWeight * step.rawGyroDtheta;
-                            const double jGb = -options.referenceYawWeight * step.dt;
-                            out.H(gsIdx, gsIdx) += w * jGs * jGs;
-                            out.H(gsIdx, gbIdx) += w * jGs * jGb;
-                            out.H(gbIdx, gsIdx) += w * jGb * jGs;
-                            out.H(gbIdx, gbIdx) += w * jGb * jGb;
-                            out.g(gsIdx) += w * jGs * rYaw;
-                            out.g(gbIdx) += w * jGb * rYaw;
-                        }
-                    }
-                }
-            }
-            return out;
+        /**
+         * @return the corrections scaled so the wheel radius factors' mean is 1, pointing the way that keeps the modules as they are
+         */
+        Corrections normalize(const Corrections &corrections) {
+            double cosineSum = 0;
+            for (Eigen::Index i = 0; i < corrections.size(); i += 2)
+                cosineSum += corrections(i);
+            return corrections * ((cosineSum < 0 ? -1 : 1) / getFactors(corrections).mean());
         }
 
-        std::string formatFixed(double value, int decimals) {
-            char buffer[64];
-            std::snprintf(buffer, sizeof(buffer), "%.*f", decimals, value);
-            return buffer;
+        /**
+         * @return the modules' displacements of a window as a matrix times the corrections
+         */
+        Eigen::MatrixXd createDisplacementMatrix(const SwerveMotionWindow &window) {
+            const Eigen::Index moduleCount = static_cast<Eigen::Index>(window.moduleDisplacementsMeters.size());
+            Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(2 * moduleCount, 2 * moduleCount);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                const Eigen::Vector2d &displacement = window.moduleDisplacementsMeters[static_cast<size_t>(i)];
+                matrix.block<2, 2>(2 * i, 2 * i) << displacement.x(), -displacement.y(),
+                        displacement.y(), displacement.x();
+            }
+            return matrix;
+        }
+
+        /**
+         * @return what a rigid motion over a window moves the modules by, as a matrix times the translation and the size of the turn. A
+         * robot that turned by an angle moved a module at a location by the location turned by half the angle and a quarter turn more,
+         * times twice the sine of half the angle. The direction is taken from the gyro, and the size is left to the fit.
+         */
+        Eigen::MatrixXd createRigidMotionMatrix(const SwerveMotionWindow &window, const std::vector<SwerveModuleLocation> &locations) {
+            const Eigen::Index moduleCount = static_cast<Eigen::Index>(locations.size());
+            const double directionRadians = window.gyroYawChangeRadians / 2 + PI / 2;
+            const double cosine = std::cos(directionRadians), sine = std::sin(directionRadians);
+            Eigen::MatrixXd matrix(2 * moduleCount, RIGID_MOTION_SIZE);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                const SwerveModuleLocation &location = locations[static_cast<size_t>(i)];
+                matrix.row(2 * i) << 1, 0, cosine * location.xMeters - sine * location.yMeters;
+                matrix.row(2 * i + 1) << 0, 1, sine * location.xMeters + cosine * location.yMeters;
+            }
+            return matrix;
+        }
+
+        /**
+         * @return a window's squared residual as a quadratic form of the corrections: what the corrected displacements leave once the
+         * rigid motion that fits them best is taken out
+         */
+        Eigen::MatrixXd createResidualForm(const SwerveMotionWindow &window, const std::vector<SwerveModuleLocation> &locations) {
+            const Eigen::MatrixXd displacements = createDisplacementMatrix(window);
+            const Eigen::MatrixXd rigidMotion = createRigidMotionMatrix(window, locations);
+            const Eigen::MatrixXd explained = rigidMotion * (rigidMotion.transpose() * rigidMotion).ldlt().solve(rigidMotion.transpose() * displacements);
+            const Eigen::MatrixXd residual = displacements - explained;
+            return residual.transpose() * residual;
+        }
+
+        std::vector<Eigen::MatrixXd> createResidualForms(const std::vector<SwerveMotionWindow> &windows,
+                                                         const std::vector<SwerveModuleLocation> &locations) {
+            std::vector<Eigen::MatrixXd> forms;
+            forms.reserve(windows.size());
+            for (const SwerveMotionWindow &window : windows)
+                forms.push_back(createResidualForm(window, locations));
+            return forms;
+        }
+
+        std::vector<double> getSquaredResiduals(const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
+            std::vector<double> squaredResiduals;
+            squaredResiduals.reserve(forms.size());
+            for (const Eigen::MatrixXd &form : forms)
+                squaredResiduals.push_back(corrections.dot(form * corrections));
+            return squaredResiduals;
+        }
+
+        /** How many coordinates of a window's residual are left once its rigid motion is fitted. */
+        double getWindowDegreesOfFreedom(Eigen::Index correctionCount) {
+            return static_cast<double>(correctionCount - RIGID_MOTION_SIZE);
+        }
+
+        /**
+         * @return the variance of one coordinate of a window's residual, from the median window so slipping windows do not raise it: the
+         * median squared residual over the median of a chi-squared value with the window's degrees of freedom
+         */
+        double getRobustVariance(std::vector<double> squaredResiduals, double windowDegreesOfFreedom) {
+            const auto median = squaredResiduals.begin() + static_cast<std::ptrdiff_t>(squaredResiduals.size() / 2);
+            std::nth_element(squaredResiduals.begin(), median, squaredResiduals.end());
+            const double chiSquaredMedian = windowDegreesOfFreedom * std::pow(1 - 2 / (9 * windowDegreesOfFreedom), 3);
+            return *median / chiSquaredMedian;
+        }
+
+        /**
+         * @return each window's weight: 1 for a window that fits, a half at HALF_WEIGHT_STANDARD_DEVIATIONS, falling with the square
+         */
+        std::vector<double> getWeights(const std::vector<double> &squaredResiduals, double windowDegreesOfFreedom) {
+            const double variance = getRobustVariance(squaredResiduals, windowDegreesOfFreedom);
+            const double halfWeightSquaredResidual = HALF_WEIGHT_STANDARD_DEVIATIONS * HALF_WEIGHT_STANDARD_DEVIATIONS * windowDegreesOfFreedom * variance;
+            std::vector<double> weights(squaredResiduals.size(), 1);
+            if (!(halfWeightSquaredResidual > 0))
+                return weights;
+            for (size_t i = 0; i < weights.size(); i++)
+                weights[i] = 1 / (1 + squaredResiduals[i] / halfWeightSquaredResidual);
+            return weights;
+        }
+
+        Eigen::MatrixXd sumForms(const std::vector<Eigen::MatrixXd> &forms, const std::vector<double> &weights) {
+            Eigen::MatrixXd sum = Eigen::MatrixXd::Zero(forms.front().rows(), forms.front().cols());
+            for (size_t i = 0; i < forms.size(); i++)
+                sum += weights[i] * forms[i];
+            return sum;
+        }
+
+        /**
+         * @return how the values (the factors, normalized, then the offsets) change with the corrections
+         */
+        Eigen::MatrixXd getValueJacobian(const Corrections &corrections) {
+            const Eigen::Index moduleCount = corrections.size() / 2;
+            const Eigen::VectorXd factors = getFactors(corrections);
+            Eigen::MatrixXd factorJacobian = Eigen::MatrixXd::Zero(moduleCount, 2 * moduleCount);
+            Eigen::MatrixXd jacobian = Eigen::MatrixXd::Zero(2 * moduleCount, 2 * moduleCount);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                const double cosine = corrections(2 * i) / factors(i), sine = corrections(2 * i + 1) / factors(i);
+                factorJacobian.block<1, 2>(i, 2 * i) << cosine, sine;
+                jacobian.block<1, 2>(moduleCount + i, 2 * i) << -sine / factors(i), cosine / factors(i);
+            }
+            const Eigen::RowVectorXd meanFactorJacobian = factorJacobian.colwise().mean();
+            const double meanFactor = factors.mean();
+            for (Eigen::Index i = 0; i < moduleCount; i++)
+                jacobian.row(i) = (factorJacobian.row(i) - factors(i) / meanFactor * meanFactorJacobian) / meanFactor;
+            return jacobian;
+        }
+
+        /** What solving a set of windows gives. */
+        struct Solution {
+            Corrections corrections;
+            /** The standard deviations of the values, as the residuals' variance gives them. */
+            Eigen::VectorXd standardDeviations;
+            int iterationCount = 0;
+        };
+
+        /**
+         * @return the values' standard deviations as the residuals give them: the weighted residual variance, over the degrees of freedom the windows have left
+         * after their rigid motions and the corrections, spread by how strongly the residuals grow away from the solution in every
+         * direction but the common scale's
+         */
+        Eigen::VectorXd getStandardDeviations(const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> &eigenSolver, const Corrections &corrections,
+                                              const std::vector<double> &squaredResiduals, const std::vector<double> &weights) {
+            double weightedSquaredResidualSum = 0, weightSum = 0;
+            for (size_t i = 0; i < weights.size(); i++) {
+                weightedSquaredResidualSum += weights[i] * squaredResiduals[i];
+                weightSum += weights[i];
+            }
+            const double freeCorrectionCount = static_cast<double>(corrections.size() - 1);
+            const double degreesOfFreedom = getWindowDegreesOfFreedom(corrections.size()) * weightSum - freeCorrectionCount;
+            const double variance = weightedSquaredResidualSum / std::max(1.0, degreesOfFreedom);
+            Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(corrections.size(), corrections.size());
+            for (Eigen::Index i = 1; i < corrections.size(); i++)
+                covariance += variance / eigenSolver.eigenvalues()(i) * eigenSolver.eigenvectors().col(i) * eigenSolver.eigenvectors().col(i).transpose();
+            const Eigen::MatrixXd jacobian = getValueJacobian(corrections);
+            return (jacobian * covariance * jacobian.transpose()).diagonal().cwiseMax(0).cwiseSqrt();
+        }
+
+        /**
+         * Solves for the corrections that leave the least residual: the smallest eigenvector of the windows' summed forms, with the
+         * windows weighted again by how well they fit until the corrections stop changing.
+         *
+         * @return the solution, or nothing with the reason when the windows do not determine it or the weighting does not settle
+         */
+        std::optional<Solution> solve(const std::vector<Eigen::MatrixXd> &forms, std::string &errorMessage) {
+            const Eigen::Index correctionCount = forms.front().rows();
+            const double windowDegreesOfFreedom = getWindowDegreesOfFreedom(correctionCount);
+            std::vector<double> weights(forms.size(), 1);
+            Solution solution;
+            solution.corrections = createCorrections(Eigen::VectorXd::Ones(correctionCount / 2), Eigen::VectorXd::Zero(correctionCount / 2));
+            for (solution.iterationCount = 1; solution.iterationCount <= MAXIMUM_ITERATION_COUNT; solution.iterationCount++) {
+                const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenSolver(sumForms(forms, weights));
+                const Eigen::VectorXd &eigenvalues = eigenSolver.eigenvalues();
+                if (eigenSolver.info() != Eigen::Success || !(eigenvalues(1) > MINIMUM_DETERMINED_EIGENVALUE_RATIO * eigenvalues(correctionCount - 1))) {
+                    errorMessage = "the driving does not determine the modules' values: they need the robot both to drive and to turn";
+                    return std::nullopt;
+                }
+                const Corrections corrections = normalize(eigenSolver.eigenvectors().col(0));
+                const double change = (corrections - solution.corrections).cwiseAbs().maxCoeff();
+                solution.corrections = corrections;
+                const std::vector<double> squaredResiduals = getSquaredResiduals(forms, corrections);
+                if (change <= CONVERGED_CORRECTION_CHANGE) {
+                    solution.standardDeviations = getStandardDeviations(eigenSolver, corrections, squaredResiduals, weights);
+                    return solution;
+                }
+                weights = getWeights(squaredResiduals, windowDegreesOfFreedom);
+            }
+            errorMessage = "the solve did not settle in " + std::to_string(MAXIMUM_ITERATION_COUNT) + " rounds of weighting the windows";
+            return std::nullopt;
+        }
+
+        double getResidualMeters(const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
+            return std::sqrt(getRobustVariance(getSquaredResiduals(forms, corrections), getWindowDegreesOfFreedom(corrections.size())));
+        }
+
+        Corrections createUnchangedCorrections(Eigen::Index correctionCount) {
+            return createCorrections(Eigen::VectorXd::Ones(correctionCount / 2), Eigen::VectorXd::Zero(correctionCount / 2));
+        }
+
+        /**
+         * @return the forms of the blocks of windows, numbered in the logs' order, that are to be kept
+         */
+        template<typename ShouldKeepBlock>
+        std::vector<Eigen::MatrixXd> selectBlocks(const std::vector<Eigen::MatrixXd> &forms, ShouldKeepBlock shouldKeepBlock) {
+            std::vector<Eigen::MatrixXd> selected;
+            for (size_t i = 0; i < forms.size(); i++)
+                if (shouldKeepBlock(i * BLOCK_COUNT / forms.size()))
+                    selected.push_back(forms[i]);
+            return selected;
+        }
+
+        /**
+         * @return the forms of one of the two parts: the blocks with an even number, or those with an odd one
+         */
+        std::vector<Eigen::MatrixXd> selectPart(const std::vector<Eigen::MatrixXd> &forms, size_t part) {
+            return selectBlocks(forms, [part](size_t block) { return block % 2 == part; });
+        }
+
+        /**
+         * @return the values' standard deviations as the blocks' spread gives them (a jackknife: the values are solved with each block
+         * left out in turn), or nothing when the windows without some block cannot be solved. Unlike the residuals' variance, the spread
+         * also sees errors that last longer than a window, such as a wheel that slips through a stretch of the log.
+         */
+        std::optional<Eigen::VectorXd> getBlockSpreadStandardDeviations(const std::vector<Eigen::MatrixXd> &forms) {
+            std::vector<Eigen::VectorXd> values;
+            Eigen::VectorXd sum = Eigen::VectorXd::Zero(forms.front().rows());
+            std::string ignoredReason;
+            for (size_t leftOutBlock = 0; leftOutBlock < BLOCK_COUNT; leftOutBlock++) {
+                const std::optional<Solution> solution = solve(selectBlocks(forms, [leftOutBlock](size_t block) { return block != leftOutBlock; }),
+                                                               ignoredReason);
+                if (!solution.has_value())
+                    return std::nullopt;
+                values.push_back(getValues(solution->corrections));
+                sum += values.back();
+            }
+            const Eigen::VectorXd mean = sum / static_cast<double>(BLOCK_COUNT);
+            Eigen::VectorXd squaredDeviationSum = Eigen::VectorXd::Zero(mean.size());
+            for (const Eigen::VectorXd &value : values)
+                squaredDeviationSum += (value - mean).cwiseAbs2();
+            return (squaredDeviationSum * (static_cast<double>(BLOCK_COUNT - 1) / static_cast<double>(BLOCK_COUNT))).cwiseSqrt();
+        }
+
+        /**
+         * @return each value's standard deviation: the larger of what the residuals' variance and the blocks' spread give
+         */
+        Eigen::VectorXd getReportedStandardDeviations(const std::vector<Eigen::MatrixXd> &forms, const Solution &solution) {
+            const std::optional<Eigen::VectorXd> blockSpread = getBlockSpreadStandardDeviations(forms);
+            return blockSpread.has_value() ? Eigen::VectorXd(solution.standardDeviations.cwiseMax(blockSpread.value())) : solution.standardDeviations;
+        }
+
+        std::string format(const char *pattern, double value) {
+            char text[64];
+            std::snprintf(text, sizeof(text), pattern, value);
+            return text;
+        }
+
+        std::string formatFactor(double factor) {
+            return format("%.5f", factor);
+        }
+
+        std::string formatDegrees(double radians) {
+            return format("%+.3f", radians * DEGREES_PER_RADIAN);
+        }
+
+        std::string formatMillimeters(double meters) {
+            return format("%.2f", meters * MILLIMETERS_PER_METER);
+        }
+
+        bool hasSameLocations(const std::vector<SwerveModuleLocation> &first, const std::vector<SwerveModuleLocation> &second) {
+            if (first.size() != second.size())
+                return false;
+            for (size_t i = 0; i < first.size(); i++)
+                if (first[i].xMeters != second[i].xMeters || first[i].yMeters != second[i].yMeters)
+                    return false;
+            return true;
+        }
+
+        /**
+         * Checks that the segments can be solved together, and cuts them into windows.
+         */
+        std::optional<SwerveMotionWindows> collectWindows(const std::vector<LogSegment> &segments, std::string &errorMessage) {
+            SwerveMotionWindows windows;
+            for (const LogSegment &segment : segments) {
+                if (!hasSwerveModuleReadings(segment, errorMessage))
+                    return std::nullopt;
+                if (!hasSameLocations(segment.config.swerveModuleLocations, segments.front().config.swerveModuleLocations)) {
+                    errorMessage = segment.name + " has other swerve module locations than " + segments.front().name +
+                                   ": calibrate each robot from its own logs";
+                    return std::nullopt;
+                }
+                addMotionWindows(segment, windows);
+            }
+            if (segments.empty() || segments.front().config.swerveModuleLocations.size() < MINIMUM_MODULE_COUNT) {
+                errorMessage = "The swerve calibration needs at least " + std::to_string(MINIMUM_MODULE_COUNT) + " modules";
+                return std::nullopt;
+            }
+            return windows;
+        }
+
+        std::string describeLeftOutSteps(const LeftOutStepCounts &counts) {
+            std::ostringstream out;
+            out << counts.collision << " in a collision, " << counts.gyroJump << " with a gyro jump, " << counts.timeGap << " after a gap in time, "
+                << counts.steeringJump << " with a steering angle set anew, " << counts.tooSlow << " standing still or creeping, "
+                << counts.unfinishedWindow << " in a stretch cut short by one of these";
+            return out.str();
+        }
+
+        /**
+         * @return nothing for values a drivetrain can have, or what is wrong with the first module whose values are not
+         */
+        std::optional<std::string> findImplausibleModule(const Corrections &corrections) {
+            const Eigen::VectorXd factors = getFactors(corrections), offsetsRadians = getOffsetsRadians(corrections);
+            for (Eigen::Index i = 0; i < factors.size(); i++) {
+                if (std::abs(factors(i) - 1) <= MAXIMUM_PLAUSIBLE_FACTOR_DIFFERENCE && std::abs(offsetsRadians(i)) <= MAXIMUM_PLAUSIBLE_OFFSET_RADIANS)
+                    continue;
+                return "Module " + std::to_string(i) + " came out with a wheel radius factor of " + formatFactor(factors(i)) +
+                       " and a steering offset change of " + formatDegrees(offsetsRadians(i)) + " deg, which no working drivetrain has: check that "
+                       "the config's swerveModuleLocations are in the order of the modules given to the step builder, with x forward and y to "
+                       "the left, and that the steering angles are counter-clockwise positive";
+            }
+            return std::nullopt;
+        }
+
+        void countTurns(const std::vector<SwerveMotionWindow> &windows, SwerveCalibrationResult &result) {
+            for (const SwerveMotionWindow &window : windows)
+                (window.gyroYawChangeRadians > 0 ? result.leftTurns : result.rightTurns) += std::abs(window.gyroYawChangeRadians) / (2 * PI);
+            const double moreTurns = std::max(result.leftTurns, result.rightTurns), fewerTurns = std::min(result.leftTurns, result.rightTurns);
+            if (moreTurns > ONE_SIDED_TURNING_RATIO * fewerTurns)
+                result.warnings.push_back("The robot turned mostly one way. A module whose readings arrive later than the gyro's reads as a "
+                                          "steering offset while turning, which turning both ways cancels");
+        }
+
+        /** The values of one part of the logs, and how the two parts were checked against each other. */
+        struct PartCheck {
+            std::optional<Solution> first;
+            std::optional<Solution> second;
+            std::string unsolvedReason;
+        };
+
+        PartCheck checkParts(const std::vector<Eigen::MatrixXd> &forms, SwerveCalibrationResult &result) {
+            PartCheck check;
+            const std::vector<Eigen::MatrixXd> firstForms = selectPart(forms, 0), secondForms = selectPart(forms, 1);
+            check.first = solve(firstForms, check.unsolvedReason);
+            check.second = solve(secondForms, check.unsolvedReason);
+            if (!check.first.has_value() || !check.second.has_value())
+                return check;
+            const Corrections unchanged = createUnchangedCorrections(forms.front().rows());
+            result.heldOutStartResidualMeters = (getResidualMeters(firstForms, unchanged) + getResidualMeters(secondForms, unchanged)) / 2;
+            result.heldOutResidualMeters = (getResidualMeters(firstForms, check.second->corrections) +
+                                            getResidualMeters(secondForms, check.first->corrections)) / 2;
+            return check;
+        }
+
+        /**
+         * @return why no value of the result is confirmed, or nothing when each value is left to check on its own
+         */
+        std::optional<std::string> findUnconfirmedReason(const SwerveCalibrationResult &result, const PartCheck &check) {
+            if (!check.first.has_value() || !check.second.has_value())
+                return "not confirmed: in one part of the logs alone, " + check.unsolvedReason;
+            if (!(result.heldOutResidualMeters < result.heldOutStartResidualMeters))
+                return "not confirmed: each part's values do not lower the other part's kinematic residual (" +
+                       formatMillimeters(result.heldOutStartResidualMeters) + " mm without them, " + formatMillimeters(result.heldOutResidualMeters) +
+                       " mm with them), so the logs show no module error to correct";
+            return std::nullopt;
+        }
+
+        /** What confirming one kind of value takes: its limits, and how it is written. */
+        struct ValueConfirmationRule {
+            double maximumStandardDeviation;
+            double minimumReportedDisagreement;
+            std::string (*format)(double value);
+            const char *unit;
+        };
+
+        /**
+         * Sets a value's confirmation: the whole result's reason when it has one; otherwise the value is confirmed when it is certain
+         * enough and the two parts agree on it.
+         */
+        void confirmValue(SwerveModuleValue &value, const ValueConfirmationRule &rule, const std::optional<std::string> &unconfirmedReason) {
+            if (unconfirmedReason.has_value()) {
+                value.confirmation = unconfirmedReason.value();
+                return;
+            }
+            const double difference = std::abs(value.firstPartValue - value.secondPartValue);
+            const double differenceStandardDeviation = PART_DIFFERENCE_STANDARD_DEVIATION_FACTOR * value.standardDeviation;
+            const bool doPartsDisagree = difference > rule.minimumReportedDisagreement &&
+                                         !(difference <= DISAGREEMENT_STANDARD_DEVIATIONS * differenceStandardDeviation);
+            const std::string partValues = "the parts give " + rule.format(value.firstPartValue) + " and " + rule.format(value.secondPartValue) + rule.unit;
+            if (!(value.standardDeviation <= rule.maximumStandardDeviation))
+                value.confirmation = "not confirmed: too uncertain (" + partValues + ")";
+            else if (doPartsDisagree)
+                value.confirmation = "not confirmed: " + partValues;
+            else
+                value.confirmation = "confirmed: " + partValues;
+            value.isConfirmed = value.confirmation.rfind("confirmed", 0) == 0;
+        }
+
+        SwerveModuleValue createValue(Eigen::Index index, const Eigen::VectorXd &values, const Eigen::VectorXd &standardDeviations,
+                                      const PartCheck &check) {
+            SwerveModuleValue value;
+            value.value = values(index);
+            value.standardDeviation = standardDeviations(index);
+            if (check.first.has_value() && check.second.has_value()) {
+                value.firstPartValue = getValues(check.first->corrections)(index);
+                value.secondPartValue = getValues(check.second->corrections)(index);
+            }
+            return value;
+        }
+
+        void fillModules(const std::vector<SwerveModuleLocation> &locations, const Solution &solution, const Eigen::VectorXd &standardDeviations,
+                         const PartCheck &check, SwerveCalibrationResult &result) {
+            const Eigen::Index moduleCount = static_cast<Eigen::Index>(locations.size());
+            const Eigen::VectorXd values = getValues(solution.corrections);
+            for (Eigen::Index i = 0; i < moduleCount; i++) {
+                SwerveModuleResult module;
+                module.location = locations[static_cast<size_t>(i)];
+                module.wheelRadiusFactor = createValue(i, values, standardDeviations, check);
+                module.steeringOffsetChangeRadians = createValue(moduleCount + i, values, standardDeviations, check);
+                result.modules.push_back(module);
+            }
+        }
+
+        void confirm(const PartCheck &check, SwerveCalibrationResult &result) {
+            static const ValueConfirmationRule FACTOR_RULE = {MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION, MINIMUM_REPORTED_FACTOR_DISAGREEMENT,
+                                                              formatFactor, ""};
+            static const ValueConfirmationRule OFFSET_RULE = {MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS,
+                                                              MINIMUM_REPORTED_OFFSET_DISAGREEMENT_RADIANS, formatDegrees, " deg"};
+            const std::optional<std::string> unconfirmedReason = findUnconfirmedReason(result, check);
+            size_t unconfirmedCount = 0;
+            for (SwerveModuleResult &module : result.modules) {
+                confirmValue(module.wheelRadiusFactor, FACTOR_RULE, unconfirmedReason);
+                confirmValue(module.steeringOffsetChangeRadians, OFFSET_RULE, unconfirmedReason);
+                unconfirmedCount += (module.wheelRadiusFactor.isConfirmed ? 0 : 1) + (module.steeringOffsetChangeRadians.isConfirmed ? 0 : 1);
+            }
+            const std::string residualDrop = "each part's values lower the other part's kinematic residual, from " +
+                                             formatMillimeters(result.heldOutStartResidualMeters) + " mm to " +
+                                             formatMillimeters(result.heldOutResidualMeters) + " mm";
+            if (unconfirmedReason.has_value())
+                result.confirmation = unconfirmedReason.value();
+            else if (unconfirmedCount > 0)
+                result.confirmation = "not confirmed: " + std::to_string(unconfirmedCount) + " of the " + std::to_string(2 * result.modules.size()) +
+                                      " values (each says why below); " + residualDrop;
+            else
+                result.confirmation = "confirmed by the logs' two parts, which agree on every value, and " + residualDrop;
+            result.isConfirmed = result.confirmation.rfind("confirmed by", 0) == 0;
+        }
+
+        nlohmann::json toJsonNumber(double value) {
+            return std::isnan(value) ? nlohmann::json(nullptr) : nlohmann::json(value);
+        }
+
+        nlohmann::json toJson(const SwerveModuleValue &value) {
+            return {{"value", value.value}, {"standardDeviation", value.standardDeviation},
+                    {"parts", {toJsonNumber(value.firstPartValue), toJsonNumber(value.secondPartValue)}},
+                    {"confirmed", value.isConfirmed}, {"confirmation", value.confirmation}};
+        }
+
+        void describeModule(size_t index, const SwerveModuleResult &module, std::ostringstream &out) {
+            const SwerveModuleValue &factor = module.wheelRadiusFactor, &offset = module.steeringOffsetChangeRadians;
+            out << "  module " << index << ", at (" << format("%.4f", module.location.xMeters) << ", " << format("%.4f", module.location.yMeters)
+                << ") m:\n";
+            out << "    wheel radius factor:    " << formatFactor(factor.value) << " (std dev " << formatFactor(factor.standardDeviation) << "); "
+                << factor.confirmation << "\n";
+            out << "    steering offset change: " << formatDegrees(offset.value) << " deg (std dev "
+                << format("%.3f", offset.standardDeviation * DEGREES_PER_RADIAN) << "), which is " << format("%+.6f", offset.value / (2 * PI))
+                << " rotations; " << offset.confirmation << "\n";
         }
     }
 
-    std::optional<RawSwerveLog> loadRawSwerveLog(const std::string &path, std::string &errorMessage) {
-        std::ifstream file(path);
-        if (!file) {
-            errorMessage = "Cannot open raw swerve log " + path;
+    std::optional<SwerveCalibrationResult> calibrateSwerveModules(const std::vector<LogSegment> &segments, std::string &errorMessage) {
+        const std::optional<SwerveMotionWindows> windows = collectWindows(segments, errorMessage);
+        if (!windows.has_value())
+            return std::nullopt;
+        if (windows->windows.size() < MINIMUM_WINDOW_COUNT) {
+            errorMessage = "Too little driving: " + std::to_string(windows->windows.size()) + " windows of driving (at least " +
+                           std::to_string(MINIMUM_WINDOW_COUNT) + " needed). Drive and turn the robot for a minute or more. Of the " +
+                           std::to_string(windows->stepCount) + " odometry steps, left out: " + describeLeftOutSteps(windows->leftOutSteps);
             return std::nullopt;
         }
-
-        RawSwerveLog log;
-        log.name = path;
-        bool hasHeader = false;
-        bool hasReferenceColumns = false;
-        size_t expectedColumns = 0;
-
-        std::string line;
-        size_t lineNumber = 0;
-        while (std::getline(file, line)) {
-            lineNumber++;
-            if (!line.empty() && line.back() == '\r')
-                line.pop_back();
-            const std::string trimmed = trim(line);
-            if (trimmed.empty())
-                continue;
-
-            if (trimmed[0] == '#') {
-                const std::string directive = trim(trimmed.substr(1));
-                const std::string prefix = "module:";
-                if (directive.rfind(prefix, 0) == 0) {
-                    const std::vector<std::string> coords = splitCsv(directive.substr(prefix.size()));
-                    double x = 0, y = 0;
-                    if (coords.size() != 2 || !parseFiniteDouble(coords[0], x) || !parseFiniteDouble(coords[1], y)) {
-                        errorMessage = path + ":" + std::to_string(lineNumber) + ": invalid # module: x,y metadata";
-                        return std::nullopt;
-                    }
-                    log.moduleLocations.emplace_back(x, y);
-                }
-                continue;
-            }
-
-            const std::vector<std::string> fields = splitCsv(trimmed);
-            if (!hasHeader) {
-                if (log.moduleLocations.size() < 2) {
-                    errorMessage = path + ": expected at least 2 '# module: x,y' metadata lines before the CSV header";
-                    return std::nullopt;
-                }
-                const size_t baseColumns = 3 + 2 * log.moduleLocations.size();
-                if (fields.size() == baseColumns) {
-                    hasReferenceColumns = false;
-                } else if (fields.size() == baseColumns + 3) {
-                    hasReferenceColumns = true;
-                } else {
-                    errorMessage = path + ":" + std::to_string(lineNumber) + ": expected " + std::to_string(baseColumns) + " or " +
-                                   std::to_string(baseColumns + 3) + " columns for " + std::to_string(log.moduleLocations.size()) +
-                                   " modules, found " + std::to_string(fields.size());
-                    return std::nullopt;
-                }
-                expectedColumns = fields.size();
-                hasHeader = true;
-                continue;
-            }
-
-            if (fields.size() != expectedColumns) {
-                errorMessage = path + ":" + std::to_string(lineNumber) + ": expected " + std::to_string(expectedColumns) +
-                               " columns, found " + std::to_string(fields.size());
-                return std::nullopt;
-            }
-
-            RawSwerveSample sample;
-            double collisionFlag = 0;
-            if (!parseFiniteDouble(fields[0], sample.timestampSeconds) ||
-                !parseFiniteDouble(fields[1], sample.gyroYawRadians) ||
-                !parseFiniteDouble(fields[2], collisionFlag)) {
-                errorMessage = path + ":" + std::to_string(lineNumber) + ": invalid timestamp, gyro yaw, or collision flag";
-                return std::nullopt;
-            }
-            sample.isCollision = collisionFlag != 0.0;
-            const size_t nMod = log.moduleLocations.size();
-            sample.moduleDistancesMeters.resize(nMod);
-            sample.moduleAnglesRadians.resize(nMod);
-            for (size_t i = 0; i < nMod; i++) {
-                if (!parseFiniteDouble(fields[3 + 2 * i], sample.moduleDistancesMeters[i]) ||
-                    !parseFiniteDouble(fields[3 + 2 * i + 1], sample.moduleAnglesRadians[i])) {
-                    errorMessage = path + ":" + std::to_string(lineNumber) + ": invalid module " + std::to_string(i) + " reading";
-                    return std::nullopt;
-                }
-            }
-            if (hasReferenceColumns) {
-                const size_t refStart = 3 + 2 * nMod;
-                if (!fields[refStart].empty() && !fields[refStart + 1].empty() && !fields[refStart + 2].empty()) {
-                    if (!parseFiniteDouble(fields[refStart], sample.referenceX) ||
-                        !parseFiniteDouble(fields[refStart + 1], sample.referenceY) ||
-                        !parseFiniteDouble(fields[refStart + 2], sample.referenceYawRadians)) {
-                        errorMessage = path + ":" + std::to_string(lineNumber) + ": invalid reference pose";
-                        return std::nullopt;
-                    }
-                    sample.hasReferencePose = true;
-                }
-            }
-            log.samples.push_back(std::move(sample));
-        }
-
-        if (!hasHeader || log.samples.size() < 2) {
-            errorMessage = path + ": raw swerve log needs a header and at least two samples";
+        const std::vector<SwerveModuleLocation> &locations = segments.front().config.swerveModuleLocations;
+        const std::vector<Eigen::MatrixXd> forms = createResidualForms(windows->windows, locations);
+        const std::optional<Solution> solution = solve(forms, errorMessage);
+        if (!solution.has_value()) {
+            errorMessage = "No result: " + errorMessage;
             return std::nullopt;
         }
-        return log;
-    }
-
-    std::optional<SwerveCalibrationResult> calibrateSwerve(const std::vector<RawSwerveLog> &logs,
-                                                           const SwerveCalibrationOptions &options,
-                                                           std::string &errorMessage) {
-        if (logs.empty()) {
-            errorMessage = "At least one raw swerve log is required";
+        if (const std::optional<std::string> implausibleModule = findImplausibleModule(solution->corrections)) {
+            errorMessage = implausibleModule.value();
             return std::nullopt;
-        }
-        const std::vector<Eigen::Vector2d> &moduleLocations = logs.front().moduleLocations;
-        const size_t nMod = moduleLocations.size();
-        if (nMod < 3) {
-            errorMessage = "Per-module swerve calibration requires at least 3 modules, found " + std::to_string(nMod);
-            return std::nullopt;
-        }
-        for (const Eigen::Vector2d &loc : moduleLocations) {
-            if (!loc.allFinite()) {
-                errorMessage = "Module locations must be finite";
-                return std::nullopt;
-            }
-        }
-        for (size_t li = 1; li < logs.size(); li++) {
-            if (logs[li].moduleLocations.size() != nMod) {
-                errorMessage = "All raw swerve logs must have the same number of modules";
-                return std::nullopt;
-            }
-            for (size_t i = 0; i < nMod; i++) {
-                if ((logs[li].moduleLocations[i] - moduleLocations[i]).norm() > 1e-6) {
-                    errorMessage = "All raw swerve logs must share the same module locations";
-                    return std::nullopt;
-                }
-            }
         }
 
         SwerveCalibrationResult result;
-        std::vector<SwerveStep> steps;
-        double refTurnRadians = 0;
-        size_t refStepCount = 0;
-
-        for (const RawSwerveLog &log : logs) {
-            const size_t stepsBefore = steps.size();
-            for (size_t k = 1; k < log.samples.size(); k++) {
-                const RawSwerveSample &prev = log.samples[k - 1];
-                const RawSwerveSample &curr = log.samples[k];
-                result.totalSteps++;
-
-                if (prev.moduleDistancesMeters.size() != nMod || prev.moduleAnglesRadians.size() != nMod ||
-                    curr.moduleDistancesMeters.size() != nMod || curr.moduleAnglesRadians.size() != nMod) {
-                    result.droppedSteps++;
-                    continue;
-                }
-                const double dt = curr.timestampSeconds - prev.timestampSeconds;
-                if (!std::isfinite(dt) || !(dt > 0) || dt > options.maximumStepDurationSeconds) {
-                    result.droppedSteps++;
-                    continue;
-                }
-                if (prev.isCollision || curr.isCollision || !std::isfinite(prev.gyroYawRadians) || !std::isfinite(curr.gyroYawRadians)) {
-                    result.droppedSteps++;
-                    continue;
-                }
-                const double rawGyroDtheta = wrapAngle(curr.gyroYawRadians - prev.gyroYawRadians);
-                if (std::abs(rawGyroDtheta) > options.maximumGyroJumpRadians) {
-                    result.droppedSteps++;
-                    continue;
-                }
-
-                bool validModules = true;
-                SwerveStep step;
-                step.dt = dt;
-                step.rawGyroDtheta = rawGyroDtheta;
-                step.deltaDist.resize(nMod);
-                step.midAngle.resize(nMod);
-                Eigen::Vector2d meanT = Eigen::Vector2d::Zero();
-                for (size_t i = 0; i < nMod; i++) {
-                    const double dPrev = prev.moduleDistancesMeters[i];
-                    const double dCurr = curr.moduleDistancesMeters[i];
-                    const double aPrev = prev.moduleAnglesRadians[i];
-                    const double aCurr = curr.moduleAnglesRadians[i];
-                    if (!std::isfinite(dPrev) || !std::isfinite(dCurr) || !std::isfinite(aPrev) || !std::isfinite(aCurr)) {
-                        validModules = false;
-                        break;
-                    }
-                    step.deltaDist[i] = dCurr - dPrev;
-                    step.midAngle[i] = aPrev + 0.5 * wrapAngle(aCurr - aPrev);
-                    const Eigen::Vector2d lever(moduleLocations[i].y(), -moduleLocations[i].x());
-                    meanT += Eigen::Vector2d(step.deltaDist[i] * std::cos(step.midAngle[i]),
-                                             step.deltaDist[i] * std::sin(step.midAngle[i])) +
-                             rawGyroDtheta * lever;
-                }
-                if (!validModules) {
-                    result.droppedSteps++;
-                    continue;
-                }
-                meanT /= static_cast<double>(nMod);
-                result.totalTranslationMeters += meanT.norm();
-                if (rawGyroDtheta > 0)
-                    result.leftTurns += rawGyroDtheta / (2.0 * PI);
-                else
-                    result.rightTurns += (-rawGyroDtheta) / (2.0 * PI);
-
-                if (prev.hasReferencePose && curr.hasReferencePose &&
-                    std::isfinite(prev.referenceX) && std::isfinite(prev.referenceY) && std::isfinite(prev.referenceYawRadians) &&
-                    std::isfinite(curr.referenceX) && std::isfinite(curr.referenceY) && std::isfinite(curr.referenceYawRadians)) {
-                    const double dxField = curr.referenceX - prev.referenceX;
-                    const double dyField = curr.referenceY - prev.referenceY;
-                    const double c = std::cos(prev.referenceYawRadians);
-                    const double s = std::sin(prev.referenceYawRadians);
-                    const double dxBody = c * dxField + s * dyField;
-                    const double dyBody = -s * dxField + c * dyField;
-                    const double refDtheta = wrapAngle(curr.referenceYawRadians - prev.referenceYawRadians);
-                    step.hasReference = true;
-                    step.refDtheta = refDtheta;
-                    step.refTwistTranslation = relativeDisplacementToTwistTranslation(dxBody, dyBody, refDtheta);
-                    refTurnRadians += std::abs(refDtheta);
-                    refStepCount++;
-                }
-
-                steps.push_back(std::move(step));
-            }
-            if (steps.size() > stepsBefore)
-                result.usedLogs.push_back(log.name);
-        }
-
-        result.usedSteps = steps.size();
-        if (steps.size() < 20) {
-            errorMessage = "Too few usable swerve steps (" + std::to_string(steps.size()) + "): drive and spin the robot smoothly";
-            return std::nullopt;
-        }
-
-        const bool estimateGyro = options.estimateGyroScaleAndBias && refStepCount >= 20 &&
-                                  (refTurnRadians / (2.0 * PI)) >= MINIMUM_GYRO_CALIBRATION_TURNS;
-        result.hasGyroCalibration = estimateGyro;
-        const Eigen::Index dim = static_cast<Eigen::Index>(2 * nMod + (estimateGyro ? 2 : 0));
-
-        Eigen::VectorXd params = Eigen::VectorXd::Zero(dim);
-        for (size_t i = 0; i < nMod; i++) {
-            params(static_cast<Eigen::Index>(2 * i)) = 1.0;
-            params(static_cast<Eigen::Index>(2 * i + 1)) = 0.0;
-        }
-        if (estimateGyro) {
-            params(static_cast<Eigen::Index>(2 * nMod)) = 1.0;
-            params(static_cast<Eigen::Index>(2 * nMod + 1)) = 0.0;
-        }
-
-        CostAndLinearSystem current = evaluateSystem(steps, moduleLocations, params, estimateGyro, options, true);
-        result.initialRmsKinematicResidualMeters = std::sqrt(
-                current.unweightedResidualSqSum / static_cast<double>(std::max<size_t>(1, current.kinematicResidualCount)));
-
-        double lambda = 1e-4;
-        for (int iter = 0; iter < MAX_LM_ITERATIONS; iter++) {
-            Eigen::MatrixXd dampedH = current.H;
-            for (Eigen::Index d = 0; d < dim; d++)
-                dampedH(d, d) += lambda * std::max(1.0, dampedH(d, d));
-
-            const Eigen::VectorXd delta = dampedH.ldlt().solve(-current.g);
-            if (!delta.allFinite())
-                break;
-
-            Eigen::VectorXd candidate = params + delta;
-            // Keep wheel scales and gyro scale physically positive and steer offsets wrapped to [-pi, pi].
-            for (size_t i = 0; i < nMod; i++) {
-                candidate(static_cast<Eigen::Index>(2 * i)) = std::clamp(candidate(static_cast<Eigen::Index>(2 * i)), 0.5, 2.0);
-                candidate(static_cast<Eigen::Index>(2 * i + 1)) = wrapAngle(candidate(static_cast<Eigen::Index>(2 * i + 1)));
-            }
-            if (estimateGyro) {
-                candidate(static_cast<Eigen::Index>(2 * nMod)) = std::clamp(candidate(static_cast<Eigen::Index>(2 * nMod)), 0.5, 2.0);
-            }
-
-            const CostAndLinearSystem eval = evaluateSystem(steps, moduleLocations, candidate, estimateGyro, options, false);
-            if (eval.cost < current.cost) {
-                const double stepNorm = (candidate - params).norm();
-                params = candidate;
-                current = evaluateSystem(steps, moduleLocations, params, estimateGyro, options, true);
-                lambda = std::max(1e-9, lambda * 0.3);
-                if (stepNorm < 1e-9)
-                    break;
-            } else {
-                lambda = std::min(1e6, lambda * 5.0);
-                if (lambda >= 1e6)
-                    break;
-            }
-        }
-
-        result.finalRmsKinematicResidualMeters = std::sqrt(
-                current.unweightedResidualSqSum / static_cast<double>(std::max<size_t>(1, current.kinematicResidualCount)));
-
-        // Compute parameter covariance and observability from the converged Gauss-Newton Hessian H = J^T W J.
-        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(current.H);
-        const Eigen::VectorXd eigenvalues = eig.eigenvalues();
-        const double maxEigenvalue = eigenvalues.maxCoeff();
-        const double minEigenvalue = eigenvalues.minCoeff();
-        const bool isWellConditioned = maxEigenvalue > 0 && minEigenvalue > maxEigenvalue * 1e-8;
-
-        Eigen::VectorXd stdDevs = Eigen::VectorXd::Constant(dim, NAN);
-        if (isWellConditioned) {
-            const double dof = static_cast<double>(std::max<size_t>(1, current.totalScalarResiduals > static_cast<size_t>(dim)
-                                                                               ? current.totalScalarResiduals - static_cast<size_t>(dim)
-                                                                               : 1));
-            const double residualVariance = (2.0 * current.cost) / dof;
-            const Eigen::MatrixXd covariance = current.H.ldlt().solve(Eigen::MatrixXd::Identity(dim, dim)) * residualVariance;
-            for (Eigen::Index d = 0; d < dim; d++)
-                stdDevs(d) = std::sqrt(std::max(0.0, covariance(d, d)));
-        }
-
-        result.modules.resize(nMod);
-        bool allModulesTight = isWellConditioned;
-        for (size_t i = 0; i < nMod; i++) {
-            SwerveModuleCalibrationResult &mod = result.modules[i];
-            mod.moduleIndex = static_cast<int>(i);
-            mod.location = moduleLocations[i];
-            mod.wheelRadiusScale = params(static_cast<Eigen::Index>(2 * i));
-            mod.wheelRadiusScaleStandardDeviation = stdDevs(static_cast<Eigen::Index>(2 * i));
-            mod.steerZeroOffsetRadians = params(static_cast<Eigen::Index>(2 * i + 1));
-            mod.steerZeroOffsetStandardDeviationRadians = stdDevs(static_cast<Eigen::Index>(2 * i + 1));
-            if (!(mod.wheelRadiusScaleStandardDeviation <= MAXIMUM_CONFIRMING_SCALE_STD) ||
-                !(mod.steerZeroOffsetStandardDeviationRadians <= MAXIMUM_CONFIRMING_STEER_STD_RAD)) {
-                allModulesTight = false;
-            }
-        }
-        if (estimateGyro) {
-            result.gyroScale = params(static_cast<Eigen::Index>(2 * nMod));
-            result.gyroScaleStandardDeviation = stdDevs(static_cast<Eigen::Index>(2 * nMod));
-            result.gyroBiasRadPerSec = params(static_cast<Eigen::Index>(2 * nMod + 1));
-            result.gyroBiasStandardDeviationRadPerSec = stdDevs(static_cast<Eigen::Index>(2 * nMod + 1));
-        } else {
-            result.warnings.push_back("No reference vision poses with sufficient rotation: gyro scale stays 1.0 (any gyro scale error is "
-                                      "absorbed into the common wheel scale)");
-        }
-
-        if (!isWellConditioned) {
-            result.confirmation = "not confirmed: parameters are not individually observable (drive straight, strafe, and spin in place both ways)";
-        } else if (result.leftTurns < MINIMUM_CONFIRMING_TURNS_EACH_WAY || result.rightTurns < MINIMUM_CONFIRMING_TURNS_EACH_WAY) {
-            result.confirmation = "not confirmed: spin at least 0.5 turns both left and right to observe all wheel scales and steering offsets";
-        } else if (result.totalTranslationMeters < MINIMUM_CONFIRMING_TRANSLATION_METERS) {
-            result.confirmation = "not confirmed: drive at least 2 m in addition to spinning to separate per-module parameters";
-        } else if (!allModulesTight) {
-            result.confirmation = "not confirmed: parameter uncertainty is too large (check for excessive slip or collect more motion)";
-        } else {
-            result.confirmation = "confirmed by " + std::to_string(result.usedSteps) + " steps (" +
-                                  formatFixed(result.totalTranslationMeters, 1) + " m driven, " +
-                                  formatFixed(result.leftTurns, 1) + " left / " + formatFixed(result.rightTurns, 1) + " right turns)";
-            result.isConfirmed = true;
-        }
+        result.windowCount = windows->windows.size();
+        result.stepCount = windows->stepCount;
+        result.leftOutSteps = windows->leftOutSteps;
+        result.iterationCount = solution->iterationCount;
+        result.startResidualMeters = getResidualMeters(forms, createUnchangedCorrections(forms.front().rows()));
+        result.residualMeters = getResidualMeters(forms, solution->corrections);
+        for (const LogSegment &segment : segments)
+            result.usedSegments.push_back(segment.name);
+        countTurns(windows->windows, result);
+        const PartCheck check = checkParts(forms, result);
+        fillModules(locations, solution.value(), getReportedStandardDeviations(forms, solution.value()), check, result);
+        confirm(check, result);
         return result;
     }
 
     std::string formatSwerveReport(const SwerveCalibrationResult &result) {
         std::ostringstream out;
-        out << "Swerve per-module calibration (" << result.modules.size() << " modules):\n";
+        out << "Swerve modules: each module's wheel radius factor and steering offset change, from " << result.windowCount
+            << " windows of driving, with " << format("%.1f", result.leftTurns) << " turns left and " << format("%.1f", result.rightTurns)
+            << " right\n";
         out << "  " << result.confirmation << "\n";
-        out << "  steps used: " << result.usedSteps << " (dropped " << result.droppedSteps << "), distance "
-            << formatFixed(result.totalTranslationMeters, 2) << " m, turns " << formatFixed(result.leftTurns, 2) << " left / "
-            << formatFixed(result.rightTurns, 2) << " right\n";
-        out << "  RMS kinematic residual: " << formatFixed(result.initialRmsKinematicResidualMeters * 1000.0, 3) << " mm -> "
-            << formatFixed(result.finalRmsKinematicResidualMeters * 1000.0, 3) << " mm\n";
-        for (const SwerveModuleCalibrationResult &mod : result.modules) {
-            out << "  module " << mod.moduleIndex << " (" << formatFixed(mod.location.x(), 3) << ", "
-                << formatFixed(mod.location.y(), 3) << " m): scale " << formatFixed(mod.wheelRadiusScale, 5);
-            if (std::isfinite(mod.wheelRadiusScaleStandardDeviation))
-                out << " (+/- " << formatFixed(mod.wheelRadiusScaleStandardDeviation, 5) << ")";
-            out << ", steer offset " << formatFixed(mod.steerZeroOffsetRadians * 180.0 / PI, 3) << " deg ("
-                << formatFixed(mod.steerZeroOffsetRadians, 5) << " rad";
-            if (std::isfinite(mod.steerZeroOffsetStandardDeviationRadians))
-                out << " +/- " << formatFixed(mod.steerZeroOffsetStandardDeviationRadians * 180.0 / PI, 3) << " deg";
-            out << ")\n";
-        }
-        if (result.hasGyroCalibration) {
-            out << "  gyro: scale " << formatFixed(result.gyroScale, 5);
-            if (std::isfinite(result.gyroScaleStandardDeviation))
-                out << " (+/- " << formatFixed(result.gyroScaleStandardDeviation, 5) << ")";
-            out << ", bias " << formatFixed(result.gyroBiasRadPerSec * 180.0 / PI, 4) << " deg/s ("
-                << formatFixed(result.gyroBiasRadPerSec, 6) << " rad/s)\n";
-        }
+        out << "  kinematic residual: " << formatMillimeters(result.startResidualMeters) << " mm as the modules are, "
+            << formatMillimeters(result.residualMeters) << " mm with the values (solved in " << result.iterationCount << " rounds)\n";
+        for (size_t i = 0; i < result.modules.size(); i++)
+            describeModule(i, result.modules[i], out);
+        out << "  How to apply the values, in the drivetrain's own constants (the library applies none of them):\n"
+               "    Wheel radius: multiply each module's wheel radius by its factor. The factors' mean is 1: they say how the modules differ.\n"
+               "    The scale all wheels share is gtsamcalibrator odometry's result, so applying both corrects nothing twice.\n"
+               "    Steering offset: the change is added to the steering angle the robot code reads, counter-clockwise positive. An offset that\n"
+               "    is added to the encoder's raw angle, as a CANcoder's MagnetOffset is, becomes the old offset plus the change (in rotations\n"
+               "    for a MagnetOffset). An offset the code subtracts from the raw angle becomes the old offset minus the change.\n";
+        out << "  Limits: the module locations are taken as exact, the gyro's scale is not estimated and does not reach the values, and a\n"
+               "  wheel that slips more than the others over the whole log reads as a larger wheel.\n";
+        out << "  odometry steps: " << result.stepCount << "; left out: " << describeLeftOutSteps(result.leftOutSteps) << "\n";
+        out << "Segments used: " << result.usedSegments.size() << "\n";
         for (const std::string &warning : result.warnings)
             out << "warning: " << warning << "\n";
         return out.str();
     }
 
     nlohmann::json toJson(const SwerveCalibrationResult &result) {
-        nlohmann::json modulesJson = nlohmann::json::array();
-        nlohmann::json scalesJson = nlohmann::json::array();
-        nlohmann::json offsetsJson = nlohmann::json::array();
-        for (const SwerveModuleCalibrationResult &mod : result.modules) {
-            scalesJson.push_back(mod.wheelRadiusScale);
-            offsetsJson.push_back(mod.steerZeroOffsetRadians);
-            modulesJson.push_back({
-                    {"index", mod.moduleIndex},
-                    {"locationMeters", {{"x", mod.location.x()}, {"y", mod.location.y()}}},
-                    {"wheelRadiusScale", mod.wheelRadiusScale},
-                    {"wheelRadiusScaleStandardDeviation",
-                     std::isfinite(mod.wheelRadiusScaleStandardDeviation) ? nlohmann::json(mod.wheelRadiusScaleStandardDeviation) : nlohmann::json(nullptr)},
-                    {"steerZeroOffsetRadians", mod.steerZeroOffsetRadians},
-                    {"steerZeroOffsetDegrees", mod.steerZeroOffsetRadians * 180.0 / PI},
-                    {"steerZeroOffsetStandardDeviationRadians",
-                     std::isfinite(mod.steerZeroOffsetStandardDeviationRadians) ? nlohmann::json(mod.steerZeroOffsetStandardDeviationRadians) : nlohmann::json(nullptr)}
-            });
+        nlohmann::json modules = nlohmann::json::array();
+        for (size_t i = 0; i < result.modules.size(); i++) {
+            const SwerveModuleResult &module = result.modules[i];
+            nlohmann::json offset = toJson(module.steeringOffsetChangeRadians);
+            offset["degrees"] = module.steeringOffsetChangeRadians.value * DEGREES_PER_RADIAN;
+            offset["rotations"] = module.steeringOffsetChangeRadians.value / (2 * PI);
+            modules.push_back({{"index", i}, {"location", {{"x", module.location.xMeters}, {"y", module.location.yMeters}}},
+                               {"wheelRadiusFactor", toJson(module.wheelRadiusFactor)}, {"steeringOffsetChangeRadians", offset}});
         }
+        const LeftOutStepCounts &leftOut = result.leftOutSteps;
         return {
+                {"modules", modules},
                 {"confirmed", result.isConfirmed},
                 {"confirmation", result.confirmation},
-                {"wheelRadiusScales", scalesJson},
-                {"steerZeroOffsetsRadians", offsetsJson},
-                {"modules", modulesJson},
-                {"gyro", {
-                        {"estimated", result.hasGyroCalibration},
-                        {"scale", result.gyroScale},
-                        {"scaleStandardDeviation",
-                         std::isfinite(result.gyroScaleStandardDeviation) ? nlohmann::json(result.gyroScaleStandardDeviation) : nlohmann::json(nullptr)},
-                        {"biasRadPerSec", result.gyroBiasRadPerSec},
-                        {"biasStandardDeviationRadPerSec",
-                         std::isfinite(result.gyroBiasStandardDeviationRadPerSec) ? nlohmann::json(result.gyroBiasStandardDeviationRadPerSec) : nlohmann::json(nullptr)}
-                }},
-                {"steps", {{"total", result.totalSteps}, {"used", result.usedSteps}, {"dropped", result.droppedSteps}}},
-                {"motion", {{"translationMeters", result.totalTranslationMeters}, {"leftTurns", result.leftTurns}, {"rightTurns", result.rightTurns}}},
-                {"rmsKinematicResidualMeters", {{"initial", result.initialRmsKinematicResidualMeters}, {"final", result.finalRmsKinematicResidualMeters}}},
-                {"logsUsed", result.usedLogs},
+                {"kinematicResidualMeters", {{"start", toJsonNumber(result.startResidualMeters)}, {"withValues", toJsonNumber(result.residualMeters)},
+                                             {"heldOutStart", toJsonNumber(result.heldOutStartResidualMeters)},
+                                             {"heldOutWithValues", toJsonNumber(result.heldOutResidualMeters)}}},
+                {"windows", result.windowCount},
+                {"turns", {{"left", result.leftTurns}, {"right", result.rightTurns}}},
+                {"iterations", result.iterationCount},
+                {"steps", {{"total", result.stepCount},
+                           {"leftOut", {{"collision", leftOut.collision}, {"gyroJump", leftOut.gyroJump}, {"timeGap", leftOut.timeGap},
+                                        {"steeringJump", leftOut.steeringJump}, {"tooSlow", leftOut.tooSlow},
+                                        {"unfinishedWindow", leftOut.unfinishedWindow}}}}},
+                {"segments", {{"used", result.usedSegments}}},
                 {"warnings", result.warnings}
         };
     }
