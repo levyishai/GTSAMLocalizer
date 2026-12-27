@@ -67,6 +67,13 @@ namespace gtsamlocalizer::tools {
             return corrections;
         }
 
+        /**
+         * @return the corrections that leave every module as it is
+         */
+        Corrections createUnchangedCorrections(Eigen::Index correctionCount) {
+            return createCorrections(Eigen::VectorXd::Ones(correctionCount / 2), Eigen::VectorXd::Zero(correctionCount / 2));
+        }
+
         Eigen::VectorXd getFactors(const Corrections &corrections) {
             Eigen::VectorXd factors(corrections.size() / 2);
             for (Eigen::Index i = 0; i < factors.size(); i++)
@@ -259,7 +266,7 @@ namespace gtsamlocalizer::tools {
             const double windowDegreesOfFreedom = getWindowDegreesOfFreedom(correctionCount);
             std::vector<double> weights(forms.size(), 1);
             Solution solution;
-            solution.corrections = createCorrections(Eigen::VectorXd::Ones(correctionCount / 2), Eigen::VectorXd::Zero(correctionCount / 2));
+            solution.corrections = createUnchangedCorrections(correctionCount);
             for (solution.iterationCount = 1; solution.iterationCount <= MAXIMUM_ITERATION_COUNT; solution.iterationCount++) {
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenSolver(sumForms(forms, weights));
                 const Eigen::VectorXd &eigenvalues = eigenSolver.eigenvalues();
@@ -283,10 +290,6 @@ namespace gtsamlocalizer::tools {
 
         double getResidualMeters(const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
             return std::sqrt(getRobustVariance(getSquaredResiduals(forms, corrections), getWindowDegreesOfFreedom(corrections.size())));
-        }
-
-        Corrections createUnchangedCorrections(Eigen::Index correctionCount) {
-            return createCorrections(Eigen::VectorXd::Ones(correctionCount / 2), Eigen::VectorXd::Zero(correctionCount / 2));
         }
 
         /**
