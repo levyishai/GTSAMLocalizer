@@ -56,6 +56,51 @@ class NotesTest(unittest.TestCase):
         self.assertEqual(self.notes(f"{FULL_CHANGELOG}\n"), f"{INSTALL}\n\n{FULL_CHANGELOG}\n")
 
 
+class DevNotesTest(unittest.TestCase):
+    VERSION = "26.1.1-dev-4-g0123456"
+    COMMIT = "0123456789abcdef0123456789abcdef01234567"
+    ABOUT = (
+        "The development build of commit [`0123456`](https://github.com/owner/GTSAMLocalizer/commit/" + COMMIT + ") of `main`, version "
+        "`26.1.1-dev-4-g0123456`, built automatically. **Nothing but CI has tested it, and it may break or change at any time: for a "
+        "robot at an event, use a [release](https://github.com/owner/GTSAMLocalizer/releases).** Every push to `main` replaces this "
+        "build and its files."
+    )
+    INSTALL = (
+        "Install it from https://owner.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json (WPILib: Manage Vendor Libraries, "
+        "Install new library (online)), which always holds the newest development build, or copy the attached GTSAMLocalizer.json "
+        "into the robot project's vendordeps folder. The site keeps the newest development build only, so update the vendordep when a "
+        "newer one is out. The calibrator, the coprocessor program and the examples attached are this build's, and the coprocessor "
+        "program must be the same build as the vendordep. Licenses: LICENSE and THIRD-PARTY-NOTICES.md."
+    )
+
+    def notes(self, generated, *options, version=VERSION):
+        with tempfile.TemporaryDirectory() as folder:
+            vendordep = Path(folder) / "GTSAMLocalizer.json"
+            vendordep.write_text(json.dumps({"version": version, "mavenUrls": ["https://owner.github.io/GTSAMLocalizer/repository/"]}))
+            notes = Path(folder) / "generated.md"
+            notes.write_text(generated, encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(SCRIPT), "dev-notes", str(vendordep), str(notes), "--commit", self.COMMIT, "--repository-url",
+                 "https://github.com/owner/GTSAMLocalizer", *options], capture_output=True, text=True, encoding="utf-8")
+
+    def test_the_changes_since_the_release_end_at_the_commit(self):
+        compare = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/compare/v26.1.0..."
+        generated = f"{WHATS_CHANGED}\n\n{NEW_CONTRIBUTORS}\n\n{compare}v{self.VERSION}\n"
+        result = self.notes(generated, "--previous-tag", "v26.1.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout,
+                         f"{self.ABOUT}\n\n{self.INSTALL}\n\nChanges since v26.1.0:\n\n{WHATS_CHANGED}\n\n{compare}{self.COMMIT}\n")
+
+    def test_without_a_release_the_changelog_is_the_commits(self):
+        commits = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/commits/"
+        result = self.notes(f"{commits}v{self.VERSION}\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{self.ABOUT}\n\n{self.INSTALL}\n\n{commits}{self.COMMIT}\n")
+
+    def test_a_release_has_no_development_notes(self):
+        self.assertNotEqual(self.notes(f"{FULL_CHANGELOG}\n", version="26.1.1").returncode, 0)
+
+
 class PreviousTagTest(unittest.TestCase):
     def test_pre_releases_come_before_their_release_in_number_order(self):
         self.assertEqual(run("previous-tag", "26.0.0-alpha-10", stdin=TAGS), "v26.0.0-alpha-2\n")
@@ -69,6 +114,10 @@ class PreviousTagTest(unittest.TestCase):
 
     def test_the_first_version_has_none(self):
         self.assertEqual(run("previous-tag", "26.0.0-alpha-1", stdin=TAGS), "")
+
+    def test_the_development_builds_tag_is_not_a_version(self):
+        tags = TAGS + "0123456789abcdef0123456789abcdef01234567\trefs/tags/dev\n"
+        self.assertEqual(run("previous-tag", "26.1.1", stdin=tags), "v26.1.0\n")
 
 
 if __name__ == "__main__":

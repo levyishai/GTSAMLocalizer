@@ -32,13 +32,15 @@ Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) sco
 
 ## Install
 
-In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of a version, such as:
+In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of the newest release:
 
 ```
-https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-3.json
+https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 ```
 
-Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json` is always the newest one. See
+To pin a version, use its own address, such as
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-3.json`. The newest commit of `main` is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json`, as a development build that only CI has tested. See
 [installation](https://levyishai.github.io/GTSAMLocalizer/getting-started/installation/).
 
 ## Learn more
@@ -57,11 +59,11 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `simulator/` | A synthetic robot, cameras and field with known errors, for the scenario tests. Its camera model is written separately from the core's, so a convention mistake in one cannot hide behind the same mistake in the other. |
 | `jni/` | The JNI glue, with no logic: bytes in and out. |
 | `coprocessor/` | The program that solves on a coprocessor for robot code, over NetworkTables, and its service installer. |
-| `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, and the Gradle build that publishes the vendordep. |
+| `java/` | The Java API (`com.levyishai.gtsamlocalizer`), its tests, its protobuf messages and their generated classes, and the Gradle build that publishes the vendordep. |
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels and notes, the examples' vendordep versions, the checks of the Linux binaries, and the download of WPILib's NetworkTables libraries for the coprocessor program. |
+| `scripts/` | Local publishing, a build's version, the release's vendordep channels and notes, the examples' vendordep versions, the checks of the Linux binaries, the download of WPILib's NetworkTables libraries for the coprocessor program, and the generation of the protobuf classes. |
 
 ## Building and testing
 
@@ -103,6 +105,23 @@ configure. With it, `gradlew test -PcoprocessorProgram=<the program's path>` als
 
 The documentation site builds with `pip install -r docs/requirements.txt` and `mkdocs serve`.
 
+### The protobuf classes
+
+`RunnerStatus` and `GTSAMLocalizerResult` are WPILib protobuf types. Their messages are defined in
+`java/src/main/proto/gtsamlocalizer.proto`, and the [QuickBuffers](https://github.com/HebiRobotics/QuickBuffers) classes generated from
+it are committed under `java/src/generated`, as WPILib commits its own, so building the library needs no protobuf tools. After changing
+the `.proto` file, on Windows, Linux or macOS:
+
+```
+python scripts/generate-protobuf.py
+```
+
+and commit what it writes. The script downloads pinned versions of `protoc` and the QuickBuffers plugin once, into `build/protobuf-tools`
+(`--tools-directory` for another folder), checks them against pinned checksums, and takes WPILib's own `.proto` files, for the geometry
+types, from WPILib's wpimath jar. CI runs it with `--check`, which fails when the committed classes are not what the `.proto` file
+generates. In the `.proto` file, never change or reuse a field's number, so that logs of every version stay readable. The native library
+does not use protobuf: it keeps the library's own binary format.
+
 The simulator injects known errors (wrong tag positions, a wrong mount, a time offset, a wheel radius error, flipped detections, wrong
 resets, kidnapped starts), and the tests check that the localizer recovers each one, against limits set from requirements.
 
@@ -120,8 +139,17 @@ CI builds and tests every platform, publishes the Maven repository and the vendo
 release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator for Windows, Linux and macOS, the
 coprocessor program, the example projects, their SHA-256 sums and build attestations. Its notes list the pull requests merged since the
 previous version, with their authors. A published version never changes: a tag whose version is already published fails, and release
-tags cannot be moved or deleted. Every push to `main` also publishes the documentation, and every pull request runs all of it as a dry
-run, keeping the site it would publish as the `site-preview` artifact.
+tags cannot be moved or deleted.
+
+Every push to `main` publishes the documentation and the development build: the same files, built as version
+`<version.txt>-dev-<commits since the newest release>-g<commit>`, on one GitHub pre-release named "Development build", never the
+latest, under the tag `dev`, which moves to the commit, with notes that name the commit and list the pull requests merged since the
+newest release. Its vendordep is at `vendordeps/GTSAMLocalizer-dev.json` on the site, and its Maven artifacts replace those of the
+development build before it; releases are not touched. A run on `main` is not cancelled by a newer push, which waits for it.
+
+Every pull request runs all of it as a dry run, of a release and of the development build, and publishes nothing: the site it would
+publish is the `site-preview` artifact, the development release's files and notes the `dev-release-preview` artifact, and the run's
+summary page lists them.
 
 ## License
 

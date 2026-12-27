@@ -10,8 +10,8 @@ the [real-robot validation](real-robot.md) is for that.
 - **Position error:** the distance between the estimated and the true position, on the floor. **RMS** is over every loop from a settle
   time on (each result names it), and **max** is the largest over the same loops.
 - **Heading error:** the largest difference between the estimated and the true heading, over the same loops.
-- The C++ simulator's results are from the code of release 26.0.0-alpha-1, except the [timing](#timing) test, which is newer than
-  that release. Anyone can run them again from this repository.
+- The numbers from the C++ tests are what they print with release 26.0.0-alpha-3. The rows that name an animation's run, and the
+  sections that name `tools/docs/DocsRuns.cpp`, come from that program instead. Anyone can run both again from this repository.
 - The PhotonVision runs come from a robot project outside this repository, so they cannot be run again from it. The series their
   animations draw are kept in `docs/media/runs/`, and each section says which of its numbers those series reproduce.
 
@@ -98,8 +98,9 @@ worse here, and these runs do not measure that.
 
 Both estimators get the same frames, each through its own filter: tags beyond 7 m are left out of both, and the robot reaches 7.3 m
 from these tags. Two tags 43 cm apart, 6 m away, make a weak pose solve: WPILib's estimator, fed the solves, was worse than the wheels
-alone in both runs. GTSAMLocalizer fits the tags' corners against the last two seconds of motion. Its gate rejected under 4% of the
-frames (175 in each run).
+alone in both runs. GTSAMLocalizer fits the tags' corners against the last two seconds of motion, and its gate rejected none of the
+frames in either run. By the robot project's own report, it did not use 175 frames in each run, under 4%: 173 from before it had its
+first pose (`REJECTED_NOT_INITIALIZED`) and 2 too old to use (`REJECTED_TOO_OLD`).
 
 Most of GTSAMLocalizer's error is sideways to the tags: these two tags show a robot 4 cm to the side almost as they show one turned
 0.4°, so how far the localizer trusts the gyro decides much of it. Its heading error was 0.25° RMS in both runs, against 0.62° and 0.66°

@@ -18,11 +18,13 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     private final LocalizerWorker worker = new LocalizerWorker();
     private boolean isClosed = false;
     private long droppedBatchCount = 0;
+    private SubmitReport latestSubmitReport = SubmitReport.TAKEN;
 
     @Override
     public void start(GTSAMLocalizerConfig config, String mapText) {
         if (isClosed)
             return;
+        latestSubmitReport = SubmitReport.TAKEN;
         try {
             worker.start(WireFormat.encodeConfig(config), WireFormat.encodeMap(mapText));
         } catch (Throwable throwable) {
@@ -32,26 +34,16 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
 
     @Override
     public SubmitReport submit(GTSAMCycleBatch batch) {
-        if (isClosed) {
-            droppedBatchCount++;
-            return new SubmitReport(false, true);
-        }
-        try {
-            worker.process(WireFormat.encodeBatch(batch));
-        } catch (Throwable throwable) {
-            worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, "A batch could not be encoded: " + throwable);
-            droppedBatchCount++;
-            return new SubmitReport(false, true);
-        }
-        return new SubmitReport(false, false);
+        latestSubmitReport = process(batch);
+        return latestSubmitReport;
     }
 
     @Override
     public RunnerStatus getStatus() {
         final LocalizerWorker.Snapshot snapshot = worker.createSnapshot();
-        return new RunnerStatus(snapshot.latestResult(), snapshot.latestResultMessage(), false, false, 0, snapshot.meanSolveTimeSeconds(),
-                snapshot.p99SolveTimeSeconds(), snapshot.maximumSolveTimeSeconds(), 0, droppedBatchCount, snapshot.faultCode(), snapshot.faultMessage(),
-                snapshot.batchFileError());
+        return new RunnerStatus(snapshot.latestResult(), false, false, 0, snapshot.meanSolveTimeSeconds(), snapshot.p99SolveTimeSeconds(),
+                snapshot.maximumSolveTimeSeconds(), 0, droppedBatchCount, snapshot.faultCode(), snapshot.faultMessage(), snapshot.batchFileError(),
+                latestSubmitReport.wasBatchDropped(), latestSubmitReport.wasVisionDropped());
     }
 
     @Override
@@ -95,5 +87,20 @@ public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     public void close() {
         isClosed = true;
         worker.close();
+    }
+
+    private SubmitReport process(GTSAMCycleBatch batch) {
+        if (isClosed) {
+            droppedBatchCount++;
+            return SubmitReport.BATCH_DROPPED;
+        }
+        try {
+            worker.process(WireFormat.encodeBatch(batch));
+        } catch (Throwable throwable) {
+            worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, "A batch could not be encoded: " + throwable);
+            droppedBatchCount++;
+            return SubmitReport.BATCH_DROPPED;
+        }
+        return SubmitReport.TAKEN;
     }
 }

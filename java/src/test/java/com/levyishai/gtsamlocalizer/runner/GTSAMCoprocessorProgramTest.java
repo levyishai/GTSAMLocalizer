@@ -1,5 +1,6 @@
 package com.levyishai.gtsamlocalizer.runner;
 
+import com.levyishai.gtsamlocalizer.ResultBits;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
@@ -15,7 +16,6 @@ import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -82,7 +82,7 @@ class GTSAMCoprocessorProgramTest {
     }
 
     /**
-     * The program runs the same localizer on the same batches, in order, so its results are the inline runner's byte for byte, and so are
+     * The program runs the same localizer on the same batches, in order, so its results are the inline runner's bit for bit, and so are
      * its answers to the exports. A fault injected into it comes back as a faulted result, as with the other runners.
      */
     @Test
@@ -102,7 +102,7 @@ class GTSAMCoprocessorProgramTest {
             waitUntil(() -> hasCycle(coprocessorRunner, 60), "the last result");
 
             final RunnerStatus status = coprocessorRunner.getStatus();
-            assertArrayEquals(inlineRunner.getStatus().latestResultMessage(), status.latestResultMessage());
+            ResultBits.assertSameBits(inlineRunner.getStatus().latestResult(), status.latestResult(), "the newest result");
             assertEquals(FaultCode.NONE, status.faultCode(), status.faultMessage());
             assertFalse(status.isStalled());
             assertEquals(0, status.queueDepth());

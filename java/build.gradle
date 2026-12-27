@@ -17,6 +17,17 @@ def versionMatch = (project.version.toString() =~ /^(\d+)\.(\d+)\.(\d+)(-(alpha|
 if (!versionMatch.matches())
     throw new GradleException("version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (26.0.2, " +
             "27.0.0-beta-1), not ${project.version}")
+// A development build, which CI makes of each commit of the main branch, adds a suffix that names the commit: -dev-<commits since the
+// newest release>-g<the commit's short hash> (scripts/build-version.py), so it is never a release's version. CI passes the suffix in the
+// environment, to this build and to CMake's alike, so the Java and the native library still report one version.
+def devSuffix = (System.getenv('GTSAMLOCALIZER_DEV_SUFFIX') ?: '').trim()
+def isDevBuild = !devSuffix.isEmpty()
+if (isDevBuild) {
+    if (!(devSuffix ==~ /dev-\d+-g[0-9a-f]{7,40}/))
+        throw new GradleException("GTSAMLOCALIZER_DEV_SUFFIX must be dev-<commits>-g<a commit's hash, 7 digits or more> " +
+                "(dev-12-g1a2b3c4), not ${devSuffix}")
+    version = "${project.version}-${devSuffix}"
+}
 def versionYear = versionMatch.group(1)
 def isPrerelease = versionMatch.group(4) != null
 def frcYear = "20${versionYear}"
@@ -48,6 +59,8 @@ tasks.named('javadoc') {
     options.docTitle = "GTSAMLocalizer ${project.version}"
     if (!project.gradle.startParameter.offline)
         options.links('https://github.wpilib.org/allwpilib/docs/release/java/')
+    // The generated protobuf classes' comments are QuickBuffers' own, which the Javadoc checks do not pass.
+    options.addStringOption('Xdoclint/package:-com.levyishai.gtsamlocalizer.proto', '-quiet')
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -113,6 +126,11 @@ public final class GTSAMLocalizerVersion {
 }
 sourceSets.main.java.srcDir(generateVersion)
 
+// The protobuf messages' classes are committed (scripts/generate-protobuf.py writes them from src/main/proto), so building needs neither
+// protoc nor the QuickBuffers plugin. The .proto files go into the jar, as WPILib's do.
+sourceSets.main.java.srcDir('src/generated/main/java')
+sourceSets.main.resources.srcDir('src/main/proto')
+
 // Packaging as a WPILib vendordep: the jar, one zip of the JNI library per platform in the layout GradleRIO unpacks, and the vendordep
 // file. The native folders hold what CMake built (-PwindowsNativeDirectory, -ProborioNativeDirectory, -PlinuxNativeDirectory and
 // -PmacosNativeDirectory override them); a platform whose library is not there is left out of the zips and the vendordep.
@@ -120,8 +138,10 @@ def vendordepUuid = '48b67b2e-a792-40c1-8d33-1ba1eb10c03f'
 // Where releases are published: a Maven repository and the vendordeps, on the repository's GitHub Pages (-PsiteUrl for another). A
 // vendordep checks for updates at its year's newest full release, or a pre-release at its year's newest version of any kind, so a team on
 // a beta is offered the next beta and then the full release, and no team is moved to another year's WPILib (scripts/publish-vendordep.py).
+// A development build checks at the file that holds the newest development build.
 def siteUrl = (project.findProperty('siteUrl') ?: 'https://levyishai.github.io/GTSAMLocalizer').toString().replaceAll('/+$', '')
-def vendordepJsonUrl = "${siteUrl}/vendordeps/${versionYear}/GTSAMLocalizer${isPrerelease ? '-prerelease' : ''}.json"
+def vendordepJsonUrl = isDevBuild ? "${siteUrl}/vendordeps/GTSAMLocalizer-dev.json"
+        : "${siteUrl}/vendordeps/${versionYear}/GTSAMLocalizer${isPrerelease ? '-prerelease' : ''}.json"
 def licenseFiles = files('../LICENSE', '../THIRD-PARTY-NOTICES.md')
 def nativePlatforms = [
         [classifier: 'windowsx86-64', folder: 'windows/x86-64/shared', file: 'gtsamlocalizerjni.dll',
@@ -254,6 +274,14 @@ tasks.register('jniSoak', JavaExec) {
     systemProperty 'java.library.path', nativeDirectory.absolutePath
     systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
     environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
+}
+
+// The status as a protobuf message, measured by hand: gradlew measureStatusProtobuf prints its bytes and its pack and unpack times over
+// the run the native simulator tests write, so run those first.
+tasks.register('measureStatusProtobuf', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.levyishai.gtsamlocalizer.StatusProtobufMeasurement'
+    systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
 }
 
 def testNativeDirectory = layout.buildDirectory.dir('test-natives')

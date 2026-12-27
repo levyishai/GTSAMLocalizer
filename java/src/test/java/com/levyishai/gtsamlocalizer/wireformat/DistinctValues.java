@@ -42,7 +42,7 @@ import java.util.TreeMap;
  * the native golden files, and the result it builds is the one in the result golden file. Doubles are a count plus a half and rotations are
  * by 0 or 180 degrees about an axis, which both sides represent exactly.
  */
-class DistinctValues {
+public class DistinctValues {
     private static final Quaternion[] QUATERNIONS = {new Quaternion(1, 0, 0, 0), new Quaternion(0, 1, 0, 0), new Quaternion(0, 0, 1, 0),
             new Quaternion(0, 0, 0, 1)};
 
@@ -170,7 +170,7 @@ class DistinctValues {
         return batch;
     }
 
-    static GTSAMLocalizerResult createDistinctResult() {
+    public static GTSAMLocalizerResult createDistinctResult() {
         final DistinctValues values = new DistinctValues();
         final double poseTimeSeconds = values.nextDouble();
         final Pose3d fieldToRobot = values.nextPose();

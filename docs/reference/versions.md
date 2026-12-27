@@ -9,6 +9,7 @@ release is built for (`26` for 2026), as in `26.0.2`.
 | --- | --- | --- |
 | Full release | `<year>.<minor>.<patch>` | `26.1.0` |
 | Pre-release | `-alpha-<n>`, `-beta-<n>` or `-rc-<n>` added | `26.0.0-alpha-1`, `27.0.0-beta-2` |
+| [Development build](#development-builds) | `-dev-<commits>-g<commit>` added to the version in the repository | `26.0.0-alpha-3-dev-12-g1a2b3c4` |
 
 Within a year, `minor` grows with new features and `patch` with fixes. A new season starts a new year, built for that season's WPILib.
 
@@ -18,14 +19,17 @@ Each release is on the library's site, at its own address, and in its season's c
 
 | File | Holds | Checked by |
 | --- | --- | --- |
-| `GTSAMLocalizer.json` | The newest full release | the install address |
+| `GTSAMLocalizer.json` | The newest full release; until the first full release, the newest pre-release | the install address |
 | `vendordeps/<year>/GTSAMLocalizer.json` | The season's newest full release | full releases of that season |
 | `vendordeps/<year>/GTSAMLocalizer-prerelease.json` | The season's newest version of any kind | pre-releases of that season |
 | `vendordeps/GTSAMLocalizer-<version>.json` | That version | |
+| `vendordeps/GTSAMLocalizer-dev.json` | The newest [development build](#development-builds) | development builds |
 
 All under `https://levyishai.github.io/GTSAMLocalizer/`. A vendordep's `jsonUrl` names its channel, so WPILib's **Check for updates
 (online)** offers a team on a full release the next full release of its season, and a team on a beta the next beta and then the full
-release. No vendordep is offered another season's version.
+release. No vendordep is offered another season's version, and no release is offered a development build.
+
+Once `GTSAMLocalizer.json` holds a full release, no pre-release replaces it, of a later season either.
 
 ## What a release holds
 
@@ -38,15 +42,63 @@ Each release is built and tested on every platform by CI, from a tag on the main
   attached to the release;
 - the [example projects](../getting-started/examples.md), each a zip with the release's vendordep, attached to the release;
 - `SHA256SUMS.txt`, and GitHub's build attestations for every file, which `gh attestation verify <file> -R levyishai/GTSAMLocalizer`
-  checks.
+  checks;
 - the release notes: the pull requests merged since the previous version, with their authors, and a link to the full changelog.
 
 A published version never changes: CI refuses to publish a version twice, and release tags cannot be moved.
+
+## Development builds
+
+Each push to the main branch that passes CI is published as the development build, which replaces the one before it; of pushes that
+follow each other within one CI run's time, the ones in between may be skipped. It holds what a release holds, built the same way,
+and differs in three things:
+
+- **It is tested by CI only.** No release testing is done on it, and it may break or change with the next commit. For a robot at an
+  event, use a release.
+- **Its version names its commit**: the version in the repository's `version.txt` (the last release, or the next one once its number is
+  raised), then `-dev-`, the number of commits since the newest release, and `-g` with the commit's short hash, as in
+  `26.0.0-alpha-3-dev-12-g1a2b3c4`. It is never a release's version. `GTSAMLocalizerVersion.VERSION` and the native library report
+  it, so a log says which commit ran.
+- **Only the newest one is kept.** Its vendordep is always at `vendordeps/GTSAMLocalizer-dev.json`; its files are on the one GitHub
+  pre-release [Development build](https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev), under the tag `dev`, which moves with
+  each build; and the build before it is removed from the site's Maven repository. A project whose vendordep names a removed build
+  keeps building on a computer that already downloaded it, and fails to download it on any other: update the vendordep, which
+  **Check for updates (online)** does.
+
+The release's notes name the commit and list the pull requests merged since the newest release. The coprocessor program, the
+calibrator and the examples attached to it are that build's; the coprocessor program must be the same build as the vendordep, as with
+any version. To go back to releases, install a release's vendordep over the development build's.
 
 ## Releases
 
 | Version | Date | Changes |
 | --- | --- | --- |
-| 26.0.0-alpha-3 | 2026-12-27 | The core hardened, and its time per loop 35 to 80% lower; camera timing noise (`captureTimeStandardDeviationSeconds`) and the far-tag results explained; `gtsamcalibrator` in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with `GTSAMCoprocessorRunner`; release notes that list the merged pull requests. Tested in simulation only. |
+| 26.0.0-alpha-3 | 2026-12-27 | The core hardened, and its mean time per loop a third to four fifths lower; camera timing noise (`captureTimeStandardDeviationSeconds`) and the far-tag results explained; `gtsamcalibrator` in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with `GTSAMCoprocessorRunner`; release notes that list the merged pull requests. Tested in simulation only. |
 | 26.0.0-alpha-2 | 2026-12-25 | The documentation site, with its results and animations, and the basic, advanced and AdvantageKit example projects, each attached to the release as a zip. The library itself is unchanged apart from its Javadoc. Tested in simulation only. |
 | 26.0.0-alpha-1 | 2026-12-24 | The first public pre-release: the localizer, the Java API and its runners, the fallback policy, the step builder, live learning, batch files, and `gtsamcalibrator`. Tested in simulation only. |
+
+**From 26.0.0-alpha-2 to 26.0.0-alpha-3:**
+
+- Robot code builds unchanged: the Java API only gained classes, methods and one setting.
+- That setting, `captureTimeStandardDeviationSeconds`, is zero by default, so camera timing noise is not modeled, as in alpha-2.
+- Batch files and logged results written by alpha-2 can still be read: the binary format only gained a field at the end of a
+  camera's settings.
+- `GTSAMOdometryStepBuilder` now also skips a sample whose wheel positions or gyro rotation are missing or not finite, or that does not
+  hold one position per module, and counts it in `getDroppedSampleCount()`.
+- `gtsamcalibrator`'s new Linux and macOS downloads are `.tar.gz` archives; the Windows one is still an `.exe`.
+- With `GTSAMCoprocessorRunner`, new in this release, the coprocessor program must be the vendordep's version, or the runner reports
+  `NATIVE_LIBRARY_UNAVAILABLE`: update both together.
+
+## Changes since 26.0.0-alpha-3
+
+Not released yet. What robot code written for 26.0.0-alpha-3 must change for the next version:
+
+- `RunnerStatus` is a WPILib protobuf type that holds its result, to log as one value (see
+  [logging and replay](../using/logging-and-replay.md#what-to-log)). It is a class, no longer a record; its constructor no longer takes
+  the result's bytes, and takes `wasLatestBatchDropped` and `wasLatestVisionDropped` at its end; and `latestResultMessage()` is gone,
+  since `latestResult()` in a logged status replaces decoding the bytes.
+- `GTSAMLocalizerResult` is a WPILib protobuf type too, and still a record, so AdvantageKit's `Logger.recordOutput(key, result)` and
+  `LogTable.put(key, result)` no longer compile for it. Pass the type: `Logger.recordOutput(key, GTSAMLocalizerResult.proto, result)`.
+- `GTSAMAsyncRunner` gives the localizer the reset of a batch it dropped for a full queue, with the next batch it takes. Robot code
+  that gave such a reset again can stop.
+- The AdvantageKit example logs the status as one input, so a log recorded with the earlier example does not replay with this one.

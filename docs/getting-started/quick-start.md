@@ -37,10 +37,15 @@ GTSAMLocalizerRunner runner = new GTSAMAsyncRunner();
 runner.start(config, "");                    // the text of a saved map, or "" for none
 ```
 
-`GTSAMAsyncRunner` solves on a thread of its own, so the robot loop never waits for the solver. `GTSAMInlineRunner` solves on the
-calling thread, for robots whose solve fits in the loop and for replaying logs. `GTSAMCoprocessorRunner` sends the batches to a
-[coprocessor](../using/coprocessor.md), which solves them. None of them throws: a missing native library or an internal fault shows in
-`runner.getStatus()`.
+The three runners have the same interface and differ in where the solving happens:
+
+| Runner | Where it solves | Choose it when |
+| --- | --- | --- |
+| `GTSAMAsyncRunner` | On a thread of its own, on the robot controller | The default on a robot: a slow solve delays the result, never the robot loop. |
+| `GTSAMInlineRunner` | On the calling thread, inside `submit` | Replays and tests: each batch's result is in the status as soon as `submit` returns, so results do not depend on timing. On a robot, only if the slowest loop fits in the loop's time: a recovery replays up to five seconds of inputs in one loop. |
+| `GTSAMCoprocessorRunner` | On an ARM64 [coprocessor](../using/coprocessor.md), over NetworkTables | The robot controller has no processor time to spare. As with `GTSAMAsyncRunner`, a result is a loop or more old when it is read, and the network adds its own time. A lost connection shows as a stall, so keep the [fallback](../using/health-and-fallback.md#fallback). Not yet run on a coprocessor board. |
+
+None of them throws: a missing native library or an internal fault shows in `runner.getStatus()`.
 
 ## 3. Every loop, submit a batch
 

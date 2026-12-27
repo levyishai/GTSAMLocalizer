@@ -6,9 +6,28 @@ import edu.wpi.first.wpilibj.Filesystem;
 import java.nio.file.Path;
 
 public class LocalizerConstants {
-  /** The map the localizer starts from, when there is one: a map saved in practice. */
+  /**
+   * The map the localizer starts from, when there is one: a map saved in practice, copied into
+   * src/main/deploy/gtsam/.
+   */
   public static final Path MAP_PATH =
       Filesystem.getDeployDirectory().toPath().resolve("gtsam").resolve("map.txt");
+
+  /** Where the dashboard's save button writes the learned map. */
+  public static final Path SAVED_MAP_PATH =
+      Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("learned-map.txt");
+
+  /** Where the dashboard's save button writes every estimated quantity, as JSON. */
+  public static final Path SAVED_CALIBRATION_PATH =
+      Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("calibration.json");
+
+  /**
+   * Whether a coprocessor that runs the gtsamlocalizer-coprocessor program solves instead of the
+   * robot: RobotContainer then creates LocalizerIOCoprocessor instead of LocalizerIOReal. To
+   * simulate with it, run the program on the computer too: gtsamlocalizer-coprocessor --server
+   * 127.0.0.1.
+   */
+  public static final boolean SHOULD_USE_COPROCESSOR = false;
 
   /**
    * Whether a replay solves the batches again, next to the logged results, to try new settings on a
@@ -18,6 +37,20 @@ public class LocalizerConstants {
 
   /** Where a re-solving replay writes its batches for gtsamcalibrator, or null for nowhere. */
   public static final Path RESOLVE_BATCH_FILE_PATH = null;
+
+  /**
+   * Whether the localizer learns the field's tag poses as it drives, for practice on a field whose
+   * tags may be off the layout. In matches, keep it false and load the map learned in practice.
+   */
+  static final boolean SHOULD_LEARN_FIELD = false;
+
+  /**
+   * Whether the localizer learns the cameras' mounts and time offsets as it drives, from the
+   * configured ones. gtsamcalibrator, from a log, is the better tool for them; this is for checking
+   * a mount after a hit, say. Copy the learned values from the saved calibration into
+   * VisionConstants and turn it off again.
+   */
+  static final boolean SHOULD_LEARN_CAMERA_MOUNTS = false;
 
   /**
    * The localizer starts once every camera has reported its calibration, or after this long with

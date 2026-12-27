@@ -28,13 +28,16 @@ The vendordep has no native library for Linux ARM64, so robot code and simulatio
 In VS Code, run **WPILib: Manage Vendor Libraries**, choose **Install new library (online)**, and enter the address of the version you
 want:
 
-**The newest full release:**
+**The newest release** (the newest full release once there is one, until then the newest pre-release):
 
 ```
 https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 ```
 
-**A specific version, or a pre-release:**
+A pre-release installed from this address checks for updates as any pre-release does: it is offered the next pre-release, and then the
+full release.
+
+**A specific version:**
 
 ```
 https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.json
@@ -43,8 +46,19 @@ https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-<version>.j
 For example `GTSAMLocalizer-26.0.0-alpha-3.json`. Every version is listed on the
 [releases page](https://github.com/levyishai/GTSAMLocalizer/releases), with its vendordep attached.
 
-> [!NOTE]
-> Until the first full release, only pre-releases exist: install one by its version's address. The releases page lists them.
+**The development build** (the newest commit of the main branch):
+
+```
+https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json
+```
+
+> [!WARNING]
+> A development build is tested by CI only, and may break or change with the next commit: use a release for a robot at an event. Only
+> the newest development build can be downloaded, so update the vendordep (**Check for updates (online)**) when a newer one is out. See
+> [development builds](../reference/versions.md#development-builds).
+
+Its calibrator, coprocessor program and examples are attached to the
+[Development build](https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev) pre-release.
 
 Then:
 
@@ -61,7 +75,8 @@ WPILib's **Check for updates (online)** looks at the address in the vendordep's 
 
 - a full release is offered the newest full release of its season;
 - a pre-release is offered the newest version of its season of any kind, so a team on a beta gets the next beta, and then the full
-  release.
+  release;
+- a development build is offered the newest development build, and never a release.
 
 No vendordep is ever offered another season's version, which needs that season's WPILib. See
 [Versions and releases](../reference/versions.md) for the details and the changes in each release.
