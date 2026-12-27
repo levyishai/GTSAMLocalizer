@@ -68,6 +68,11 @@ namespace gtsamlocalizer::tools {
         double heldOutResidualMeters = NAN;
         /** Each part's windows under the other part's values. Empty when a part could not be solved. */
         std::vector<SwerveHeldOutPart> heldOutParts;
+        /**
+         * Whether the values' spread over the eighths of the logs is in their standard deviations. It is not when the logs without one
+         * of their eighths do not determine the values; no value is confirmed then.
+         */
+        bool hasBlockSpread = false;
         std::vector<std::string> usedSegments;
         std::vector<std::string> warnings;
         bool isConfirmed = false;
