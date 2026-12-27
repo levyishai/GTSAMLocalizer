@@ -3,7 +3,10 @@
  * SwerveOdometryStepBuilder, compares them with the steps the Java library's GTSAMOdometryStepBuilder wrote from the same samples, and
  * times the builder.
  *
- * gtsamlocalizer_swerve_odometry_parity <jobs file> [timing repetitions]
+ * gtsamlocalizer_swerve_odometry_parity <jobs file> [timing repetitions] [details]
+ *
+ * With a third argument, every value that would print differently is listed on the error output, except the midpoint variant's, whose
+ * difference is known.
  *
  * Each line of the jobs file is "<samples.csv>|<steps-stack.csv>|<x,y;x,y;...>" (the module locations). The samples file's columns are
  * loop_time, time, enabled, gyro_yaw, then the distance and the angle of each module; the rows that share a loop time are one robot
@@ -201,7 +204,11 @@ namespace {
                 step.kinematicResidualMeters, step.isGyroJump ? 1.0 : 0.0};
     }
 
-    Comparison compare(const std::vector<OdometryStep> &steps, const std::vector<ReferenceStep> &referenceSteps) {
+    /**
+     * @param detailsLabel when not empty, every value that would print differently is listed on the error output after this label
+     */
+    Comparison compare(const std::vector<OdometryStep> &steps, const std::vector<ReferenceStep> &referenceSteps,
+                       const std::string &detailsLabel) {
         Comparison comparison;
         comparison.stepCount = static_cast<long long>(steps.size());
         comparison.referenceStepCount = static_cast<long long>(referenceSteps.size());
@@ -216,7 +223,13 @@ namespace {
                 ColumnDifference &column = comparison.columns[i];
                 column.largestAbsolute = std::max(column.largestAbsolute, absolute);
                 column.largestUnits = std::max(column.largestUnits, units);
-                column.printedDifferentlyCount += units > PRINTED_DIFFERENTLY_UNITS ? 1 : 0;
+                if (!(units > PRINTED_DIFFERENTLY_UNITS))
+                    continue;
+                column.printedDifferentlyCount++;
+                if (!detailsLabel.empty())
+                    std::fprintf(stderr, "%s,step %zu,start %.6f,gyro jump %d,%s,%.17g,java %.17g\n", detailsLabel.c_str(), stepIndex,
+                                 steps[stepIndex].startTimeSeconds, steps[stepIndex].isGyroJump ? 1 : 0, COLUMN_NAMES[i], values[i],
+                                 reference.value);
             }
         }
         return comparison;
@@ -256,10 +269,11 @@ namespace {
 
 int main(int argumentCount, char **arguments) {
     if (argumentCount < 2) {
-        std::fprintf(stderr, "gtsamlocalizer_swerve_odometry_parity <jobs file> [timing repetitions]\n");
+        std::fprintf(stderr, "gtsamlocalizer_swerve_odometry_parity <jobs file> [timing repetitions] [details]\n");
         return 2;
     }
     const int timingRepetitions = argumentCount > 2 ? std::atoi(arguments[2]) : 0;
+    const bool shouldListDetails = argumentCount > 3;
     const size_t variantCount = std::size(VARIANTS);
 
     std::printf("log,variant,steps,java_steps,gyro_jumps");
@@ -289,7 +303,9 @@ int main(int argumentCount, char **arguments) {
             const OdometryStepConfig config = createConfig(VARIANTS[i]);
             const std::vector<ReferenceStep> referenceSteps =
                     readReferenceSteps(folder + "/steps-" + VARIANTS[i].referenceName + ".csv");
-            const Comparison comparison = compare(buildSteps(loops, moduleLocations, config), referenceSteps);
+            const bool isDifferenceKnown = std::string(VARIANTS[i].name) == "midpoint";
+            const std::string detailsLabel = shouldListDetails && !isDifferenceKnown ? logName + "," + VARIANTS[i].name : "";
+            const Comparison comparison = compare(buildSteps(loops, moduleLocations, config), referenceSteps, detailsLabel);
             print(logName, VARIANTS[i], comparison);
             totals[i].add(comparison);
             if (timingRepetitions > 0)
