@@ -108,8 +108,8 @@ for WPILib's estimator. Its error changed by at most 5.0 cm within one 20 ms loo
 up to 3 cm of change per loop, even for the wheels' pose. Compared with the truth at its own time (from the re-solved batch file),
 GTSAMLocalizer's error changed by at most 2.4 and 2.9 cm in one loop.
 
-The kept series (`photonvision-far-two-tags.npz` and `-repeat.npz`) reproduce the two estimators' RMS and max errors of the table;
-`render_comparison.py` prints them. The re-solved numbers, here and below, need each run's batch file, which is not kept.
+The kept series (`photonvision-far-two-tags.npz` and `-repeat.npz`) reproduce every number of the table; `render_comparison.py`
+prints them. The re-solved numbers, here and below, need each run's batch file, which is not kept.
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/comparison-far-tags.mp4"></video>
