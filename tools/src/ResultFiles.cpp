@@ -133,9 +133,14 @@ namespace gtsamlocalizer::tools {
             if (result.contains("cameras"))
                 applyCameras(result.at("cameras"), changedConfig, changedNotes);
             if (result.contains("odometryScale")) {
-                changedConfig.odometryScale = readNumber(requireValue(result.at("odometryScale"), "odometryScale"), "odometryScale.value");
-                if (!(changedConfig.odometryScale > 0))
+                const nlohmann::json &scaleJson = result.at("odometryScale");
+                const double odometryScale = readNumber(requireValue(scaleJson, "odometryScale"), "odometryScale.value");
+                if (!(odometryScale > 0))
                     throw ResultError("odometryScale.value must be above zero");
+                if (scaleJson.contains("confirmed") && !scaleJson.at("confirmed").get<bool>())
+                    changedNotes.push_back("odometryScale is not confirmed, so the batch file's own stays");
+                else
+                    changedConfig.odometryScale = odometryScale;
             }
             if (result.contains("tags"))
                 applyTags(result.at("tags"), changedConfig, changedNotes);

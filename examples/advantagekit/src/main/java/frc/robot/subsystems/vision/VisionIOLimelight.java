@@ -46,14 +46,14 @@ import java.util.function.Supplier;
  * <h2>Setup</h2>
  *
  * <ol>
- *   <li><b>In the web interface, for every pipeline you use:</b> an AprilTag pipeline, with the JSON
- *       results and the corners turned on in the Output tab. Both can be off. Without the JSON the
- *       camera shows as disconnected; without the corners this reports a warning.
+ *   <li><b>In the web interface, for every pipeline you use:</b> an AprilTag pipeline, with the
+ *       JSON results and the corners turned on in the Output tab. Both can be off. Without the JSON
+ *       the camera shows as disconnected; without the corners this reports a warning.
  *   <li><b>In the web interface, once:</b> the camera's pose on the robot, which the MegaTag poses
  *       are made with. Set the same pose as {@code robotToCamera} in {@link VisionConstants}, which
  *       GTSAMLocalizer uses. The web interface has its own axes and signs, not WPILib's.
- *   <li><b>Calibrate the camera</b> at the resolution the pipeline runs at, download the calibration
- *       file, and save it in the robot project as {@code
+ *   <li><b>Calibrate the camera</b> at the resolution the pipeline runs at, download the
+ *       calibration file, and save it in the robot project as {@code
  *       src/main/deploy/limelight/<name>.cal}, where {@code <name>} is the Limelight's name. The
  *       robot program reads it once, when it starts, so deploy again after calibrating. Without the
  *       file GTSAMLocalizer does not use the camera; the MegaTag poses still work.
@@ -70,23 +70,25 @@ import java.util.function.Supplier;
  *       AprilTag library, which their pipeline names as its detector. Another detector or
  *       LimelightOS version may differ.
  *   <li><b>The corners' pixels.</b> Taken as pixels of the whole raw image, with the lens's
- *       distortion still in them, at the calibration's resolution. This is the least certain one: it
- *       fits those results better than corrected pixels do, but only by a fraction of a pixel. Other
- *       resolutions were not checked.
+ *       distortion still in them, at the calibration's resolution. This is the least certain one:
+ *       it fits those results better than corrected pixels do, but only by a fraction of a pixel.
+ *       Other resolutions were not checked.
  *   <li><b>The calibration file's format.</b> Not documented; read as in calibration files teams
- *       published. Its five distortion coefficients are {k1, k2, p1, p2, k3}, as Limelight documents.
+ *       published. Its five distortion coefficients are {k1, k2, p1, p2, k3}, as Limelight
+ *       documents.
  *   <li><b>The capture time.</b> The time NetworkTables gives the results, less the Limelight's
- *       capture and pipeline latency, as in Limelight's own library. The time the results take to be
- *       written is not in it. {@code timeOffsetSeconds} in the camera's config corrects a constant
- *       error, and the localizer can learn it.
+ *       capture and pipeline latency, as in Limelight's own library. The time the results take to
+ *       be written is not in it. {@code timeOffsetSeconds} in the camera's config corrects a
+ *       constant error, and the localizer can learn it.
  *   <li><b>Every frame.</b> This reads every result that arrives. Limelight does not say whether it
  *       publishes one for each frame.
  * </ul>
  *
- * <p><b>To check the order and the pixels:</b> put an upright tag in front of the camera and look at
- * {@code FrameTagCorners} in the log. With x to the right and y down, the first corner must be the
- * tag's bottom left and the second its bottom right. Then drive slowly near known tags: a wrong order
- * or wrong pixels show up as this camera's frames being rejected ({@code REJECTED_CHI_SQUARE}).
+ * <p><b>To check the order and the pixels:</b> put an upright tag in front of the camera and look
+ * at {@code FrameTagCorners} in the log. With x to the right and y down, the first corner must be
+ * the tag's bottom left and the second its bottom right. Then drive slowly near known tags: a wrong
+ * order or wrong pixels show up as this camera's frames being rejected ({@code
+ * REJECTED_CHI_SQUARE}).
  */
 public class VisionIOLimelight implements VisionIO {
   private static final int CORNER_VALUES_PER_TAG = 8;
@@ -273,8 +275,7 @@ public class VisionIOLimelight implements VisionIO {
     }
     try {
       JsonNode root = mapper.readTree(Files.readString(path));
-      JsonNode calibration =
-          root.has("CALIBRATION_RESULT") ? root.get("CALIBRATION_RESULT") : root;
+      JsonNode calibration = root.has("CALIBRATION_RESULT") ? root.get("CALIBRATION_RESULT") : root;
       List<Double> matrix = readNumbers(calibration.path("INTRINSICS_MATRIX"));
       List<Double> distortion = readNumbers(calibration.path("DISTORTION_COEFFICIENTS"));
       if (matrix.size() != 9 || distortion.size() != 5) {

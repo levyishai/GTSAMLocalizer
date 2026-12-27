@@ -22,7 +22,9 @@ Steps can come at any rate. The localizer composes them between its 50 Hz grid p
 motion at each frame's capture time than a 50 Hz loop.
 
 Any code can make steps. The standard deviations matter: they decide how much the localizer trusts the wheels against the cameras.
-Too small, and the cameras cannot correct a slip; too large, and the pose jitters between frames.
+Too small, and the cameras cannot correct a slip; too large, and the pose jitters between frames. The step builder's
+[noise formula](#the-noise-formula) is a place to start for any drivetrain:
+`OdometryStepConfig.calculateTranslationStandardDeviationMeters` and `calculateRotationStandardDeviationRadians` give a step's values.
 
 ## The step builder
 
@@ -70,14 +72,17 @@ WPILib's swerve odometry. Each step also carries four **quality signals**, which
 | Collision | The gyro's horizontal acceleration spiked, or its pitch or roll passed a bound (a wheel left the floor). The standard deviations are multiplied for a short time after. |
 | Gyro jump | The gyro was set (as a pose reset usually does). The step takes its rotation from the wheels instead, so the jump never reaches the localizer as motion. |
 
-Before setting the gyro, call `stepBuilder.expectGyroJump(timestampSeconds)`: a smaller mismatch in the next moment is then taken as the
-jump. A large mismatch is a jump whenever it happens.
+Before setting the gyro, call `stepBuilder.expectGyroJump(timestampSeconds)`: for the next quarter of a second, a mismatch above half a
+degree in one step is then taken as the jump. Without the call only a large mismatch is, so a gyro moved by a few degrees reaches the
+localizer as a real turn, and its heading is off by that much until tags correct it. Robot code that never sets the gyro, and keeps the
+heading as an offset instead, does not need it.
 
 ### The raw readings
 
-Each step also carries what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are
-saved in [batch files](logging-and-replay.md#batch-files) for [`gtsamcalibrator swerve`](../calibration/calibrating-a-robot.md#the-swerve-modules),
-which calibrates the modules against each other, so any log a robot has can be used for that.
+Each step also carries what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are saved
+in [batch files](logging-and-replay.md#batch-files) for [`gtsamcalibrator
+swerve`](../calibration/calibrating-a-robot.md#the-swerve-modules), which calibrates the modules against each other, so any log a robot
+has can be used for that.
 
 - The gyro's yaw change. On a gyro jump it holds the jump, which the step's motion does not.
 - Every module's readings: the change of its drive distance and its steering angle at the step's start and end, as a list of
@@ -118,9 +123,9 @@ steers at a steady rate while it drives at a steady speed.
   kinematic residual then no longer rises from steering alone.
 - **When it does not:** while no module steers, where both rules give the same step. It does not correct a steering encoder that lags
   or leads the drive encoder in time.
-- **What changes with it:** the motion, the kinematic residual and the wheels' yaw change of every step in which a module steers.
-  Noise values fitted with the option off describe other residuals, so [fit them again](../calibration/calibrating-a-robot.md#the-odometry-noise)
-  after turning it on.
+- **What changes with it:** the motion, the kinematic residual and the wheels' yaw change of every step in which a module steers. Noise
+  values fitted with the option off describe other residuals, so [fit them
+  again](../calibration/calibrating-a-robot.md#the-odometry-noise) after turning it on.
 - **A steering jump:** a steering angle that changes by more than a quarter turn within one step is not steering, since the reading
   was set anew or flipped by half a turn. That module's displacement is taken along the end angle, as with the option off. A module
   that reverses its drive direction keeps its steering angle while its distance runs backwards, and needs no special case.
@@ -144,11 +149,11 @@ fifth at twice that. The setting is a speed, so it means the same at any odometr
   same amount under hard acceleration, it follows them, and the step is farther off than the fit of all modules (the whole slip
   instead of three quarters of it). When two of four slip alike, it stays between the pairs, as the fit does. A slip of about the
   scale is only partly rejected.
-- **What it does on real matches:** on 32 recorded matches of two swerve robots, replayed offline, odometry was compared with
-  the pose solves of frames with two or more tags, over windows of 0.5 to 3 s. `0.5` lowered the mean difference from 145 to 139 mm:
-  the mean fell in 22 of the matches and rose in the others. Values from 0.4 to 0.7 did about as well, and on neither robot was the
-  best value outside that range. The gain is in hard driving: windows with little wheel current did not change. The pose solves have
-  errors of their own, which are part of both numbers.
+- **What it does on real matches:** on the logs of 32 matches of two swerve robots (not public), replayed offline, odometry was compared
+  with the pose solves of frames with two or more tags, over windows of 0.5 to 3 s. `0.5` lowered the mean difference from 145 to 139 mm:
+  the mean fell in 22 of the matches and rose in the others. Values from 0.4 to 0.7 did about as well, and on neither robot was the best
+  value outside that range. The gain is in hard driving: windows with little wheel current did not change. The pose solves have errors of
+  their own, which are part of both numbers.
 - **Choosing the value:** modules disagree a little on every step, from encoder noise and timing. A value near that ordinary
   disagreement takes weight from good modules; a large one does nothing. `getLatestKinematicResidualMeters()` divided by the
   step's duration, while driving without slipping, shows the ordinary disagreement as a speed.
@@ -169,22 +174,24 @@ Each step's standard deviations are
 
 where `gyroJump` applies only on a gyro jump, and `factor` is the collision factor during a collision and 1 otherwise. The
 [floors](../understanding/math.md#the-odometry-noise-model) grow with the square root of the duration, so they add up the same at any
-odometry rate.
+odometry rate. The other terms are per step, and the noise of steps adds up as the root of the sum of their squares: over the same meter,
+five times as many steps give 0.45 times the noise. So values that fit a 250 Hz odometry thread are too large for a 50 Hz loop, and the
+other way around: fit them again when the odometry rate changes.
 
 `OdometryStepConfig` holds the formula's values, the builder's thresholds and its options:
 
 | Field | Default | What it does |
 | --- | --- | --- |
 | `translationStandardDeviationFloorMetersPerSquareRootSecond` | 0.003 | The translation noise of a step that does not move. |
-| `translationStandardDeviationPerMeter` | 0.02 | The translation noise per meter moved. |
+| `translationStandardDeviationPerMeter` | 0.02 | The translation noise of a step, per meter it moves. |
 | `kinematicResidualGain` | 1 | How much of the kinematic residual is added. |
 | `yawMismatchGainMetersPerRadian` | 0.1 | How much the wheel versus gyro mismatch adds. |
 | `rotationStandardDeviationFloorRadiansPerSquareRootSecond` | 0.0015 | The rotation noise of a step that does not turn. |
-| `rotationStandardDeviationPerRadian` | 0.01 | The rotation noise per radian turned. |
+| `rotationStandardDeviationPerRadian` | 0.01 | The rotation noise of a step, per radian it turns. |
 | `gyroJumpRotationStandardDeviationRadians` | 0.035 (2°) | Added to a gyro jump's step, which takes its rotation from the wheels. |
 | `collisionStandardDeviationFactor` | 10 | What the standard deviations are multiplied by during a collision. |
 | `unexpectedGyroJumpThresholdRadians` | 0.5 | A wheel versus gyro mismatch beyond this is a gyro jump at any time. |
-| `expectedGyroJumpThresholdRadians` | 0.052 (3°) | Within the window after `expectGyroJump`, a mismatch beyond this is a gyro jump. |
+| `expectedGyroJumpThresholdRadians` | 0.0087 (0.5°) | Within the window after `expectGyroJump`, a mismatch beyond this is a gyro jump. |
 | `expectedGyroJumpWindowSeconds` | 0.25 | How long that window lasts after `expectGyroJump`. |
 | `collisionHorizontalAccelerationThresholdG` | 2 | A horizontal acceleration beyond this, in g, is a collision. |
 | `collisionTiltThresholdDegrees` | 5 | A pitch or roll beyond this, in degrees, is a collision. |

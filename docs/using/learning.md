@@ -33,7 +33,7 @@ Drive past every tag from several distances and angles, slowly; a tag seen only 
 Learning is for practice and calibration time, not for matches: it [costs solver time](../results/performance.md#what-drives-the-cost).
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/learning-the-field.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/learning-the-field.mp4"></video>
 <figcaption>A simulated drive on a field whose tags are off the official layout, with one tag measured (a reference-tag gauge). The
 close-ups follow, from above and at their true scale, the six tags the official layout puts farthest off: each learned position (green)
 moves from the official one (×) toward where the tag really is (blue).</figcaption>
@@ -71,7 +71,13 @@ runner.exportMap().thenAccept(mapText -> {
 
 // Before a match: load it (from a copy in src/main/deploy, say), with the tags FIXED.
 config.tagEstimation = new TagEstimationConfig();
-runner.start(config, Files.readString(Filesystem.getDeployDirectory().toPath().resolve("map.txt")));
+String mapText = "";                         // without a map, the localizer starts from the layout
+try {
+    mapText = Files.readString(Filesystem.getDeployDirectory().toPath().resolve("map.txt"));
+} catch (IOException exception) {
+    DriverStation.reportWarning("The map cannot be read: " + exception, false);
+}
+runner.start(config, mapText);
 ```
 
 `exportMap` returns a `CompletableFuture`, since the solver's thread produces the map. The library never reads or writes a map file
@@ -115,16 +121,17 @@ While the robot turns, a camera whose frames are stamped late looks like a camer
 with the mount unless the camera's clock is known to be right.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
 <figcaption>Simulated, at half speed: one of four cameras with its configured mount 2.2 cm and 1.9° off. Its angle is found from its
 first frames and its position within 2.5 s. With the configured mount kept instead, the frame gate rejects every one of the camera's
 frames.</figcaption>
 </figure>
 
-Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: while anything is estimated, the smoother
-updates at most every `estimationUpdateIntervalSeconds` (0.1 s), so frames wait up to that long before they correct the pose, and the
-slow loops get slower (see [performance](../results/performance.md#what-drives-the-cost)). The [advanced example](../getting-started/examples.md#advanced) does both live
-steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`, and a dashboard button that saves the calibration JSON.
+Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: while anything is estimated, the smoother updates
+at most every `estimationUpdateIntervalSeconds` (0.1 s), so frames wait up to that long before they correct the pose, and the slow loops
+get slower (see [performance](../results/performance.md#what-drives-the-cost)). The [advanced
+example](../getting-started/examples.md#advanced) does both live steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`, and a
+dashboard button that saves the calibration JSON.
 
 ## Watching it learn
 

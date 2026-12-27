@@ -10,9 +10,3 @@
   font-size: 0.75rem;
   color: var(--md-default-fg-color--light);
 }
-
-/* Diagrams drawn as SVG follow the theme's text color. */
-.md-typeset .diagram svg {
-  max-width: 100%;
-  height: auto;
-}

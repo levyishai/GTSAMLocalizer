@@ -116,11 +116,7 @@ namespace gtsamlocalizer::tools {
                                                          std::ostream &log, std::string &errorMessage) {
         RobotCalibrationResult result;
         result.odometry = calibrateOdometry(segments, startConfigs, result.odometryErrorMessage);
-        if (result.odometry.has_value()) {
-            log << "Odometry scale " << result.odometry->odometryScale << ", applied to the cameras' calibration\n";
-            for (LocalizerConfig &config : startConfigs)
-                config.odometryScale = result.odometry->odometryScale;
-        }
+        applyOdometryScale(result.odometry, startConfigs, log);
         std::optional<CamerasCalibrationResult> cameras = calibrateCameras(segments, startConfigs, options, settings, log, errorMessage);
         if (!cameras.has_value())
             return std::nullopt;
@@ -161,7 +157,9 @@ namespace gtsamlocalizer::tools {
         const std::string odometryReport = result.odometry.has_value() ? formatOdometryReport(result.odometry.value())
                                                                        : "warning: the odometry scale was not calibrated, so the cameras used the "
                                                                          "batch files' own: " + result.odometryErrorMessage + "\n";
-        std::string report = odometryReport + "\n" + formatCamerasReport(result.cameras);
+        const std::string unconfirmedScaleWarning = result.odometry.has_value() && !result.odometry->isConfirmed
+                                                    ? "warning: the odometry scale is not confirmed, so the cameras used the batch files' own\n" : "";
+        std::string report = odometryReport + unconfirmedScaleWarning + "\n" + formatCamerasReport(result.cameras);
         if (result.noiseFit.has_value())
             report += "\n" + formatNoiseFitReport(result.noiseFit.value()) + "\n" + formatNoiseChecks(result);
         if (!result.noiseFitErrorMessage.empty())

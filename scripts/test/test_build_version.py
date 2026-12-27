@@ -55,11 +55,11 @@ class BuildVersionTest(unittest.TestCase):
         self.commit("26.0.0-alpha-10")
         commit = self.commit("26.0.0")
         self.assertEqual(self.build_version("dev"), {
-            "base": "26.0.0", "suffix": f"dev-2-g{commit}", "version": f"26.0.0-dev-2-g{commit}", "previous_tag": "v26.0.0-alpha-10"})
+            "base": "26.0.0", "suffix": f"dev-0002-g{commit}", "version": f"26.0.0-dev-0002-g{commit}", "previous_tag": "v26.0.0-alpha-10"})
 
     def test_the_tagged_commit_itself_is_zero_commits_after_it(self):
         commit = self.commit("26.1.0", tag="v26.1.0")
-        self.assertEqual(self.build_version("dev")["version"], f"26.1.0-dev-0-g{commit}")
+        self.assertEqual(self.build_version("dev")["version"], f"26.1.0-dev-0000-g{commit}")
 
     def test_other_tags_and_tags_of_other_branches_are_not_counted_from(self):
         self.commit("26.0.0", tag="v26.0.0")
@@ -69,13 +69,13 @@ class BuildVersionTest(unittest.TestCase):
         commit = self.commit("26.1.0-beta-1", tag="v-test")
         self.git("tag", "dev")
         self.assertEqual(self.build_version("dev"), {
-            "base": "26.1.0-beta-1", "suffix": f"dev-1-g{commit}", "version": f"26.1.0-beta-1-dev-1-g{commit}", "previous_tag": "v26.0.0"})
+            "base": "26.1.0-beta-1", "suffix": f"dev-0001-g{commit}", "version": f"26.1.0-beta-1-dev-0001-g{commit}", "previous_tag": "v26.0.0"})
 
     def test_without_a_release_tag_every_commit_is_counted(self):
         self.commit("26.0.0-alpha-1")
         commit = self.commit("26.0.0-alpha-1")
         self.assertEqual(self.build_version("dev"), {
-            "base": "26.0.0-alpha-1", "suffix": f"dev-2-g{commit}", "version": f"26.0.0-alpha-1-dev-2-g{commit}", "previous_tag": ""})
+            "base": "26.0.0-alpha-1", "suffix": f"dev-0002-g{commit}", "version": f"26.0.0-alpha-1-dev-0002-g{commit}", "previous_tag": ""})
 
     def test_a_malformed_version_file_is_refused(self):
         self.commit("26.0.0-dev-1-g1234567")

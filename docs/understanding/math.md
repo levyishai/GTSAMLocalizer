@@ -97,8 +97,8 @@ $$
 $$
 
 applied to the norm of the corner's 2-vector and solved by iteratively reweighted least squares. Within $c$ it is least squares;
-beyond it, a corner's influence stops growing. The value 1.345 keeps 95% asymptotic efficiency relative to least squares under Gaussian
-noise.
+beyond it, a corner's influence stops growing. For a scalar residual, the value 1.345 keeps 95% asymptotic efficiency relative to least
+squares under Gaussian noise.
 
 **In practice:** a corner that passes the gate cannot move the pose far. `huberThreshold` rarely needs changing.
 
@@ -171,8 +171,9 @@ $$
 with $\Delta t$ the step's duration, $L$ its length, $e_k$ the kinematic residual of the least-squares chassis fit to the module
 displacements, $\delta\psi$ the wheels' yaw change minus the gyro's, $\Delta\theta$ the step's rotation, $\sigma_{\text{jump}}$ a
 term applied only to a step across a gyro reset, and $\phi$ the collision factor while a collision is flagged (1 otherwise). The
-floor terms grow with $\sqrt{\Delta t}$, as for a random walk, so the variance accumulated over an interval does not depend on the
-odometry rate.
+floor terms grow with $\sqrt{\Delta t}$, as for a random walk, so the variance they accumulate over an interval does not depend on the
+odometry rate. The terms in $L$, $e_k$, $\delta\psi$ and $\Delta\theta$ are per step: over a path cut into $n$ steps they accumulate a
+standard deviation in proportion to $1 / \sqrt{n}$, so their coefficients belong to the odometry rate they were fitted at.
 
 A module's displacement in the fit is its drive distance change $d$ along its steering angle at the step's end, $\theta_1$. With
 `isMidpointSteeringAngleEnabled` it is the chord of the arc a module drives while it steers at a steady rate from $\theta_0$ to

@@ -185,7 +185,7 @@ namespace gtsamlocalizer::tools {
         else if (all.count < MINIMUM_CONFIRMING_STRETCHES || all.turns < MINIMUM_CONFIRMING_TURNS)
             result.confirmation = "not confirmed: " + std::to_string(all.count) + " stretches of turning in place, " +
                                   formatTurns(all.turns) + " turns (at least " + std::to_string(MINIMUM_CONFIRMING_STRETCHES) +
-                                  " stretches and 3 turns needed)";
+                                  " stretches and " + formatTurns(MINIMUM_CONFIRMING_TURNS) + " turns needed)";
         else if (doDirectionsDisagree)
             result.confirmation = "not confirmed: left and right turns disagree";
         else if (!(all.standardDeviation <= MAXIMUM_CONFIRMING_STANDARD_DEVIATION))
@@ -195,6 +195,17 @@ namespace gtsamlocalizer::tools {
             result.confirmation = "confirmed by " + std::to_string(all.count) + " stretches, both ways, that agree";
         result.isConfirmed = result.confirmation.rfind("confirmed by", 0) == 0;
         return result;
+    }
+
+    void applyOdometryScale(const std::optional<OdometryCalibrationResult> &odometry, std::vector<LocalizerConfig> &configs, std::ostream &log) {
+        if (!odometry.has_value())
+            return;
+        log << "Odometry scale " << odometry->odometryScale << (odometry->isConfirmed ? "" : ", left out of what follows: " + odometry->confirmation)
+            << "\n";
+        if (!odometry->isConfirmed)
+            return;
+        for (LocalizerConfig &config : configs)
+            config.odometryScale = odometry->odometryScale;
     }
 
     std::vector<SpinStretch> findSpinStretches(const LogSegment &segment) {
@@ -226,7 +237,7 @@ namespace gtsamlocalizer::tools {
         char javaLine[160];
         std::snprintf(javaLine, sizeof(javaLine), "    localizerConfig.odometryScale = %.6f;\n", result.odometryScale);
         out << "  For the robot code, ready to paste (localizerConfig is your GTSAMLocalizerConfig; or multiply the wheel radius instead):\n"
-            << javaLine;
+            << (result.isConfirmed ? "" : "    // " + result.confirmation + "\n") << javaLine;
         out << "Segments used: " << result.usedSegments.size() << "\n";
         for (const std::string &excluded : result.excludedSegments)
             out << "  left out: " << excluded << "\n";

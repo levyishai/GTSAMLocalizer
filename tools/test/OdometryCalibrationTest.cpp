@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <sstream>
 
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
@@ -75,6 +76,12 @@ TEST(OdometryCalibrationTest, turningOneWayIsNotConfirmed) {
     EXPECT_FALSE(result->isConfirmed);
     EXPECT_NE(std::string::npos, result->confirmation.find("one way")) << result->confirmation;
     EXPECT_LT(std::abs(result->odometryScale * 1.02 - 1), 0.001) << "the value is still right";
+    EXPECT_NE(std::string::npos, formatOdometryReport(result.value()).find("    // not confirmed: the robot turned one way only"))
+            << "the line to paste says it is not confirmed";
+    std::vector<LocalizerConfig> configs = {segment.config};
+    std::ostringstream log;
+    applyOdometryScale(result, configs, log);
+    EXPECT_EQ(segment.config.odometryScale, configs.front().odometryScale) << "an unconfirmed scale is not used by later stages";
 }
 
 /**

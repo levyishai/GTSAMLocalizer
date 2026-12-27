@@ -17,7 +17,7 @@ namespace gtsamlocalizer::tools {
         enum class Decision {
             /** The result has the fitted value. */
             FITTED,
-            /** The logs have nothing to fit it from (no step with the signal, or too few collisions or gyro jumps). */
+            /** The logs have too little to fit it from: too few windows with a slip, a collision or a gyro jump. */
             KEPT_NOT_FITTED,
             /** A floor or a per-meter or per-radian value, when the logs do not determine that noise as a whole (it is small against the
              * camera fixes' noise): the start value is kept. */

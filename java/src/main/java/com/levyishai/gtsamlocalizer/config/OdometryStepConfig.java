@@ -31,8 +31,11 @@ public class OdometryStepConfig {
 
     /** A step whose wheel and gyro yaw changes differ by more than this, in radians, is a gyro jump whenever it happens... */
     public double unexpectedGyroJumpThresholdRadians = 0.5;
-    /** ...and by more than this within the window after the gyro is expected to be set. */
-    public double expectedGyroJumpThresholdRadians = Math.toRadians(3);
+    /**
+     * ...and by more than this within the window after the gyro is expected to be set. A jump below it is taken as a real rotation, so it is
+     * small: a step that is taken as a jump by mistake only gets its rotation from the wheels.
+     */
+    public double expectedGyroJumpThresholdRadians = Math.toRadians(0.5);
     /** How long after the gyro is expected to be set the smaller threshold applies, in seconds. */
     public double expectedGyroJumpWindowSeconds = 0.25;
     /** The rotation standard deviation added to a gyro jump's step, which takes its rotation from the wheels, in radians. */

@@ -17,7 +17,7 @@ FULL_CHANGELOG = "**Full Changelog**: https://github.com/owner/GTSAMLocalizer/co
 INSTALL = (
     "Install this version's vendordep from https://owner.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.1.1.json (WPILib: "
     "Manage Vendor Libraries, Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's "
-    "vendordeps folder. Licenses: LICENSE and THIRD-PARTY-NOTICES.md."
+    "vendordeps folder. The licenses are attached: LICENSE and THIRD-PARTY-NOTICES.md."
 )
 TAGS = "".join(
     f"0123456789abcdef0123456789abcdef01234567\trefs/tags/{tag}\n"
@@ -70,7 +70,7 @@ class DevNotesTest(unittest.TestCase):
         "Install new library (online)), which always holds the newest development build, or copy the attached GTSAMLocalizer.json "
         "into the robot project's vendordeps folder. The site keeps the newest development build only, so update the vendordep when a "
         "newer one is out. The calibrator, the coprocessor program and the examples attached are this build's, and the coprocessor "
-        "program must be the same build as the vendordep. Licenses: LICENSE and THIRD-PARTY-NOTICES.md."
+        "program must be the same build as the vendordep. The licenses are attached: LICENSE and THIRD-PARTY-NOTICES.md."
     )
 
     def notes(self, generated, *options, version=VERSION):

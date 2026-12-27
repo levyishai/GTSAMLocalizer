@@ -265,6 +265,7 @@ class GTSAMCoprocessorRunnerTest {
     void requestsAreAnsweredInTheStatusOrGiveTheEmptyAnswerAfterTheTimeout() {
         runner.start(new GTSAMLocalizerConfig(), "");
         final long sessionID = coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
         final CompletableFuture<String> answered = runner.exportMap();
         final CompletableFuture<List<String>> unanswered = runner.getWarnings();
         final List<CoprocessorMessages.Request> requests = coprocessor.readRequests();
@@ -289,10 +290,57 @@ class GTSAMCoprocessorRunnerTest {
         assertEquals(List.of(), unanswered.join());
     }
 
+    /**
+     * Robot code asks for the warnings right after the start, often long before the coprocessor has booted. The request then waits for the
+     * localizer to start instead of timing out, and one of a localizer that was replaced before it started gives the empty answer.
+     */
+    @Test
+    void aRequestBeforeTheProgramStartedTheLocalizerWaitsForIt() {
+        runner.start(new GTSAMLocalizerConfig(), "");
+        final CompletableFuture<List<String>> replacedWarnings = runner.getWarnings();
+        runner.start(new GTSAMLocalizerConfig(), "");
+        assertEquals(List.of(), replacedWarnings.join());
+
+        final CompletableFuture<List<String>> warnings = runner.getWarnings();
+        submitCycles(1, 60);
+        advanceSeconds(10 * GTSAMCoprocessorRunner.REQUEST_TIMEOUT_SECONDS);
+        runner.getStatus();
+        assertFalse(warnings.isDone());
+
+        final long sessionID = coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
+        assertTrue(coprocessor.readRequests().isEmpty(), "it was made after batches that are still held");
+        runner.getStatus();
+        final CoprocessorMessages.Request request = coprocessor.readRequests().get(0);
+        coprocessor.publishResponse(new CoprocessorMessages.Response(sessionID, request.requestID(), request.kind(), new byte[]{'w'}));
+        runner.getStatus();
+        assertEquals(List.of("w"), warnings.join());
+    }
+
+    /**
+     * A program that goes silent never answers, however long robot code runs, so the batches remembered for it must be limited.
+     */
+    @Test
+    void aSilentProgramStaysReportedWithoutFillingTheMemory() {
+        runner.start(new GTSAMLocalizerConfig(), "");
+        coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
+        for (long cycle = 1; cycle <= GTSAMCoprocessorRunner.MAXIMUM_WAITING_BATCHES + 500; cycle++) {
+            submitCycles(cycle, cycle);
+            advanceSeconds(0.02);
+        }
+
+        final RunnerStatus status = runner.getStatus();
+        assertEquals(GTSAMCoprocessorRunner.MAXIMUM_WAITING_BATCHES, status.queueDepth());
+        assertTrue(status.isStalled());
+        assertTrue(status.isOverloaded());
+    }
+
     @Test
     void closingCompletesTheRequestsAndDropsWhatComesAfter() {
         runner.start(new GTSAMLocalizerConfig(), "");
         coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
         final CompletableFuture<String> pending = runner.exportCalibrationJson();
 
         runner.close();

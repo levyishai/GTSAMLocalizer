@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * The work both runners share, on one thread: it owns the native localizer and the batch file, catches every failure, and keeps the newest
- * result and the recent solve times. It is not thread-safe; a runner hands others a {@link Snapshot}.
+ * The work the runners that solve on the robot share, on one thread: it owns the native localizer and the batch file, catches every
+ * failure, and keeps the newest result and the recent solve times. It is not thread-safe; a runner hands others a {@link Snapshot}.
  */
 class LocalizerWorker implements AutoCloseable {
     private final SolveTimeWindow solveTimes = new SolveTimeWindow();
@@ -124,7 +124,7 @@ class LocalizerWorker implements AutoCloseable {
     }
 
     Snapshot createSnapshot() {
-        final SolveTimeWindow.Statistics statistics = solveTimes.createStatistics();
+        final SolveTimeWindow.Statistics statistics = solveTimes.getStatistics();
         return new Snapshot(latestResult, statistics.meanSeconds(), statistics.p99Seconds(), statistics.maximumSeconds(), faultCode, faultMessage,
                 batchFile.getError());
     }

@@ -1,9 +1,9 @@
 # Examples
 
 Three complete robot projects, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. They are in the repository's
-[`examples/`](https://github.com/levyishai/GTSAMLocalizer/tree/main/examples) folder, and each release attaches them as zips with
-that release's vendordep. CI builds all three against every change to the library, and runs the advanced example's simulated drive and the AdvantageKit
-example's tests.
+[`examples/`](https://github.com/levyishai/GTSAMLocalizer/tree/main/examples) folder, and each release attaches them as zips with that
+release's vendordep. CI builds all three against every change to the library, and runs the advanced example's simulated drive and the
+AdvantageKit example's tests.
 
 | Example | Shows | Start here if |
 | --- | --- | --- |
@@ -62,8 +62,8 @@ the template's files:
 - The localizer builds every batch on the robot loop's thread from those logged inputs and the logged odometry samples, so a replay
   rebuilds the same batches.
 - Its IO layer logs the runner's status, with the newest result inside, as one protobuf input. In a replay, the logged status is read
-  back, so the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged results, and
-  writes a batch file for `gtsamcalibrator`. See [logging and replay](../using/logging-and-replay.md).
+  back, so the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged
+  results, and writes a batch file for `gtsamcalibrator`. See [logging and replay](../using/logging-and-replay.md).
 - `Drive.getPose()` is the localizer's pose while it is usable, brought forward to the newest odometry by `GTSAMSmartPoseProvider`,
   and the template's estimator's otherwise. The pose brought forward is also the logged `Localizer/Pose`, so it lines up with the other
   estimator's in AdvantageScope. A dashboard switch, read through AdvantageKit so a replay sees the same value, turns the localizer's
@@ -84,5 +84,6 @@ the template's files:
 - **Warnings:** the localizer's warnings, such as a map it cannot read, are a logged input, and are reported to the Driver Station.
 
 Its tests check, without a robot, that the gyro's signals reach the step builder, that the Pigeon's IO samples them with the yaw on
-Phoenix's simulated device, that the Limelight's IO reads results in the form a Limelight publishes them, that the inputs pass through an AdvantageKit log unchanged, that the real IO warns about a map it cannot
-read, and that the coprocessor IO reports a stall while no coprocessor answers.
+Phoenix's simulated device, that the Limelight's IO reads results in the form a Limelight publishes them, that the inputs pass through an
+AdvantageKit log unchanged, that the real IO warns about a map it cannot read, and that the coprocessor IO reports a stall while no
+coprocessor answers.

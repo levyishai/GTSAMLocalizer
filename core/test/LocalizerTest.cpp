@@ -567,6 +567,57 @@ TEST(LocalizerTest, resetAheadOfTheOdometryWaitsForIt) {
 }
 
 /**
+ * A reset stamped far ahead of the odometry has a wrong time. Kept, it would move the pose by surprise once the odometry reached it.
+ */
+TEST(LocalizerTest, resetFarAheadOfTheOdometryIsDroppedAndCounted) {
+    const PoseReset farReset = createReset(2.5, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(6, 3, 0)));
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 50);
+
+    CycleBatch batch = createDrivingBatch(51, 0);
+    batch.resets.push_back(farReset);
+    CycleResult result = localizer.process(batch);
+    EXPECT_EQ(1, result.inputProblemCounts.resets);
+    for (int64_t cycle = 52; cycle <= 150; cycle++)
+        result = localizer.process(createDrivingBatch(cycle, 0));
+    EXPECT_NEAR(3, result.fieldToRobot.x(), 1e-3);
+
+    Localizer newLocalizer(createConfig());
+    CycleBatch firstBatch = createDrivingBatch(1, 0);
+    firstBatch.resets.push_back(farReset);
+    EXPECT_EQ(1, newLocalizer.process(firstBatch).inputProblemCounts.resets);
+}
+
+/**
+ * A frame newer than the odometry waits for it, and a reset in between does not lose it: it belongs to the new graph. One too far ahead is
+ * rejected at once.
+ */
+TEST(LocalizerTest, framesAheadOfTheOdometryWaitForItEvenThroughAReset) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 50);
+    TagFrame frame;
+    frame.cameraID = 0;
+    frame.captureTimeSeconds = 1.05;
+    TagObservation tag;
+    tag.tagID = 8;
+    tag.cornersPixels = {600, 420, 640, 420, 640, 380, 600, 380};
+    frame.tags = {tag};
+    TagFrame tooNewFrame = frame;
+    tooNewFrame.captureTimeSeconds = 1.5;
+
+    CycleBatch batch = createDrivingBatch(51, 0);
+    batch.tagFrames = {frame, tooNewFrame};
+    const CycleResult firstResult = localizer.process(batch);
+    ASSERT_EQ(1u, firstResult.frameReports.size());
+    EXPECT_EQ(FrameDecision::REJECTED_TOO_NEW, firstResult.frameReports.front().decision);
+
+    CycleBatch resetBatch = createDrivingBatch(52, 0);
+    resetBatch.resets.push_back(createReset(1.03, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0))));
+    EXPECT_TRUE(localizer.process(resetBatch).frameReports.empty());
+    const CycleResult lastResult = localizer.process(createDrivingBatch(53, 0));
+    ASSERT_EQ(1u, lastResult.frameReports.size());
+    EXPECT_NEAR(1.05, lastResult.frameReports.front().captureTimeSeconds, 1e-9);
+}
+
+/**
  * A reset that arrives with the first step on a new clock, before the next step confirms that the clock changed, belongs to the new clock.
  * It must wait for the confirmation and then be placed, instead of being judged against the old clock and lost.
  */
@@ -834,13 +885,16 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
             {"fieldLengthMeters", [=](LocalizerConfig &config) { config.fieldLengthMeters = 0; }},
             {"fieldWidthMeters", [=](LocalizerConfig &config) { config.fieldWidthMeters = infinity; }},
             {"poseKeyRateHertz", [=](LocalizerConfig &config) { config.poseKeyRateHertz = -50; }},
+            {"poseKeyRateHertz must be at most 250", [=](LocalizerConfig &config) { config.poseKeyRateHertz = 5000; }},
             {"smootherLagSeconds", [=](LocalizerConfig &config) { config.smootherLagSeconds = notANumber; }},
+            {"smootherLagSeconds must hold at least 5 poses", [=](LocalizerConfig &config) { config.smootherLagSeconds = 0.05; }},
             {"degradedAfterSeconds", [=](LocalizerConfig &config) { config.degradedAfterSeconds = -1; }},
             {"lostAfterSeconds", [=](LocalizerConfig &config) { config.lostAfterSeconds = notANumber; }},
             {"degradedAfterSeconds must be below lostAfterSeconds", [=](LocalizerConfig &config) { config.lostAfterSeconds = config.degradedAfterSeconds; }},
             {"maximumFrameWaitSeconds", [=](LocalizerConfig &config) { config.maximumFrameWaitSeconds = infinity; }},
             {"planarTiltStandardDeviationRadians", [=](LocalizerConfig &config) { config.planarTiltStandardDeviationRadians = 0; }},
             {"minimumStandardDeviation", [=](LocalizerConfig &config) { config.minimumStandardDeviation = 0; }},
+            {"minimumStandardDeviation must be at least 1e-9", [=](LocalizerConfig &config) { config.minimumStandardDeviation = 1e-200; }},
             {"maximumStandardDeviation", [=](LocalizerConfig &config) { config.maximumStandardDeviation = notANumber; }},
             {"minimumStandardDeviation must be below maximumStandardDeviation",
              [=](LocalizerConfig &config) { config.maximumStandardDeviation = config.minimumStandardDeviation; }},

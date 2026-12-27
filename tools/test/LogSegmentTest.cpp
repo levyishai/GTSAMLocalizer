@@ -168,7 +168,7 @@ TEST(LogSegmentTest, farTagsAreLeftOutByTheirSizeInTheImage) {
 
 /**
  * Inspecting a segment says whether it holds what a swerve module calibration needs: the modules' locations and the steps' module
- * readings. A segment without them is described as it always was.
+ * readings, or that they are missing.
  */
 TEST(LogSegmentTest, inspectSaysWhichStepsCarryModuleReadings) {
     LogSegment segment;
@@ -188,7 +188,9 @@ TEST(LogSegmentTest, inspectSaysWhichStepsCarryModuleReadings) {
     segment.batches.front().odometry[2].moduleReadings.assign(4, SwerveModuleReading());
     const std::string withReadings = inspectSegments({segment});
 
-    EXPECT_EQ(std::string::npos, withoutReadings.find("module"));
+    EXPECT_EQ(std::string::npos, withoutReadings.find("module readings on")) << withoutReadings;
+    EXPECT_NE(std::string::npos, withoutReadings.find("module locations (only swerve needs them)")) << withoutReadings;
+    EXPECT_EQ(std::string::npos, withReadings.find("only swerve needs them")) << withReadings;
     EXPECT_NE(std::string::npos, withReadings.find("module readings on 2")) << withReadings;
     EXPECT_NE(std::string::npos, withReadings.find("swerve modules: (0.3000, 0.2500) (0.3000, -0.2500) (-0.3000, 0.2500) (-0.3000, -0.2500) m"))
                         << withReadings;

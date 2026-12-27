@@ -40,8 +40,16 @@ namespace gtsamlocalizer::tools {
         /** A window is an outlier when its error is this far out, as a squared Mahalanobis distance: by chance, 1 window in 70000. */
         constexpr double OUTLIER_SQUARED_DISTANCE = 25;
         constexpr int OUTLIER_ROUNDS = 3;
-        /** The collision factor or the gyro-jump value is fitted only with this many windows that have a collision or a jump. */
+        /** A signal's value is fitted, or dropped, only with this many windows that have its event: a slip, a collision or a gyro jump. */
         constexpr size_t MINIMUM_EVENT_WINDOWS = 5;
+        /**
+         * A window holds a slip when its kinematic residual or its yaw mismatch grows at least this fast for this long in all. Slower, it is
+         * the sensors' own noise, and shorter, the wheels steering around. Every log has both, and neither says how far off the odometry is
+         * in a slip.
+         */
+        constexpr double MINIMUM_SLIP_KINEMATIC_RESIDUAL_METERS_PER_SECOND = 0.2;
+        constexpr double MINIMUM_SLIP_YAW_MISMATCH_RADIANS_PER_SECOND = 0.4;
+        constexpr double MINIMUM_SLIP_SECONDS = 0.1;
         /** A signal helped when the logs are this unlikely without it. */
         constexpr double SIGNAL_P_VALUE = 0.05;
         /** A fitted value is determined when its standard deviation is at most this fraction of it. */
@@ -418,8 +426,8 @@ namespace gtsamlocalizer::tools {
             gtsam::Matrix3 fixCovariance = gtsam::Matrix3::Zero();
             bool hasCollision = false;
             bool hasGyroJump = false;
-            bool hasKinematicResidual = false;
-            bool hasYawMismatch = false;
+            double kinematicSlipSeconds = 0;
+            double yawSlipSeconds = 0;
         };
 
         /**
@@ -484,8 +492,10 @@ namespace gtsamlocalizer::tools {
                 window.loggedCovariance += fraction * adjoint * loggedVariances.asDiagonal() * adjoint.transpose();
                 window.hasCollision = window.hasCollision || step->isCollision;
                 window.hasGyroJump = window.hasGyroJump || step->rotationInputs[2] != 0;
-                window.hasKinematicResidual = window.hasKinematicResidual || step->translationInputs[2] != 0;
-                window.hasYawMismatch = window.hasYawMismatch || step->translationInputs[3] != 0;
+                if (step->translationInputs[2] >= MINIMUM_SLIP_KINEMATIC_RESIDUAL_METERS_PER_SECOND * durationSeconds)
+                    window.kinematicSlipSeconds += fraction * durationSeconds;
+                if (step->translationInputs[3] >= MINIMUM_SLIP_YAW_MISMATCH_RADIANS_PER_SECOND * durationSeconds)
+                    window.yawSlipSeconds += fraction * durationSeconds;
                 motionAfter = motion * motionAfter;
             }
             const gtsam::Pose2 &odometryMotion = motionAfter;
@@ -892,13 +902,14 @@ namespace gtsamlocalizer::tools {
             ParameterFlags isFree{};
             for (const size_t parameter : {FLOOR, PER_METER, ROTATION_FLOOR, ROTATION_PER_RADIAN, FIX_FACTOR})
                 isFree[parameter] = true;
-            const auto countWindows = [&](bool Window::*flag) {
-                return static_cast<size_t>(std::count_if(windows.begin(), windows.end(), [&](const Window *window) { return window->*flag; }));
+            const auto hasEnoughWindows = [&](bool (*hasEvent)(const Window &)) {
+                return static_cast<size_t>(std::count_if(windows.begin(), windows.end(), [&](const Window *window) { return hasEvent(*window); })) >=
+                       MINIMUM_EVENT_WINDOWS;
             };
-            isFree[RESIDUAL_GAIN] = countWindows(&Window::hasKinematicResidual) > 0;
-            isFree[MISMATCH_GAIN] = countWindows(&Window::hasYawMismatch) > 0;
-            isFree[GYRO_JUMP] = countWindows(&Window::hasGyroJump) >= MINIMUM_EVENT_WINDOWS;
-            isFree[COLLISION_FACTOR] = countWindows(&Window::hasCollision) >= MINIMUM_EVENT_WINDOWS;
+            isFree[RESIDUAL_GAIN] = hasEnoughWindows([](const Window &window) { return window.kinematicSlipSeconds >= MINIMUM_SLIP_SECONDS; });
+            isFree[MISMATCH_GAIN] = hasEnoughWindows([](const Window &window) { return window.yawSlipSeconds >= MINIMUM_SLIP_SECONDS; });
+            isFree[GYRO_JUMP] = hasEnoughWindows([](const Window &window) { return window.hasGyroJump; });
+            isFree[COLLISION_FACTOR] = hasEnoughWindows([](const Window &window) { return window.hasCollision; });
 
             const Fit full = fitWithoutOutliers(windows, start, isFree, NoiseSource::FORMULA, result.inliers);
             const std::vector<const Window *> &inliers = result.inliers;
@@ -1040,7 +1051,7 @@ namespace gtsamlocalizer::tools {
                 case NoiseCoefficient::Decision::FITTED:
                     return "fitted";
                 case NoiseCoefficient::Decision::KEPT_NOT_FITTED:
-                    return "kept: nothing in the logs to fit it from";
+                    return "kept: too little in the logs to fit it from";
                 case NoiseCoefficient::Decision::KEPT_NOT_DETERMINED:
                     return "kept: the logs do not determine this noise";
                 case NoiseCoefficient::Decision::KEPT_NOT_SHOWN:
@@ -1330,6 +1341,8 @@ namespace gtsamlocalizer::tools {
         for (const std::string &segment : result.excludedSegments)
             out << "  Left out: " << segment << "\n";
         out << "\n  For the robot code, ready to paste (odometryStepConfig is your OdometryStepConfig):\n";
+        if (!result.isConfirmed)
+            out << "    // " << result.confirmation << "\n";
         for (const NoiseCoefficient &coefficient : result.coefficients) {
             char line[200];
             std::snprintf(line, sizeof(line), "    odometryStepConfig.%s = %.6g;\n", coefficient.name.c_str(), coefficient.value);

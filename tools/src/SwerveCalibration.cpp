@@ -12,6 +12,7 @@ namespace gtsamlocalizer::tools {
         constexpr double PI = 3.14159265358979323846;
         constexpr double DEGREES_PER_RADIAN = 180 / PI;
         constexpr double MILLIMETERS_PER_METER = 1000;
+        constexpr double MILLISECONDS_PER_SECOND = 1000;
         /** With fewer modules a window has too little left once its rigid motion is fitted. */
         constexpr size_t MINIMUM_MODULE_COUNT = 3;
         /** What a window's rigid motion takes from its residual: the translation's two coordinates and how far the robot turned. */
@@ -75,6 +76,12 @@ namespace gtsamlocalizer::tools {
          */
         constexpr double MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION = 0.005;
         constexpr double MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS = 0.5 / DEGREES_PER_RADIAN;
+        /** The steering angles are older or newer than the distances when their lag is this many standard deviations from zero... */
+        constexpr double CLEAR_LAG_STANDARD_DEVIATIONS = 3;
+        /** ...and at least this long. */
+        constexpr double MINIMUM_CLEAR_LAG_SECONDS = 0.002;
+        /** No steering offset is confirmed when a clear lag moves one of them by more than half of what one may be uncertain by. */
+        constexpr double MAXIMUM_LAG_OFFSET_CHANGE_RADIANS = MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS / 2;
         /** Turning this much more one way than the other is warned about. */
         constexpr double ONE_SIDED_TURNING_RATIO = 4;
 
@@ -134,13 +141,13 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * @return the modules' displacements of a window as a matrix times the corrections
+         * @return the modules' displacements over a window as a matrix times the corrections
          */
-        Eigen::MatrixXd createDisplacementMatrix(const SwerveMotionWindow &window) {
-            const Eigen::Index moduleCount = static_cast<Eigen::Index>(window.moduleDisplacementsMeters.size());
+        Eigen::MatrixXd createDisplacementMatrix(const std::vector<Eigen::Vector2d> &moduleDisplacements) {
+            const Eigen::Index moduleCount = static_cast<Eigen::Index>(moduleDisplacements.size());
             Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(2 * moduleCount, 2 * moduleCount);
             for (Eigen::Index i = 0; i < moduleCount; i++) {
-                const Eigen::Vector2d &displacement = window.moduleDisplacementsMeters[static_cast<size_t>(i)];
+                const Eigen::Vector2d &displacement = moduleDisplacements[static_cast<size_t>(i)];
                 matrix.block<2, 2>(2 * i, 2 * i) << displacement.x(), -displacement.y(),
                         displacement.y(), displacement.x();
             }
@@ -166,14 +173,20 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
+         * @return what displacements of the modules leave once the rigid motion that fits them best is taken out
+         */
+        Eigen::MatrixXd removeRigidMotion(const Eigen::MatrixXd &displacements, const SwerveMotionWindow &window,
+                                          const std::vector<SwerveModuleLocation> &locations) {
+            const Eigen::MatrixXd rigidMotion = createRigidMotionMatrix(window, locations);
+            return displacements - rigidMotion * (rigidMotion.transpose() * rigidMotion).ldlt().solve(rigidMotion.transpose() * displacements);
+        }
+
+        /**
          * @return a window's squared residual as a quadratic form of the corrections: what the corrected displacements leave once the
          * rigid motion that fits them best is taken out
          */
         Eigen::MatrixXd createResidualForm(const SwerveMotionWindow &window, const std::vector<SwerveModuleLocation> &locations) {
-            const Eigen::MatrixXd displacements = createDisplacementMatrix(window);
-            const Eigen::MatrixXd rigidMotion = createRigidMotionMatrix(window, locations);
-            const Eigen::MatrixXd explained = rigidMotion * (rigidMotion.transpose() * rigidMotion).ldlt().solve(rigidMotion.transpose() * displacements);
-            const Eigen::MatrixXd residual = displacements - explained;
+            const Eigen::MatrixXd residual = removeRigidMotion(createDisplacementMatrix(window.moduleDisplacementsMeters), window, locations);
             return residual.transpose() * residual;
         }
 
@@ -419,6 +432,121 @@ namespace gtsamlocalizer::tools {
          */
         Eigen::VectorXd getReportedStandardDeviations(const Solution &solution, const std::optional<Eigen::VectorXd> &blockSpread) {
             return blockSpread.has_value() ? Eigen::VectorXd(solution.standardDeviations.cwiseMax(blockSpread.value())) : solution.standardDeviations;
+        }
+
+        /** What some windows say of the corrections and of the steering lag together: their squared residual's second and first derivatives. */
+        struct LagEquations {
+            Eigen::MatrixXd corrections;
+            Eigen::VectorXd correctionsAndLag;
+            double lag = 0;
+            double residualAndLag = 0;
+
+            explicit LagEquations(Eigen::Index correctionCount)
+                    : corrections(Eigen::MatrixXd::Zero(correctionCount, correctionCount)), correctionsAndLag(Eigen::VectorXd::Zero(correctionCount)) {
+            }
+
+            void add(const LagEquations &other) {
+                corrections += other.corrections;
+                correctionsAndLag += other.correctionsAndLag;
+                lag += other.lag;
+                residualAndLag += other.residualAndLag;
+            }
+        };
+
+        /**
+         * @return a window's part of the equations, times its weight, around the given corrections
+         */
+        LagEquations createLagEquations(const SwerveMotionWindow &window, const std::vector<SwerveModuleLocation> &locations,
+                                        const Eigen::MatrixXd &form, double weight, const Corrections &corrections) {
+            const Eigen::MatrixXd displacements = createDisplacementMatrix(window.moduleDisplacementsMeters);
+            const Eigen::VectorXd lagDisplacements = createDisplacementMatrix(window.moduleDisplacementsPerSteeringLag) * corrections;
+            const Eigen::VectorXd lagResidual = removeRigidMotion(lagDisplacements, window, locations);
+            LagEquations equations(corrections.size());
+            equations.corrections = weight * form;
+            equations.correctionsAndLag = weight * displacements.transpose() * lagResidual;
+            equations.lag = weight * lagResidual.squaredNorm();
+            equations.residualAndLag = equations.correctionsAndLag.dot(corrections);
+            return equations;
+        }
+
+        struct LagSolution {
+            double lagSeconds = NAN;
+            /** How the corrections change with the lag. */
+            Eigen::VectorXd correctionChangePerSecond;
+            /** What the windows know of the lag once the corrections are free: over the residuals' variance, its inverse variance. */
+            double information = 0;
+        };
+
+        /**
+         * Solves for the lag and small changes of the corrections together. The corrections keep their length, and the noise, which every
+         * direction of theirs holds alike, is taken out, as the eigenvector solve does.
+         */
+        std::optional<LagSolution> solveLag(const LagEquations &equations, const Corrections &corrections) {
+            const Eigen::Index size = corrections.size();
+            const Eigen::VectorXd unitCorrections = corrections.normalized();
+            const double noise = unitCorrections.dot(equations.corrections * unitCorrections);
+            const double scale = equations.corrections.trace() / static_cast<double>(size);
+            const Eigen::MatrixXd system = equations.corrections - noise * Eigen::MatrixXd::Identity(size, size) +
+                                           scale * unitCorrections * unitCorrections.transpose();
+            const Eigen::LDLT<Eigen::MatrixXd> decomposition(system);
+            if (decomposition.info() != Eigen::Success || !decomposition.isPositive())
+                return std::nullopt;
+            const Eigen::VectorXd acrossLag = equations.correctionsAndLag - unitCorrections * unitCorrections.dot(equations.correctionsAndLag);
+            const Eigen::VectorXd residual = equations.corrections * corrections;
+            const Eigen::VectorXd acrossResidual = residual - unitCorrections * unitCorrections.dot(residual);
+            LagSolution solution;
+            solution.correctionChangePerSecond = -decomposition.solve(acrossLag);
+            solution.information = equations.lag + acrossLag.dot(solution.correctionChangePerSecond);
+            if (!(solution.information > ROUNDING_EIGENVALUE_RATIO * equations.lag))
+                return std::nullopt;
+            solution.lagSeconds = -(equations.residualAndLag + acrossResidual.dot(solution.correctionChangePerSecond)) / solution.information;
+            return solution;
+        }
+
+        /**
+         * @return how much older the steering angles are than the distances, around the given corrections, with the larger of the residuals'
+         * and the blocks' standard deviation. Unknown when the driving does not tell a lag from the corrections, with all the windows or
+         * without one of the blocks.
+         */
+        SwerveSteeringLag fitSteeringLag(const std::vector<SwerveMotionWindow> &windows, const std::vector<SwerveModuleLocation> &locations,
+                                         const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
+            const std::vector<double> squaredResiduals = getSquaredResiduals(forms, corrections);
+            const double windowDegreesOfFreedom = getWindowDegreesOfFreedom(corrections.size());
+            const std::vector<double> weights = getWeights(squaredResiduals, windowDegreesOfFreedom);
+            std::vector<LagEquations> blocks(BLOCK_COUNT, LagEquations(corrections.size()));
+            for (size_t i = 0; i < windows.size(); i++)
+                blocks[i * BLOCK_COUNT / windows.size()].add(createLagEquations(windows[i], locations, forms[i], weights[i], corrections));
+            const auto solveWithout = [&](size_t leftOutBlock) {
+                LagEquations sum(corrections.size());
+                for (size_t block = 0; block < BLOCK_COUNT; block++)
+                    if (block != leftOutBlock)
+                        sum.add(blocks[block]);
+                return solveLag(sum, corrections);
+            };
+
+            const std::optional<LagSolution> solution = solveWithout(BLOCK_COUNT);
+            if (!solution.has_value())
+                return SwerveSteeringLag();
+            std::vector<double> lags;
+            for (size_t leftOutBlock = 0; leftOutBlock < BLOCK_COUNT; leftOutBlock++) {
+                const std::optional<LagSolution> partSolution = solveWithout(leftOutBlock);
+                if (!partSolution.has_value())
+                    return SwerveSteeringLag();
+                lags.push_back(partSolution->lagSeconds);
+            }
+            const double mean = std::accumulate(lags.begin(), lags.end(), 0.0) / static_cast<double>(BLOCK_COUNT);
+            double squaredDeviationSum = 0;
+            for (const double lagSeconds : lags)
+                squaredDeviationSum += (lagSeconds - mean) * (lagSeconds - mean);
+            const double blockVariance = squaredDeviationSum * static_cast<double>(BLOCK_COUNT - 1) / static_cast<double>(BLOCK_COUNT);
+            const double residualVariance = getRobustVariance(squaredResiduals, windowDegreesOfFreedom) / solution->information;
+
+            SwerveSteeringLag lag;
+            lag.lagSeconds = solution->lagSeconds;
+            lag.standardDeviationSeconds = std::sqrt(std::max(blockVariance, residualVariance));
+            const Eigen::VectorXd valueChanges = getValueJacobian(corrections) * solution->correctionChangePerSecond;
+            lag.offsetChangePerSecondRadians = valueChanges.tail(corrections.size() / 2).cwiseAbs().maxCoeff();
+            return lag;
         }
 
         std::string format(const char *pattern, double value) {
@@ -714,6 +842,26 @@ namespace gtsamlocalizer::tools {
             return std::nullopt;
         }
 
+        std::string describeLag(const SwerveSteeringLag &lag) {
+            return "the steering angles look " + format("%.1f", std::abs(lag.lagSeconds) * MILLISECONDS_PER_SECOND) + " ms " +
+                   (lag.lagSeconds > 0 ? "older" : "newer") + " than the distances";
+        }
+
+        /**
+         * @return why no steering offset is confirmed though the result has no reason against it, or nothing when each is left to check on
+         * its own
+         */
+        std::optional<std::string> findUnconfirmedOffsetReason(const SwerveSteeringLag &lag) {
+            if (!(lag.standardDeviationSeconds * lag.offsetChangePerSecondRadians <= MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS))
+                return std::string("not confirmed: the driving does not tell a steering offset from steering angles older or newer than the "
+                                   "distances. Steer about as much each way");
+            const double offsetChangeRadians = std::abs(lag.lagSeconds) * lag.offsetChangePerSecondRadians;
+            if (!lag.isClear() || offsetChangeRadians <= MAXIMUM_LAG_OFFSET_CHANGE_RADIANS)
+                return std::nullopt;
+            return "not confirmed: " + describeLag(lag) + ", which moves the offsets by up to " +
+                   format("%.2f", offsetChangeRadians * DEGREES_PER_RADIAN) + " deg";
+        }
+
         /** What confirming one kind of value takes: its limit, and how it is written. */
         struct ValueConfirmationRule {
             double maximumStandardDeviation;
@@ -769,10 +917,15 @@ namespace gtsamlocalizer::tools {
             static const ValueConfirmationRule FACTOR_RULE = {MAXIMUM_CONFIRMING_FACTOR_STANDARD_DEVIATION, formatFactor, ""};
             static const ValueConfirmationRule OFFSET_RULE = {MAXIMUM_CONFIRMING_OFFSET_STANDARD_DEVIATION_RADIANS, formatDegrees, " deg"};
             const std::optional<std::string> unconfirmedReason = findUnconfirmedReason(result, check);
+            const std::optional<std::string> unconfirmedOffsetReason = unconfirmedReason.has_value() ? unconfirmedReason
+                                                                                                    : findUnconfirmedOffsetReason(result.steeringLag);
+            if (result.steeringLag.isClear())
+                result.warnings.push_back(describeLag(result.steeringLag) + ", which makes the odometry worse too: read them at the same time, "
+                                          "in one synchronized read of all the signals");
             size_t unconfirmedCount = 0;
             for (SwerveModuleResult &module : result.modules) {
                 confirmValue(module.wheelRadiusFactor, FACTOR_RULE, unconfirmedReason);
-                confirmValue(module.steeringOffsetChangeRadians, OFFSET_RULE, unconfirmedReason);
+                confirmValue(module.steeringOffsetChangeRadians, OFFSET_RULE, unconfirmedOffsetReason);
                 unconfirmedCount += (module.wheelRadiusFactor.isConfirmed ? 0 : 1) + (module.steeringOffsetChangeRadians.isConfirmed ? 0 : 1);
             }
             result.isConfirmed = !unconfirmedReason.has_value() && unconfirmedCount == 0;
@@ -787,7 +940,7 @@ namespace gtsamlocalizer::tools {
                 result.confirmation = "confirmed by the logs' two parts: every value is certain enough, and " + residualDrop;
             else
                 result.confirmation = "not confirmed: " + std::to_string(unconfirmedCount) + " of the " + std::to_string(2 * result.modules.size()) +
-                                      " values are too uncertain (each below); " + residualDrop;
+                                      " values are not (each below); " + residualDrop;
         }
 
         nlohmann::json toJsonNumber(double value) {
@@ -810,6 +963,10 @@ namespace gtsamlocalizer::tools {
                 << format("%.3f", offset.standardDeviation * DEGREES_PER_RADIAN) << " deg), which is " << format("%+.6f", offset.value / (2 * PI))
                 << " rotations; " << offset.confirmation << "\n";
         }
+    }
+
+    bool SwerveSteeringLag::isClear() const {
+        return std::abs(lagSeconds) >= std::max(MINIMUM_CLEAR_LAG_SECONDS, CLEAR_LAG_STANDARD_DEVIATIONS * standardDeviationSeconds);
     }
 
     std::optional<SwerveCalibrationResult> calibrateSwerveModules(const std::vector<LogSegment> &segments, std::string &errorMessage) {
@@ -844,6 +1001,7 @@ namespace gtsamlocalizer::tools {
         const PartCheck check = checkParts(forms, result);
         const std::optional<Eigen::VectorXd> blockSpread = getBlockSpreadStandardDeviations(forms);
         result.hasBlockSpread = blockSpread.has_value();
+        result.steeringLag = fitSteeringLag(windows->windows, locations, forms, solution.corrections);
         fillModules(locations, solution, getReportedStandardDeviations(solution, blockSpread), check, result);
         confirm(check, result);
         return result;
@@ -901,6 +1059,10 @@ namespace gtsamlocalizer::tools {
                 {"hasSpreadOverEighths", result.hasBlockSpread},
                 {"windows", result.windowCount},
                 {"turns", {{"left", result.leftTurns}, {"right", result.rightTurns}}},
+                {"steeringLagSeconds", {{"value", toJsonNumber(result.steeringLag.lagSeconds)},
+                                        {"standardDeviation", std::isfinite(result.steeringLag.standardDeviationSeconds)
+                                                              ? nlohmann::json(result.steeringLag.standardDeviationSeconds)
+                                                              : nlohmann::json(nullptr)}}},
                 {"iterations", result.iterationCount},
                 {"steps", {{"total", result.stepCount},
                            {"timeGaps", result.timeGapCount},

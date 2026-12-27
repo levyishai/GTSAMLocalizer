@@ -20,7 +20,10 @@ if (cameraMatrix.isPresent() && distortion.isPresent())
 ```
 
 Start the localizer once every camera has reported its calibration, or after a timeout with the cameras that have; a camera without a
-calibration cannot be used.
+calibration cannot be used. PhotonVision often connects long after robot code starts, and one camera after the other. The cameras are
+part of the config a localizer is created from, so when a camera reports its calibration later, start the localizer again with a config
+that has it too, and a reset to the pose the robot knows. Without that, all of the camera's frames are rejected for the rest of the run.
+The [examples](../getting-started/examples.md) do this.
 
 `pixelStandardDeviation` (1 px by default) is how much a detected corner wanders. It weighs the cameras against the odometry: lower
 it for a sharp, well-calibrated camera, raise it for a blurry or poorly calibrated one.

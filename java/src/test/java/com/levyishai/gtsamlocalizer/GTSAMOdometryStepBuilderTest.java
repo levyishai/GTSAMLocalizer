@@ -190,6 +190,25 @@ class GTSAMOdometryStepBuilderTest {
     }
 
     /**
+     * Setting the gyro of a robot that was placed almost straight moves it by a degree or two. That jump is also taken from the wheels,
+     * even after a step the wheels slipped in, instead of reaching the localizer as a real rotation.
+     */
+    @Test
+    void anExpectedGyroJumpOfTwoDegreesTakesTheWheelsRotation() {
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
+        builder.expectGyroJump(1.0);
+        final List<OdometryStep> steps = builder.addSamples(
+                new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(0), createStraightPositions(0),
+                        createStraightPositions(0)},
+                new Rotation2d[]{Rotation2d.kZero, Rotation2d.fromDegrees(0.6), Rotation2d.fromDegrees(2.6), Rotation2d.fromDegrees(3)},
+                new double[]{1.0, 1.004, 1.008, 1.012}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+
+        assertEquals(List.of(true, true, false), steps.stream().map(OdometryStep::isGyroJump).toList());
+        assertEquals(0, steps.get(1).motion().getRotation().getZ(), 1e-9);
+        assertEquals(Math.toRadians(0.4), steps.get(2).motion().getRotation().getZ(), 1e-9);
+    }
+
+    /**
      * An expected jump whose time is not finite is ignored, so it does not undo the one expected before it.
      */
     @Test

@@ -1,7 +1,9 @@
 # Third-party notices
 
 GTSAMLocalizer itself is under the BSD 3-Clause License (see [LICENSE](LICENSE)). The native library it ships
-(`gtsamlocalizerjni`, inside the vendordep) has the following libraries compiled into it, unmodified. Their notices and licenses follow.
+(`gtsamlocalizerjni`, inside the vendordep) has the following libraries compiled into it. They are unmodified, except for one change to
+GTSAM: `JacobianFactor::splitConditional` keeps only the part of a matrix it uses, to save memory, as `cmake/PatchGTSAM.cmake` in this
+repository applies it. Their notices and licenses follow.
 
 | Library | Version | License | Where |
 | --- | --- | --- | --- |
@@ -13,7 +15,7 @@ GTSAMLocalizer itself is under the BSD 3-Clause License (see [LICENSE](LICENSE))
 GTSAM's build is configured without METIS (nested dissection is off), TBB, MKL and Boost, so none of them is in the library. GTSAM's
 sources also hold Spectra (MPL 2.0), which only parts of GTSAM that this library does not use call.
 
-The source code of every library above is public, unmodified, at the link given (Eigen's MPL 2.0 files, for example, at
+The source code of every library above is public at the link given (Eigen's MPL 2.0 files, for example, at
 <https://gitlab.com/libeigen/eigen>), and the exact versions are pinned by hash in this repository's `CMakeLists.txt`.
 
 The offline tools (`gtsamcalibrator`) also have [nlohmann/json](https://github.com/nlohmann/json) compiled in (MIT). The tests use

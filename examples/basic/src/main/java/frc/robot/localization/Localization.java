@@ -17,6 +17,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
@@ -53,9 +54,10 @@ public class Localization {
     private PoseReset resetForNextBatch = null;
     private long cycleID = 0;
     private double newestOdometryTimeSeconds = Double.NaN;
-    private boolean isStarted = false;
+    /** How many cameras the running localizer has, or 0 before it starts. */
+    private int startedCameraCount = 0;
     private boolean wasResetBeforeStart = false;
-    private Optional<Pose2d> pose = Optional.empty();
+    private GTSAMLocalizerResult latestResult = null;
 
     /**
      * @param drivetrain the drivetrain, whose telemetry callback this takes over to read the odometry at its full rate
@@ -73,8 +75,8 @@ public class Localization {
     public void update() {
         fpgaMinusPhoenixSeconds = Timer.getFPGATimestamp() - Utils.getCurrentTimeSeconds();
         takeOdometrySteps();
-        if (!isStarted)
-            tryStart();
+        if (startedCameraCount < LocalizationConstants.CAMERAS.length)
+            startWithReadyCameras();
 
         final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycleID++, Timer.getFPGATimestamp());
         stepsForNextBatch.forEach(batch::addOdometry);
@@ -85,7 +87,7 @@ public class Localization {
         // The cameras' frames are read every loop, also before the localizer starts, so old frames do not pile up.
         for (LocalizationCamera camera : LocalizationConstants.CAMERAS)
             camera.addFrames(batch);
-        if (!isStarted)
+        if (startedCameraCount == 0)
             return;
 
         runner.submit(batch);
@@ -98,8 +100,8 @@ public class Localization {
      * @param robotPose the robot's pose now
      */
     public void resetPose(Pose2d robotPose) {
-        if (!isStarted) {
-            // Before the localizer starts, the drivetrain's own odometry carries the reset forward (see tryStart).
+        if (startedCameraCount == 0) {
+            // Before the localizer starts, the drivetrain's own odometry carries the reset forward (see startWithReadyCameras).
             wasResetBeforeStart = true;
             return;
         }
@@ -112,7 +114,7 @@ public class Localization {
      * read, about 6 cm at 3 m/s; GTSAMSmartPoseProvider (see the advanced example) brings it forward to the newest odometry.
      */
     public Optional<Pose2d> getPose() {
-        return pose;
+        return latestResult != null && latestResult.hasPose() ? Optional.of(latestResult.fieldToRobot().toPose2d()) : Optional.empty();
     }
 
     /**
@@ -128,10 +130,11 @@ public class Localization {
     }
 
     /**
-     * Starts the localizer once every camera has reported its calibration, or after the timeout with the cameras that have. A reset made
-     * before the start is replaced by the drivetrain's own pose, which has followed the robot since that reset.
+     * Starts the localizer once every camera has reported its calibration, or after the timeout with the cameras that have. A camera that
+     * reports later starts it again, with that camera too: PhotonVision often connects long after robot code starts, and the cameras are
+     * part of the config a localizer is created from.
      */
-    private void tryStart() {
+    private void startWithReadyCameras() {
         final GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD_LAYOUT);
         for (LocalizationCamera camera : LocalizationConstants.CAMERAS) {
             final Optional<CameraConfig> cameraConfig = camera.createConfig();
@@ -139,12 +142,26 @@ public class Localization {
         }
         final boolean hasEveryCamera = config.cameras.size() == LocalizationConstants.CAMERAS.length;
         final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
-        if (config.cameras.isEmpty() || (!hasEveryCamera && !hasTimedOut))
+        if (config.cameras.size() <= startedCameraCount || (!hasEveryCamera && !hasTimedOut))
             return;
 
+        if (!hasEveryCamera)
+            DriverStation.reportWarning("GTSAMLocalizer starts with the cameras " + config.cameras.keySet() + " of " +
+                    LocalizationConstants.CAMERAS.length + "; the others have not reported a calibration", false);
         runner.start(config, "");
-        isStarted = true;
-        if (wasResetBeforeStart) {
+        startedCameraCount = config.cameras.size();
+        if (resetForNextBatch == null)
+            setResetToKnownPose();
+    }
+
+    /**
+     * Gives a localizer that just started the pose known so far: the one before it had, or the drivetrain's own, which has followed the
+     * robot since a reset made before the first start.
+     */
+    private void setResetToKnownPose() {
+        if (latestResult != null && latestResult.hasPose()) {
+            setReset(latestResult.fieldToRobot().toPose2d(), latestResult.poseTimeSeconds());
+        } else if (wasResetBeforeStart) {
             final SwerveDriveState state = drivetrain.getState();
             setReset(state.Pose, state.Timestamp + fpgaMinusPhoenixSeconds);
         }
@@ -169,10 +186,9 @@ public class Localization {
     }
 
     private void readResult(RunnerStatus status) {
-        final GTSAMLocalizerResult result = status.latestResult();
-        pose = result != null && result.hasPose() ? Optional.of(result.fieldToRobot().toPose2d()) : Optional.empty();
-        pose.ifPresent(field::setRobotPose);
-        SmartDashboard.putString("Localization/Health", result == null ? "NO RESULT" : result.health().name());
+        latestResult = status.latestResult();
+        getPose().ifPresent(field::setRobotPose);
+        SmartDashboard.putString("Localization/Health", latestResult == null ? "NO RESULT" : latestResult.health().name());
         SmartDashboard.putString("Localization/Fault", status.faultCode().name());
     }
 }

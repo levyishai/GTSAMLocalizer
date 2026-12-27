@@ -6,9 +6,10 @@ gtsamcalibrator <command> --help
 gtsamcalibrator gui [--port <port>] [--no-browser]
 ```
 
-It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs (`odometry`
-and `swerve` read the odometry steps only), and prints a report. A calibration command also writes its result as JSON, which a person reviews and `--apply` reads. Options and batch files come
-in any order; an option's value follows it or is joined with `=` (`--tag=8`). A batch file may be a pattern, such as `logs/*.batches`.
+It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs (`odometry` and
+`swerve` read the odometry steps only), and prints a report. A calibration command also writes its result as JSON, which a person reviews
+and `--apply` reads. Options and batch files come in any order; an option's value follows it or is joined with `=` (`--tag=8`). A batch
+file may be a pattern, such as `logs/*.batches`.
 
 | Command | What it does |
 | --- | --- |
@@ -47,8 +48,9 @@ One command runs at a time. To stop the calibrator, close its terminal window or
 with it.
 
 The page is served on this computer only (127.0.0.1), at the address the calibrator prints. That address carries a token made for the
-run, and nothing is served without it, so neither another website open in the browser nor another user of the computer can start a
-command or read a file. The page views and reveals only the files its last command wrote.
+run, and nothing is served without it, so another website open in the browser cannot start a command or read a file. Another user logged in
+to the same computer may be able to see the address while the browser opens. The page views and reveals only the files its last command
+wrote.
 
 ## Options of every calibration command
 
@@ -57,7 +59,7 @@ command or read a file. The page views and reveals only the files its last comma
 | Option | What it does |
 | --- | --- |
 | `--output <folder>` | Where the result and the report go. The default is `gtsamcalibrator-output` in the current folder; files of the same command there are replaced. |
-| `--apply <result.json>` | Applies an earlier command's result to the batches before solving, such as the `odometry` result to `cameras`, or a `robot` result to `tags`. May be given more than once; later files win. A camera the result did not calibrate is skipped, with a note. |
+| `--apply <result.json>` | Applies an earlier command's result to the batches before solving, such as the `odometry` result to `cameras`, or a `robot` result to `tags`. May be given more than once; later files win. A camera the result did not calibrate and an odometry scale it did not confirm are skipped, with a note. |
 | `--priors <file>` | Changes priors and solver settings, by the Java config's field names, such as `{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}`. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused. |
 | `--lag <seconds>` | The smoother's window during the solves, at least 3 s. The default holds each whole log, so the batch solve at the end of each run uses all of it; a shorter window uses less memory on very long logs. |
 | `--maximum-tag-distance <m>` | Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has. |
@@ -69,7 +71,8 @@ Every value comes with its standard deviation and whether the data tightened it,
 
 The wheel scale: how much farther the robot really moves than its wheels report. Each stretch of turning in place (at least a quarter
 turn, moving less than 0.1 m/s) gives its own scale, from the gyro's yaw against the wheels'; steps that drive, collide or set the gyro
-are left out. It needs three or more turns in all, both ways; it is confirmed when the turns both ways agree.
+are left out. It is confirmed with three or more turns in all, some each way, when the turns both ways agree. `robot` and `all` use it for
+the cameras only when it is confirmed.
 
 | Option | What it does |
 | --- | --- |
@@ -104,6 +107,11 @@ How it works:
   parts (alternating eighths), solved alone, lower the kinematic residual in more of the other part's windows than chance gives.
   Values that are noise lower it in about half of the windows; the count has to be above half by three standard deviations of a
   count of coin flips (94 of 150 windows). The report gives both counts.
+- Steering angles that are older or newer than the distances they come with, such as signals of two devices that are not read
+  synchronized, look like steering offsets while the modules steer more one way than the other. So the lag between them is fitted
+  too, in milliseconds with its standard deviation, from how the misfit follows the steering rate. No offset is confirmed when a clear
+  lag (three standard deviations and 2 ms) moves one of them by more than 0.25°, or when the driving does not tell the two apart. The
+  factors, which a lag barely reaches, still can be. A clear lag is also a warning of its own, since it makes the odometry worse.
 - A drivetrain with nothing to correct is reported as "not confirmed: the logs show no module error to correct": its values are
   noise. So is a log whose module errors do not hold from one eighth to the next.
 
@@ -129,7 +137,8 @@ Result: `swerve.json` and the report. Per module, in the order of the module loc
 
 Each value has its standard deviation, the two parts' values, and whether it is confirmed. The result also has the kinematic
 residual without and with the values, and for each part (`heldOutParts`) its windows, how many of them the other part's values
-lower, and how many it takes. `--apply` does not take `swerve.json`.
+lower, and how many it takes, and `steeringLagSeconds`, how much older the steering angles are than the distances. `--apply` does not
+take `swerve.json`.
 
 Limits:
 
@@ -140,15 +149,17 @@ Limits:
 - The module locations are taken as exact.
 - A wheel that spins more than the others through the whole log reports more than it drove, and reads as a smaller wheel (a factor
   below 1); one that drags reads as a larger one. Slip now and then is weighted down; slip all the way through is not.
-- A module whose readings arrive later than the gyro's reads as a steering offset while the robot turns one way. Turning both ways
-  cancels it.
+- Modules whose distances and angles both arrive later than the gyro's read as a steering offset while the robot turns one way. Turning
+  both ways cancels it.
 - The part of the steering offsets that all modules share shows only while the robot turns, and is the least certain.
 
 ## cameras
 
 Each camera's mount and time offset, against one trusted tag whose height, roll and pitch are known; its x, y and yaw define the solve's
 field. In stages: the mounts, then the time offsets with the mounts fixed, then a short joint solve. Each stage is kept, per camera,
-only if the trusted tag's residuals did not get worse and the data tightened the values. Other tags in view are estimated as free tags.
+only if the trusted tag's residuals did not get worse and the data tightened the values. Other tags in view are estimated as free tags;
+one that no calibrated camera sees is left out of the result. The solve starts from a [pose candidate](../using/cameras.md#pose-candidates)
+of a frame that sees the trusted tag, so the logs must hold one.
 
 | Option | What it does |
 | --- | --- |
@@ -160,7 +171,8 @@ only if the trusted tag's residuals did not get worse and the data tightened the
 | `--ignore-other-tags` | Uses the trusted tag only. |
 
 Result: `cameras.json`, per camera its mount (x, y, z in meters; roll, pitch, yaw in radians), time offset and intrinsics, each with the
-start value, the estimate and its standard deviations, the stages and whether each was kept, the coverage, and the check.
+start value, the estimate and its standard deviations, the stages and whether each was kept, the coverage, and the check. A mount's
+standard deviations are along the camera's own axes, in the order roll, pitch, yaw, x, y, z.
 
 ## robot
 
@@ -216,15 +228,15 @@ It exits with an error when a localizer faults, since its times are then not tho
 ## inspect
 
 Lists what each batch file holds: its localizers (one per localizer the robot code created), cameras and layout, estimation switches,
-time span, odometry rate, frames per camera and the tags in them, resets and pose candidates, the turning in place the odometry
-calibration can use, and which inputs a calibration needs are missing. `--maximum-tag-distance` counts the tags as a calibration with that
+time span, odometry rate, frames per camera with their tags and pose candidates, resets, the turning in place the odometry calibration
+can use, and which inputs a calibration needs are missing. `--maximum-tag-distance` counts the tags as a calibration with that
 option would see them.
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Done. |
+| 0 | Done. The result may still be not confirmed: the report and the result file's `confirmed` say so. |
 | 1 | The command failed; the message says why (a file that cannot be read, no usable data, a value that cannot be used). |
 | 2 | The command line is wrong. |
-| 3 | The command stopped on an unexpected problem; please report it with the message. |
+| 3 | The command stopped on an unexpected problem; please [report it](https://github.com/levyishai/GTSAMLocalizer/issues) with the message. |

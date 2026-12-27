@@ -75,7 +75,7 @@ def dev_notes(vendordep_path, generated_path, commit, repository_url, previous_t
         "which always holds the newest development build, or copy the attached GTSAMLocalizer.json into the robot project's "
         "vendordeps folder. The site keeps the newest development build only, so update the vendordep when a newer one is out. The "
         "calibrator, the coprocessor program and the examples attached are this build's, and the coprocessor program must be the "
-        "same build as the vendordep. Licenses: LICENSE and THIRD-PARTY-NOTICES.md."
+        "same build as the vendordep. The licenses are attached: LICENSE and THIRD-PARTY-NOTICES.md."
     )
     since = f"Changes since {previous_tag}:\n\n" if previous_tag else ""
     return f"{about}\n\n{install}\n\n{since}{generated}\n"
@@ -86,8 +86,8 @@ def release_notes(vendordep_path, generated_path):
     generated = read_generated_notes(generated_path)
     install = (
         f"Install this version's vendordep from {site}vendordeps/GTSAMLocalizer-{version}.json (WPILib: Manage Vendor Libraries, "
-        "Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's vendordeps folder. Licenses: "
-        "LICENSE and THIRD-PARTY-NOTICES.md."
+        "Install new library (online)), or copy the attached GTSAMLocalizer.json into the robot project's vendordeps folder. The "
+        "licenses are attached: LICENSE and THIRD-PARTY-NOTICES.md."
     )
     return install + "\n\n" + generated + "\n"
 

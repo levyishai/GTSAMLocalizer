@@ -27,9 +27,9 @@ import java.util.function.Supplier;
  * waiting, whole batches are dropped and the status reports an overload. A dropped batch's odometry and tag frames are lost, but not what
  * robot code gives only once: its reset, a reinitialization request and a map freeze go into the next batch the runner takes, the reset
  * unchanged, with its own time, so robot code never has to give them again. The reset that reaches the localizer is the one that would
- * stand had no batch been dropped: a reset given later replaces it, in a later dropped batch or in the batch that is taken. A batch waiting longer than the stall limit makes the
- * status report a stall. Nothing throws: a config or batch that cannot be encoded shows as a fault in the status. After {@link #close()}, batches
- * are dropped and exports fail.
+ * stand had no batch been dropped: a reset given later replaces it, in a later dropped batch or in the batch that is taken. A batch
+ * waiting longer than the stall limit makes the status report a stall. Nothing throws: a config or batch that cannot be encoded shows as a
+ * fault in the status. After {@link #close()}, batches are dropped and exports fail.
  */
 public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     /** The default stall limit, in seconds. */
@@ -53,7 +53,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     private final long stallLimitNanos;
     private final int backlogLimit, queueCapacity;
     private volatile boolean isRunning = true;
-    /** Why the last config could not be encoded on the caller's thread, when no localizer was started, or an empty text. A good start clears it. */
+    /** Why the last config could not be encoded on the caller's thread, so no localizer was started; empty after a good start. */
     private volatile String encodingFaultMessage = "";
     private boolean isClosed = false;
     private boolean isOverloaded = false;

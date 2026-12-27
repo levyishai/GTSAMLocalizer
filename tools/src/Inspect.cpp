@@ -63,7 +63,7 @@ namespace gtsamlocalizer::tools {
             double firstTimeSeconds = NAN, lastTimeSeconds = NAN, spinYawRadians = 0, spinSeconds = 0;
             size_t stepCount = 0, signalStepCount = 0, moduleReadingStepCount = 0, gyroJumpCount = 0, collisionStepCount = 0, resetCount = 0, candidateCount = 0,
                     multiTagCandidateCount = 0;
-            std::map<int, size_t> frameCounts, unknownTagFrameCounts;
+            std::map<int, size_t> frameCounts, unknownTagFrameCounts, candidateCounts;
             std::map<int, std::map<int, size_t>> tagCountsByCamera;
             for (const CycleBatch &batch : segment.batches) {
                 for (const OdometryStep &step : batch.odometry) {
@@ -83,6 +83,7 @@ namespace gtsamlocalizer::tools {
                 resetCount += batch.resets.size();
                 for (const PoseCandidate &candidate : batch.poseCandidates) {
                     candidateCount++;
+                    candidateCounts[candidate.cameraID]++;
                     multiTagCandidateCount += candidate.tagCount > 1 ? 1 : 0;
                 }
                 for (const TagFrame &frame : batch.tagFrames) {
@@ -103,7 +104,7 @@ namespace gtsamlocalizer::tools {
                     << format("%.4f", lastTimeSeconds) << "), " << format("%.0f", durationSeconds > 0 ? stepCount / durationSeconds : 0)
                     << " per second; quality signals on " << signalStepCount << ", gyro jumps " << gyroJumpCount << ", collision steps "
                     << collisionStepCount;
-                // Said only when there are any, as the swerve modules' locations are, so what is said of a file without them stays as it was.
+                // Said only when there are any, as the swerve modules' locations are; without them, they are listed as missing below.
                 if (moduleReadingStepCount > 0)
                     out << ", module readings on " << moduleReadingStepCount;
             }
@@ -129,7 +130,7 @@ namespace gtsamlocalizer::tools {
                 out << "; tags (frames):";
                 for (const auto &[tagID, count] : tagCountsByCamera[cameraID])
                     out << " " << tagID << " (" << count << ")";
-                out << "\n";
+                out << "; pose candidates: " << candidateCounts[cameraID] << "\n";
             }
 
             out << "  missing:";
@@ -144,8 +145,13 @@ namespace gtsamlocalizer::tools {
                 reportMissing("quality signals (odometry needs them, and so does --fit-noise)");
             if (stepCount > 0 && signalStepCount > 0 && (stretchYawRadians < 3 * 2 * PI || leftYawRadians == 0 || rightYawRadians == 0))
                 reportMissing("turning in place, three turns or more both ways, in stretches of a quarter turn or more (odometry needs them)");
+            if (stepCount > 0 && (segment.config.swerveModuleLocations.empty() || moduleReadingStepCount == 0))
+                reportMissing(std::string(segment.config.swerveModuleLocations.empty() ? "module locations" : "module readings") +
+                              " (only swerve needs them)");
             if (frameCounts.empty())
                 reportMissing("tag frames (cameras, tags and --fit-noise need them)");
+            else if (candidateCount == 0)
+                reportMissing("pose candidates (cameras, robot and all start from one)");
             if (!isMissingAnything)
                 out << " nothing";
             out << "\n";

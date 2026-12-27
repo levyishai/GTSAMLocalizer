@@ -16,7 +16,7 @@ namespace gtsamlocalizer {
      * A message is its type, the format version, and one record. A record is its length followed by its fields, and a struct inside it is a
      * record of its own. So a newer writer can append fields at the end of any record: an older reader skips them, and a newer reader gives a
      * field an older writer did not write its default value. Changing or removing a field needs a new format version, which old readers
-     * refuse.
+     * refuse. A new enum value needs none, but a reader that does not know it refuses the messages that use it.
      * <p>
      * Integers are little-endian, doubles are their IEEE-754 bits (NaN and infinity pass through, because validating inputs is the core's job),
      * booleans are 0 or 1, enums are explicit codes, strings are UTF-8 with their length, and maps are written in key order. A rotation is a

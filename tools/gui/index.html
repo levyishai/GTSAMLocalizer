@@ -258,7 +258,7 @@ async function poll() {
     state.since = job.next;
     if (job.isRunning) { setTimeout(poll, 300); return; }
     state.running = false;
-    const meaning = { 0: "Done.", 1: "The command failed; the output says why.", 2: "The command line is wrong; the output says why.",
+    const meaning = { 0: "Done. The report says what is confirmed.", 1: "The command failed; the output says why.", 2: "The command line is wrong; the output says why.",
                       3: "The command stopped on an unexpected problem." }[job.exitCode] || "Exit code " + job.exitCode + ".";
     setStatus(meaning, job.exitCode === 0 ? "ok" : "bad");
     renderCli();

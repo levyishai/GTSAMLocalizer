@@ -87,7 +87,8 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
     /**
      * Starts writing a batch file for the offline tools: the current config and map, then every batch the localizer processes, each written
      * before it is solved and flushed at once. Call it right after {@link #start}, so the file replays from the same start. A file that
-     * cannot be written does not stop the localizer: the reason shows in {@link RunnerStatus#batchFileError()}.
+     * cannot be written does not stop the localizer: the reason shows in {@link RunnerStatus#batchFileError()}. Only
+     * {@link GTSAMAsyncRunner} writes on a thread of its own; the other runners write in {@link #submit}.
      *
      * @param path the file to create or replace
      */

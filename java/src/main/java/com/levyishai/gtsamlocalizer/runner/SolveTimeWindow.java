@@ -11,19 +11,26 @@ final class SolveTimeWindow {
 
     private final double[] recentTimesSeconds = new double[SIZE];
     private long count = 0;
+    /** The statistics of the times so far, or null when they are not up to date. */
+    private Statistics statistics = new Statistics(0, 0, 0);
 
     void add(double seconds) {
         recentTimesSeconds[(int) (count % SIZE)] = seconds;
         count++;
+        statistics = null;
     }
 
     /**
      * @return the statistics of the times in the window, all zero while it is empty
      */
-    Statistics createStatistics() {
+    Statistics getStatistics() {
+        if (statistics == null)
+            statistics = calculateStatistics();
+        return statistics;
+    }
+
+    private Statistics calculateStatistics() {
         final int size = (int) Math.min(count, SIZE);
-        if (size == 0)
-            return new Statistics(0, 0, 0);
         final double[] timesSeconds = Arrays.copyOf(recentTimesSeconds, size);
         Arrays.sort(timesSeconds);
         final double meanSeconds = Arrays.stream(timesSeconds).sum() / size;

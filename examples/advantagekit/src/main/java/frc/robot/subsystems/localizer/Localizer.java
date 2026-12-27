@@ -176,8 +176,8 @@ public class Localizer {
             rollDegrees,
             horizontalAccelerationsG);
     steps.forEach(poseProvider::addOdometry);
-    if (config == null) {
-      tryStart(timeSeconds, estimatorPose);
+    if (config == null || config.cameras.size() < robotToCameras.length) {
+      startWithReadyCameras(timeSeconds, estimatorPose);
     }
 
     io.updateInputs(inputs);
@@ -256,10 +256,11 @@ public class Localizer {
 
   /**
    * Starts the localizer once every camera has reported its calibration, or after the timeout with
-   * the cameras that have. A reset made before the start is replaced by the drive's estimated pose,
-   * which has followed the robot since that reset.
+   * the cameras that have. A camera that reports later starts it again, with that camera too:
+   * cameras often connect long after robot code starts, and they are part of the config a localizer
+   * is created from. What it learned since the start is then learned again.
    */
-  private void tryStart(double timeSeconds, Pose2d estimatorPose) {
+  private void startWithReadyCameras(double timeSeconds, Pose2d estimatorPose) {
     final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
     // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
     newConfig.swerveModuleLocations = moduleLocations;
@@ -285,13 +286,37 @@ public class Localizer {
     final boolean hasTimedOut =
         timeSeconds - firstUpdateTimeSeconds
             > LocalizerConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
-    if (newConfig.cameras.isEmpty() || (!hasEveryCamera && !hasTimedOut)) {
+    final int startedCameraCount = config == null ? 0 : config.cameras.size();
+    if (newConfig.cameras.size() <= startedCameraCount || (!hasEveryCamera && !hasTimedOut)) {
       return;
     }
 
+    if (!hasEveryCamera) {
+      DriverStation.reportWarning(
+          "GTSAMLocalizer starts with the cameras "
+              + newConfig.cameras.keySet()
+              + " of "
+              + robotToCameras.length
+              + "; the others have not reported a calibration",
+          false);
+    }
     config = newConfig;
     start();
-    if (wasResetBeforeStart) {
+    if (resetForNextBatch == null) {
+      setResetToKnownPose(estimatorPose);
+    }
+  }
+
+  /**
+   * Gives a localizer that just started the pose the robot uses: the one before it had, or the
+   * drive's estimated pose, which has followed the robot since a reset made before the first start.
+   */
+  private void setResetToKnownPose(Pose2d estimatorPose) {
+    final Optional<Pose3d> usedPose =
+        usablePose.isPresent() ? poseProvider.getNewestPose(latestResult) : Optional.empty();
+    if (usedPose.isPresent()) {
+      setReset(usedPose.get().toPose2d());
+    } else if (latestResult != null || wasResetBeforeStart) {
       setReset(estimatorPose);
     }
   }

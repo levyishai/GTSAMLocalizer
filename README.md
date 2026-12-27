@@ -128,7 +128,8 @@ resets, kidnapped starts), and the tests check that the localizer recovers each 
 ## Releasing
 
 Raise the version in `version.txt` (`<year>.<minor>.<patch>`, with `-alpha-<n>`, `-beta-<n>` or `-rc-<n>` for a pre-release; a new
-season starts a new year, with that year's WPILib in `java/build.gradle`), merge to `main`, and push the tag `v<version>` on that commit:
+season starts a new year, with that year's WPILib in `java/build.gradle`), merge to `main`, and push the tag `v<version>` on that commit.
+Keep a pre-release's number under 10: WPILib's check for updates compares it as text, so it does not offer `alpha-10` after `alpha-9`.
 
 ```
 git tag v26.0.1
@@ -137,9 +138,13 @@ git push origin v26.0.1
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
 release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator for Windows, Linux and macOS, the
-coprocessor program, the example projects, their SHA-256 sums and build attestations. Its notes list the pull requests merged since the
-previous version, with their authors. A published version never changes: a tag whose version is already published fails, and release
-tags cannot be moved or deleted.
+coprocessor program, the example projects, the licenses, their SHA-256 sums and build attestations. Its notes list the pull requests
+merged since the previous version, with their authors. A published version never changes: a tag whose version is already published fails,
+and release tags cannot be moved or deleted. A tag on a commit that is not on `main` fails too.
+
+After the release, raise `version.txt` to the next version (`26.0.1` after `26.0.0`) in the next pull request, with the examples' vendordeps
+on the release (`scripts/update-example-vendordeps.py`). The development builds count their commits from the newest release, so only
+under a new version do they come after those before it, for WPILib's check for updates.
 
 Every push to `main` publishes the documentation and the development build: the same files, built as version
 `<version.txt>-dev-<commits since the newest release>-g<commit>`, on one GitHub pre-release named "Latest Development Build", never

@@ -38,6 +38,7 @@ namespace gtsamlocalizer {
         if (start->sessionID == 0 || start->sessionID == sessionID)
             return;
         sessionID = start->sessionID;
+        lastBatchMessage.clear();
         std::string errorMessage;
         localizer = MessageLocalizer::create(start->configMessage, start->mapMessage, errorMessage);
         startError = localizer == nullptr ? "The config message could not be read: " + errorMessage : "";
@@ -78,8 +79,9 @@ namespace gtsamlocalizer {
     }
 
     void CoprocessorProgram::solve(const CoprocessorProtocol::Batch &batch, Output &output) {
-        if (localizer == nullptr)
+        if (localizer == nullptr || batch.batchMessage == lastBatchMessage)
             return;
+        lastBatchMessage = batch.batchMessage;
         CoprocessorProtocol::Result result;
         result.sessionID = sessionID;
         result.resultMessage = localizer->process(batch.batchMessage);

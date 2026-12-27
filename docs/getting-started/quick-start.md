@@ -53,8 +53,9 @@ None of them throws: a missing native library or an internal fault shows in `run
 GTSAMCycleBatch batch = new GTSAMCycleBatch(loopCount, Timer.getFPGATimestamp());
 odometryStepsSinceLastLoop.forEach(batch::addOdometry);
 addCameraFrames(batch);
-if (poseReset != null)                       // the autonomous starting pose, or a driver's reset
-    batch.addReset(poseReset);
+if (startingPose != null)                    // in the loop that sets the pose, such as at the start of autonomous
+    batch.addReset(new PoseReset(Timer.getFPGATimestamp(), new Pose3d(startingPose),
+            new PoseStandardDeviations(0.05, 0.05, 0.01, 0.01, 0.01, Math.toRadians(2))));
 runner.submit(batch);
 ```
 
@@ -70,6 +71,8 @@ void addCameraFrames(GTSAMCycleBatch batch) {
     for (PhotonPipelineResult result : photonCamera.getAllUnreadResults()) {
         List<TagObservation> tags = new ArrayList<>();
         for (PhotonTrackedTarget target : result.getTargets()) {
+            if (target.getFiducialId() < 0 || target.getDetectedCorners().size() != 4)
+                continue;
             double[] corners = new double[8];
             for (int corner = 0; corner < 4; corner++) {
                 corners[corner * 2] = target.getDetectedCorners().get(corner).x;
@@ -83,9 +86,10 @@ void addCameraFrames(GTSAMCycleBatch batch) {
 }
 ```
 
-**Pose resets.** A `PoseReset` is a pose robot code knows, such as the autonomous starting pose, with its standard deviations. The
-localizer needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves, passed
-as [pose candidates](../using/cameras.md#pose-candidates).
+**Pose resets.** A `PoseReset` is a pose robot code knows, such as the autonomous starting pose, with its time and its standard
+deviations: x, y, z in meters, then roll, pitch and yaw in radians. All six must be above zero, or the reset is dropped. The localizer
+needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves, passed as [pose
+candidates](../using/cameras.md#pose-candidates).
 
 ## 4. Use the pose
 
