@@ -120,8 +120,8 @@ TEST(OrderedFixedLagSmootherTest, removesAPoseThatTheUpdateMovedAwayFromTheLeave
 
         EXPECT_EQ(i == EXPIRING_UPDATE, smoother.getUpdateSummary().hasMovedExpiringPosesToLeaves) << "update " << i;
         EXPECT_EQ(0u, smoother.getUpdateSummary().postponedPoseCount);
-        EXPECT_EQ(i < EXPIRING_UPDATE ? 1u : 0u, smoother.timestamps().count(X(0)));
-        EXPECT_EQ(smoother.timestamps().size(), smoother.getLinearizationPoint().size());
+        EXPECT_EQ(i < EXPIRING_UPDATE ? 1u : 0u, smoother.getTimestamps().count(X(0)));
+        EXPECT_EQ(smoother.getTimestamps().size(), smoother.getLinearizationPoint().size());
         expectSameSolution(smoother, reference);
         if (::testing::Test::HasFailure())
             break;
@@ -177,8 +177,8 @@ TEST(OrderedFixedLagSmootherTest, keepsAnExpiringPoseAtTheLeavesWhenRelinearizin
             EXPECT_FALSE(smoother.getISAM2Result().batchReorderTriggered);
         }
         EXPECT_FALSE(smoother.getUpdateSummary().hasMovedExpiringPosesToLeaves) << "update " << i;
-        EXPECT_EQ(i < EXPIRING_UPDATE ? 1u : 0u, smoother.timestamps().count(X(0)));
-        EXPECT_EQ(smoother.timestamps().size(), smoother.getLinearizationPoint().size());
+        EXPECT_EQ(i < EXPIRING_UPDATE ? 1u : 0u, smoother.getTimestamps().count(X(0)));
+        EXPECT_EQ(smoother.getTimestamps().size(), smoother.getLinearizationPoint().size());
         EXPECT_EQ(smoother.getLinearizationPoint().size(), smoother.getISAM2().nodes().size());
         expectSameSolution(smoother, reference);
         if (::testing::Test::HasFailure())
@@ -208,7 +208,7 @@ TEST(OrderedFixedLagSmootherTest, expiresAPoseByItsNewestTimestamp) {
         smoother.update(factors, values, timestamps);
     };
     const auto hasKey = [&](gtsam::Key key) {
-        return smoother.timestamps().count(key) == 1 && smoother.getLinearizationPoint().exists(key);
+        return smoother.getTimestamps().count(key) == 1 && smoother.getLinearizationPoint().exists(key);
     };
 
     update(0, 0.0, {});

@@ -7,19 +7,22 @@ ready to paste.
 
 ## Before you start
 
-1. **Download `gtsamcalibrator`** for Windows, Linux or macOS from the
-   [releases page](https://github.com/levyishai/GTSAMLocalizer/releases). It is one file. It is not code-signed, so Windows and macOS
-   may warn the first time (on macOS, open it from Finder with Control-click, Open; on Linux and macOS, `chmod +x` it); the release
-   lists its SHA-256 sum, and `gh attestation verify <file> -R levyishai/GTSAMLocalizer` checks it was built by this repository's CI.
-   Opened without arguments, it shows [its page](gtsamcalibrator.md#the-page) in the browser, where every command below is a form;
-   the page shows the command line it runs, so the commands on this page can also be typed in a terminal.
-2. **Fill the odometry's quality signals.** The calibrations that use the odometry need them;
-   [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder) fills them.
+1. **Download `gtsamcalibrator`** from the [releases page](https://github.com/levyishai/GTSAMLocalizer/releases): the `.exe` for
+   Windows, or the `.tar.gz` for Linux or macOS, which holds the one program.
+    - It is not code-signed, so Windows and macOS may warn the first time. On macOS,
+      `xattr -d com.apple.quarantine gtsamcalibrator` lets a downloaded copy run.
+    - To verify it: the release lists each file's SHA-256 sum, and `gh attestation verify <file> -R levyishai/GTSAMLocalizer` checks
+      that this repository's CI built it.
+    - `gtsamcalibrator gui` shows every command below as a form, [in the browser](gtsamcalibrator.md#in-the-browser), with the
+      command line each run uses. On Windows, opening the program from File Explorer does the same.
+2. **Build the odometry steps with [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder)**, or fill the steps' quality
+   signals yourself: the calibrations that use the odometry need them.
 3. **Write a batch file from each log.** In a replay of the log, call `runner.startWritingBatches(path)` right after `runner.start(...)`
    (see [logging and replay](../using/logging-and-replay.md#batch-files)). Check what a file holds with
    `gtsamcalibrator inspect <file>`.
 
-The results go to `gtsamcalibrator-output` in the current folder (`--output` for another): a `.json` result and a `-report.txt`.
+The results go to `gtsamcalibrator-output` in the folder the calibrator is run from, which is its own folder when it is opened from
+File Explorer (`--output` for another): a `.json` result and a `-report.txt`.
 
 ## At home: the cameras and the wheels
 
@@ -31,7 +34,7 @@ upright and square to the floor.
 
 **The log.** Record one log, of a few minutes:
 
-1. Spin in place, several full turns each way, three or more in all, at a steady speed of at least 1 rad/s.
+1. Spin in place, at least three full turns in all, some each way, at a steady speed of at least 1 rad/s.
 2. Drive slowly in front of the tag, near and far, from the side and straight on, so every camera sees it from many distances and angles.
 3. While a camera sees the tag, turn in place both ways: turning is what tells a camera's time offset from a yaw of its mount.
 4. Do it all twice through: the result is checked on each half of the log against the other.
@@ -112,7 +115,7 @@ joint solve of the cameras and the tags together:
 gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
 ```
 
-## Reading "confirmed"
+## What confirmed means
 
 Every result is checked on data it was not fitted on: with several logs, each is held out in turn; with one log, its two halves are.
 **Confirmed** means the estimates from the separate parts agree within their uncertainties, and the values fit the data they were not

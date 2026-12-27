@@ -57,17 +57,17 @@ namespace {
      */
     void expectSameCovariancesAsGTSAM(const gtsam::ISAM2 &isam, const gtsam::KeyVector &keys) {
         const gtsam::Matrix expectedJoint = calculateJointCovarianceWithGTSAM(isam, keys);
-        const std::optional<gtsam::Matrix> joint = BayesTreeCovariance::calculateJointCovariance(isam, keys);
+        const std::optional<gtsam::Matrix> joint = BayesTreeCovariance::detail::calculateJointCovariance(isam, keys);
         ASSERT_TRUE(joint.has_value());
         EXPECT_TRUE(gtsam::assert_equal(expectedJoint, joint.value(), 1e-9 * expectedJoint.cwiseAbs().maxCoeff()));
 
         std::map<gtsam::Key, gtsam::Matrix> marginals;
-        ASSERT_TRUE(BayesTreeCovariance::calculateMarginalCovariances(isam, keys, marginals));
+        ASSERT_TRUE(BayesTreeCovariance::detail::calculateMarginalCovariances(isam, keys, marginals));
         ASSERT_EQ(keys.size(), marginals.size());
         for (const gtsam::Key key : keys) {
             const gtsam::Matrix expected = isam.marginalCovariance(key);
             const double tolerance = 1e-9 * expected.cwiseAbs().maxCoeff();
-            const std::optional<gtsam::Matrix> single = BayesTreeCovariance::calculateSingleKeyCovariance(isam, key);
+            const std::optional<gtsam::Matrix> single = BayesTreeCovariance::detail::calculateSingleKeyCovariance(isam, key);
             ASSERT_TRUE(single.has_value());
             EXPECT_TRUE(gtsam::assert_equal(expected, single.value(), tolerance));
             EXPECT_TRUE(gtsam::assert_equal(expected, marginals.at(key), tolerance));
@@ -122,6 +122,41 @@ TEST(BayesTreeCovarianceTest, rootOfOneKeyWithChildHoldingAnotherQueriedKey) {
 
     expectSameCovariancesAsGTSAM(isam, {X(0), childLeaf});
     expectSameCovariancesAsGTSAM(isam, {childLeaf, X(0)});
+}
+
+/**
+ * A tree the direct calculation does not read: the root's pose is held by a constrained noise model. The public functions then return
+ * GTSAM's own marginals.
+ */
+TEST(BayesTreeCovarianceTest, aTreeThatCannotBeReadDirectlyGivesTheMarginalsOfGTSAM) {
+    gtsam::ISAM2Params parameters;
+    parameters.factorization = gtsam::ISAM2Params::QR;
+    gtsam::ISAM2 isam(parameters);
+
+    const auto betweenNoise = gtsam::noiseModel::Diagonal::Sigmas((gtsam::Vector6() << 0.02, 0.03, 0.01, 0.04, 0.03, 0.05).finished());
+    const gtsam::Pose3 center(gtsam::Rot3::Yaw(0.2), gtsam::Point3(1, 0.5, 0));
+    const gtsam::Pose3 centerToLeaf(gtsam::Rot3::Ypr(0.3, 0.1, -0.2), gtsam::Point3(1, 1, 0.5));
+    gtsam::NonlinearFactorGraph graph;
+    gtsam::Values values;
+    values.insert(X(0), center);
+    values.insert(L(1), center * centerToLeaf);
+    graph.addPrior(X(0), center, gtsam::noiseModel::Constrained::All(6));
+    graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(0), L(1), centerToLeaf, betweenNoise);
+    isam.update(graph, values);
+
+    const gtsam::KeyVector keys = {L(1)};
+    std::map<gtsam::Key, gtsam::Matrix> ignoredCovariances;
+    ASSERT_FALSE(BayesTreeCovariance::detail::calculateSingleKeyCovariance(isam, L(1)).has_value());
+    ASSERT_FALSE(BayesTreeCovariance::detail::calculateJointCovariance(isam, keys).has_value());
+    ASSERT_FALSE(BayesTreeCovariance::detail::calculateMarginalCovariances(isam, keys, ignoredCovariances));
+
+    const gtsam::Matrix expected = isam.marginalCovariance(L(1));
+    ASSERT_TRUE(expected.allFinite());
+    EXPECT_EQ(expected, BayesTreeCovariance::calculateMarginalCovariance(isam, L(1)));
+    EXPECT_EQ(expected, BayesTreeCovariance::calculateJointCovariance(isam, keys));
+    const std::map<gtsam::Key, gtsam::Matrix> covariances = BayesTreeCovariance::calculateMarginalCovariances(isam, keys);
+    ASSERT_EQ(1u, covariances.size());
+    EXPECT_EQ(expected, covariances.at(L(1)));
 }
 
 /**
@@ -279,19 +314,19 @@ TEST(BayesTreeCovarianceTest, matchesISAM2MarginalAndJointCovariance) {
 
     for (const gtsam::Key key : {X(0), X(3), X(5), T(1), T(2), T(3)}) {
         const gtsam::Matrix expected = isam.marginalCovariance(key);
-        const std::optional<gtsam::Matrix> actual = BayesTreeCovariance::calculateSingleKeyCovariance(isam, key);
+        const std::optional<gtsam::Matrix> actual = BayesTreeCovariance::detail::calculateSingleKeyCovariance(isam, key);
         ASSERT_TRUE(actual.has_value());
         EXPECT_TRUE(gtsam::assert_equal(expected, *actual, 1e-10));
     }
 
     const gtsam::KeyVector queryKeys = {T(1), T(2), T(3), X(5)};
     const gtsam::Matrix expectedJoint = isam.jointMarginalCovariance(queryKeys).fullMatrix();
-    const std::optional<gtsam::Matrix> actualJoint = BayesTreeCovariance::calculateJointCovariance(isam, queryKeys);
+    const std::optional<gtsam::Matrix> actualJoint = BayesTreeCovariance::detail::calculateJointCovariance(isam, queryKeys);
     ASSERT_TRUE(actualJoint.has_value());
     EXPECT_TRUE(gtsam::assert_equal(expectedJoint, *actualJoint, 1e-10));
 
     std::map<gtsam::Key, gtsam::Matrix> actualDiags;
-    ASSERT_TRUE(BayesTreeCovariance::calculateMarginalCovariances(isam, queryKeys, actualDiags));
+    ASSERT_TRUE(BayesTreeCovariance::detail::calculateMarginalCovariances(isam, queryKeys, actualDiags));
     for (const gtsam::Key key : queryKeys) {
         EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualDiags.at(key), 1e-10));
     }
@@ -309,12 +344,12 @@ TEST(BayesTreeCovarianceTest, matchesISAM2MarginalAndJointCovariance) {
 
     const gtsam::KeyVector mixedKeys = {T(1), T(2), T(3), K(0), D(0), X(5)};
     const gtsam::Matrix expectedMixedJoint = isam.jointMarginalCovariance(mixedKeys).fullMatrix();
-    const std::optional<gtsam::Matrix> actualMixedJoint = BayesTreeCovariance::calculateJointCovariance(isam, mixedKeys);
+    const std::optional<gtsam::Matrix> actualMixedJoint = BayesTreeCovariance::detail::calculateJointCovariance(isam, mixedKeys);
     ASSERT_TRUE(actualMixedJoint.has_value());
     EXPECT_TRUE(gtsam::assert_equal(expectedMixedJoint, *actualMixedJoint, 1e-10));
 
     std::map<gtsam::Key, gtsam::Matrix> actualMixedDiags;
-    ASSERT_TRUE(BayesTreeCovariance::calculateMarginalCovariances(isam, mixedKeys, actualMixedDiags));
+    ASSERT_TRUE(BayesTreeCovariance::detail::calculateMarginalCovariances(isam, mixedKeys, actualMixedDiags));
     for (const gtsam::Key key : mixedKeys) {
         EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualMixedDiags.at(key), 1e-10));
     }

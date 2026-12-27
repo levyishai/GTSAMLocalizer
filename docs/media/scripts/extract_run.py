@@ -3,7 +3,8 @@ pose, another estimator's pose, optionally the wheels' own pose, and where the f
 field, also the official layout and the learned map over time. A log is many megabytes; the extract is what the runs/ folder keeps.
 
 python extract_run.py <log.wpilog> <out.npz> (--truth-key K | --truth-samples-key K --truth-sample-times-key K) --estimate-key K
-                      --other-key K (--tags-key K | --tags-layout <layout.json>) [--wheels-key K] [--official-key K --map-key K --map-ids-key K]
+                      --other-key K (--tags-key K | --tags-layout <layout.json>) [--wheels-key K]
+                      [--official-key K --map-key K --map-ids-key K]
 
 Poses are struct:Pose2d entries and tag poses struct:Pose3d[] entries; the tags' array is indexed by tag ID minus one, and the map IDs are
 an int64[] entry that gives the tag ID of each of the map's poses. On a field built exactly to its layout, --tags-layout reads the tags
@@ -53,8 +54,8 @@ def main():
     parser.add_argument("--map-key")
     parser.add_argument("--map-ids-key")
     arguments = parser.parse_args()
-    if arguments.truth_samples_key and not arguments.truth_sample_times_key:
-        parser.error("--truth-samples-key needs --truth-sample-times-key")
+    if bool(arguments.truth_samples_key) != bool(arguments.truth_sample_times_key):
+        parser.error("--truth-samples-key and --truth-sample-times-key come together")
 
     keys = [arguments.truth_key or arguments.truth_samples_key, arguments.estimate_key, arguments.other_key]
     keys += [key for key in (arguments.truth_sample_times_key, arguments.tags_key, arguments.wheels_key, arguments.official_key,

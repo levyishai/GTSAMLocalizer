@@ -108,7 +108,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 </dialog>
 <script>
 "use strict";
-const TOKEN = "__TOKEN__";
+// The address the calibrator opened carries the page's token; every request sends it back.
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
 const state = { commands: [], command: null, batchFiles: [], values: {}, lists: {}, since: 0, running: false };
 const $ = (id) => document.getElementById(id);
 
@@ -118,8 +119,13 @@ async function api(path, body) {
     headers: { "X-Calibrator-Token": TOKEN, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) throw new Error(await readError(response));
   return response.json();
+}
+
+async function readError(response) {
+  const text = await response.text();
+  try { return JSON.parse(text).error || text; } catch (ignored) { return text; }
 }
 
 function element(tag, properties = {}, children = []) {
@@ -182,8 +188,8 @@ function renderOptions() {
         [element("option", { value: "", text: "(default)" }), ...option.choices.map((choice) => element("option", { value: choice, text: choice }))]);
       input.value = state.values[key] || "";
     } else {
-      input = element("input", { type: option.kind === "number" ? "number" : "text", step: "any", placeholder: option.default || "",
-        oninput: (event) => { state.values[key] = event.target.value; renderCli(); } });
+      input = element("input", option.kind === "number" ? { type: "number", step: "any" } : { type: "text" });
+      input.addEventListener("input", (event) => { state.values[key] = event.target.value; renderCli(); });
       input.value = state.values[key] || "";
     }
     const row = element("div", { class: "row" }, [input]);
@@ -272,18 +278,34 @@ function showFiles(files) {
   $("files").replaceChildren(...files.map((file) => element("li", {}, [
     element("span", { text: file }),
     element("button", { text: "View", onclick: () => view(file) }),
-    element("button", { text: "Show in folder", onclick: () => api("/api/reveal", { path: file }) }),
+    element("button", { text: "Show in folder", onclick: () => reveal(file) }),
   ])));
 }
 
-async function view(path) {
-  const file = await api("/api/file?path=" + encodeURIComponent(path));
-  let text = file.text;
-  if (path.toLowerCase().endsWith(".json")) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (ignored) {} }
+function showInViewer(text) {
   const viewer = $("viewer");
   viewer.hidden = false;
   viewer.textContent = text;
   viewer.scrollTop = 0;
+}
+
+async function view(path) {
+  try {
+    const file = await api("/api/file?path=" + encodeURIComponent(path));
+    let text = file.text;
+    if (path.toLowerCase().endsWith(".json")) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (ignored) {} }
+    showInViewer(text);
+  } catch (error) {
+    showInViewer("Could not show the file: " + error.message);
+  }
+}
+
+async function reveal(path) {
+  try {
+    await api("/api/reveal", { path });
+  } catch (error) {
+    showInViewer("Could not show the folder: " + error.message);
+  }
 }
 
 let browserState = null;
@@ -298,6 +320,7 @@ async function openFolder(path) {
   try {
     const listing = await api("/api/browse?path=" + encodeURIComponent(path));
     browserState.path = listing.path;
+    browserState.parent = listing.parent;
     browserState.chosen = null;
     $("browser-path").value = listing.path;
     const entries = listing.entries.filter((entry) => entry.isDirectory || browserState.kind !== "folder" && (browserState.extensions.length === 0
@@ -325,7 +348,7 @@ function choose(path) {
   browserState.onChoose(chosen);
 }
 
-$("browser-up").onclick = async () => { const listing = await api("/api/browse?path=" + encodeURIComponent(browserState.path)); openFolder(listing.parent); };
+$("browser-up").onclick = () => openFolder(browserState.parent || "");
 $("browser-go").onclick = () => openFolder($("browser-path").value);
 $("browser-cancel").onclick = () => $("browser-dialog").close();
 $("browser-choose").onclick = () => choose(null);
@@ -334,13 +357,17 @@ $("batch-browse").onclick = () => browse("file", [".batches"], (path) => { state
 $("run").onclick = run;
 
 (async () => {
-  const description = await api("/api/describe");
-  $("version").textContent = description.version;
-  state.commands = description.commands;
-  state.command = state.commands[0];
-  renderAll();
-  const job = await api("/api/job?since=0");
-  if (job.isRunning) { state.running = true; renderCli(); setStatus("Running…", "running"); poll(); }
+  try {
+    const description = await api("/api/describe");
+    $("version").textContent = description.version;
+    state.commands = description.commands;
+    state.command = state.commands[0];
+    renderAll();
+    const job = await api("/api/job?since=0");
+    if (job.isRunning) { state.running = true; renderCli(); setStatus("Running…", "running"); poll(); }
+  } catch (error) {
+    setStatus("Could not reach the calibrator: " + error.message, "bad");
+  }
 })();
 </script>
 </body>

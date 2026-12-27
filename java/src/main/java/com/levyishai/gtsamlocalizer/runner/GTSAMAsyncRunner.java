@@ -50,17 +50,10 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     private final long stallLimitNanos;
     private final int backlogLimit, queueCapacity;
     private volatile boolean isRunning = true;
-    /** Why the last config or batch could not be encoded on the caller's thread, or an empty text. A good start clears it. */
+    /** Why the last config could not be encoded on the caller's thread, when no localizer was started, or an empty text. A good start clears it. */
     private volatile String encodingFaultMessage = "";
     private boolean isClosed = false;
     private boolean isOverloaded = false;
-
-    private record Job(Runnable action, boolean isBatch, Runnable onCancel) {
-        void cancel() {
-            if (onCancel != null)
-                onCancel.run();
-        }
-    }
 
     /**
      * Creates the runner and starts its solver thread, a daemon thread named "GTSAMLocalizer solver". No localizer runs until
@@ -103,7 +96,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         }
         // The batches still queued would only be solved by the localizer this start replaces, so they are dropped.
         dropQueuedBatches();
-        if (addJob(new Job(() -> worker.start(configMessage, mapMessage), false, null)))
+        if (addJob(Job.of(() -> worker.start(configMessage, mapMessage))))
             encodingFaultMessage = "";
     }
 
@@ -124,26 +117,23 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
             batchMessage = WireFormat.encodeBatch(shouldDropVision ? batch.createWithoutVision() : batch);
         } catch (Throwable throwable) {
             final String message = "A batch could not be encoded: " + throwable;
-            encodingFaultMessage = message;
-            addJob(new Job(() -> worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, message), false, null));
+            addJob(Job.of(() -> worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, message)));
             droppedBatchCount.incrementAndGet();
             return new SubmitReport(false, true);
         }
         if (shouldDropVision)
             droppedVisionCycleCount.incrementAndGet();
+        final Long submitNanos = nanosecondClock.getAsLong();
         waitingBatchCount.incrementAndGet();
-        waitingBatchSubmitNanos.addLast(nanosecondClock.getAsLong());
-        addJob(new Job(() -> {
+        waitingBatchSubmitNanos.addLast(submitNanos);
+        final Runnable releaseWaitingBatch = () -> releaseWaitingBatch(submitNanos);
+        addJob(Job.ofBatch(() -> {
             try {
                 worker.process(batchMessage);
             } finally {
-                waitingBatchSubmitNanos.pollFirst();
-                waitingBatchCount.decrementAndGet();
+                releaseWaitingBatch.run();
             }
-        }, true, () -> {
-            waitingBatchSubmitNanos.pollFirst();
-            waitingBatchCount.decrementAndGet();
-        }));
+        }, releaseWaitingBatch));
         return new SubmitReport(shouldDropVision, false);
     }
 
@@ -190,12 +180,12 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
 
     @Override
     public void startWritingBatches(Path path) {
-        addJob(new Job(() -> worker.startWritingBatches(path), false, null));
+        addJob(Job.of(() -> worker.startWritingBatches(path)));
     }
 
     @Override
     public void injectNativeFault() {
-        addJob(new Job(worker::injectNativeFault, false, null));
+        addJob(Job.of(worker::injectNativeFault));
     }
 
     /**
@@ -217,10 +207,10 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         synchronized (this) {
             if (isClosed)
                 return;
-            jobs.add(new Job(() -> {
+            jobs.add(Job.of(() -> {
                 isRunning = false;
                 worker.close();
-            }, false, null));
+            }));
             isClosed = true;
         }
         try {
@@ -235,15 +225,16 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
      */
     private <T> CompletableFuture<T> callOnSolverThread(Supplier<T> call) {
         final CompletableFuture<T> future = new CompletableFuture<>();
-        final boolean wasAdded = addJob(new Job(() -> {
+        final Runnable failAsClosed = () -> future.completeExceptionally(new GTSAMLocalizerException("The runner is closed"));
+        final boolean wasAdded = addJob(Job.of(() -> {
             try {
                 future.complete(call.get());
             } catch (Throwable throwable) {
                 future.completeExceptionally(throwable);
             }
-        }, false, () -> future.completeExceptionally(new GTSAMLocalizerException("The runner is closed"))));
+        }, failAsClosed));
         if (!wasAdded)
-            future.completeExceptionally(new GTSAMLocalizerException("The runner is closed"));
+            failAsClosed.run();
         return future;
     }
 
@@ -255,6 +246,15 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
             return false;
         jobs.add(job);
         return true;
+    }
+
+    /**
+     * Forgets a waiting batch that was solved or dropped. It removes the batch's own submit time: a dropped batch is not the oldest one
+     * waiting when another is being solved, and removing the oldest time instead would hide that solve's stall.
+     */
+    private void releaseWaitingBatch(Long submitNanos) {
+        waitingBatchSubmitNanos.remove(submitNanos);
+        waitingBatchCount.decrementAndGet();
     }
 
     private void dropQueuedBatches() {
@@ -279,11 +279,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
                 } catch (Throwable throwable) {
                     worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
                 }
-                try {
-                    latestSnapshot.set(worker.createSnapshot());
-                } catch (Throwable throwable) {
-                    worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
-                }
+                publishSnapshot();
             }
         } finally {
             isRunning = false;
@@ -297,9 +293,53 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         }
     }
 
+    /**
+     * Publishes the worker's state. If the state cannot be read, the last published one is published again as faulted, so the status
+     * still shows the failure.
+     */
+    private void publishSnapshot() {
+        try {
+            latestSnapshot.set(worker.createSnapshot());
+        } catch (Throwable throwable) {
+            worker.setFault(FaultCode.UNEXPECTED_EXCEPTION, throwable.toString());
+            final LocalizerWorker.Snapshot previous = latestSnapshot.get();
+            latestSnapshot.set(new LocalizerWorker.Snapshot(previous.latestResult(), previous.latestResultMessage(),
+                    previous.meanSolveTimeSeconds(), previous.p99SolveTimeSeconds(), previous.maximumSolveTimeSeconds(),
+                    FaultCode.UNEXPECTED_EXCEPTION, throwable.toString(), previous.batchFileError()));
+        }
+    }
+
     private void delayIfInjected() throws InterruptedException {
         final long delayNanos = nextJobDelayNanos.getAndSet(0);
         if (delayNanos > 0)
             Thread.sleep(delayNanos / 1_000_000, (int) (delayNanos % 1_000_000));
+    }
+
+    /**
+     * Work for the solver thread.
+     *
+     * @param action   what the solver thread runs
+     * @param isBatch  whether the job solves a batch, which a new start drops from the queue
+     * @param onCancel what runs instead of the action when the job is dropped
+     */
+    private record Job(Runnable action, boolean isBatch, Runnable onCancel) {
+        private static final Runnable NOTHING_TO_CANCEL = () -> {
+        };
+
+        static Job of(Runnable action) {
+            return new Job(action, false, NOTHING_TO_CANCEL);
+        }
+
+        static Job of(Runnable action, Runnable onCancel) {
+            return new Job(action, false, onCancel);
+        }
+
+        static Job ofBatch(Runnable action, Runnable onCancel) {
+            return new Job(action, true, onCancel);
+        }
+
+        void cancel() {
+            onCancel.run();
+        }
     }
 }

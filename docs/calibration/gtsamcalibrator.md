@@ -19,22 +19,30 @@ in any order; an option's value follows it or is joined with `=` (`--tag=8`). A 
 | [`all`](#all) | `odometry`, `cameras` and `tags`, then one joint solve of the cameras and the tags. |
 | [`benchmark`](#benchmark) | The solver's time per loop and its memory, on a log. |
 | [`inspect`](#inspect) | What a batch file holds. |
+| [`gui`](#in-the-browser) | Every command above as a form, on a page in the browser. |
 
-## The page
+Without arguments it prints its help. Opened from Windows' File Explorer, which gives it none, it runs `gui` instead.
 
-Opened without arguments, as from a file manager, or as `gtsamcalibrator gui`, the calibrator serves a page and opens it in the
-browser: the same commands as a form. Pick a command, add the batch files (Browse… opens a file picker; a pattern such as
-`logs/*.batches` also works), set the options it needs, and Run. The page shows the exact command line it runs, so the same run can be
-repeated from a terminal or a script; the report as it is written; and, when it finishes, the files it wrote, each with View and Show in
-folder.
+## In the browser
+
+`gtsamcalibrator gui` serves a page and opens it in the browser: the same commands as a form. Pick a command, add the batch files
+(Browse… opens a file picker; a pattern such as `logs/*.batches` also works), set the options it needs, and Run. The page shows:
+
+- the exact command line it runs, so the same run can be repeated from a terminal or a script;
+- the report, as it is written;
+- the files the run wrote, each with View and Show in folder.
 
 | Option | What it does |
 | --- | --- |
 | `--port <port>` | The port to serve on (default: any free one). |
-| `--no-browser` | Only prints the page's address, without opening it. |
+| `--no-browser` | Prints the page's address without opening it. |
 
-The page is served on this computer only (127.0.0.1), and answers only the page it served: another website open in the same browser
-cannot start a command. One command runs at a time. Closing the calibrator's window stops it.
+One command runs at a time. To stop the calibrator, close its terminal window or press Ctrl+C in it; a command that is running stops
+with it.
+
+The page is served on this computer only (127.0.0.1), at the address the calibrator prints. That address carries a token made for the
+run, and nothing is served without it, so neither another website open in the browser nor another user of the computer can start a
+command or read a file. The page views and reveals only the files its last command wrote.
 
 ## Options of every calibration command
 
@@ -47,7 +55,7 @@ cannot start a command. One command runs at a time. Closing the calibrator's win
 | `--maximum-tag-distance <m>` | Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has. |
 
 Every value comes with its standard deviation and whether the data tightened it, and every result is checked on data it was not fitted on
-(see [reading "confirmed"](calibrating-a-robot.md#reading-confirmed)). The reports print the priors the estimates used.
+(see [what confirmed means](calibrating-a-robot.md#what-confirmed-means)). The reports print the priors the estimates used.
 
 ## odometry
 
@@ -97,7 +105,7 @@ A field's tag map, for a robot whose cameras are calibrated. Every tag's whole p
 | --- | --- |
 | `--gauge <average\|reference>` | What pins the map: the layout's average (the default), or one reference tag. |
 | `--tag <id>` | The reference tag (default: the config's). |
-| `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default), or its whole pose. |
+| `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default here, unlike the live config's `FULL_POSE`), or its whole pose. |
 
 Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
 (a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
@@ -125,7 +133,8 @@ many frames), the slowest loops, and the peak memory. Times are the computer's; 
 | --- | --- |
 | `--priors <file>` | A setting to compare: the config changed by the file, which here may also set `smootherLagSeconds` and the gauge. May be given more than once; each is run after the batch files' own config, and the report ends with a table of them. |
 | `--output <folder>` | Also writes the report there. |
-| `--apply`, `--lag`, `--maximum-tag-distance` | As for the calibration commands. |
+| `--lag <seconds>` | The smoother's window (default: the batch files' own). The calibrations' 3 s minimum does not apply. |
+| `--apply`, `--maximum-tag-distance` | As for the calibration commands. |
 
 It exits with an error when a localizer faults, since its times are then not those of a working localizer.
 

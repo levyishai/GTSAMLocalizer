@@ -147,12 +147,12 @@ TEST(ScenarioTest, lateFramesCorrectThePastWithoutLosingAccuracy) {
 }
 
 /**
- * Cameras whose timestamps scatter by 8 ms, seeing only the far wall's tags, 5 to 7 m away, on a robot that turns back and forth at up to
- * 1.2 rad/s. Each timing error moves a frame's corners as a sideways step would, which the gyro-pinned heading turns into a position jump.
- * With the scatter in captureTimeStandardDeviationSeconds, the frames must be kept and the pose must stay steady; with exact timestamps
- * assumed, the gate must reject many of them and the pose must jump more.
+ * Cameras whose timestamps have 8 ms of noise, seeing only the far wall's tags, 5 to 7 m away, on a robot that turns back and forth at up
+ * to 1.2 rad/s. Each timing error moves a frame's corners as a sideways step would, which the gyro-pinned heading turns into a position
+ * jump. With that noise in captureTimeStandardDeviationSeconds, the frames must be accepted and the pose must stay steady; with exact
+ * timestamps assumed, the gate must reject many of them and the pose must jump more.
  */
-TEST(ScenarioTest, timingNoiseOfFarTagFramesIsTakenWhenItIsModeled) {
+TEST(ScenarioTest, framesWithTimingNoiseAreAcceptedAndThePoseStaysSteadyWhenTheNoiseIsModeled) {
     ScenarioConfig scenario = Simulation::createDefaultScenario();
     std::map<int, TagConfig> wallTags;
     for (const int tagID : {29, 30, 31, 32})
@@ -168,22 +168,22 @@ TEST(ScenarioTest, timingNoiseOfFarTagFramesIsTakenWhenItIsModeled) {
     scenario.trajectory.headingFrequencyRadiansPerSecond = 2.0;
     scenario.trajectory.spinRadiansPerSecond = 0;
     scenario.shouldGenerateCandidates = false;
-    const double timingScatterSeconds = 0.008;
+    const double captureTimeStandardDeviationSeconds = 0.008;
     for (SimulatedCamera::Config &camera : scenario.cameras) {
-        camera.captureTimeJitterSeconds = timingScatterSeconds;
+        camera.captureTimeStandardDeviationSeconds = captureTimeStandardDeviationSeconds;
         camera.maximumTagDistanceMeters = 8;
     }
     const LocalizerConfig exactTimestampsConfig = Simulation::createLocalizerConfig(scenario);
     LocalizerConfig modeledConfig = exactTimestampsConfig;
     for (auto &[cameraID, camera] : modeledConfig.cameras)
-        camera.captureTimeStandardDeviationSeconds = timingScatterSeconds;
+        camera.captureTimeStandardDeviationSeconds = captureTimeStandardDeviationSeconds;
 
     const SimulationResult exactTimestampsResult = Simulation::run(scenario, exactTimestampsConfig);
     const SimulationResult modeledResult = Simulation::run(scenario, modeledConfig);
-    printSummary("timing scatter, exact timestamps assumed", exactTimestampsResult, 2.0);
-    printSummary("timing scatter, modeled", modeledResult, 2.0);
-    std::printf("[timing scatter] largest jump %.4f m assumed exact, %.4f m modeled\n", calculateMaximumErrorJumpMeters(exactTimestampsResult, 2.0),
-                calculateMaximumErrorJumpMeters(modeledResult, 2.0));
+    printSummary("timing noise, exact timestamps assumed", exactTimestampsResult, 2.0);
+    printSummary("timing noise, modeled", modeledResult, 2.0);
+    std::printf("[timing noise] largest jump %.4f m assumed exact, %.4f m modeled\n",
+                calculateMaximumErrorJumpMeters(exactTimestampsResult, 2.0), calculateMaximumErrorJumpMeters(modeledResult, 2.0));
 
     const int modeledFrames = countDecisions(modeledResult, FrameDecision::ACCEPTED) + countDecisions(modeledResult, FrameDecision::REJECTED_CHI_SQUARE);
     EXPECT_GT(countDecisions(modeledResult, FrameDecision::ACCEPTED), 0.99 * modeledFrames);

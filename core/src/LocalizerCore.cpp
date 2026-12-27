@@ -37,6 +37,10 @@ namespace gtsamlocalizer {
          */
         constexpr double STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS = 0.05;
         constexpr double STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS = 0.05;
+        /** Where the yaw, x and y are in a pose's tangent vector, whose order is roll, pitch, yaw, x, y, z. */
+        constexpr int YAW_TANGENT_INDEX = 2;
+        constexpr int X_TANGENT_INDEX = 3;
+        constexpr int Y_TANGENT_INDEX = 4;
 
         /**
          * The smoother tells the robot poses, which leave its window, from every other variable by their keys' symbol.
@@ -179,7 +183,7 @@ namespace gtsamlocalizer {
             return std::nullopt;
 
         const int64_t keyIndex = std::min(getKeyIndexAtOrBefore(timeSeconds), lastKeyIndex);
-        if (keyIndex < firstKeyIndex || !(newValues.exists(getPoseKey(keyIndex)) || smoother->timestamps().count(getPoseKey(keyIndex)) > 0))
+        if (keyIndex < firstKeyIndex || !(newValues.exists(getPoseKey(keyIndex)) || smoother->getTimestamps().count(getPoseKey(keyIndex)) > 0))
             return std::nullopt;
 
         return getPoseKeyEstimate(keyIndex) * scaleMotion(odometryChain.getMotion(getKeyTimeSeconds(keyIndex), timeSeconds));
@@ -223,19 +227,16 @@ namespace gtsamlocalizer {
     gtsam::Matrix6 LocalizerCore::getPoseCovarianceAt(double timeSeconds) const {
         const gtsam::Matrix6 &baseCovariance = hasKeyCovariance ? keyCovariance : initialCovariance;
         const double referenceTimeSeconds = hasKeyCovariance ? keyCovarianceTimeSeconds : getKeyTimeSeconds(firstKeyIndex);
-        if (isKeyCovarianceStale && timeSeconds > referenceTimeSeconds && odometryChain.covers(referenceTimeSeconds) &&
-            odometryChain.covers(timeSeconds)) {
-            const gtsam::Matrix6 adjoint = scaleMotion(odometryChain.getMotion(referenceTimeSeconds, timeSeconds)).inverse().AdjointMap();
-            return gtsam::Matrix6(adjoint * baseCovariance * adjoint.transpose() +
-                                  odometryChain.getMotionCovariance(referenceTimeSeconds, timeSeconds));
-        }
-        const double keyTimeSeconds = getKeyTimeSeconds(lastKeyIndex);
-        if (timeSeconds > keyTimeSeconds && odometryChain.covers(keyTimeSeconds) && odometryChain.covers(timeSeconds)) {
-            const gtsam::Matrix6 adjoint = scaleMotion(odometryChain.getMotion(keyTimeSeconds, timeSeconds)).inverse().AdjointMap();
-            return gtsam::Matrix6(adjoint * baseCovariance * adjoint.transpose() +
-                                  odometryChain.getMotionCovariance(keyTimeSeconds, timeSeconds));
-        }
-        return baseCovariance;
+        const auto canPropagateFrom = [&](double fromTimeSeconds) {
+            return timeSeconds > fromTimeSeconds && odometryChain.covers(fromTimeSeconds) && odometryChain.covers(timeSeconds);
+        };
+        // A stale covariance whose own time the odometry history no longer covers is propagated from the newest key, like a fresh one.
+        const double fromTimeSeconds = isKeyCovarianceStale && canPropagateFrom(referenceTimeSeconds) ? referenceTimeSeconds
+                                                                                                     : getKeyTimeSeconds(lastKeyIndex);
+        if (!canPropagateFrom(fromTimeSeconds))
+            return baseCovariance;
+        const gtsam::Matrix6 adjoint = scaleMotion(odometryChain.getMotion(fromTimeSeconds, timeSeconds)).inverse().AdjointMap();
+        return gtsam::Matrix6(adjoint * baseCovariance * adjoint.transpose() + odometryChain.getMotionCovariance(fromTimeSeconds, timeSeconds));
     }
 
     void LocalizerCore::updateCameraMaximumNormalizedRadii() {
@@ -420,8 +421,9 @@ namespace gtsamlocalizer {
             const double keyTimeSeconds = getKeyTimeSeconds(keyIndex);
             const gtsam::Pose3 motion = odometryChain.getMotion(previousKeyTimeSeconds, keyTimeSeconds);
             const gtsam::Matrix6 motionCovariance = odometryChain.getMotionCovariance(previousKeyTimeSeconds, keyTimeSeconds);
-            if (std::max(motionCovariance(3, 3), motionCovariance(4, 4)) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS, 2) ||
-                motionCovariance(2, 2) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS, 2))
+            if (std::max(motionCovariance(X_TANGENT_INDEX, X_TANGENT_INDEX), motionCovariance(Y_TANGENT_INDEX, Y_TANGENT_INDEX)) >
+                std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS, 2) ||
+                motionCovariance(YAW_TANGENT_INDEX, YAW_TANGENT_INDEX) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS, 2))
                 isKeyCovarianceStale = true;
             const gtsam::SharedNoiseModel motionNoise = gtsam::noiseModel::Gaussian::Covariance(motionCovariance);
 
@@ -547,12 +549,13 @@ namespace gtsamlocalizer {
         // With nothing estimated in the frame, only the pose is uncertain, so the gate needs H^T H and H^T r alone, whatever the
         // number of tags (every frame of a fixed map). Otherwise it needs the rows themselves, for the other covariances.
         const bool isOnlyPoseUncertain = !hasVariableTag && !isMountVar && !isIntrVar && !isTimeVar;
-        // The capture time's uncertainty adds a seventh column to H, the pixels' derivatives by the capture time (j), with its variance.
+        // The capture time's uncertainty adds a seventh column to H with its variance: u, the pixels' derivatives by the capture time
+        // (the factor's u, before whitening).
         gtsam::Matrix6 HtH = gtsam::Matrix6::Zero();
         gtsam::Vector6 Htr = gtsam::Vector6::Zero();
-        gtsam::Vector6 Htj = gtsam::Vector6::Zero();
-        double jtj = 0.0;
-        double jtr = 0.0;
+        gtsam::Vector6 Htu = gtsam::Vector6::Zero();
+        double utu = 0.0;
+        double utr = 0.0;
         double totalSqError = 0.0;
 
         const bool needsPixelVelocity = isTimeVar || hasCaptureTimeNoise;
@@ -602,19 +605,18 @@ namespace gtsamlocalizer {
                     const Eigen::Matrix<double, 2, 3> pixelByCam = ReprojectionFactor::multiplyByCameraToOpticalRotation(jPt);
                     const Eigen::Matrix<double, 2, 3> pixelByKey = pixelByCam * keyToCamRotT;
                     const Eigen::Vector3d pKey = keyToCamRot * pCam + keyToCamTrans;
-                    Eigen::Matrix<double, 2, 6> H;
-                    H.leftCols<3>() = ReprojectionFactor::multiplyBySkew(pixelByKey, pKey);
-                    H.rightCols<3>() = -pixelByKey;
+                    const Eigen::Matrix<double, 2, 6> H = ReprojectionFactor::calculatePixelByObserverPose(pixelByKey, pKey);
                     const Eigen::Vector2d pixelByTime = needsPixelVelocity
-                                                        ? ReprojectionFactor::calculatePixelVelocity(pixelByCam, pCam, cameraVelocity)
+                                                        ? ReprojectionFactor::calculatePixelByTimeOffset(pixelByCam, pCam, cameraVelocity.head<3>(),
+                                                                                                         cameraVelocity.tail<3>())
                                                         : Eigen::Vector2d::Zero();
                     if (isOnlyPoseUncertain) {
                         HtH.noalias() += H.transpose() * H;
                         Htr.noalias() += H.transpose() * res;
                         if (hasCaptureTimeNoise) {
-                            Htj.noalias() += H.transpose() * pixelByTime;
-                            jtj += pixelByTime.squaredNorm();
-                            jtr += pixelByTime.dot(res);
+                            Htu.noalias() += H.transpose() * pixelByTime;
+                            utu += pixelByTime.squaredNorm();
+                            utr += pixelByTime.dot(res);
                         }
                         return;
                     }
@@ -623,13 +625,10 @@ namespace gtsamlocalizer {
                     residualsByPose.block<2, 6>(row, 0) = H;
                     if (isThisTagVar) {
                         const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * Rct;
-                        residualsByTag.block<2, 3>(row, 0) = -ReprojectionFactor::multiplyBySkew(pixelByTag, cornersInTag[cIdx]);
-                        residualsByTag.block<2, 3>(row, 3) = pixelByTag;
+                        residualsByTag.block<2, 6>(row, 0) = ReprojectionFactor::calculatePixelByObjectPose(pixelByTag, cornersInTag[cIdx]);
                     }
-                    if (isMountVar) {
-                        residualsByMount.block<2, 3>(row, 0) = ReprojectionFactor::multiplyBySkew(pixelByCam, pCam);
-                        residualsByMount.block<2, 3>(row, 3) = -pixelByCam;
-                    }
+                    if (isMountVar)
+                        residualsByMount.block<2, 6>(row, 0) = ReprojectionFactor::calculatePixelByObserverPose(pixelByCam, pCam);
                     if (isIntrVar)
                         residualsByIntrinsics.block<2, CameraModel::INTRINSICS_DIMENSION>(row, 0) = *jIntr;
                     if (needsPixelVelocity)
@@ -650,21 +649,22 @@ namespace gtsamlocalizer {
                 covariance.topLeftCorner<6, 6>() = poseCovariance;
                 covariance(6, 6) = captureTimeVariance;
                 Eigen::Matrix<double, 7, 7> GtG;
-                GtG << HtH, Htj, Htj.transpose(), jtj;
+                GtG << HtH, Htu, Htu.transpose(), utu;
                 Eigen::Matrix<double, 7, 1> Gtr;
-                Gtr << Htr, jtr;
-                report.chiSquare = calculateWoodburyChiSquare<7>(GtG, Gtr, totalSqError, covariance, camera.pixelStandardDeviation);
+                Gtr << Htr, utr;
+                report.chiSquare = ChiSquare::calculateWoodburyStatistic<7>(GtG, Gtr, totalSqError, covariance,
+                                                                            camera.pixelStandardDeviation);
             } else {
-                report.chiSquare = calculateWoodburyChiSquare<6>(HtH, Htr, totalSqError, poseCovariance, camera.pixelStandardDeviation);
+                report.chiSquare = ChiSquare::calculateWoodburyStatistic<6>(HtH, Htr, totalSqError, poseCovariance,
+                                                                            camera.pixelStandardDeviation);
             }
-            report.rmsPixelError = std::sqrt(totalSqError / pixelValueCount);
         } else {
-            const Eigen::MatrixXd innovationCov = calculateInnovationCovariance(
+            const Eigen::MatrixXd innovationCovariance = calculateInnovationCovariance(
                     frame.cameraID, getKeyTimeSeconds(keyIndex), knownTags, residualsByPose, residualsByTag, hasVariableTag,
                     mountSlot, residualsByMount, intrinsicsSlot, residualsByIntrinsics, timeOffsetSlot, residualsByTime);
-            report.chiSquare = residuals.dot(innovationCov.ldlt().solve(residuals));
-            report.rmsPixelError = std::sqrt(residuals.squaredNorm() / pixelValueCount);
+            report.chiSquare = residuals.dot(innovationCovariance.ldlt().solve(residuals));
         }
+        report.rmsPixelError = std::sqrt(totalSqError / pixelValueCount);
         report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
         if (!(report.chiSquare <= report.chiSquareThreshold)) {
             report.decision = FrameDecision::REJECTED_CHI_SQUARE;
@@ -707,6 +707,8 @@ namespace gtsamlocalizer {
                     std::move(fixedTagCorners));
         }
 
+        // The tags' statistics describe the frame at the capture time the camera reported, so they use the camera's pose at that time,
+        // without the time offset's correction.
         const gtsam::Pose3 observationCameraPose = (timeOffsetSeconds == 0.0)
                                                    ? fieldToCamera
                                                    : (keyPose * measurementTemplate.keyToCapture * robotToCamera);
@@ -718,8 +720,9 @@ namespace gtsamlocalizer {
 
     /**
      * The predicted corners are uncertain through every uncertain input: the robot pose, each estimated tag, mount, intrinsics and time
-     * offset, and the frame's capture time. Each adds H P H^T with its own covariance (their correlations are left out). A tag that is still uncertain, such as a badly
-     * placed one being learned, so widens the gate for its own frames, which narrows again as it is learned.
+     * offset, and the frame's capture time. Each adds H P H^T with its own covariance (their correlations are left out). A tag that is
+     * still uncertain, such as a badly placed one being learned, so widens the gate for its own frames, which narrows again as it is
+     * learned.
      */
     Eigen::MatrixXd LocalizerCore::calculateInnovationCovariance(int cameraID, double keyTimeSeconds, const std::vector<const TagObservation *> &tags,
                                                                  const Eigen::MatrixXd &residualsByPose, const Eigen::MatrixXd &residualsByTag,
@@ -759,38 +762,6 @@ namespace gtsamlocalizer {
         return innovationCovariance;
     }
 
-    /**
-     * The Woodbury identity gives r^T S^-1 r, with S = G C G^T + sigma^2 I, from the N by N covariance C of the uncertain inputs instead of
-     * the frame's S, at a fixed size, so no frame of a fixed map is gated with the heap:
-     * r^T S^-1 r = (r^T r - u^T (I + L^T G^T G L / sigma^2)^-1 u / sigma^2) / sigma^2, with C = L L^T and u = L^T G^T r.
-     */
-    template<int N>
-    double LocalizerCore::calculateWoodburyChiSquare(const Eigen::Matrix<double, N, N> &GtG, const Eigen::Matrix<double, N, 1> &Gtr,
-                                                     double squaredResidualSum, const Eigen::Matrix<double, N, N> &covariance,
-                                                     double pixelStandardDeviation) {
-        using Matrix = Eigen::Matrix<double, N, N>;
-        using Vector = Eigen::Matrix<double, N, 1>;
-        const double invPixelVariance = 1.0 / (pixelStandardDeviation * pixelStandardDeviation);
-        const Eigen::LLT<Matrix> covLlt(covariance);
-        if (covLlt.info() == Eigen::Success) {
-            const Matrix L = covLlt.matrixL();
-            Matrix M = Matrix::Identity();
-            M.noalias() += invPixelVariance * ((L.transpose() * GtG) * L);
-            const Vector u = L.transpose() * Gtr;
-            return invPixelVariance * (squaredResidualSum - invPixelVariance * u.dot(M.llt().solve(u)));
-        }
-        // A covariance that is not positive definite has no Cholesky factor, so the identity is solved in its form without one,
-        // (I + C G^T G / sigma^2) y = C G^T r, by LU, which needs no symmetry or definiteness.
-        const Matrix A = Matrix::Identity() + invPixelVariance * (covariance * GtG);
-        const Vector y = A.lu().solve(covariance * Gtr);
-        return invPixelVariance * (squaredResidualSum - invPixelVariance * Gtr.dot(y));
-    }
-
-    template double LocalizerCore::calculateWoodburyChiSquare<6>(const gtsam::Matrix6 &, const gtsam::Vector6 &, double, const gtsam::Matrix6 &,
-                                                                 double);
-    template double LocalizerCore::calculateWoodburyChiSquare<7>(const Eigen::Matrix<double, 7, 7> &, const Eigen::Matrix<double, 7, 1> &,
-                                                                 double, const Eigen::Matrix<double, 7, 7> &, double);
-
     gtsam::Matrix6 LocalizerCore::getGatePoseCovariance(double keyTimeSeconds) const {
         return isKeyCovarianceStale ? getPoseCovarianceAt(keyTimeSeconds) : (hasKeyCovariance ? keyCovariance : initialCovariance);
     }
@@ -825,12 +796,7 @@ namespace gtsamlocalizer {
         lastKeyEstimate = smoother->calculateEstimate<gtsam::Pose3>(getPoseKey(lastKeyIndex));
         const double keyTimeSeconds = getKeyTimeSeconds(lastKeyIndex);
         if (!hasKeyCovariance || isKeyCovarianceStale || keyTimeSeconds - keyCovarianceTimeSeconds >= config.covarianceIntervalSeconds) {
-            const std::optional<gtsam::Matrix> fastCov =
-                    BayesTreeCovariance::calculateSingleKeyCovariance(smoother->getISAM2(), getPoseKey(lastKeyIndex));
-            if (fastCov.has_value())
-                keyCovariance = *fastCov;
-            else
-                keyCovariance = smoother->marginalCovariance(getPoseKey(lastKeyIndex));
+            keyCovariance = BayesTreeCovariance::calculateMarginalCovariance(smoother->getISAM2(), getPoseKey(lastKeyIndex));
             keyCovarianceTimeSeconds = keyTimeSeconds;
             hasKeyCovariance = true;
             isKeyCovarianceStale = false;
@@ -850,7 +816,7 @@ namespace gtsamlocalizer {
             return false;
         if (getKeyTimeSeconds(keyIndex) < getKeyTimeSeconds(lastKeyIndex) - config.smootherLagSeconds + WINDOW_MARGIN_KEYS * keyPeriodSeconds)
             return false;
-        return newValues.exists(getPoseKey(keyIndex)) || smoother->timestamps().count(getPoseKey(keyIndex)) > 0;
+        return newValues.exists(getPoseKey(keyIndex)) || smoother->getTimestamps().count(getPoseKey(keyIndex)) > 0;
     }
 
     double LocalizerCore::getKeyTimeSeconds(int64_t keyIndex) const {

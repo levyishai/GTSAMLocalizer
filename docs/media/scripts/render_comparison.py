@@ -56,8 +56,11 @@ def main():
     if has_wheels:
         wheels_times, wheels = run["wheels_times"], run["wheels"]
         wheels_errors = np.linalg.norm(wpilog.sample(wheels_times, wheels, evaluated)[:, :2] - true_positions, axis=1)
-        print(f"wheels alone: {np.sqrt(np.mean(wheels_errors[settled] ** 2)) * 100:.2f} cm RMS (max {wheels_errors[settled].max() * 100:.1f}, "
-              f"{wheels_errors[-1] * 100:.1f} at the end)")
+        # The wheels' pose is logged less often than the estimators', so its numbers are taken at its own times, as theirs are.
+        own = (wheels_times >= start + SETTLE_SECONDS) & (wheels_times <= end)
+        own_errors = np.linalg.norm(wheels[own, :2] - wpilog.interpolate(truth_times, truth, wheels_times[own])[:, :2], axis=1)
+        print(f"wheels alone: {np.sqrt(np.mean(own_errors ** 2)) * 100:.2f} cm RMS (max {own_errors.max() * 100:.1f}, "
+              f"{own_errors[-1] * 100:.1f} at the end)")
 
     figure = style.create_figure()
     grid = GridSpec(2, 2, figure=figure, width_ratios=[2.15, 1], height_ratios=[0.11, 1], left=0.05, right=0.98, bottom=0.08, top=0.97,

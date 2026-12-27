@@ -152,7 +152,8 @@ namespace gtsamlocalizer::tools {
             errorMessage = error.what();
             return false;
         } catch (const nlohmann::json::exception &error) {
-            errorMessage = error.what();
+            errorMessage = std::string("A value of the result is not of the type a result has there, so the file was changed by hand or is "
+                                       "not a result of this tool (") + error.what() + ")";
             return false;
         }
         config = changedConfig;

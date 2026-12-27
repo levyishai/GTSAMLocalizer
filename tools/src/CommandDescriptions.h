@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace gtsamlocalizer::tools {
-    /** How a value is entered: a checkbox, a number, a file or a folder (with a browser), a choice, or text. */
+    /** How a value is entered: a checkbox, a number, a file or a folder (with a browser), or a choice. */
     enum class OptionKind {
         FLAG,
         NUMBER,
@@ -22,7 +22,7 @@ namespace gtsamlocalizer::tools {
         /** What the value is, such as "meters" or "ID". */
         std::string placeholder;
         std::string help;
-        bool isRepeatable = false;
+        /** For a choice, the values to pick from. */
         std::vector<std::string> choices;
         /** For a file, the extensions the browser shows. */
         std::vector<std::string> extensions;
@@ -37,10 +37,13 @@ namespace gtsamlocalizer::tools {
 
     /**
      * Every command and its options, short enough for a form; gtsamcalibrator <command> --help has the full text. A test keeps the
-     * options the same as the ones the command line takes.
+     * options, and which of them are flags, the same as the command line's.
      */
     const std::vector<CommandDescription> &getCommandDescriptions();
 
-    /** The descriptions as JSON, for the page: {"version", "commands": [{"name", "title", "help", "options": [...]}]}. */
+    /**
+     * The descriptions as JSON, for the page: {"version", "commands": [{"name", "title", "description", "options": [...]}]}, each option
+     * being {"name", "kind", "placeholder", "help", "repeatable", "choices", "extensions"} with the kind in lowercase.
+     */
     std::string describeCommandsAsJson();
 }

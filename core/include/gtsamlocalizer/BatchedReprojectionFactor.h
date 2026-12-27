@@ -13,10 +13,10 @@ namespace gtsamlocalizer {
      * Batches multiple tag-corner reprojection observations that share the exact same variable keys into one NonlinearFactor with
      * exact per-corner 2D Huber robust loss and IRLS linearization.
      * <p>
-     * - When tags are FIXED (MATCH, LEARN_CALIB, LEARN_INTR), all known tags of a frame share the exact same keys
+     * - When no tag of the frame is estimated, all known tags of the frame share the exact same keys
      *   (poseKey, [mountKey], [intrinsicsKey], [timeOffsetKey]), so one factor covers the entire frame with corner positions
      *   pre-transformed into the field frame.
-     * - When tags are ESTIMATED (LEARN_TAGS, LEARN_FULL), one factor covers all 4 corners of one tag observation
+     * - When a tag is estimated, one factor covers all 4 corners of that tag's observation
      *   (poseKey, tagKey, [mountKey], [intrinsicsKey], [timeOffsetKey]).
      * <p>
      * When the linearized whitened Jacobian has more rows than total variable columns, linearize() applies an exact
@@ -37,11 +37,11 @@ namespace gtsamlocalizer {
         /** How the detected corners are uncertain. */
         struct Noise {
             /** The noise of each detected corner coordinate, in pixels. */
-            double pixelStandardDeviation = 1;
+            double pixelStandardDeviation;
             /** The Huber loss's threshold, in standard deviations of a corner's pixel error. */
-            double huberThreshold = 1.345;
+            double huberThreshold;
             /** How far the frame's real capture time may be from the one it reports; zero for a timestamp known exactly. */
-            double captureTimeStandardDeviationSeconds = 0;
+            double captureTimeStandardDeviationSeconds;
         };
 
         BatchedReprojectionFactor(gtsam::Key robotPoseKey,
@@ -71,10 +71,17 @@ namespace gtsamlocalizer {
                                            const FactorSlot<double> &timeOffsetSeconds);
 
         /**
-         * @return how much eliminating the capture time's error lowers the frame's error: (u^T r)^2 / 2 (u^T u + sigma_t^-2), with r the
-         * whitened, Huber-weighted pixel errors and u their derivatives by the capture time
+         * @return how much eliminating the capture time's error lowers the frame's error: (u^T r)^2 / (2 (u^T u + sigma_t^-2)), with r the
+         * whitened, Huber-weighted pixel errors and u their derivatives by the capture time. For Gaussian corners that is exactly the
+         * drop to the least error over the timing error, to first order in it. With corners past the Huber threshold it is the same
+         * expression with their weights held at the current residuals, as linearize() holds them: an approximation of that drop
          */
         double calculateCaptureTimeErrorReduction(const gtsam::Values &values) const;
+
+        /**
+         * @return the robot's motion from the pose key's time to the capture time corrected by the camera's time offset
+         */
+        gtsam::Pose3 calculateKeyToCorrectedCapture(double timeOffsetSeconds) const;
 
         gtsam::Pose3 keyToCapture;
         gtsam::Pose3 precomputedKeyToCamera;

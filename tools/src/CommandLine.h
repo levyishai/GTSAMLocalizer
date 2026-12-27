@@ -71,4 +71,10 @@ namespace gtsamlocalizer::tools {
 
     /** The options a command takes, by name without the dashes, in alphabetical order. */
     std::vector<std::string> getOptionNames(Command command);
+
+    /** Whether an option, by name without the dashes, is followed by a value; one that is not is a flag. */
+    bool doesOptionTakeValue(const std::string &name);
+
+    /** Whether a command takes an option more than once. */
+    bool isOptionRepeatable(Command command, const std::string &name);
 }

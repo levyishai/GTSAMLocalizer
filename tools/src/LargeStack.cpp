@@ -1,5 +1,8 @@
 #include "LargeStack.h"
 
+#include <iostream>
+#include <string>
+
 #if defined(_WIN32)
 #include <process.h>
 #include <windows.h>
@@ -13,9 +16,14 @@ namespace gtsamlocalizer::tools {
             const std::function<int()> *function;
             int exitCode;
         };
+
+        int runOnCallingThread(const std::function<int()> &function, const std::string &advice) {
+            std::cerr << "warning: no thread with a large stack could be started, so a long log may overflow the stack" << advice << std::endl;
+            return function();
+        }
     }
 
-    int runOnLargeStack(const std::function<int()> &function, std::string &warning) {
+    int runOnLargeStack(const std::function<int()> &function) {
         Call call{&function, 1};
 #if defined(_WIN32)
         const auto start = [](void *argument) -> unsigned {
@@ -25,10 +33,8 @@ namespace gtsamlocalizer::tools {
         };
         const uintptr_t thread = _beginthreadex(nullptr, static_cast<unsigned>(LARGE_STACK_BYTES), start, &call,
                                                 STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-        if (thread == 0) {
-            warning = "no thread with a large stack could be started, so a long log may overflow the stack";
-            return function();
-        }
+        if (thread == 0)
+            return runOnCallingThread(function, "");
         WaitForSingleObject(reinterpret_cast<HANDLE>(thread), INFINITE);
         CloseHandle(reinterpret_cast<HANDLE>(thread));
         return call.exitCode;
@@ -43,11 +49,9 @@ namespace gtsamlocalizer::tools {
             return nullptr;
         }, &call);
         pthread_attr_destroy(&attributes);
-        if (createError != 0) {
-            warning = "no thread with a large stack could be started (error " + std::to_string(createError) +
-                      "), so a long log may overflow the stack; raise the shell's limit (ulimit -s unlimited) if it does";
-            return function();
-        }
+        if (createError != 0)
+            return runOnCallingThread(function, " (error " + std::to_string(createError) +
+                                                "); raise the shell's limit (ulimit -s unlimited) if it does");
         pthread_join(thread, nullptr);
         return call.exitCode;
 #endif

@@ -11,7 +11,6 @@ import java.lang.ref.Cleaner;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 
@@ -20,8 +19,10 @@ import java.util.List;
  * camera mounts, camera intrinsics, camera time offsets and the odometry scale. Each {@link #process} call solves one cycle's batch and
  * returns that cycle's result.
  * <p>
- * It is synchronous and not thread-safe: call it from one thread only. To keep solving off the robot loop, use a
- * {@link com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner}, which owns a localizer. Close it to free its native memory.
+ * It is synchronous: a call returns when its work is done. Its methods are synchronized, which keeps the native localizer alive for the
+ * length of each native call, so calls from several threads are safe and run one at a time, but batches must still come in cycle order. To
+ * keep solving off the robot loop, use a {@link com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner}, which owns a localizer. Close it
+ * to free its native memory; one that is never closed is freed when it is garbage collected.
  * <p>
  * Problems inside the native solver never throw. An invalid config, or a failure while solving, puts the localizer in a fault state: every
  * later result is faulted ({@link GTSAMLocalizerResult#isFaulted()}) until a new localizer is created. Problems on the Java side, such as a
@@ -29,20 +30,6 @@ import java.util.List;
  */
 public class GTSAMLocalizer implements AutoCloseable {
     private static final Cleaner CLEANER = Cleaner.create();
-
-    private static final class NativeHandleCleanup implements Runnable {
-        private final long handle;
-
-        private NativeHandleCleanup(long handle) {
-            this.handle = handle;
-        }
-
-        @Override
-        public void run() {
-            // A Cleanable runs its action at most once, whether from close() or from the garbage collector.
-            GTSAMLocalizerJNI.destroy(handle);
-        }
-    }
 
     private final long handle;
     private final Cleaner.Cleanable cleanable;
@@ -171,7 +158,7 @@ public class GTSAMLocalizer implements AutoCloseable {
      */
     public synchronized List<String> getWarnings() {
         final String text = toText(GTSAMLocalizerJNI.getWarnings(getOpenHandle()), "getWarnings");
-        return text.isEmpty() ? List.of() : List.copyOf(Arrays.asList(text.split("\n")));
+        return text.isEmpty() ? List.of() : List.of(text.split("\n"));
     }
 
     /**
@@ -199,5 +186,22 @@ public class GTSAMLocalizer implements AutoCloseable {
         if (isClosed)
             throw new GTSAMLocalizerException("The localizer is closed");
         return handle;
+    }
+
+    /**
+     * Frees the native localizer. It holds only the handle, never the localizer object, so the object can be garbage collected.
+     */
+    private static final class NativeHandleCleanup implements Runnable {
+        private final long handle;
+
+        private NativeHandleCleanup(long handle) {
+            this.handle = handle;
+        }
+
+        @Override
+        public void run() {
+            // A Cleanable runs its action at most once, whether from close() or from the garbage collector.
+            GTSAMLocalizerJNI.destroy(handle);
+        }
     }
 }

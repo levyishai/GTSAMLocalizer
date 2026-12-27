@@ -30,7 +30,7 @@
       }
     },
     {
-      "name": "cross",
+      "name": "ninja-release",
       "hidden": true,
       "generator": "Ninja",
       "cacheVariables": {
@@ -40,14 +40,14 @@
     {
       "name": "roborio",
       "displayName": "RoboRIO, cross-compiled with WPILib's toolchain (its toolchain file in GTSAMLOCALIZER_TOOLCHAIN_FILE)",
-      "inherits": "cross",
+      "inherits": "ninja-release",
       "binaryDir": "${sourceDir}/build/roborio",
       "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
     },
     {
       "name": "arm64",
       "displayName": "Linux ARM64, cross-compiled with WPILib's bookworm toolchain (its toolchain file in GTSAMLOCALIZER_TOOLCHAIN_FILE)",
-      "inherits": "cross",
+      "inherits": "ninja-release",
       "binaryDir": "${sourceDir}/build/arm64",
       "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
     },
@@ -65,13 +65,18 @@
     {
       "name": "linux",
       "displayName": "Desktop Linux (x86-64), for simulation, replay and the calibrator",
-      "inherits": "cross",
-      "binaryDir": "${sourceDir}/build/linux"
+      "inherits": "ninja-release",
+      "binaryDir": "${sourceDir}/build/linux",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
     },
     {
       "name": "macos",
       "displayName": "macOS, one universal build for Apple silicon and Intel Macs",
-      "inherits": "cross",
+      "inherits": "ninja-release",
       "binaryDir": "${sourceDir}/build/macos",
       "cacheVariables": {
         "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64",
@@ -86,7 +91,7 @@
     {
       "name": "roborio-windows",
       "displayName": "RoboRIO, cross-compiled on Windows with the toolchain WPILib installs, reusing the sources the msvc build downloaded",
-      "inherits": "cross",
+      "inherits": "ninja-release",
       "binaryDir": "${sourceDir}/build/roborio",
       "toolchainFile": "C:/Users/Public/wpilib/2026/roborio/toolchain-config.cmake",
       "cacheVariables": {

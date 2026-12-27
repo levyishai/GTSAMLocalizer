@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
+
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -816,6 +818,110 @@ TEST(LocalizerTest, invalidConfigsFaultInsteadOfCrashingOrPassing) {
         c.tags[8].fieldToTag = gtsam::Pose3(gtsam::Rot3(gtsam::Matrix3::Zero()), gtsam::Point3(1, 2, 1));
     });
     expectFault("maximumSpeed=+Inf", [](LocalizerConfig &c) { c.maximumSpeedMetersPerSecond = std::numeric_limits<double>::infinity(); });
+}
+
+/**
+ * One invalid value per check of the config, each of which must fault with a message that names the value.
+ */
+TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
+    const double notANumber = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    struct InvalidValue {
+        std::string name;
+        std::function<void(LocalizerConfig &)> mutate;
+    };
+    const std::vector<InvalidValue> invalidValues = {
+            {"fieldLengthMeters", [=](LocalizerConfig &config) { config.fieldLengthMeters = 0; }},
+            {"fieldWidthMeters", [=](LocalizerConfig &config) { config.fieldWidthMeters = infinity; }},
+            {"poseKeyRateHertz", [=](LocalizerConfig &config) { config.poseKeyRateHertz = -50; }},
+            {"smootherLagSeconds", [=](LocalizerConfig &config) { config.smootherLagSeconds = notANumber; }},
+            {"degradedAfterSeconds", [=](LocalizerConfig &config) { config.degradedAfterSeconds = -1; }},
+            {"lostAfterSeconds", [=](LocalizerConfig &config) { config.lostAfterSeconds = notANumber; }},
+            {"degradedAfterSeconds must be below lostAfterSeconds", [=](LocalizerConfig &config) { config.lostAfterSeconds = config.degradedAfterSeconds; }},
+            {"maximumFrameWaitSeconds", [=](LocalizerConfig &config) { config.maximumFrameWaitSeconds = infinity; }},
+            {"planarTiltStandardDeviationRadians", [=](LocalizerConfig &config) { config.planarTiltStandardDeviationRadians = 0; }},
+            {"minimumStandardDeviation", [=](LocalizerConfig &config) { config.minimumStandardDeviation = 0; }},
+            {"maximumStandardDeviation", [=](LocalizerConfig &config) { config.maximumStandardDeviation = notANumber; }},
+            {"minimumStandardDeviation must be below maximumStandardDeviation",
+             [=](LocalizerConfig &config) { config.maximumStandardDeviation = config.minimumStandardDeviation; }},
+            {"maximumOdometryStepSeconds", [=](LocalizerConfig &config) { config.maximumOdometryStepSeconds = 0; }},
+            {"maximumOdometryStepMeters", [=](LocalizerConfig &config) { config.maximumOdometryStepMeters = -1; }},
+            {"maximumOdometryStepRadians", [=](LocalizerConfig &config) { config.maximumOdometryStepRadians = notANumber; }},
+            {"maximumAbsolutePixel", [=](LocalizerConfig &config) { config.maximumAbsolutePixel = 0; }},
+            {"maximumAbsoluteFieldCoordinateMeters", [=](LocalizerConfig &config) { config.maximumAbsoluteFieldCoordinateMeters = 0; }},
+            {"maximumOdometryGapSeconds", [=](LocalizerConfig &config) { config.maximumOdometryGapSeconds = 0; }},
+            {"maximumAngularSpeedRadiansPerSecond", [=](LocalizerConfig &config) { config.maximumAngularSpeedRadiansPerSecond = infinity; }},
+            {"covarianceIntervalSeconds", [=](LocalizerConfig &config) { config.covarianceIntervalSeconds = -0.1; }},
+            {"estimationReportIntervalSeconds", [=](LocalizerConfig &config) { config.estimationReportIntervalSeconds = infinity; }},
+            {"estimationUpdateIntervalSeconds", [=](LocalizerConfig &config) { config.estimationUpdateIntervalSeconds = notANumber; }},
+            {"odometryScalePriorStandardDeviation", [=](LocalizerConfig &config) {
+                config.odometryScaleMode = EstimationMode::ESTIMATE;
+                config.odometryScalePriorStandardDeviation = 0;
+            }},
+            {"reinit.rewindBufferSeconds", [=](LocalizerConfig &config) { config.reinit.rewindBufferSeconds = infinity; }},
+            {"reinit.candidateWindowSeconds", [=](LocalizerConfig &config) { config.reinit.candidateWindowSeconds = 0; }},
+            {"reinit.agreementDistanceMeters", [=](LocalizerConfig &config) { config.reinit.agreementDistanceMeters = infinity; }},
+            {"reinit.agreementAngleRadians", [=](LocalizerConfig &config) { config.reinit.agreementAngleRadians = 0; }},
+            {"reinit.minimumAgreeingCandidates", [=](LocalizerConfig &config) { config.reinit.minimumAgreeingCandidates = 0; }},
+            {"reinit.maximumSingleTagAmbiguity", [=](LocalizerConfig &config) { config.reinit.maximumSingleTagAmbiguity = -0.1; }},
+            {"reinit.singleTagHeadingToleranceRadians", [=](LocalizerConfig &config) { config.reinit.singleTagHeadingToleranceRadians = notANumber; }},
+            {"reinit.maximumCandidateTagDistanceMeters", [=](LocalizerConfig &config) { config.reinit.maximumCandidateTagDistanceMeters = 0; }},
+            {"reinit.maximumCandidateReprojectionErrorPixels",
+             [=](LocalizerConfig &config) { config.reinit.maximumCandidateReprojectionErrorPixels = notANumber; }},
+            {"reinit.headingCorrectionMinimumAngleRadians", [=](LocalizerConfig &config) { config.reinit.headingCorrectionMinimumAngleRadians = -1; }},
+            {"reinit.headingCorrectionMinimumSpanSeconds",
+             [=](LocalizerConfig &config) { config.reinit.headingCorrectionMinimumSpanSeconds = notANumber; }},
+            {"reinit.cooldownSeconds", [=](LocalizerConfig &config) { config.reinit.cooldownSeconds = -1; }},
+            {"reinit.positionStandardDeviationMeters", [=](LocalizerConfig &config) { config.reinit.positionStandardDeviationMeters = 0; }},
+            {"reinit.headingStandardDeviationRadians", [=](LocalizerConfig &config) { config.reinit.headingStandardDeviationRadians = infinity; }},
+            {"tagEstimation.priorAngleStandardDeviationRadians", [=](LocalizerConfig &config) {
+                config.tagEstimation.mode = EstimationMode::ESTIMATE;
+                config.tagEstimation.priorAngleStandardDeviationRadians = 0;
+            }},
+            {"pixel standard deviation", [=](LocalizerConfig &config) { config.cameras[0].pixelStandardDeviation = 0; }},
+            {"time offset", [=](LocalizerConfig &config) { config.cameras[0].timeOffsetSeconds = notANumber; }},
+            {"invalid mount pose", [=](LocalizerConfig &config) {
+                config.cameras[0].robotToCamera = gtsam::Pose3(gtsam::Rot3(2 * gtsam::Matrix3::Identity()), gtsam::Point3(0.3, 0, 0.5));
+            }},
+            {"estimated mount", [=](LocalizerConfig &config) {
+                config.cameras[0].mountMode = EstimationMode::ESTIMATE;
+                config.cameras[0].mountPriorStandardDeviations.yaw = 0;
+            }},
+    };
+
+    for (const InvalidValue &invalidValue : invalidValues) {
+        LocalizerConfig config = createConfig();
+        invalidValue.mutate(config);
+        const Localizer localizer(config);
+        EXPECT_TRUE(localizer.isFaulted()) << invalidValue.name;
+        // The Java runner tells a config that cannot create a localizer from other faults by this start of the message.
+        EXPECT_EQ(0u, localizer.getFaultMessage().find("Invalid config: ")) << localizer.getFaultMessage();
+        EXPECT_NE(std::string::npos, localizer.getFaultMessage().find(invalidValue.name)) << localizer.getFaultMessage();
+    }
+}
+
+TEST(LocalizerTest, anInvalidMapFaultsWithAMessageThatSaysSo) {
+    MapState map;
+    map.tags[8].sizeMeters = -1;
+
+    const Localizer localizer(createConfig(), map);
+
+    EXPECT_TRUE(localizer.isFaulted());
+    // The Java runner tells a map that cannot create a localizer from other faults by this start of the message.
+    EXPECT_EQ(0u, localizer.getFaultMessage().find("Invalid map: ")) << localizer.getFaultMessage();
+}
+
+/**
+ * A mount is not a place on the field, so the limit on field coordinates does not apply to it.
+ */
+TEST(LocalizerTest, aCameraMountIsNotHeldToTheFieldCoordinateLimit) {
+    LocalizerConfig config = createConfig();
+    config.maximumAbsoluteFieldCoordinateMeters = 30;
+    config.cameras[0].robotToCamera = gtsam::Pose3(config.cameras[0].robotToCamera.rotation(), gtsam::Point3(40, 0, 0.5));
+
+    const Localizer localizer(config);
+
+    EXPECT_FALSE(localizer.isFaulted()) << localizer.getFaultMessage();
 }
 
 TEST(LocalizerTest, anInfiniteUpperLimitTurnsItsCheckOff) {

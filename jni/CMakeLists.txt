@@ -30,7 +30,6 @@ elseif(APPLE)
     target_include_directories(gtsamlocalizerjni PRIVATE "${javaHome}/include/darwin")
     # As on Linux, only the JNI functions are exported, the parts of GTSAM the library never calls are dropped, and the local symbols
     # are stripped.
-    set_target_properties(gtsamlocalizerjni PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
     target_link_options(gtsamlocalizerjni PRIVATE
             "-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/exports-macos.txt"
             -Wl,-dead_strip

@@ -189,6 +189,7 @@ namespace gtsamlocalizer::tools {
 Usage: gtsamcalibrator <command> [options] <batch files...>
        gtsamcalibrator <command> --help
        gtsamcalibrator gui [--port <port>] [--no-browser]
+       gtsamcalibrator gui --help
 
 The commands read batch files, which the library's runners write (usually while replaying a log), so they need no robot code and change
 nothing in it. A calibration command prints a report and writes its result as JSON; a person reviews the values and puts them into the
@@ -207,10 +208,10 @@ Other commands:
   benchmark  Runs the batch files through the localizer at full speed and reports the time per cycle and the memory.
   inspect    Lists what a batch file holds: its localizers, cameras, tags, rates, and which inputs a calibration needs are missing.
 
-The page:
+In the browser:
   gui        Opens the calibrator as a page in the web browser: the same commands as a form, with file pickers, the report as it
-             runs and the result files. It is also what the calibrator does when opened without arguments, as from a file manager.
-             It serves the page on this computer only (127.0.0.1); --port picks the port, --no-browser only prints the address.
+             runs and the result files. The page is served on this computer only (127.0.0.1). Opening the calibrator from Windows'
+             File Explorer, which gives it no arguments, does the same.
 
 Run gtsamcalibrator <command> --help for a command's options, the logs it needs and what it writes.
 )";
@@ -409,8 +410,7 @@ turns in place, and whether the steps carry the quality signals. Use it to check
                                getCommandName(options.command.value()) + " --help for its options";
                 return std::nullopt;
             }
-            const bool isRepeatable = name == "apply" || (name == "priors" && options.command == Command::BENCHMARK);
-            if (!givenOptions.insert(name).second && !isRepeatable) {
+            if (!givenOptions.insert(name).second && !isOptionRepeatable(options.command.value(), name)) {
                 errorMessage = "--" + name + " is given more than once";
                 return std::nullopt;
             }
@@ -462,6 +462,15 @@ turns in place, and whether the steps carry the quality signals. Use it to check
             if (std::find(specification.commands.begin(), specification.commands.end(), command) != specification.commands.end())
                 names.push_back(name);
         return names;
+    }
+
+    bool doesOptionTakeValue(const std::string &name) {
+        const auto specification = getOptionSpecifications().find(name);
+        return specification != getOptionSpecifications().end() && specification->second.hasValue;
+    }
+
+    bool isOptionRepeatable(Command command, const std::string &name) {
+        return name == "apply" || (name == "priors" && command == Command::BENCHMARK);
     }
 
     std::string getHelpText(std::optional<Command> command) {

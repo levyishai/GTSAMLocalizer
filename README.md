@@ -61,12 +61,12 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels, the examples' vendordeps, the checks of the Linux binaries, and the download of WPILib's NetworkTables libraries for the coprocessor program. |
+| `scripts/` | Local publishing, the release's vendordep channels, the examples' vendordep versions, the checks of the Linux binaries, and the download of WPILib's NetworkTables libraries for the coprocessor program. |
 
 ## Building and testing
 
-Windows, with Visual Studio Build Tools 2022, CMake 3.24 or newer, and WPILib 2026 (its JDK and RoboRIO toolchain). The first configure
-downloads GTSAM and GoogleTest.
+**Windows** needs Visual Studio Build Tools 2022, CMake 3.24 or newer and WPILib 2026 (its JDK and RoboRIO toolchain). The first
+configure downloads GTSAM and GoogleTest.
 
 ```
 cmake --preset msvc
@@ -76,14 +76,26 @@ cd java
 gradlew test
 ```
 
-On Linux and macOS, with a C++17 compiler, Ninja and a JDK: `cmake --preset linux` (or `macos`), `cmake --build build/linux`, then the
-test programs under `build/linux` and `./gradlew test -PnativeDirectory=../build/linux/jni -PtestOutputDirectory=../build/linux/test-output`
-in `java`.
+**Linux and macOS** need a C++17 compiler, CMake 3.24 or newer, Ninja and a JDK. On macOS the preset is `macos` and the folder
+`build/macos`.
 
-The Java tests run after the C++ ones, which write a simulator run that the Java tests replay through JNI. `scripts/PublishLocal.ps1`
-also cross-builds the RoboRIO library (the `roborio-windows` preset) and publishes everything to the local Maven repository (`~/.m2`).
+```
+cmake --preset linux
+cmake --build build/linux
+build/linux/core/test/gtsamlocalizer_core_tests
+build/linux/simulator/test/gtsamlocalizer_simulator_tests
+cd java
+./gradlew test -PnativeDirectory=../build/linux/jni -PtestOutputDirectory=../build/linux/test-output
+```
+
+The calibrator's tests are `build/linux/tools/test/gtsamlocalizer_tools_tests`. CI runs the suites that take
+minutes each on Windows only (`DESKTOP_TOOLS_TEST_FILTER` in the workflow).
+
+The Java tests run after the C++ ones, which write a simulator run that the Java tests replay through JNI. On Windows,
+`scripts/PublishLocal.ps1` also cross-builds the RoboRIO library (the `roborio-windows` preset) and publishes both to the local Maven
+repository (`~/.m2`).
 The `msvc-asan` preset runs everything under AddressSanitizer, and `msvc-checked` with assertions on and every Eigen value that was never
-set starting as NaN.
+set starting as NaN. `-DGTSAMLOCALIZER_ENABLE_LTO=ON` adds link-time optimization to GCC and Clang release builds; it is off by default.
 
 The coprocessor program is built only when CMake is given WPILib's NetworkTables libraries, which a script fetches:
 `python scripts/fetch-wpilib-native.py windowsx86-64 build/wpilib`, then `-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=build/wpilib` on the
@@ -91,9 +103,8 @@ configure. With it, `gradlew test -PcoprocessorProgram=<the program's path>` als
 
 The documentation site builds with `pip install -r docs/requirements.txt` and `mkdocs serve`.
 
-The tests are built to fail when something breaks: the simulator injects known errors (wrong tag positions, a wrong mount, a clock
-offset, a wheel radius error, flipped detections, wrong resets, kidnapped starts) and the tests check that the localizer recovers them,
-against limits set from requirements.
+The simulator injects known errors (wrong tag positions, a wrong mount, a time offset, a wheel radius error, flipped detections, wrong
+resets, kidnapped starts), and the tests check that the localizer recovers each one, against limits set from requirements.
 
 ## Releasing
 
@@ -106,10 +117,10 @@ git push origin v26.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
-release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator, the coprocessor program,
-the example projects, their SHA-256 sums and build attestations. A published version never changes: a tag whose version is already published fails, and release tags cannot be moved or
-deleted. Every push to `main` also publishes the documentation, and every pull request runs all of it as a dry run, keeping the site it
-would publish as the `site-preview` artifact.
+release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator for Windows, Linux and macOS, the
+coprocessor program, the example projects, their SHA-256 sums and build attestations. A published version never changes: a tag whose
+version is already published fails, and release tags cannot be moved or deleted. Every push to `main` also publishes the documentation,
+and every pull request runs all of it as a dry run, keeping the site it would publish as the `site-preview` artifact.
 
 ## License
 

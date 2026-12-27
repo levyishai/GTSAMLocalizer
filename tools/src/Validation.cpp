@@ -13,6 +13,13 @@ namespace gtsamlocalizer::tools {
     namespace {
         /** How much worse, as a fraction, held-out residuals may be than the start values' and still confirm a result. */
         constexpr double HELD_OUT_RMS_TOLERANCE = 0.02;
+        /**
+         * A direction of a data-only information counts towards its rank when its eigenvalue is above this fraction of the largest one, and
+         * above this value when the largest is below 1. The informations come from findDataInformation, which keeps only the directions the
+         * data told at least as much as the prior and rebuilds the matrix from them, in units of the prior's information. So a direction
+         * that was not kept is zero up to rounding, far below this, and a kept one is 1 or more.
+         */
+        constexpr double RANK_EIGENVALUE_TOLERANCE = 1e-9;
 
         /**
          * @param changedTagIDs    set to the tags the other folds gave values for
@@ -113,8 +120,8 @@ namespace gtsamlocalizer::tools {
             // The generalized least squares residual of the data-only estimates: sum of eta_i' D_i^+ eta_i, minus that of their sum.
             const auto addQuadratic = [](const gtsam::Matrix &information, const gtsam::Vector &informationVector, double &quadratic) {
                 const Eigen::SelfAdjointEigenSolver<gtsam::Matrix> solver((information + information.transpose()) / 2);
-                const double maxEigenvalue = solver.eigenvalues().size() > 0 ? solver.eigenvalues().maxCoeff() : 0.0;
-                const double threshold = std::max(1e-9, 1e-9 * maxEigenvalue);
+                const double largestEigenvalue = solver.eigenvalues().size() > 0 ? solver.eigenvalues().maxCoeff() : 0.0;
+                const double threshold = RANK_EIGENVALUE_TOLERANCE * std::max(1.0, largestEigenvalue);
                 int rank = 0;
                 for (Eigen::Index i = 0; i < information.rows(); i++) {
                     if (!(solver.eigenvalues()(i) > threshold))
@@ -177,6 +184,7 @@ namespace gtsamlocalizer::tools {
         second.batches.clear();
         if (segment.batches.empty())
             return {first, second};
+        // A cycle time of zero or less means the log did not record one, so the batch's newest odometry stands in for it.
         const auto getBatchTimeSeconds = [](const CycleBatch &batch) {
             if (batch.cycleTimeSeconds > 0)
                 return batch.cycleTimeSeconds;

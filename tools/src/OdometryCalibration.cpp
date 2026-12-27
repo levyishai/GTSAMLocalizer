@@ -14,6 +14,8 @@ namespace gtsamlocalizer::tools {
         constexpr double MINIMUM_STRETCH_RADIANS = PI / 2;
         /** Steps this close together, turning the same way, belong to one stretch. */
         constexpr double MAXIMUM_STEP_GAP_SECONDS = 0.05;
+        /** Steps overlapping by less than this follow each other, as in the localizer's odometry history. */
+        constexpr double TIME_TOLERANCE_SECONDS = 1e-4;
         /** A stretch counts as turning in place only if it moved no faster than this in all, in meters per second. */
         constexpr double MAXIMUM_STRETCH_SPEED_METERS_PER_SECOND = 0.1;
         /** A confirmed result needs this many stretches and this many turns in all, both ways. */
@@ -64,7 +66,6 @@ namespace gtsamlocalizer::tools {
         }
 
         void findStretches(const LogSegment &segment, std::vector<SpinStretch> &stretches, bool &hasQualitySignals) {
-            constexpr double TIME_TOLERANCE_SECONDS = 1e-4;
             std::optional<SpinStretch> current;
             gtsam::Pose3 stretchMotion;
             const auto finish = [&]() {
