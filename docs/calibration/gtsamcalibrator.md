@@ -63,9 +63,10 @@ Every value comes with its standard deviation and whether the data tightened it,
 
 ## Building the odometry steps again
 
-`--rebuild-odometry` builds every odometry step of the batch files again before anything is solved, with the step builder the robot
-code runs. A log can so be solved with a [step builder option](../using/odometry.md#the-midpoint-steering-angle) the robot did not
-run with, to see what the option would have done on that match.
+`--rebuild-odometry` builds every odometry step of the batch files again before anything is solved, with a step builder that
+follows the one robot code runs calculation by calculation. A log can so be solved with a
+[step builder option](../using/odometry.md#the-midpoint-steering-angle) the robot did not run with, to see what the option would
+have done on that match.
 
 It needs what `GTSAMOdometryStepBuilder` records: the gyro's yaw change and each module's readings on every step, and the swerve
 module locations in the config (`config.swerveModuleLocations`). A file without module locations, or without a single step that

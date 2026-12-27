@@ -1,7 +1,5 @@
 #include "gtsamlocalizer/SwerveOdometryStepBuilder.h"
 
-#include "gtsamlocalizer/FdlibmMath.h"
-
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -118,7 +116,7 @@ namespace gtsamlocalizer {
         const PlanarPose endPose = calculateTwistEnd(fit.twist);
         const double durationSeconds = fit.endTimeSeconds - fit.startTimeSeconds;
         const double translationStandardDeviationMeters = config.calculateTranslationStandardDeviationMeters(
-                durationSeconds, fdlibm::hypot(endPose.xMeters, endPose.yMeters), fit.kinematicResidualMeters,
+                durationSeconds, std::hypot(endPose.xMeters, endPose.yMeters), fit.kinematicResidualMeters,
                 fit.isGyroJump ? 0 : fit.yawMismatchRadians, fit.isCollisionDetected);
         const double rotationStandardDeviationRadians = config.calculateRotationStandardDeviationRadians(
                 durationSeconds, std::abs(fit.twist.yawRadians), fit.isGyroJump, fit.isCollisionDetected);

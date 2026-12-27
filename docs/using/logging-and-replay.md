@@ -76,9 +76,9 @@ What a file holds:
 
 A file written by an earlier release still reads: what it does not hold, such as the raw readings, is unknown.
 
-The raw readings are enough to build the odometry steps again. `gtsamcalibrator` does so with `--rebuild-odometry`, with the step
-builder the robot code runs and any of its settings, so a recorded match can be solved with a step builder option it was not driven
-with; see [building the odometry steps again](../calibration/gtsamcalibrator.md#building-the-odometry-steps-again).
+The raw readings are enough to build the odometry steps again. `gtsamcalibrator` does so with `--rebuild-odometry`, with any of
+the step builder's settings, so a recorded match can be solved with a step builder option it was not driven with; see
+[building the odometry steps again](../calibration/gtsamcalibrator.md#building-the-odometry-steps-again).
 
 Batch files are what [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) reads. A runner on the robot can write them, but writing
 them from a replay that solves again is the better way: the robot program stays unchanged, and nothing writes to the robot's disk

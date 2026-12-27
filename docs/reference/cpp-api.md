@@ -51,7 +51,7 @@ No exception ever leaves the library: an internal failure puts it in a fault sta
 | `MapState.h`, `MapFile.h` | A learned map in memory; `MapFile::serialize` and `parse` for its text, `exportLayoutJson` for a WPILib layout, `exportCalibrationJson` for review. |
 | `CameraModel.h` | The lens model: `createIntrinsics`, projection with its derivatives. |
 | `WireFormat.h`, `BatchFile.h` | The binary format shared with Java, and batch files. |
-| `SwerveOdometryStepBuilder.h`, `OdometryStepConfig.h` | The swerve step builder and its settings: steps from odometry samples, and a logged step built again from its raw readings. The Java `GTSAMOdometryStepBuilder` and `gtsamcalibrator` both use it. |
+| `SwerveOdometryStepBuilder.h`, `OdometryStepConfig.h` | The swerve step builder and its settings: steps from odometry samples, and a logged step built again from its raw readings. `gtsamcalibrator` [builds a log's steps again](../calibration/gtsamcalibrator.md#building-the-odometry-steps-again) with it; robot code's steps are built by the Java `GTSAMOdometryStepBuilder`, which it follows calculation by calculation. |
 | `MessageLocalizer.h` | `MessageLocalizer`: a localizer that takes and gives `WireFormat` messages, which the JNI library and the coprocessor program both run. |
 | `CoprocessorProtocol.h`, `CoprocessorProgram.h` | The messages between robot code and the [coprocessor program](../using/coprocessor.md), and what the program does with them, apart from the network. |
 

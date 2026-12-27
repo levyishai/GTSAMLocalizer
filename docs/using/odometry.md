@@ -62,28 +62,6 @@ WPILib's swerve odometry. Each step also carries four **quality signals**, which
 Before setting the gyro, call `stepBuilder.expectGyroJump(timestampSeconds)`: a smaller mismatch in the next moment is then taken as the
 jump. A large mismatch is a jump whenever it happens.
 
-### Where the steps are built
-
-The steps are built by the native library, in one native call per call of `addSamples`: the same step builder `gtsamcalibrator`
-[builds a log's steps again](../calibration/gtsamcalibrator.md#building-the-odometry-steps-again) with. The steps come back to
-`addSamples` at once, so robot code, the [smart pose provider](health-and-fallback.md) and the runners use them as before.
-
-When the native library cannot be used, the builder builds the steps in Java instead, so odometry never stops:
-
-```java
-stepBuilder.getNativeLibraryProblem().ifPresent(problem -> DriverStation.reportWarning("Odometry steps are built in Java: " + problem, false));
-```
-
-It is nothing while the native library builds the steps. A native library that cannot be loaded also keeps a localizer on the robot
-from starting (see [troubleshooting](troubleshooting.md#the-localizer-does-not-start)); the
-[coprocessor runner](coprocessor.md), which solves elsewhere, is not affected.
-
-Both give the same steps. With the midpoint steering angle off they are the same to the last bit, on every platform: the native
-builder takes each rotation's cosine and sine as robot code's `Rotation2d` holds them, and the step's pose and standard deviations
-are finished in Java from the chassis motion the native builder fitted. With the midpoint steering angle on they are the same to
-rounding, since each takes the half angle's sine and cosine from its own math library: on 6 million steps of real matches, a few
-values differed, in their last bit.
-
 ### The raw readings
 
 Each step also carries what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are

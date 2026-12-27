@@ -61,8 +61,8 @@ namespace gtsamlocalizer {
     };
 
     /**
-     * Turns consecutive swerve odometry samples into odometry steps. It is the library's step builder: the Java library's
-     * GTSAMOdometryStepBuilder calls it once per robot loop, and the offline tools build a log's steps again with it.
+     * Turns consecutive swerve odometry samples into odometry steps, as the Java library's GTSAMOdometryStepBuilder does, calculation
+     * by calculation, and builds a logged step again from the raw readings it carries, which the offline tools use.
      * <p>
      * A step's translation and its wheel yaw change are the least squares fit of a chassis motion to the module displacements. Its
      * rotation is the gyro's yaw change, except on a gyro jump (the gyro was set, as a pose reset usually does), where it is the wheels'.

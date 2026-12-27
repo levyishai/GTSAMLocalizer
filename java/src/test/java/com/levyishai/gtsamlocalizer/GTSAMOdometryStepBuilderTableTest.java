@@ -17,13 +17,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The step builder's golden table, which the native library's tests replay too: samples, the calls that expect a gyro jump, and the
- * steps they give, with the default config and with each option. Here it is replayed through the step builder as robot code gets it,
- * which builds its steps in the native library, and through the Java builder that stands in when the native library cannot be used.
- * The table's steps were written with one platform's sines and cosines, so they are compared to rounding, not to the last bit.
+ * The step builder's golden table, which the native library's tests replay through its own step builder too: samples, the calls that
+ * expect a gyro jump, and the steps they give, with the default config and with each option. A change to either builder that the other
+ * does not get fails one of the two tests. The two take sines and cosines from different libraries, so the table is compared to
+ * rounding, not to the last bit.
  * <p>
  * When the step builder is changed on purpose, run this test once with the environment variable GTSAMLOCALIZER_WRITE_STEP_TABLE set:
- * it then writes the table's steps again from the Java builder instead of checking them, and the native tests must follow.
+ * it then writes the table's steps again from this builder instead of checking them, and the native builder must follow.
  */
 class GTSAMOdometryStepBuilderTableTest {
     private static final double TOLERANCE = 1e-12;
@@ -68,7 +68,7 @@ class GTSAMOdometryStepBuilderTableTest {
     }
 
     /**
-     * Keeps the table's comments, scenarios, samples and expected gyro jumps, and writes the Java builder's steps after each call's
+     * Keeps the table's comments, scenarios, samples and expected gyro jumps, and writes the builder's steps after each call's
      * samples in place of the steps the table had.
      */
     private static void writeStepsAgain(Path tablePath) throws ReflectiveOperationException, IOException {
@@ -78,7 +78,7 @@ class GTSAMOdometryStepBuilderTableTest {
             final String[] fields = line.split(",", -1);
             // Any line but a sample ends a call, a step of the table too: the call's new steps go where the table's were.
             if (scenario != null && !fields[0].equals("sample"))
-                writtenLines.addAll(scenario.takeJavaStepLines());
+                writtenLines.addAll(scenario.takeStepLines());
             if (fields[0].equals("step"))
                 continue;
             switch (fields[0]) {
@@ -91,16 +91,16 @@ class GTSAMOdometryStepBuilderTableTest {
             writtenLines.add(line);
         }
         if (scenario != null)
-            writtenLines.addAll(scenario.takeJavaStepLines());
+            writtenLines.addAll(scenario.takeStepLines());
         Files.write(tablePath, writtenLines);
     }
 
-    /** One scenario of the table as it is replayed: its builders, the samples waiting for the next call, and the steps so far. */
+    /** One scenario of the table as it is replayed: its builder, the samples waiting for the next call, and the steps so far. */
     private static final class Scenario {
         private final String name;
-        private final GTSAMOdometryStepBuilder builder, javaBuilder;
+        private final GTSAMOdometryStepBuilder builder;
         private final List<double[]> waitingSamples = new ArrayList<>();
-        private final List<OdometryStep> steps = new ArrayList<>(), javaSteps = new ArrayList<>();
+        private final List<OdometryStep> steps = new ArrayList<>();
         private final int moduleCount;
         private int comparedStepCount = 0, writtenStepCount = 0;
 
@@ -124,8 +124,6 @@ class GTSAMOdometryStepBuilderTableTest {
             }
             moduleCount = moduleLocations.length;
             builder = new GTSAMOdometryStepBuilder(moduleLocations, config);
-            javaBuilder = new GTSAMOdometryStepBuilder(moduleLocations, config, false);
-            assertTrue(builder.getNativeLibraryProblem().isEmpty(), "the native library builds the steps");
         }
 
         /** A sample line is "sample,time,gyro yaw,pitch,roll,acceleration,distance,angle,...", a distance and an angle per module. */
@@ -139,33 +137,27 @@ class GTSAMOdometryStepBuilderTableTest {
         void expectGyroJump(double timestampSeconds) {
             addWaitingSamples();
             builder.expectGyroJump(timestampSeconds);
-            javaBuilder.expectGyroJump(timestampSeconds);
         }
 
         void assertNextStepIs(String[] fields) {
             addWaitingSamples();
             assertTrue(comparedStepCount < steps.size(), name + " is missing a step of the table");
-            final double[] values = toTableValues(steps.get(comparedStepCount)), javaValues = toTableValues(javaSteps.get(comparedStepCount));
-            comparedStepCount++;
-            for (int i = 0; i < values.length; i++) {
-                final String message = name + ", the step starting at " + fields[1] + ", value " + i;
-                assertEquals(Double.parseDouble(fields[i + 1]), values[i], TOLERANCE, message);
-                assertEquals(Double.parseDouble(fields[i + 1]), javaValues[i], TOLERANCE, message + ", built in Java");
-            }
+            final double[] values = toTableValues(steps.get(comparedStepCount++));
+            for (int i = 0; i < values.length; i++)
+                assertEquals(Double.parseDouble(fields[i + 1]), values[i], TOLERANCE, name + ", the step starting at " + fields[1] + ", value " + i);
         }
 
         void assertEveryStepWasInTheTable() {
             addWaitingSamples();
             assertEquals(comparedStepCount, steps.size(), name + " built steps the table does not have");
-            assertEquals(comparedStepCount, javaSteps.size(), name + " built steps in Java that the table does not have");
         }
 
-        /** @return the lines of the Java builder's steps since the last call of this, with the waiting samples added first */
-        List<String> takeJavaStepLines() {
+        /** @return the lines of the builder's steps since the last call of this, with the waiting samples added first */
+        List<String> takeStepLines() {
             addWaitingSamples();
             final List<String> lines = new ArrayList<>();
-            for (; writtenStepCount < javaSteps.size(); writtenStepCount++) {
-                final double[] values = toTableValues(javaSteps.get(writtenStepCount));
+            for (; writtenStepCount < steps.size(); writtenStepCount++) {
+                final double[] values = toTableValues(steps.get(writtenStepCount));
                 final StringBuilder line = new StringBuilder("step");
                 for (int i = 0; i < values.length; i++)
                     line.append(',').append(i == COLLISION_VALUE || i == GYRO_JUMP_VALUE ? Integer.toString((int) values[i]) : Double.toString(values[i]));
@@ -174,7 +166,7 @@ class GTSAMOdometryStepBuilderTableTest {
             return lines;
         }
 
-        /** The samples since the last line of another kind go to each builder in one call. */
+        /** The samples since the last line of another kind go to the builder in one call. */
         private void addWaitingSamples() {
             if (waitingSamples.isEmpty())
                 return;
@@ -195,8 +187,6 @@ class GTSAMOdometryStepBuilderTableTest {
             }
             waitingSamples.clear();
             steps.addAll(builder.addSamples(wheelPositions, gyroRotations, timestampsSeconds, pitchDegrees, rollDegrees, horizontalAccelerationsG));
-            javaSteps.addAll(javaBuilder.addSamples(wheelPositions, gyroRotations, timestampsSeconds, pitchDegrees, rollDegrees,
-                    horizontalAccelerationsG));
         }
 
         /** @return a step's values in the order of the table's step lines */

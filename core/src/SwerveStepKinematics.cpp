@@ -1,7 +1,5 @@
 #include "gtsamlocalizer/SwerveStepKinematics.h"
 
-#include "gtsamlocalizer/FdlibmMath.h"
-
 #include <Eigen/Dense>
 
 #include <algorithm>
@@ -62,13 +60,13 @@ namespace gtsamlocalizer {
     }
 
     PlanarRotation PlanarRotation::fromDirection(double x, double y) {
-        const double length = fdlibm::hypot(x, y);
+        const double length = std::hypot(x, y);
         PlanarRotation rotation;
         if (length > MINIMUM_DIRECTION_LENGTH) {
             rotation.cosine = x / length;
             rotation.sine = y / length;
         }
-        rotation.radians = fdlibm::atan2(rotation.sine, rotation.cosine);
+        rotation.radians = std::atan2(rotation.sine, rotation.cosine);
         return rotation;
     }
 
@@ -172,7 +170,7 @@ namespace gtsamlocalizer {
     PlanarDisplacement SwerveStepKinematics::calculateWeightedMean(const PlanarDisplacement &center, double slipScaleMeters) const {
         double weightedXSum = 0, weightedYSum = 0, weightSum = 0;
         for (const PlanarDisplacement &translation : impliedTranslations) {
-            const double scaledDistance = fdlibm::hypot(center.xMeters - translation.xMeters, center.yMeters - translation.yMeters) / slipScaleMeters;
+            const double scaledDistance = std::hypot(center.xMeters - translation.xMeters, center.yMeters - translation.yMeters) / slipScaleMeters;
             const double weight = 1 / (1 + scaledDistance * scaledDistance);
             weightedXSum += weight * translation.xMeters;
             weightedYSum += weight * translation.yMeters;

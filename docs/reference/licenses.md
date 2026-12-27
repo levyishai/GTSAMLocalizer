@@ -20,10 +20,6 @@ The native library has these libraries compiled in, unmodified:
 | CCOLAMD and SuiteSparse_config (the copies GTSAM bundles) | 2.9.6 | BSD 3-Clause |
 | Cephes Mathematical Library (the part GTSAM bundles) | GTSAM's copy | MIT |
 
-It also holds three functions of [FDLIBM](https://www.netlib.org/fdlibm/) (`hypot`, `atan2` and `atan`), adapted, under Sun
-Microsystems' notice, which allows use, copying, modification and distribution as long as the notice is kept. The swerve step builder
-uses them so that its steps are the same on every platform.
-
 `gtsamcalibrator` also has [nlohmann/json](https://github.com/nlohmann/json) (MIT) compiled in. GoogleTest and JUnit are used by the
 tests and not shipped. The vendordep ships none of WPILib, which the robot project has.
 

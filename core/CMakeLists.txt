@@ -7,7 +7,6 @@ add_library(gtsamlocalizer_core STATIC
         src/CoprocessorProgram.cpp
         src/CoprocessorProtocol.cpp
         src/EstimatedQuantities.cpp
-        src/FdlibmMath.cpp
         src/FieldPlanarPriorFactor.cpp
         src/Localizer.cpp
         src/LocalizerCore.cpp
@@ -22,7 +21,6 @@ add_library(gtsamlocalizer_core STATIC
         src/ReprojectionFactor.cpp
         src/ScaledOdometryFactor.cpp
         src/SwerveOdometryStepBuilder.cpp
-        src/SwerveStepArrays.cpp
         src/SwerveStepKinematics.cpp
         src/WireFormat.cpp
 )
@@ -33,11 +31,10 @@ target_compile_definitions(gtsamlocalizer_core PUBLIC EIGEN_DONT_PARALLELIZE)
 # The core goes into the JNI shared library, so it must be position independent on Linux.
 set_target_properties(gtsamlocalizer_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(NOT MSVC)
-    # The swerve step builder gives the same steps on every platform, and the steps the Java library's own arithmetic gives, only when
-    # each multiplication and addition is rounded on its own: GCC and Clang would otherwise join a multiplication and an addition into
-    # one instruction with one rounding where the processor has it, as ARM64 does.
+    # The swerve step builder rounds each multiplication and addition on its own, so a step built again from its own readings is the
+    # step to the last bit wherever it is compiled: GCC and Clang would otherwise join a multiplication and an addition into one
+    # instruction with one rounding where the processor has it, as ARM64 does.
     set_source_files_properties(
-            src/FdlibmMath.cpp
             src/OdometryStepConfig.cpp
             src/SwerveOdometryStepBuilder.cpp
             src/SwerveStepKinematics.cpp
