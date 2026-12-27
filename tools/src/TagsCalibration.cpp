@@ -246,7 +246,6 @@ namespace gtsamlocalizer::tools {
             if (!tag.isSeen && !tag.isHeld)
                 continue;
             tag.value = alignment * tag.value;
-            tag.isHeld = false;
             const gtsam::Pose3 deviation = tag.start.between(tag.value);
             tag.deviationMeters = deviation.translation().norm();
             tag.deviationRadians = gtsam::Rot3::Logmap(deviation.rotation()).norm();

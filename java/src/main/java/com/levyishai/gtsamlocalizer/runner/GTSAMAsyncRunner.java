@@ -101,7 +101,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
             encodingFaultMessage = "The config could not be encoded: " + throwable;
             return;
         }
-        // Discard stale queued batches from before the restart so they are not solved by the new localizer.
+        // The batches still queued would only be solved by the localizer this start replaces, so they are dropped.
         dropQueuedBatches();
         if (addJob(new Job(() -> worker.start(configMessage, mapMessage), false, null)))
             encodingFaultMessage = "";

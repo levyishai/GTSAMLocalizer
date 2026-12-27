@@ -270,7 +270,8 @@ namespace gtsamlocalizer::tools {
         for (size_t fold = 0; fold < folds.segments.size(); fold++) {
             const LogSegment &segment = folds.segments[fold];
             if (!foldEstimates[fold].isUsable) {
-                validation.skippedFolds.push_back(segment.name + ": its own solve failed");
+                const std::string &reason = foldEstimates[fold].unusableReason;
+                validation.skippedFolds.push_back(segment.name + ": " + (reason.empty() ? "its own solve failed" : reason));
                 continue;
             }
             const LocalizerConfig &startConfig = startConfigs[folds.segmentIndices[fold]];
