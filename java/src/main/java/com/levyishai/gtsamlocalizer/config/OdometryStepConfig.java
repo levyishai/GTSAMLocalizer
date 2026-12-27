@@ -56,6 +56,22 @@ public class OdometryStepConfig {
      */
     public boolean isMidpointSteeringAngleEnabled = false;
     /**
+     * Gives a slipping module less say in a step's translation, when set above zero. Given the gyro's yaw change, each module implies the
+     * chassis translation on its own, and the step's translation becomes their weighted mean instead of the fit of all modules: a
+     * module whose translation is this speed, in meters per second, times the step's duration away from the others' has half the weight,
+     * and one much farther has next to none. 0.5 is a value to start from: 2 mm on a step of 4 ms.
+     * <p>
+     * It helps while one module slips and the others agree. It cannot tell which modules are right: when most slip alike (three of
+     * four spinning by the same amount), it follows them, and the step is farther off than the fit of all modules would be. A value near
+     * the modules' ordinary disagreement gives good modules less weight too. A gyro jump's step, and a drive of fewer than three
+     * modules, keep the fit of all modules.
+     * <p>
+     * The step's standard deviations, kinematic residual and wheel yaw change stay those of the fit of all modules, so the noise formula
+     * keeps describing a step from its logged signals, and a step with a module that disagreed stays less trusted. Zero, the default,
+     * turns it off.
+     */
+    public double moduleSlipRejectionSpeedMetersPerSecond = 0;
+    /**
      * Whether every step carries what each module read over it: the change of its drive distance and its steering angle at the step's
      * start and end. The localizer does not use the readings; they are saved in batch files for the offline tools that calibrate the
      * modules. Off by default, as they add 24 bytes per module to each step: with four modules at 250 steps a second, about a third to a
@@ -99,8 +115,8 @@ public class OdometryStepConfig {
     }
 
     /**
-     * Checks that every value can be used: the floors and the collision factor above zero, the other noise values zero or more, and the
-     * thresholds and times above zero.
+     * Checks that every value can be used: the floors and the collision factor above zero, the other noise values and the slip rejection
+     * speed zero or more, and the thresholds and times above zero.
      *
      * @throws IllegalArgumentException naming the first value that cannot
      */
@@ -119,6 +135,7 @@ public class OdometryStepConfig {
         requirePositive("collisionHorizontalAccelerationThresholdG", collisionHorizontalAccelerationThresholdG);
         requirePositive("collisionTiltThresholdDegrees", collisionTiltThresholdDegrees);
         requireNotNegative("collisionHoldSeconds", collisionHoldSeconds);
+        requireNotNegative("moduleSlipRejectionSpeedMetersPerSecond", moduleSlipRejectionSpeedMetersPerSecond);
     }
 
     private static void requirePositive(String name, double value) {

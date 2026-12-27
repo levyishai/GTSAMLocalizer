@@ -34,6 +34,10 @@ import java.util.List;
  * the localizer as motion. A jump is recognized by a large wheel versus gyro mismatch, or a smaller one shortly after
  * {@link #expectGyroJump}.
  * <p>
+ * Two options, both off by default, change how a step's motion is made: a module's displacement along its steering angle halfway
+ * through the step ({@link OdometryStepConfig#isMidpointSteeringAngleEnabled}), and less weight for a module that disagrees with the
+ * others ({@link OdometryStepConfig#moduleSlipRejectionSpeedMetersPerSecond}).
+ * <p>
  * It is not thread-safe: call it from one thread (the odometry thread, say), or synchronize the calls.
  */
 public class GTSAMOdometryStepBuilder {
@@ -177,8 +181,13 @@ public class GTSAMOdometryStepBuilder {
             expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
         }
 
+        final double durationSeconds = timestampSeconds - previousTimestampSeconds;
         final double yawChangeRadians = isGyroJump ? wheelTwist.dtheta : gyroYawChangeRadians;
-        final Pose2d endPose = Pose2d.kZero.exp(new Twist2d(wheelTwist.dx, wheelTwist.dy, yawChangeRadians));
+        final Translation2d translation = shouldRejectSlip(isGyroJump) ?
+                kinematics.calculateSlipRejectingTranslation(moduleDisplacements, gyroYawChangeRadians,
+                        config.moduleSlipRejectionSpeedMetersPerSecond * durationSeconds) :
+                new Translation2d(wheelTwist.dx, wheelTwist.dy);
+        final Pose2d endPose = Pose2d.kZero.exp(new Twist2d(translation.getX(), translation.getY(), yawChangeRadians));
         final boolean isCollision = timestampSeconds <= collisionEndTimestampSeconds;
         wasCollisionDetected |= isCollision;
         return new OdometryStep(
@@ -186,7 +195,7 @@ public class GTSAMOdometryStepBuilder {
                 timestampSeconds,
                 new Transform3d(Pose3d.kZero, new Pose3d(endPose)),
                 calculateStandardDeviations(
-                        timestampSeconds - previousTimestampSeconds,
+                        durationSeconds,
                         endPose.getTranslation().getNorm(),
                         Math.abs(yawChangeRadians),
                         latestKinematicResidualMeters,
@@ -214,6 +223,13 @@ public class GTSAMOdometryStepBuilder {
             return true;
         // No lower bound: robot code may set the gyro and stamp the call a little after the sample that carries the jump.
         return timestampSeconds <= expectedGyroJumpEndTimestampSeconds && yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
+    }
+
+    /**
+     * The slip rejection takes the gyro's yaw change as the chassis's, which a gyro jump's is not.
+     */
+    private boolean shouldRejectSlip(boolean isGyroJump) {
+        return config.moduleSlipRejectionSpeedMetersPerSecond > 0 && !isGyroJump && kinematics.canRejectSlip();
     }
 
     private PoseStandardDeviations calculateStandardDeviations(double durationSeconds, double stepLengthMeters, double stepRotationRadians,

@@ -15,4 +15,5 @@ collisionTiltThresholdDegrees
 collisionHoldSeconds
 collisionStandardDeviationFactor
 isMidpointSteeringAngleEnabled
+moduleSlipRejectionSpeedMetersPerSecond
 shouldRecordModuleReadings

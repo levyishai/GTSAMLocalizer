@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -24,6 +25,9 @@ class GTSAMOdometryStepBuilderOptionsTest {
     };
     private static final double[] NO_SIGNAL = new double[0];
     private static final double STEP_SECONDS = 0.02;
+    /** At the 4 ms steps of the slip tests, a slip scale of 2 mm. */
+    private static final double SLIP_REJECTION_SPEED_METERS_PER_SECOND = 0.5, SLIP_STEP_SECONDS = 0.004;
+    private static final double ROBOT_METERS = 0.02, SLIP_METERS = 0.02;
 
     private static OdometryStepConfig createMidpointConfig() {
         final OdometryStepConfig config = new OdometryStepConfig();
@@ -37,13 +41,34 @@ class GTSAMOdometryStepBuilderOptionsTest {
         return config;
     }
 
+    private static OdometryStepConfig createSlipRejectionConfig() {
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.moduleSlipRejectionSpeedMetersPerSecond = SLIP_REJECTION_SPEED_METERS_PER_SECOND;
+        return config;
+    }
+
     private static OdometryStep createStep(OdometryStepConfig config, SwerveModulePosition[] start, SwerveModulePosition[] end,
                                            double gyroYawChangeRadians) {
+        return createStep(config, start, end, gyroYawChangeRadians, STEP_SECONDS);
+    }
+
+    private static OdometryStep createStep(OdometryStepConfig config, SwerveModulePosition[] start, SwerveModulePosition[] end,
+                                           double gyroYawChangeRadians, double durationSeconds) {
         final List<OdometryStep> steps = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, config).addSamples(
                 new SwerveModulePosition[][]{start, end}, new Rotation2d[]{Rotation2d.kZero, new Rotation2d(gyroYawChangeRadians)},
-                new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new double[]{0, durationSeconds}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
         assertEquals(1, steps.size());
         return steps.get(0);
+    }
+
+    /**
+     * @return the positions after every module drove straight ahead, the first few of them farther than the robot moved
+     */
+    private static SwerveModulePosition[] createSlippingPositions(double robotMeters, double slipMeters, int slippingModuleCount) {
+        final SwerveModulePosition[] positions = createEqualPositions(robotMeters, 0);
+        for (int i = 0; i < slippingModuleCount; i++)
+            positions[i] = new SwerveModulePosition(robotMeters + slipMeters, Rotation2d.kZero);
+        return positions;
     }
 
     private static SwerveModulePosition[] createEqualPositions(double distanceMeters, double steeringAngleRadians) {
@@ -219,5 +244,154 @@ class GTSAMOdometryStepBuilderOptionsTest {
 
         assertTrue(Double.isNaN(step.gyroYawChangeRadians()));
         assertTrue(step.moduleReadings().isEmpty());
+    }
+
+    /**
+     * One module of four spins 2 cm farther than the robot moved. The fit of all modules takes a quarter of that as motion, 5 mm; the
+     * slip rejection leaves under a tenth of a millimeter of it.
+     */
+    @Test
+    void slipRejectionAllButLeavesOutOneSlippingModule() {
+        final SwerveModulePosition[] start = createEqualPositions(0, 0);
+        final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 1);
+
+        final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+
+        assertEquals(ROBOT_METERS + SLIP_METERS / 4, fittedStep.motion().getX(), 1e-12);
+        assertEquals(ROBOT_METERS, rejectingStep.motion().getX(), 1e-4);
+        assertEquals(0, rejectingStep.motion().getY(), 1e-12);
+    }
+
+    /**
+     * The limit: three modules of four spin 2 cm farther than the robot moved, all alike. Nothing in one step tells that from a robot
+     * that moved 2 cm farther with one module lagging, so the slip rejection follows the three, and the step is farther off than the
+     * fit of all modules, which takes three quarters of the slip as motion.
+     */
+    @Test
+    void slipRejectionFollowsThreeModulesThatSlipAlike() {
+        final SwerveModulePosition[] start = createEqualPositions(0, 0);
+        final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 3);
+
+        final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+
+        assertEquals(ROBOT_METERS + 3 * SLIP_METERS / 4, fittedStep.motion().getX(), 1e-12);
+        assertEquals(ROBOT_METERS + SLIP_METERS, rejectingStep.motion().getX(), 1e-4);
+    }
+
+    /**
+     * The scale is a speed, so a module that runs 0.8 m/s faster than the robot is rejected as much at 50 steps a second as at 250: the
+     * part of its slip that is left in the motion is the same fraction, where a scale in meters per step would leave five times less
+     * of it in the longer step.
+     */
+    @Test
+    void slipRejectionDoesNotDependOnTheOdometryRate() {
+        final double robotMetersPerSecond = 3, slipMetersPerSecond = 0.8;
+        final double[] slipFractionsLeft = new double[2];
+        final double[] durationsSeconds = {0.004, 0.02};
+        for (int i = 0; i < durationsSeconds.length; i++) {
+            final OdometryStep step = createStep(createSlipRejectionConfig(), createEqualPositions(0, 0),
+                    createSlippingPositions(robotMetersPerSecond * durationsSeconds[i], slipMetersPerSecond * durationsSeconds[i], 1), 0,
+                    durationsSeconds[i]);
+            slipFractionsLeft[i] = (step.motion().getX() - robotMetersPerSecond * durationsSeconds[i]) /
+                    (slipMetersPerSecond * durationsSeconds[i]);
+        }
+
+        assertTrue(slipFractionsLeft[0] > 0.01 && slipFractionsLeft[0] < 0.25, "fraction left " + slipFractionsLeft[0]);
+        assertEquals(slipFractionsLeft[0], slipFractionsLeft[1], 1e-9);
+    }
+
+    /**
+     * The quality signals and the standard deviations stay those of the fit of all modules: the noise formula gives the step's standard
+     * deviation from the signals the step carries, as the offline tools compute it from a log, and the module that disagreed still
+     * raises it.
+     */
+    @Test
+    void slipRejectionKeepsTheSignalsAndTheNoiseFormulaOfTheFitOfAllModules() {
+        final SwerveModulePosition[] start = createEqualPositions(0, 0);
+        final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 1);
+        final OdometryStepConfig config = createSlipRejectionConfig();
+
+        final OdometryStep rejectingStep = createStep(config, start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+
+        assertEquals(fittedStep.kinematicResidualMeters(), rejectingStep.kinematicResidualMeters(), 0);
+        assertEquals(fittedStep.wheelYawChangeRadians(), rejectingStep.wheelYawChangeRadians(), 0);
+        assertTrue(rejectingStep.kinematicResidualMeters() > 0.01);
+        assertEquals(config.calculateTranslationStandardDeviationMeters(SLIP_STEP_SECONDS, rejectingStep.motion().getTranslation().getNorm(),
+                        rejectingStep.kinematicResidualMeters(), Math.abs(rejectingStep.wheelYawChangeRadians()), false),
+                rejectingStep.standardDeviations().x(), 1e-15);
+    }
+
+    /**
+     * While the robot turns, each module moves its own way, and the gyro's yaw change is what brings them to one translation: here the
+     * robot drives and turns, one module slips, and the motion is still the robot's.
+     */
+    @Test
+    void slipRejectionFindsTheTranslationOfARobotThatTurns() {
+        final double forwardMeters = 0.012, leftMeters = 0.004, yawChangeRadians = 0.01;
+        final SwerveModulePosition[] start = new SwerveModulePosition[MODULE_LOCATIONS.length];
+        final SwerveModulePosition[] end = new SwerveModulePosition[MODULE_LOCATIONS.length];
+        for (int i = 0; i < MODULE_LOCATIONS.length; i++) {
+            final double displacementXMeters = forwardMeters - yawChangeRadians * MODULE_LOCATIONS[i].getY();
+            final double displacementYMeters = leftMeters + yawChangeRadians * MODULE_LOCATIONS[i].getX();
+            final Rotation2d angle = new Rotation2d(Math.atan2(displacementYMeters, displacementXMeters));
+            start[i] = new SwerveModulePosition(0, angle);
+            end[i] = new SwerveModulePosition(Math.hypot(displacementXMeters, displacementYMeters) + (i == 3 ? SLIP_METERS : 0), angle);
+        }
+
+        final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, yawChangeRadians, SLIP_STEP_SECONDS);
+        final OdometryStep cleanStep = createStep(new OdometryStepConfig(), start,
+                createModulePositionsWithoutSlip(end, 3, SLIP_METERS), yawChangeRadians, SLIP_STEP_SECONDS);
+
+        assertEquals(cleanStep.motion().getX(), rejectingStep.motion().getX(), 1e-4);
+        assertEquals(cleanStep.motion().getY(), rejectingStep.motion().getY(), 1e-4);
+        assertEquals(yawChangeRadians, rejectingStep.motion().getRotation().getZ(), 1e-12);
+    }
+
+    private static SwerveModulePosition[] createModulePositionsWithoutSlip(SwerveModulePosition[] positions, int slippingModule,
+                                                                         double slipMeters) {
+        final SwerveModulePosition[] withoutSlip = positions.clone();
+        withoutSlip[slippingModule] = new SwerveModulePosition(positions[slippingModule].distanceMeters - slipMeters,
+                positions[slippingModule].angle);
+        return withoutSlip;
+    }
+
+    /**
+     * A gyro jump's yaw change is not the chassis's, so its step keeps the fit of all modules.
+     */
+    @Test
+    void slipRejectionLeavesAGyroJumpsStepAsItIs() {
+        final SwerveModulePosition[] start = createEqualPositions(0, 0);
+        final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 1);
+
+        final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, 2, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 2, SLIP_STEP_SECONDS);
+
+        assertTrue(rejectingStep.isGyroJump());
+        assertEquals(fittedStep.motion(), rejectingStep.motion());
+    }
+
+    @Test
+    void slipRejectionChangesNothingWhileTheModulesAgree() {
+        final SwerveModulePosition[] start = createEqualPositions(0, 0.3);
+        final SwerveModulePosition[] end = createEqualPositions(ROBOT_METERS, 0.3);
+
+        final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+
+        assertEquals(fittedStep.motion().getX(), rejectingStep.motion().getX(), 1e-15);
+        assertEquals(fittedStep.motion().getY(), rejectingStep.motion().getY(), 1e-15);
+    }
+
+    @Test
+    void aNegativeSlipRejectionSpeedIsRefused() {
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.moduleSlipRejectionSpeedMetersPerSecond = -0.5;
+
+        final IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, config));
+        assertTrue(error.getMessage().contains("moduleSlipRejectionSpeedMetersPerSecond"), error.getMessage());
     }
 }
