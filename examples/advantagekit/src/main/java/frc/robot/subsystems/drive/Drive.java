@@ -235,9 +235,17 @@ public class Drive extends SubsystemBase {
     // order. (After a gyro disconnects and reconnects, rawGyroRotation jumps; a jump under
     // maximumOdometryStepRadians reaches the localizer as rotation.) With the cameras' inputs from
     // the vision
-    // subsystem
+    // subsystem. The gyro's pitch, roll and acceleration go with the samples while it is
+    // connected, so the localizer's odometry flags collisions and tipping
+    double[] noQualitySignals = new double[] {};
     localizer.update(
-        samplePositions, sampleRotations, sampleTimestamps, poseEstimator.getEstimatedPosition());
+        samplePositions,
+        sampleRotations,
+        sampleTimestamps,
+        gyroInputs.connected ? gyroInputs.odometryPitchDegrees : noQualitySignals,
+        gyroInputs.connected ? gyroInputs.odometryRollDegrees : noQualitySignals,
+        gyroInputs.connected ? gyroInputs.odometryHorizontalAccelerationsG : noQualitySignals,
+        poseEstimator.getEstimatedPosition());
 
     // Update gyro alert
     gyroDisconnectedAlert.set(!gyroInputs.connected && Constants.currentMode != Mode.SIM);
@@ -375,6 +383,16 @@ public class Drive extends SubsystemBase {
    */
   public void addLocalizerCameraInputs(int cameraIndex, VisionIO.VisionIOInputs inputs) {
     localizer.addCameraInputs(cameraIndex, inputs);
+  }
+
+  /** Saves what GTSAMLocalizer has learned of the field as a map file. */
+  public void saveLocalizerMap() {
+    localizer.saveMap();
+  }
+
+  /** Saves what GTSAMLocalizer has estimated, such as the learned camera mounts, as JSON. */
+  public void saveLocalizerCalibration() {
+    localizer.saveCalibration();
   }
 
   /** Returns the current odometry rotation. */

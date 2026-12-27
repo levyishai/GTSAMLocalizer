@@ -72,7 +72,9 @@ runner.start(config, Files.readString(Filesystem.getDeployDirectory().toPath().r
 
 `exportMap` returns a `CompletableFuture`, since the solver's thread produces the map. The library never reads or writes a map file
 itself: robot code does, and should log the map text it loaded, so a replay loads the same map. The
-[advanced example](../getting-started/examples.md#advanced) does both. `GTSAMLocalizer.calculateMapHash(mapText)` gives
+[advanced example](../getting-started/examples.md#advanced) does both, and the
+[AdvantageKit example](../getting-started/examples.md#advantagekit) does both behind its IO layer, with the map text as a logged
+input. `GTSAMLocalizer.calculateMapHash(mapText)` gives
 a short hash to log.
 
 Two more exports are for people:

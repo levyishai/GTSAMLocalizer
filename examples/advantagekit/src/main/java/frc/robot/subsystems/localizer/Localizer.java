@@ -9,7 +9,9 @@ import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.TagFrame;
 import com.levyishai.gtsamlocalizer.TagObservation;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
+import com.levyishai.gtsamlocalizer.config.EstimationMode;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
+import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
 import com.levyishai.gtsamlocalizer.runner.FaultCode;
@@ -38,12 +40,11 @@ import org.littletonrobotics.junction.Logger;
  * robot uses the localizer's pose.
  *
  * <p>Every batch is built on the robot loop's thread, from values AdvantageKit logs as inputs: the
- * odometry samples, and each camera's raw tag corners and pose solves. So a replay rebuilds the
- * same batches, and with the runner's status logged as an input too, makes the same decisions.
+ * odometry samples with the gyro's pitch, roll and acceleration, and each camera's raw tag corners
+ * and pose solves. So a replay rebuilds the same batches, and with the runner's status logged as an
+ * input too, makes the same decisions.
  */
 public class Localizer {
-  private static final double[] NO_QUALITY_SIGNALS = new double[0];
-
   private final LocalizerIO io;
   private final LocalizerIOInputsAutoLogged inputs = new LocalizerIOInputsAutoLogged();
   private final Transform3d[] robotToCameras;
@@ -133,12 +134,19 @@ public class Localizer {
    * @param wheelPositions the module positions of each odometry sample
    * @param gyroYaws the gyro's yaw at each sample
    * @param timestamps the time of each sample, in FPGA seconds
+   * @param pitchDegrees the gyro's pitch at each sample, or an empty array when unknown
+   * @param rollDegrees the gyro's roll at each sample, or an empty array when unknown
+   * @param horizontalAccelerationsG the gyro's horizontal acceleration magnitude at each sample, in
+   *     g, or an empty array when unknown
    * @param estimatorPose the drive's own estimated pose now
    */
   public void update(
       SwerveModulePosition[][] wheelPositions,
       Rotation2d[] gyroYaws,
       double[] timestamps,
+      double[] pitchDegrees,
+      double[] rollDegrees,
+      double[] horizontalAccelerationsG,
       Pose2d estimatorPose) {
     final double timeSeconds = Logger.getTimestamp() / 1e6;
     if (Double.isNaN(firstUpdateTimeSeconds)) {
@@ -149,9 +157,9 @@ public class Localizer {
             wheelPositions,
             gyroYaws,
             timestamps,
-            NO_QUALITY_SIGNALS,
-            NO_QUALITY_SIGNALS,
-            NO_QUALITY_SIGNALS);
+            pitchDegrees,
+            rollDegrees,
+            horizontalAccelerationsG);
     steps.forEach(poseProvider::addOdometry);
     if (config == null) {
       tryStart(timeSeconds, estimatorPose);
@@ -209,12 +217,35 @@ public class Localizer {
   }
 
   /**
+   * Returns whether the gyro's pitch, roll or acceleration showed a collision or tipping during the
+   * last cycle's odometry samples, or shortly before them.
+   */
+  public boolean wasCollisionDetected() {
+    return odometryStepBuilder.wasCollisionDetected();
+  }
+
+  /**
+   * Saves what the localizer has learned of the field as a map file, to start from on a later run.
+   */
+  public void saveMap() {
+    io.saveMap();
+  }
+
+  /** Saves every estimated quantity, such as the learned camera mounts, as JSON. */
+  public void saveCalibration() {
+    io.saveCalibration();
+  }
+
+  /**
    * Starts the localizer once every camera has reported its calibration, or after the timeout with
    * the cameras that have. A reset made before the start is replaced by the drive's estimated pose,
    * which has followed the robot since that reset.
    */
   private void tryStart(double timeSeconds, Pose2d estimatorPose) {
     final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
+    if (LocalizerConstants.SHOULD_LEARN_FIELD) {
+      newConfig.tagEstimation = TagEstimationConfig.createLearn();
+    }
     for (int camera = 0; camera < robotToCameras.length; camera++) {
       if (cameraMatrices[camera] == null) {
         continue;
@@ -222,6 +253,12 @@ public class Localizer {
       final CameraConfig cameraConfig = new CameraConfig();
       cameraConfig.robotToCamera = robotToCameras[camera];
       cameraConfig.setIntrinsics(cameraMatrices[camera], distortionCoefficients[camera]);
+      if (LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS) {
+        // The mount starts from the configured one, with a prior of 1 cm and 1 degree around it;
+        // the time offset with it, since a late camera otherwise looks like a turned one.
+        cameraConfig.mountMode = EstimationMode.ESTIMATE;
+        cameraConfig.timeOffsetMode = EstimationMode.ESTIMATE;
+      }
       newConfig.cameras.put(camera, cameraConfig);
     }
     final boolean hasEveryCamera = newConfig.cameras.size() == robotToCameras.length;
@@ -299,6 +336,7 @@ public class Localizer {
     Logger.recordOutput("Localizer/IsUsingLocalizer", usablePose.isPresent());
     Logger.recordOutput("Localizer/FallbackReason", decision.reason().name());
     Logger.recordOutput("Localizer/IsWaitingForCameraCalibration", config == null);
+    Logger.recordOutput("Localizer/WasCollisionDetected", wasCollisionDetected());
     if (latestResult == null) {
       return;
     }
