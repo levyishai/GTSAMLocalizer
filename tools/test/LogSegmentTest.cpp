@@ -1,4 +1,5 @@
 #include "LogSegment.h"
+#include "TestOutput.h"
 
 #include "Inspect.h"
 
@@ -9,18 +10,13 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
-#include <filesystem>
 #include <fstream>
 
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
+using namespace gtsamlocalizer::tools::test;
 
 namespace {
-    std::string getOutputPath(const std::string &fileName) {
-        std::filesystem::create_directories(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY);
-        return std::string(GTSAMLOCALIZER_TEST_OUTPUT_DIRECTORY) + "/" + fileName;
-    }
-
     void writeFile(const std::string &path, const std::vector<uint8_t> &bytes) {
         std::ofstream file(path, std::ios::binary);
         file.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -56,7 +52,7 @@ TEST(LogSegmentTest, eachLocalizerInAFileIsASegment) {
     appendEntry(file, WireFormat::encodeMap("a map"));
     for (size_t i = 100; i < run.batches.size(); i++)
         appendEntry(file, WireFormat::encodeBatch(run.batches[i]));
-    const std::string path = getOutputPath("two-localizers.batches");
+    const std::string path = getTestCaseOutputPath("two-localizers.batches");
     writeFile(path, file);
     std::string errorMessage;
 
@@ -85,7 +81,7 @@ TEST(LogSegmentTest, aCutOffFileKeepsItsWholeEntriesWithAWarning) {
     appendEntry(file, WireFormat::encodeConfig(LocalizerConfig()));
     appendEntry(file, WireFormat::encodeBatch(CycleBatch()));
     file.resize(file.size() - 3);
-    const std::string path = getOutputPath("cut-off.batches");
+    const std::string path = getTestCaseOutputPath("cut-off.batches");
     writeFile(path, file);
     std::string errorMessage;
 
@@ -99,15 +95,15 @@ TEST(LogSegmentTest, aCutOffFileKeepsItsWholeEntriesWithAWarning) {
 
 TEST(LogSegmentTest, filesThatAreNotBatchFilesAreRefused) {
     std::string errorMessage;
-    EXPECT_FALSE(loadBatchFile(getOutputPath("missing.batches"), errorMessage).has_value());
+    EXPECT_FALSE(loadBatchFile(getTestCaseOutputPath("missing.batches"), errorMessage).has_value());
 
-    const std::string notABatchFile = getOutputPath("not-a-batch-file.batches");
+    const std::string notABatchFile = getTestCaseOutputPath("not-a-batch-file.batches");
     writeFile(notABatchFile, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16});
     EXPECT_FALSE(loadBatchFile(notABatchFile, errorMessage).has_value());
 
     std::vector<uint8_t> batchBeforeConfig = BatchFile::encodeHeader("1.0.0");
     appendEntry(batchBeforeConfig, WireFormat::encodeBatch(CycleBatch()));
-    const std::string batchBeforeConfigPath = getOutputPath("batch-before-config.batches");
+    const std::string batchBeforeConfigPath = getTestCaseOutputPath("batch-before-config.batches");
     writeFile(batchBeforeConfigPath, batchBeforeConfig);
     EXPECT_FALSE(loadBatchFile(batchBeforeConfigPath, errorMessage).has_value());
     EXPECT_NE(std::string::npos, errorMessage.find("before any config")) << errorMessage;

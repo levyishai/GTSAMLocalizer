@@ -7,43 +7,33 @@ GTSAM; this page explains the formulation, because it determines how the localiz
 
 ## Why not a Kalman filter on pose solves
 
-The common FRC pipeline has each camera solve its own 6-DOF robot pose from every frame (a PnP solve on the tag corners, single-tag or
-multi-tag), and a Kalman-style estimator, such as WPILib's `SwerveDrivePoseEstimator`, fuses those poses with odometry, with standard
-deviations tuned by hand by tag count and distance. GTSAMLocalizer differs from it in two main ways.
+The common FRC pipeline has each camera solve a whole robot pose from every frame (a PnP solve on the tag corners, through the camera's
+calibrated lens model), and a Kalman-style estimator, such as WPILib's `SwerveDrivePoseEstimator`, fuses those poses with the odometry,
+each at its capture time, weighted by standard deviations set by hand per tag count and distance. GTSAMLocalizer replaces both steps:
 
-**1. A frame constrains the pose; it does not have to determine it.** A PnP solve must recover all six degrees of freedom from one
-frame, often from the four corners of a single tag a few meters away, a few dozen pixels across. That problem is poorly conditioned:
-depth is weakly determined, a small rotation and a small translation explain nearly the same pixels, and a single tag has two plausible
-solutions. The resulting pose error is neither Gaussian nor independent from frame to frame, which is what a filter assumes of its
-measurements. GTSAMLocalizer never solves a pose from a frame to track the robot. Each detected corner is a reprojection factor on a robot pose that is
-already constrained by the odometry, by the floor (its height, roll and pitch), by the other cameras and by the frames before it. A
-distant tag contributes what its pixels actually determine, mostly direction, and the directions it cannot determine are supplied by
-the rest of the problem.
+**A frame corrects the estimate; it never has to produce a pose.** The localizer compares the corners a camera saw with where the
+current estimate puts them, and corrects the estimate by what those pixels show, mostly the direction to the tag. The odometry, the
+floor, the other cameras and the earlier frames supply the rest, so even a distant or lone tag helps. A pose solve, by contrast, has to
+recover all six degrees of freedom from one frame, often from a single tag a few meters away, where a small turn and a small sideways
+shift look almost the same and the tag can fit two different poses; the filter can only trust such a solve less, through standard
+deviations set by hand. Here each corner is weighted by its pixel noise, and a far tag already counts less, so nothing is tuned per tag
+count or distance.
 
-**Bottom line:** every tag detection, near or far, refines a pose that the rest of the data already constrains, instead of becoming a
-pose of its own with its own errors. Each measurement makes the estimate more accurate, and there are no standard deviations to tune
-by tag count or distance.
+**The last two seconds are solved together.** Every corner in the window constrains the poses jointly, through the odometry between
+them: a tag seen from two places as the robot moves, or tags seen by two cameras, pin down what each frame alone leaves loose. Separate
+pose solves lose that, since each passes on only its pose. A late frame joins the pose at its capture time and is weighed with
+everything else in the window, rather than applied once as a correction carried forward.
 
-**2. Hand-measured quantities can be estimated instead of assumed.** Camera mounts, lens calibrations, camera clock offsets, tag poses
-and the wheel scale come from a tape measure, CAD and the field drawings, and are commonly a centimeter or a degree off. A filter takes
-them as given, so an error in any of them becomes a bias that no tuning of its noise removes. In a factor graph they are further
-unknowns, constrained by the same measurements: the localizer can estimate them while it runs, and
-[`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from logs and checks each result on data it was not fitted on.
-This has limits: a quantity is estimated only as well as the data observes it (a mount needs views from several distances and angles, a
-time offset needs the robot turning), and a quantity held fixed at a wrong value still biases the result.
+**Mounts, lenses and tag positions can be estimated from the data.** Each can be an unknown like the pose itself:
+[`gtsamcalibrator`](../calibration/calibrating-a-robot.md) estimates them from a log and checks each result on data it was not fitted
+on, and the localizer can [estimate them while it runs](../using/learning.md). The usual pipeline takes them as given, yet camera
+mounts, lens calibrations, camera clocks, tag positions and the wheel scale come from a tape measure, CAD and the field drawings, and
+are often a centimeter or a degree off, which biases every pose whatever the tuning. Each is held at its configured value unless set to
+be estimated, and is measured only as well as the driving shows it (a mount needs views from several distances and angles, a clock
+offset needs the robot turning); one held at a wrong value still biases the result.
 
-**Bottom line:** a mount or a tag that is a centimeter or a degree off is found and corrected from a log, once, instead of being an
-error in every pose of every match.
-
-The remaining differences follow from the same formulation:
-
-- **Late frames are applied at their capture time.** A frame arrives 30 to 100 ms after it was captured; it attaches to the pose at its
-  capture time, and the correction propagates through the odometry to the present.
-- **The lens model is applied to the corners themselves.** The full 8-coefficient distortion model PhotonVision calibrates is part of
-  each reprojection factor, so corners near the edge of a wide image are weighted correctly rather than through a pose solve's
-  distorted error.
-- **Outliers are tested against the current estimate.** A frame is compared with the corners the estimate predicts, accounting for the
-  estimate's own uncertainty; frames that disagree beyond chance are rejected, and a robust loss bounds the influence of the rest.
+**Bad frames are caught against the estimate.** Each frame is compared with the corners the estimate predicts, allowing for how sure
+the estimate is. Frames that disagree more than chance allows are rejected, and a robust loss limits how hard the rest can pull.
 
 ## The formulation
 

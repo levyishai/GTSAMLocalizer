@@ -4,6 +4,7 @@
 #include "Commands.h"
 #include "HttpClient.h"
 #include "HttpServer.h"
+#include "TestOutput.h"
 #include "ToolScenarios.h"
 
 #include "gtsamlocalizer/simulator/Simulation.h"

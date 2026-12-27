@@ -5,9 +5,9 @@ library on the same terms. The full text is in [LICENSE](https://github.com/levy
 
 The license provides the library "as is", without any warranty.
 
-**Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed and heavily
-tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and somewhat the skills to do this solely myself. This is
-simply a library I developed for my team, and saw fit to publish :)
+**Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily tested
+in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and perhaps the skills to do this solely myself. This is simply a
+library I developed for myself and neighboring teams, and saw fit to publish :)
 
 ## What the library ships with
 

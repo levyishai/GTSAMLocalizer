@@ -129,8 +129,7 @@
       "configurePreset": "msvc",
       "configuration": "RelWithDebInfo",
       "output": {
-        "outputOnFailure": true,
-        "verbosity": "verbose"
+        "outputOnFailure": true
       }
     },
     {
