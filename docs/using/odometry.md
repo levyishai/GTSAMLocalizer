@@ -27,7 +27,9 @@ Too small, and the cameras cannot correct a slip; too large, and the pose jitter
 ## The step builder
 
 For swerve drives, `GTSAMOdometryStepBuilder` makes the steps from the module positions and the gyro, with standard deviations that
-grow when the wheels are probably wrong. It is optional.
+grow when the wheels are probably wrong. It is optional. The module positions and the gyro yaw go in as the drivetrain reports them:
+a module's wheel radius, its steering encoder's offset and the gyro's own trim are corrected in the drivetrain's constants, where they
+also correct how the robot drives.
 
 ```java
 OdometryStepConfig odometryStepConfig = new OdometryStepConfig();      // the defaults, or values fitted by gtsamcalibrator
@@ -47,8 +49,8 @@ It builds a step between each pair of consecutive samples, including the last sa
 robot code may reuse its arrays. A sample whose time is not a number, or does not move forward, is skipped. It is not thread-safe:
 call it from one thread, such as the odometry thread, and hand the steps to the main loop through a thread-safe queue.
 
-Each step's rotation comes from the gyro, like WPILib's swerve odometry. Each step also carries four **quality signals**, which the
-localizer does not use but `gtsamcalibrator` does:
+Each step's rotation comes from the gyro, and its translation from the rigid motion that fits the module displacements best, like
+WPILib's swerve odometry. Each step also carries four **quality signals**, which the localizer does not use but `gtsamcalibrator` does:
 
 | Signal | What it is |
 | --- | --- |
@@ -59,6 +61,47 @@ localizer does not use but `gtsamcalibrator` does:
 
 Before setting the gyro, call `stepBuilder.expectGyroJump(timestampSeconds)`: a smaller mismatch in the next moment is then taken as the
 jump. A large mismatch is a jump whenever it happens.
+
+### The raw readings
+
+Each step also carries what the sensors read over it, before anything is fitted: the gyro's yaw change (on a gyro jump it holds the
+jump, which the step's motion does not), and for every module the change of its drive distance and its steering angle at the step's
+start and end, as a list of `SwerveModuleReading` in the order of the module locations. The localizer does not use them. They are
+saved in [batch files](logging-and-replay.md#batch-files) for the offline tools that calibrate the modules.
+
+The module readings add 24 bytes per module to each step of a batch file: with four modules, 96 bytes on a step of 154.
+`shouldRecordModuleReadings = false` leaves them out, and changes nothing else about the steps.
+
+The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
+from the same array, so the two cannot differ:
+
+```java
+config.swerveModuleLocations = MODULE_LOCATIONS;
+GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(config.swerveModuleLocations, odometryStepConfig);
+```
+
+### The midpoint steering angle
+
+A module's displacement over a step is the change of its drive distance along a direction. By default that direction is its steering
+angle at the step's end, as in WPILib's swerve odometry. While a module steers, that is off by half the steering change: at 250 Hz a
+module steering at 180° per second is off by 0.36° on every step, and at 50 Hz by 1.8°.
+
+With `isMidpointSteeringAngleEnabled = true` the displacement is the chord of the arc the module drove: along the steering angle
+halfway through the step, and shorter than the driven distance by `sin(change / 2) / (change / 2)`. That is exact for a module that
+steers at a steady rate while it drives at a steady speed.
+
+- **When it helps:** while modules steer and drive at once, such as turning while translating, and more at a lower odometry rate. The
+  kinematic residual then no longer rises from steering alone.
+- **When it does not:** while no module steers, where both rules give the same step. It does not correct a steering encoder that lags
+  or leads the drive encoder in time.
+- **What changes with it:** the motion, the kinematic residual and the wheels' yaw change of every step in which a module steers.
+  Noise values fitted with the option off describe other residuals, so [fit them again](../calibration/calibrating-a-robot.md#the-odometry-noise)
+  after turning it on.
+- **A steering jump:** a steering angle that changes by more than a quarter turn within one step is not steering, since the reading
+  was set anew or flipped by half a turn. That module's displacement is taken along the end angle, as with the option off. A module
+  that reverses its drive direction keeps its steering angle while its distance runs backwards, and needs no special case.
+
+It is off by default, so the steps stay exactly as they were.
 
 ### The noise formula
 
@@ -71,7 +114,7 @@ where `gyroJump` applies only on a gyro jump, and `factor` is the collision fact
 [floors](../understanding/math.md#the-odometry-noise-model) grow with the square root of the duration, so they add up the same at any
 odometry rate.
 
-`OdometryStepConfig` holds the formula's values and the builder's thresholds:
+`OdometryStepConfig` holds the formula's values, the builder's thresholds and its options:
 
 | Field | Default | What it does |
 | --- | --- | --- |
@@ -89,6 +132,8 @@ odometry rate.
 | `collisionHorizontalAccelerationThresholdG` | 2 | A horizontal acceleration beyond this, in g, is a collision. |
 | `collisionTiltThresholdDegrees` | 5 | A pitch or roll beyond this, in degrees, is a collision. |
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
+| `isMidpointSteeringAngleEnabled` | `false` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
+| `shouldRecordModuleReadings` | `true` | Whether every step carries each module's [raw readings](#the-raw-readings). |
 
 The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
 more. A floor of zero would give a robot at rest a standard deviation of zero.

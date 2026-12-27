@@ -166,6 +166,12 @@ term applied only to a step across a gyro reset, and $\phi$ the collision factor
 floor terms grow with $\sqrt{\Delta t}$, as for a random walk, so the variance accumulated over an interval does not depend on the
 odometry rate.
 
+A module's displacement in the fit is its drive distance change $d$ along its steering angle at the step's end, $\theta_1$. With
+`isMidpointSteeringAngleEnabled` it is the chord of the arc a module drives while it steers at a steady rate from $\theta_0$ to
+$\theta_1$: with $\Delta$ the steering change wrapped to $(-\pi, \pi]$, a length of $d \, \sin(\Delta / 2) / (\Delta / 2)$ along
+$\theta_0 + \Delta / 2$. The end angle's direction is off by $\Delta / 2$, an error of first order in the steering change, which the
+chord does not have. For $|\Delta| > \pi / 2$ the end angle is used.
+
 | Symbol | `OdometryStepConfig` field |
 | --- | --- |
 | $a$, $b$ | `translationStandardDeviationFloorMetersPerSquareRootSecond`, `translationStandardDeviationPerMeter` |
