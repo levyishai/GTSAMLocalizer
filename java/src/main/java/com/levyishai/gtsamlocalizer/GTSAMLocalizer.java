@@ -14,7 +14,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The localizer: it fuses odometry with the corners of detected AprilTags in a GTSAM fixed-lag smoother, and can also estimate tag poses,
@@ -33,7 +32,6 @@ public class GTSAMLocalizer implements AutoCloseable {
 
     private static final class NativeHandleCleanup implements Runnable {
         private final long handle;
-        private final AtomicBoolean destroyed = new AtomicBoolean(false);
 
         private NativeHandleCleanup(long handle) {
             this.handle = handle;
@@ -41,8 +39,8 @@ public class GTSAMLocalizer implements AutoCloseable {
 
         @Override
         public void run() {
-            if (destroyed.compareAndSet(false, true))
-                GTSAMLocalizerJNI.destroy(handle);
+            // A Cleanable runs its action at most once, whether from close() or from the garbage collector.
+            GTSAMLocalizerJNI.destroy(handle);
         }
     }
 

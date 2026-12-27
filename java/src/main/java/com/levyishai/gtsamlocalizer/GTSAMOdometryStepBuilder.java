@@ -42,7 +42,6 @@ public class GTSAMOdometryStepBuilder {
     private Rotation2d previousGyroRotation = null;
     private double previousTimestampSeconds = 0;
     private double collisionEndTimestampSeconds = Double.NEGATIVE_INFINITY;
-    private double expectedGyroJumpStartTimestampSeconds = Double.POSITIVE_INFINITY;
     private double expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
     private double latestKinematicResidualMeters = 0, latestYawMismatchRadians = 0;
     private boolean wasCollisionDetected = false;
@@ -108,7 +107,6 @@ public class GTSAMOdometryStepBuilder {
     public void expectGyroJump(double timestampSeconds) {
         if (!Double.isFinite(timestampSeconds))
             return;
-        expectedGyroJumpStartTimestampSeconds = timestampSeconds;
         expectedGyroJumpEndTimestampSeconds = timestampSeconds + config.expectedGyroJumpWindowSeconds;
     }
 
@@ -156,7 +154,6 @@ public class GTSAMOdometryStepBuilder {
         final boolean isGyroJump = isGyroJump(yawMismatchRadians, timestampSeconds);
         if (isGyroJump) {
             gyroJumpCount++;
-            expectedGyroJumpStartTimestampSeconds = Double.POSITIVE_INFINITY;
             expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
         }
 
@@ -187,8 +184,8 @@ public class GTSAMOdometryStepBuilder {
     private boolean isGyroJump(double yawMismatchRadians, double timestampSeconds) {
         if (yawMismatchRadians > config.unexpectedGyroJumpThresholdRadians)
             return true;
-        return timestampSeconds >= expectedGyroJumpStartTimestampSeconds && timestampSeconds <= expectedGyroJumpEndTimestampSeconds &&
-                yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
+        // No lower bound: robot code may set the gyro and stamp the call a little after the sample that carries the jump.
+        return timestampSeconds <= expectedGyroJumpEndTimestampSeconds && yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
     }
 
     private boolean isValidSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation) {

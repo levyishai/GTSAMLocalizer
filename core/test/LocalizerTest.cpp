@@ -815,6 +815,27 @@ TEST(LocalizerTest, invalidConfigsFaultInsteadOfCrashingOrPassing) {
     expectFault("tag.fieldToTag=zeroMatrix", [](LocalizerConfig &c) {
         c.tags[8].fieldToTag = gtsam::Pose3(gtsam::Rot3(gtsam::Matrix3::Zero()), gtsam::Point3(1, 2, 1));
     });
+    expectFault("maximumSpeed=+Inf", [](LocalizerConfig &c) { c.maximumSpeedMetersPerSecond = std::numeric_limits<double>::infinity(); });
+}
+
+TEST(LocalizerTest, anInfiniteUpperLimitTurnsItsCheckOff) {
+    const double infinity = std::numeric_limits<double>::infinity();
+    LocalizerConfig config = createConfig();
+    config.lostAfterSeconds = infinity;
+    config.huberThreshold = infinity;
+    config.maximumStandardDeviation = infinity;
+    config.maximumOdometryStepSeconds = infinity;
+    config.maximumAbsolutePixel = infinity;
+    config.reinit.headingCorrectionMinimumAngleRadians = infinity;
+    config.reinit.cooldownSeconds = infinity;
+    Localizer localizer(config);
+    EXPECT_FALSE(localizer.isFaulted()) << localizer.getFaultMessage();
+
+    CycleBatch batch = createDrivingBatch(1, 0);
+    batch.resets.push_back(createReset(0.0, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 2, 0))));
+    const CycleResult result = localizer.process(batch);
+    EXPECT_FALSE(result.isFaulted) << result.faultMessage;
+    EXPECT_TRUE(result.hasPose);
 }
 
 TEST(LocalizerTest, poseCovariancePropagatesAcrossOdometryGapBeforeCovarianceTick) {

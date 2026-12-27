@@ -31,6 +31,12 @@ namespace gtsamlocalizer {
          * in the simulator, cameras with exact clocks came out 1.6 ms early (11 standard deviations), and 0.5 ms (1.2) with this window.
          */
         constexpr double CAPTURE_VELOCITY_HALF_WINDOW_SECONDS = 0.05;
+        /**
+         * A key-to-key odometry step more uncertain than this (a bridged gap, a collision) makes the cached pose covariance stale: the gate
+         * and the reported uncertainty then propagate it through the step until it is recalculated, instead of waiting for the interval.
+         */
+        constexpr double STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS = 0.05;
+        constexpr double STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS = 0.05;
 
         gtsam::Key getPoseKey(int64_t keyIndex) {
             return gtsam::symbol_shorthand::X(static_cast<std::uint64_t>(keyIndex));
@@ -71,7 +77,7 @@ namespace gtsamlocalizer {
         for (const auto &[tagID, tagConfig] : config.tags)
             tagCornersInTagFrame[tagID] = createTagCornersInTagFrame(tagConfig.sizeMeters);
         for (const auto &[cameraID, cameraConfig] : config.cameras)
-            cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(quantities.getIntrinsics(cameraID));
+            cameraMaximumNormalizedRadii[cameraID] = CameraModel::calculateMaximumNormalizedRadius(cameraConfig.intrinsics);
     }
 
     void LocalizerCore::process(const CycleBatch &batch, std::vector<FrameReport> &frameReports) {
@@ -204,10 +210,16 @@ namespace gtsamlocalizer {
         return getPoseCovarianceAt(odometryChain.getLatestTimeSeconds());
     }
 
+    /**
+     * The cached covariance stands for the newest key's: the frames accepted since it was calculated keep the uncertainty from growing,
+     * so only the odometry after the newest key adds to it. Once a step too uncertain for that has made it stale, it is propagated from
+     * its own time, through that step, until it is recalculated.
+     */
     gtsam::Matrix6 LocalizerCore::getPoseCovarianceAt(double timeSeconds) const {
-        const double referenceTimeSeconds = hasKeyCovariance ? keyCovarianceTimeSeconds : getKeyTimeSeconds(firstKeyIndex);
         const gtsam::Matrix6 &baseCovariance = hasKeyCovariance ? keyCovariance : initialCovariance;
-        if (timeSeconds > referenceTimeSeconds && odometryChain.covers(referenceTimeSeconds) && odometryChain.covers(timeSeconds)) {
+        const double referenceTimeSeconds = hasKeyCovariance ? keyCovarianceTimeSeconds : getKeyTimeSeconds(firstKeyIndex);
+        if (isKeyCovarianceStale && timeSeconds > referenceTimeSeconds && odometryChain.covers(referenceTimeSeconds) &&
+            odometryChain.covers(timeSeconds)) {
             const gtsam::Matrix6 adjoint = scaleMotion(odometryChain.getMotion(referenceTimeSeconds, timeSeconds)).inverse().AdjointMap();
             return gtsam::Matrix6(adjoint * baseCovariance * adjoint.transpose() +
                                   odometryChain.getMotionCovariance(referenceTimeSeconds, timeSeconds));
@@ -401,7 +413,8 @@ namespace gtsamlocalizer {
             const double keyTimeSeconds = getKeyTimeSeconds(keyIndex);
             const gtsam::Pose3 motion = odometryChain.getMotion(previousKeyTimeSeconds, keyTimeSeconds);
             const gtsam::Matrix6 motionCovariance = odometryChain.getMotionCovariance(previousKeyTimeSeconds, keyTimeSeconds);
-            if (motionCovariance(3, 3) > 0.05 * 0.05 || motionCovariance(4, 4) > 0.05 * 0.05 || motionCovariance(2, 2) > 0.05 * 0.05)
+            if (std::max(motionCovariance(3, 3), motionCovariance(4, 4)) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_METERS, 2) ||
+                motionCovariance(2, 2) > std::pow(STALE_COVARIANCE_STEP_STANDARD_DEVIATION_RADIANS, 2))
                 isKeyCovarianceStale = true;
             const gtsam::SharedNoiseModel motionNoise = gtsam::noiseModel::Gaussian::Covariance(motionCovariance);
 

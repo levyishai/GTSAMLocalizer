@@ -59,6 +59,8 @@ namespace gtsamlocalizer::tools {
          * standard deviation of zero, and the localizer drops such steps.
          */
         constexpr double MINIMUM_FLOOR = 1e-4;
+        /** The fixes' covariance factor stays positive, so the fixes keep a finite weight. */
+        constexpr double MINIMUM_FIX_FACTOR = 1e-4;
 
         enum Parameter : size_t {
             FLOOR,
@@ -83,7 +85,9 @@ namespace gtsamlocalizer::tools {
         };
 
         double getLowerBound(size_t parameter) {
-            return parameter == FLOOR || parameter == ROTATION_FLOOR || parameter == FIX_FACTOR ? MINIMUM_FLOOR : 0;
+            if (parameter == FIX_FACTOR)
+                return MINIMUM_FIX_FACTOR;
+            return parameter == FLOOR || parameter == ROTATION_FLOOR ? MINIMUM_FLOOR : 0;
         }
 
         bool isSignal(size_t parameter) {

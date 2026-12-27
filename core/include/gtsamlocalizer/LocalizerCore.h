@@ -189,10 +189,11 @@ namespace gtsamlocalizer {
         gtsam::Matrix6 getGatePoseCovariance(double keyTimeSeconds) const;
 
         /**
-         * @return the cached pose covariance propagated forward through odometry to the target time
+         * @return the pose covariance at a time, from the cached one and the odometry since
          */
         gtsam::Matrix6 getPoseCovarianceAt(double timeSeconds) const;
 
+        /** Recalculates the lens model's valid radius of each camera whose intrinsics are estimated, which move with the estimate. */
         void updateCameraMaximumNormalizedRadii();
 
         void recordTagObservations(const std::vector<const TagObservation *> &tags, const Eigen::VectorXd &residuals, const gtsam::Pose3 &fieldToCamera,

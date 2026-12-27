@@ -127,7 +127,7 @@ TEST(CalibrationTest, theAverageGaugeMovesTheHeldTagWithTheOthers) {
         tag.isHeld = tagID == 1;
     }
 
-    alignToLayoutAverage(tags);
+    alignToLayoutAverage(tags, TagsOptions().flagDistanceMeters, TagsOptions().flagAngleRadians);
 
     for (const auto &[tagID, tag] : tags.tags) {
         EXPECT_LT(tag.start.between(tag.value).translation().norm(), 1e-9) << "tag " << tagID;
@@ -173,7 +173,7 @@ TEST(CalibrationTest, splitInHalvesHandlesZeroCycleTimes) {
     EXPECT_EQ(5u, second.batches.size());
 }
 
-TEST(CalibrationTest, alignToLayoutAverageRecomputesFlagsAndClearsHeld) {
+TEST(CalibrationTest, alignToLayoutAverageRecomputesFlagsAndKeepsTheHeldTag) {
     TagsCalibrationResult tags;
     const gtsam::Pose3 offset(gtsam::Rot3(), gtsam::Point3(0.10, 0, 0));
     const std::vector<std::pair<int, gtsam::Point3>> layout = {{1, {0, 0, 0.5}}, {2, {4, 0, 0.5}}, {3, {4, 3, 0.5}}};
@@ -189,10 +189,14 @@ TEST(CalibrationTest, alignToLayoutAverageRecomputesFlagsAndClearsHeld) {
         tag.covariance = gtsam::Matrix6::Identity() * 1e-6;
     }
 
-    alignToLayoutAverage(tags);
+    alignToLayoutAverage(tags, TagsOptions().flagDistanceMeters, TagsOptions().flagAngleRadians);
 
     for (const auto &[tagID, tag] : tags.tags) {
-        EXPECT_FALSE(tag.isHeld) << "tag " << tagID;
+        EXPECT_EQ(tagID == 1, tag.isHeld) << "tag " << tagID;
         EXPECT_FALSE(tag.isFlagged) << "tag " << tagID;
     }
+    // The held tag is moved with the rest and still reported as held, not as never seen.
+    const std::string report = formatTagsReport(tags);
+    EXPECT_NE(std::string::npos, report.find("tag  1:")) << report;
+    EXPECT_NE(std::string::npos, report.find("HELD")) << report;
 }

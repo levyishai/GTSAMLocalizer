@@ -180,25 +180,29 @@ namespace gtsamlocalizer {
             return "the pose key rate and the smoother lag must be finite and positive";
         if (config.relinearizeSkip < 1)
             return "relinearizeSkip must be at least 1";
-        if (!isFiniteNonNegative(config.degradedAfterSeconds) || !isFinitePositive(config.lostAfterSeconds) ||
+        // An upper limit may be infinite, to turn its check off: a LOST time that never comes, a Huber threshold that keeps every corner
+        // quadratic, no limit on a step or a pixel.
+        if (!isFiniteNonNegative(config.degradedAfterSeconds) || !isNotNanPositive(config.lostAfterSeconds) ||
             !(config.degradedAfterSeconds < config.lostAfterSeconds))
             return "health must become DEGRADED before it becomes LOST";
-        if (!isFinitePositive(config.huberThreshold))
-            return "the Huber threshold must be finite and positive";
+        if (!isNotNanPositive(config.huberThreshold))
+            return "the Huber threshold must be positive";
         if (!isFinite(config.frameGateProbability) || !(config.frameGateProbability > 0 && config.frameGateProbability < 1))
             return "the frame gate probability must be strictly between 0 and 1";
         if (!isFiniteNonNegative(config.maximumFrameWaitSeconds))
             return "the maximum frame wait must be finite and not negative";
         if (!isFinitePositive(config.planarHeightStandardDeviationMeters) || !isFinitePositive(config.planarTiltStandardDeviationRadians))
             return "the planar height and tilt standard deviations must be finite and positive";
-        if (!isFinitePositive(config.minimumStandardDeviation) || !isFinitePositive(config.maximumStandardDeviation) ||
+        if (!isFinitePositive(config.minimumStandardDeviation) || !isNotNanPositive(config.maximumStandardDeviation) ||
             !(config.minimumStandardDeviation < config.maximumStandardDeviation))
-            return "the standard deviation limits must be finite, positive and in order";
-        if (!isFinitePositive(config.maximumOdometryStepSeconds) || !isFinitePositive(config.maximumOdometryStepMeters) ||
-            !isFinitePositive(config.maximumOdometryStepRadians) || !isFinitePositive(config.maximumAbsolutePixel) ||
-            !isFinitePositive(config.maximumAbsoluteFieldCoordinateMeters) || !isFinitePositive(config.maximumOdometryGapSeconds) ||
-            !isFinitePositive(config.maximumSpeedMetersPerSecond) || !isFinitePositive(config.maximumAngularSpeedRadiansPerSecond))
-            return "the input limits, maximum odometry gap and maximum speeds must be finite and positive";
+            return "the standard deviation limits must be positive and in order, and the lower one finite";
+        if (!isNotNanPositive(config.maximumOdometryStepSeconds) || !isNotNanPositive(config.maximumOdometryStepMeters) ||
+            !isNotNanPositive(config.maximumOdometryStepRadians) || !isNotNanPositive(config.maximumAbsolutePixel) ||
+            !isNotNanPositive(config.maximumAbsoluteFieldCoordinateMeters) || !isNotNanPositive(config.maximumOdometryGapSeconds))
+            return "the input limits and the maximum odometry gap must be positive";
+        // The speeds give a bridged gap its standard deviations, so they must be finite.
+        if (!isFinitePositive(config.maximumSpeedMetersPerSecond) || !isFinitePositive(config.maximumAngularSpeedRadiansPerSecond))
+            return "the maximum speeds must be finite and positive";
         for (const double intervalSeconds : {config.covarianceIntervalSeconds, config.estimationReportIntervalSeconds, config.estimationUpdateIntervalSeconds})
             if (!isFiniteNonNegative(intervalSeconds))
                 return "the covariance, report and update intervals must be finite and not negative";
@@ -208,8 +212,8 @@ namespace gtsamlocalizer {
             !isFinitePositive(reinit.agreementDistanceMeters) || !isFinitePositive(reinit.agreementAngleRadians) ||
             reinit.minimumAgreeingCandidates < 1 || !isNotNanNonNegative(reinit.maximumSingleTagAmbiguity) ||
             !isNotNanNonNegative(reinit.singleTagHeadingToleranceRadians) || !isNotNanPositive(reinit.maximumCandidateTagDistanceMeters) ||
-            !isNotNanPositive(reinit.maximumCandidateReprojectionErrorPixels) || !isFiniteNonNegative(reinit.headingCorrectionMinimumAngleRadians) ||
-            !isFiniteNonNegative(reinit.headingCorrectionMinimumSpanSeconds) || !isFiniteNonNegative(reinit.cooldownSeconds) ||
+            !isNotNanPositive(reinit.maximumCandidateReprojectionErrorPixels) || !isNotNanNonNegative(reinit.headingCorrectionMinimumAngleRadians) ||
+            !isNotNanNonNegative(reinit.headingCorrectionMinimumSpanSeconds) || !isNotNanNonNegative(reinit.cooldownSeconds) ||
             !isFinitePositive(reinit.positionStandardDeviationMeters) || !isFinitePositive(reinit.headingStandardDeviationRadians))
             return "the reinit settings must be finite and within valid bounds";
 

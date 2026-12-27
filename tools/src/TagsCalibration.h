@@ -87,8 +87,7 @@ namespace gtsamlocalizer::tools {
      * same, which is where the average gauge pins a map. Every seen or held tag moves, so their relative geometry is kept, and flags are
      * recomputed against the aligned deviations.
      */
-    void alignToLayoutAverage(TagsCalibrationResult &tags, double flagDistanceMeters = 0.02,
-                              double flagAngleRadians = 2 * 3.14159265358979323846 / 180);
+    void alignToLayoutAverage(TagsCalibrationResult &tags, double flagDistanceMeters, double flagAngleRadians);
 
     std::string formatTagsReport(const TagsCalibrationResult &result);
 
