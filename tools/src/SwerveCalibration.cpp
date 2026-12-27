@@ -43,7 +43,9 @@ namespace gtsamlocalizer::tools {
         constexpr double MAXIMUM_PLAUSIBLE_OFFSET_RADIANS = 0.5;
         /**
          * The module locations are taken as wrong when another layout of them (another order, y negated) leaves less than this part of
-         * their kinematic residual. Slip and noise leave every layout about the same residual.
+         * their residual, as the root of the mean square over all windows. A wrong layout leaves its residual in the windows that turn
+         * only, which the median window does not show once the robot turns in under half of them. Slip and noise raise every layout's
+         * mean alike.
          */
         constexpr double MAXIMUM_OTHER_LAYOUT_RESIDUAL_RATIO = 0.5;
         /**
@@ -52,12 +54,17 @@ namespace gtsamlocalizer::tools {
          * rounding.
          */
         constexpr double CLEARLY_LOWER_RESIDUAL_RATIO = 0.99;
-        /** Up to this many modules, every order of the locations is tried: 24 orders for four modules. */
+        /**
+         * Up to this many modules, every order of the locations is tried: 24 orders for four modules. With more, every swap of two
+         * locations is, since the orders grow with the factorial.
+         */
         constexpr size_t MAXIMUM_REORDERED_MODULE_COUNT = 4;
         /**
          * Values that are noise lower the residual of a window they were not fitted on in half the windows at most. A part's values
          * count as lowering the other part's residual when they lower it in more windows than that by this many standard deviations
-         * of a count of coin flips, which chance alone gives about once in 700 logs.
+         * of a count of coin flips. Sensor noise, which differs from window to window, gives that in one part about once in 700 logs.
+         * A wheel that slips through a stretch moves many windows of one part together and gives it more often, in that part: both
+         * parts have to pass, which a stretch of slip in one of them does not give.
          */
         constexpr double HELD_OUT_STANDARD_DEVIATIONS = 3;
         /**
@@ -355,6 +362,17 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
+         * @return the residual per coordinate as the root of the mean square over all windows, in meters. Unlike the median window's, it
+         * sees what only some of the windows hold.
+         */
+        double getMeanResidualMeters(const std::vector<Eigen::MatrixXd> &forms, const Corrections &corrections) {
+            double squaredResidualSum = 0;
+            for (const double squaredResidual : getSquaredResiduals(forms, corrections))
+                squaredResidualSum += squaredResidual;
+            return std::sqrt(squaredResidualSum / (static_cast<double>(forms.size()) * getWindowDegreesOfFreedom(corrections.size())));
+        }
+
+        /**
          * @return the forms of the blocks of windows, numbered in the logs' order, that are to be kept
          */
         template<typename ShouldKeepBlock>
@@ -396,10 +414,10 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * @return each value's standard deviation: the larger of what the residuals' variance and the blocks' spread give
+         * @return each value's standard deviation: the larger of what the residuals' variance and the blocks' spread give, or the
+         * first alone when the spread is unknown
          */
-        Eigen::VectorXd getReportedStandardDeviations(const std::vector<Eigen::MatrixXd> &forms, const Solution &solution) {
-            const std::optional<Eigen::VectorXd> blockSpread = getBlockSpreadStandardDeviations(forms);
+        Eigen::VectorXd getReportedStandardDeviations(const Solution &solution, const std::optional<Eigen::VectorXd> &blockSpread) {
             return blockSpread.has_value() ? Eigen::VectorXd(solution.standardDeviations.cwiseMax(blockSpread.value())) : solution.standardDeviations;
         }
 
@@ -528,17 +546,30 @@ namespace gtsamlocalizer::tools {
             return changedLocations;
         }
 
+        void addLayout(const std::vector<size_t> &order, std::vector<LocationsLayout> &layouts) {
+            layouts.push_back({order, false});
+            layouts.push_back({order, true});
+        }
+
         /**
-         * @return every other layout of the locations a mistake in the config gives: with y negated, in every other order, and both. For
-         * more than MAXIMUM_REORDERED_MODULE_COUNT modules only the first, since the orders grow with the factorial.
+         * @return every other layout of the locations a mistake in the config gives: with y negated, in another order, and both. Every
+         * other order for up to MAXIMUM_REORDERED_MODULE_COUNT modules, and every swap of two locations for more.
          */
         std::vector<LocationsLayout> createOtherLayouts(size_t moduleCount) {
             std::vector<size_t> order(moduleCount);
             std::iota(order.begin(), order.end(), size_t(0));
             std::vector<LocationsLayout> layouts = {{order, true}};
-            while (moduleCount <= MAXIMUM_REORDERED_MODULE_COUNT && std::next_permutation(order.begin(), order.end())) {
-                layouts.push_back({order, false});
-                layouts.push_back({order, true});
+            if (moduleCount <= MAXIMUM_REORDERED_MODULE_COUNT) {
+                while (std::next_permutation(order.begin(), order.end()))
+                    addLayout(order, layouts);
+                return layouts;
+            }
+            for (size_t first = 0; first < moduleCount; first++) {
+                for (size_t second = first + 1; second < moduleCount; second++) {
+                    std::swap(order[first], order[second]);
+                    addLayout(order, layouts);
+                    std::swap(order[first], order[second]);
+                }
             }
             return layouts;
         }
@@ -559,8 +590,8 @@ namespace gtsamlocalizer::tools {
          * A wrong layout of the locations cannot be seen in the values: the solve then fits the driving as if the robot did not turn,
          * with values that may look sound, and a residual that grows with the turning only. So the other layouts are solved too.
          *
-         * @return nothing for locations that fit the driving, or what is wrong when another layout of them is determined and leaves
-         * less than MAXIMUM_OTHER_LAYOUT_RESIDUAL_RATIO of their residual
+         * @return nothing for locations that fit the driving, or what is wrong when another layout of them leaves less than
+         * MAXIMUM_OTHER_LAYOUT_RESIDUAL_RATIO of their residual, with values the driving determines and a drivetrain can have
          */
         std::optional<std::string> findBetterFittingLayout(const std::vector<SwerveMotionWindow> &windows,
                                                            const std::vector<SwerveModuleLocation> &locations, double residualMeters) {
@@ -570,8 +601,8 @@ namespace gtsamlocalizer::tools {
             for (const LocationsLayout &layout : createOtherLayouts(locations.size())) {
                 const std::vector<Eigen::MatrixXd> forms = createResidualForms(windows, applyLayout(locations, layout));
                 const Solution solution = solve(forms);
-                const double layoutResidualMeters = getResidualMeters(forms, solution.corrections);
-                if (!solution.isSolved() || !(layoutResidualMeters < maximumResidualMeters))
+                const double layoutResidualMeters = getMeanResidualMeters(forms, solution.corrections);
+                if (!solution.isSolved() || !(layoutResidualMeters < maximumResidualMeters) || findImplausibleModule(solution.corrections).has_value())
                     continue;
                 bestLayout = layout;
                 bestResidualMeters = layoutResidualMeters;
@@ -580,7 +611,7 @@ namespace gtsamlocalizer::tools {
             if (!bestLayout.has_value())
                 return std::nullopt;
             return "The modules' readings do not fit the config's swerveModuleLocations as they are (a kinematic residual of " +
-                   formatMillimeters(residualMeters) + " mm), and fit them " + describeLayout(bestLayout.value()) + " (" +
+                   formatMillimeters(residualMeters) + " mm over all windows), and fit them " + describeLayout(bestLayout.value()) + " (" +
                    formatMillimeters(bestResidualMeters) + " mm), or that layout turned by half a turn, which driving cannot tell from "
                    "it. " + LOCATIONS_ADVICE;
         }
@@ -590,8 +621,9 @@ namespace gtsamlocalizer::tools {
          * the values, or the values are no drivetrain's. In this order, since wrong locations look like either of the others.
          */
         std::optional<std::string> findUnusableInput(const std::vector<SwerveMotionWindow> &windows, const std::vector<SwerveModuleLocation> &locations,
-                                                     const Solution &solution, double residualMeters) {
-            if (const std::optional<std::string> betterFittingLayout = findBetterFittingLayout(windows, locations, residualMeters))
+                                                     const std::vector<Eigen::MatrixXd> &forms, const Solution &solution) {
+            const double meanResidualMeters = getMeanResidualMeters(forms, solution.corrections);
+            if (const std::optional<std::string> betterFittingLayout = findBetterFittingLayout(windows, locations, meanResidualMeters))
                 return betterFittingLayout;
             if (!solution.isSolved())
                 return "No result: " + solution.unsolvedReason;
@@ -670,6 +702,9 @@ namespace gtsamlocalizer::tools {
         std::optional<std::string> findUnconfirmedReason(const SwerveCalibrationResult &result, const PartCheck &check) {
             if (!check.isSolved())
                 return "not confirmed: in one part of the logs alone, " + (check.first.isSolved() ? check.second : check.first).unsolvedReason;
+            if (!result.hasBlockSpread)
+                return std::string("not confirmed: without one of their eighths the logs do not determine the values, so how far the "
+                                   "values spread over the logs is unknown, and the standard deviations are those of the residuals alone");
             for (const SwerveHeldOutPart &heldOut : result.heldOutParts)
                 if (!isResidualLowered(heldOut))
                     return "not confirmed: the logs show no module error to correct, or none that holds through them. One part's values "
@@ -790,8 +825,7 @@ namespace gtsamlocalizer::tools {
         const std::vector<SwerveModuleLocation> &locations = segments.front().config.swerveModuleLocations;
         const std::vector<Eigen::MatrixXd> forms = createResidualForms(windows->windows, locations);
         const Solution solution = solve(forms);
-        const double residualMeters = getResidualMeters(forms, solution.corrections);
-        if (const std::optional<std::string> unusableInput = findUnusableInput(windows->windows, locations, solution, residualMeters)) {
+        if (const std::optional<std::string> unusableInput = findUnusableInput(windows->windows, locations, forms, solution)) {
             errorMessage = unusableInput.value();
             return std::nullopt;
         }
@@ -803,12 +837,14 @@ namespace gtsamlocalizer::tools {
         result.timeGapCount = windows->timeGapCount;
         result.iterationCount = solution.iterationCount;
         result.startResidualMeters = getResidualMeters(forms, createUnchangedCorrections(forms.front().rows()));
-        result.residualMeters = residualMeters;
+        result.residualMeters = getResidualMeters(forms, solution.corrections);
         for (const LogSegment &segment : segments)
             result.usedSegments.push_back(segment.name);
         countTurns(windows->windows, result);
         const PartCheck check = checkParts(forms, result);
-        fillModules(locations, solution, getReportedStandardDeviations(forms, solution), check, result);
+        const std::optional<Eigen::VectorXd> blockSpread = getBlockSpreadStandardDeviations(forms);
+        result.hasBlockSpread = blockSpread.has_value();
+        fillModules(locations, solution, getReportedStandardDeviations(solution, blockSpread), check, result);
         confirm(check, result);
         return result;
     }
@@ -862,6 +898,7 @@ namespace gtsamlocalizer::tools {
                                              {"heldOutStart", toJsonNumber(result.heldOutStartResidualMeters)},
                                              {"heldOutWithValues", toJsonNumber(result.heldOutResidualMeters)}}},
                 {"heldOutParts", heldOutParts},
+                {"hasSpreadOverEighths", result.hasBlockSpread},
                 {"windows", result.windowCount},
                 {"turns", {{"left", result.leftTurns}, {"right", result.rightTurns}}},
                 {"iterations", result.iterationCount},

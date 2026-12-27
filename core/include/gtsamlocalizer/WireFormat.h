@@ -57,6 +57,17 @@ namespace gtsamlocalizer {
 
         static std::optional<CycleBatch> decodeBatch(const uint8_t *data, size_t size, std::string &errorMessage);
 
+        /**
+         * Decodes a batch for the localizer, which does not use the odometry steps' module readings: they are checked as decodeBatch
+         * checks them and left out, so reading a step allocates nothing for them.
+         *
+         * @param data         the message
+         * @param size         its size in bytes
+         * @param errorMessage set to the reason when the bytes are not a batch message of this format version
+         * @return the batch, with every step's module readings empty, or nothing
+         */
+        static std::optional<CycleBatch> decodeBatchWithoutModuleReadings(const uint8_t *data, size_t size, std::string &errorMessage);
+
         static std::optional<CycleResult> decodeResult(const uint8_t *data, size_t size, std::string &errorMessage);
 
         /**

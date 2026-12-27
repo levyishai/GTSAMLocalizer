@@ -855,3 +855,38 @@ TEST(WireFormatTest, validUtf8OfEveryLengthIsAccepted) {
     for (const auto &[name, text] : validTexts)
         EXPECT_TRUE(isMapTextAccepted("map " + text + " end")) << name;
 }
+
+/**
+ * The localizer's decoder leaves out the steps' module readings, which the localizer does not use, and nothing else: the batch it
+ * gives is the batch without them, byte for byte when written again. It refuses what the full decoder refuses: a message cut inside
+ * the readings, and a count of readings larger than the bytes left.
+ */
+TEST(WireFormatTest, theLocalizersDecoderLeavesOutTheModuleReadingsOnly) {
+    const CycleBatch batch = createDistinctBatch();
+    ASSERT_FALSE(batch.odometry.front().moduleReadings.empty());
+    CycleBatch batchWithoutReadings = batch;
+    for (OdometryStep &step : batchWithoutReadings.odometry)
+        step.moduleReadings.clear();
+    const std::vector<uint8_t> bytes = WireFormat::encodeBatch(batch);
+    std::string errorMessage;
+
+    const std::optional<CycleBatch> decoded = WireFormat::decodeBatchWithoutModuleReadings(bytes.data(), bytes.size(), errorMessage);
+
+    ASSERT_TRUE(decoded.has_value()) << errorMessage;
+    EXPECT_EQ(WireFormat::encodeBatch(batchWithoutReadings), WireFormat::encodeBatch(decoded.value()));
+    for (size_t size = 0; size < bytes.size(); size++)
+        EXPECT_EQ(WireFormat::decodeBatch(bytes.data(), size, errorMessage).has_value(),
+                  WireFormat::decodeBatchWithoutModuleReadings(bytes.data(), size, errorMessage).has_value()) << size;
+
+    CycleBatch oneStep;
+    OdometryStep step;
+    step.moduleReadings.assign(2, SwerveModuleReading{0.5, 0.25, 0.125});
+    oneStep.odometry.push_back(step);
+    std::vector<uint8_t> tooMany = WireFormat::encodeBatch(oneStep);
+    const size_t stepRecordOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4;
+    const size_t countOffset = stepRecordOffset + 4 + readUint32(tooMany, stepRecordOffset) - 2 * 3 * 8 - 4;
+    ASSERT_EQ(2u, readUint32(tooMany, countOffset));
+    writeUint32(tooMany, countOffset, 3);
+    EXPECT_FALSE(WireFormat::decodeBatchWithoutModuleReadings(tooMany.data(), tooMany.size(), errorMessage).has_value());
+    EXPECT_NE(std::string::npos, errorMessage.find("A count is larger than the bytes left can hold")) << errorMessage;
+}
