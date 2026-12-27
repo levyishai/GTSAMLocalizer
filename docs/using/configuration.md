@@ -2,7 +2,8 @@
 
 Every setting is a public field of `GTSAMLocalizerConfig` and the classes it holds, with a default that suits a typical robot. Usually
 only the tags and the cameras need setting. The localizer copies the config when it starts, so a change takes effect at the next
-`runner.start(...)`. All times are seconds on the robot clock; angles are radians.
+`runner.start(...)`. All times are seconds on the robot clock; angles are radians, and the tables give a default in degrees in
+brackets where that reads better.
 
 Start from a field layout:
 
@@ -10,7 +11,8 @@ Start from a field layout:
 GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField));
 ```
 
-The C++ `LocalizerConfig` has the same fields with the same names.
+The C++ `LocalizerConfig` has the same fields with the same names (its recovery settings are a `LocalizerConfig::Reinit`).
+`OdometryStepConfig` is Java only.
 
 ## The field and the solver
 
@@ -22,8 +24,8 @@ The C++ `LocalizerConfig` has the same fields with the same names.
 | `fieldLengthMeters`, `fieldWidthMeters` | 16.541, 8.069 | The field's size; pose candidates outside it are not trusted. The defaults are the 2026 field's. |
 | `poseKeyRateHertz` | 50 | The rate of the time grid of robot poses the smoother estimates. Odometry connects them. |
 | `smootherLagSeconds` | 2.0 | How far back the smoother keeps poses. A frame captured before that is rejected. |
-| `relinearizeSkip` | 10 | How many smoother updates pass between checks for variables to relinearize. |
-| `covarianceIntervalSeconds` | 0.1 | The shortest time between recalculations of the pose covariance, which costs solver time. |
+| `relinearizeSkip` | 10 | How many smoother updates pass between checks for variables to relinearize. At least 1. |
+| `covarianceIntervalSeconds` | 0.1 | The shortest time between recalculations of the pose covariance, which costs solver time. After an uncertain odometry step, such as a bridged gap, it is recalculated at the next update. |
 | `huberThreshold` | 1.345 | The corner error, in standard deviations, beyond which the robust loss grows linearly. |
 | `frameGateProbability` | 0.999 | A frame is rejected when its chi-square value is above this quantile. |
 | `maximumFrameWaitSeconds` | 0.1 | A frame captured up to this long after the newest odometry waits for it; a later one is rejected. |
@@ -43,7 +45,7 @@ The C++ `LocalizerConfig` has the same fields with the same names.
 | `maximumOdometryStepMeters`, `maximumOdometryStepRadians` | 1.0, 1.0 | Steps that move or turn more than this are dropped as invalid. |
 | `maximumOdometryGapSeconds` | 2.0 | A gap up to this long, such as a CAN dropout, is bridged by a step that allows any motion the robot could make in it. A longer jump that the next step confirms is a clock change: the localizer starts over without a pose. |
 | `maximumSpeedMetersPerSecond` | 6.0 | The robot's top speed, for bridging gaps. |
-| `maximumAngularSpeedRadiansPerSecond` | 4π | Its top turn rate, for bridging gaps. |
+| `maximumAngularSpeedRadiansPerSecond` | 12.57 (4π) | Its top turn rate, for bridging gaps. |
 
 ## Input limits
 
@@ -72,7 +74,7 @@ The C++ `LocalizerConfig` has the same fields with the same names.
 | `timeOffsetSeconds` | 0 | How much later than its reported capture time the camera really captures, in seconds; negative if earlier. |
 | `captureTimeStandardDeviationSeconds` | 0 | How far a frame's real capture time may be from its reported one, frame to frame, in seconds. Zero trusts the timestamps exactly. See [Cameras](cameras.md#time). |
 | `mountMode`, `intrinsicsMode`, `timeOffsetMode` | `FIXED` | Whether each is estimated. |
-| `mountPriorStandardDeviations` | 1 cm and 1° on every axis | The prior of an estimated mount, in the camera's own frame. |
+| `mountPriorStandardDeviations` | 0.01 m and 0.0175 rad (1°) on every axis | The prior of an estimated mount, in the camera's own frame. |
 | `intrinsicsPriorStandardDeviations` | 5 px; 0.01 radial; 0.001 tangential | The prior of estimated intrinsics, in the order of `intrinsics`. Set them from how good the calibration is. |
 | `timeOffsetPriorStandardDeviationSeconds` | 0.005 | The prior of an estimated time offset. |
 
@@ -87,8 +89,8 @@ cases; see [learning the field](learning.md).
 | `gauge` | `AVERAGE` | What holds the learned map in place: the layout's average, or one reference tag (`REFERENCE_TAG`). |
 | `referenceTagID` | 8 | The tag held with `REFERENCE_TAG`. |
 | `referenceTagHold` | `FULL_POSE` | Which parts of the reference tag's pose are held: all of it, or only its x, y and yaw (`PLANAR_POSE`). |
-| `priorPositionStandardDeviationMeters` | 0.02 | The prior every estimated tag gets at its layout pose, per translation axis... |
-| `priorAngleStandardDeviationRadians` | 1.5° | ...and per rotation axis. |
+| `priorPositionStandardDeviationMeters` | 0.02 | The prior every estimated tag gets at its layout pose, per translation axis. |
+| `priorAngleStandardDeviationRadians` | 0.026 (1.5°) | The same prior, per rotation axis. |
 | `referenceTagHoldStandardDeviation` | 1e-4 | How tightly the reference tag's held parts are held. |
 
 ## Recovery
@@ -101,16 +103,26 @@ cases; see [learning the field](learning.md).
 | `isRewindAndReplayEnabled` | true | Whether recovery is on. |
 | `rewindBufferSeconds` | 5.0 | How much of the past is replayed after a recovery. |
 | `candidateWindowSeconds` | 1.0 | Candidates older than this are forgotten. |
-| `agreementDistanceMeters`, `agreementAngleRadians` | 0.10, 2° | Candidates agree when, moved to the same time by odometry, they are this close. |
+| `agreementDistanceMeters`, `agreementAngleRadians` | 0.10, 0.035 (2°) | Candidates agree when, moved to the same time by odometry, they are this close. |
 | `minimumAgreeingCandidates` | 3 | A recovery needs this many agreeing candidates, or two from different cameras. |
-| `maximumSingleTagAmbiguity` | 0.2 | A single-tag candidate is trusted only below this ambiguity... |
-| `singleTagHeadingToleranceRadians` | 10° | ...and only when its heading is this close to the gyro's, which rejects the flipped one of a tag's two solutions. |
-| `maximumCandidateTagDistanceMeters` | 5.0 | When a candidate's frame is in the same batch, the camera must have been at most this far from its tags on average... |
-| `maximumCandidateReprojectionErrorPixels` | 50 | ...and the frame's corners, projected from the candidate's pose, must land within this RMS. |
-| `headingCorrectionMinimumAngleRadians` | 15° | A recovery keeps the gyro's heading unless the candidates disagree with it by more than this... |
-| `headingCorrectionMinimumSpanSeconds` | 0.5 | ...over at least this long; then it takes theirs. |
+| `maximumSingleTagAmbiguity` | 0.2 | A single-tag candidate is trusted only below this ambiguity. |
+| `singleTagHeadingToleranceRadians` | 0.175 (10°) | A single-tag candidate is trusted only when its heading is this close to the gyro's, which rejects the flipped one of a tag's two solutions. |
+| `maximumCandidateTagDistanceMeters` | 5.0 | A candidate whose frame is in the same batch is trusted only when the camera was at most this far from the frame's tags on average. Without its frame, a candidate is not checked against tags or corners. |
+| `maximumCandidateReprojectionErrorPixels` | 50 | The corners of such a frame, projected from the candidate's pose, must land within this RMS. |
+| `headingCorrectionMinimumAngleRadians` | 0.262 (15°) | A recovery takes the candidates' heading instead of the gyro's only when they disagree with the gyro by more than this. |
+| `headingCorrectionMinimumSpanSeconds` | 0.5 | How long the candidates must disagree with the gyro by that angle before a recovery takes their heading. |
 | `cooldownSeconds` | 2.0 | The shortest time between two recoveries. |
 | `positionStandardDeviationMeters`, `headingStandardDeviationRadians` | 0.05, 0.05 | The uncertainty a recovery gives the new pose. |
+
+## Runner limits
+
+`GTSAMAsyncRunner`'s limits are arguments of its constructor, not fields of the config.
+
+| Argument | Default | What it does |
+| --- | --- | --- |
+| `stallLimitSeconds` | 0.2 | The status reports a stall when the oldest waiting batch has waited longer than this. A robot that learns live may need a longer limit. |
+| `backlogLimit` | 5 | From this many waiting batches on, a submitted batch loses its tag frames and pose candidates, and keeps its odometry and resets. |
+| `queueCapacity` | 50 | From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload. |
 
 ## Odometry step builder
 

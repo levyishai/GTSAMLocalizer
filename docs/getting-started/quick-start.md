@@ -1,6 +1,6 @@
 # Quick start
 
-This page builds the smallest correct use of the library, step by step. The [basic example](examples.md#basic) is the same code in a
+This page is the smallest correct use of the library, in four steps. The [basic example](examples.md#basic) is the same code in a
 complete robot project on CTRE's generated swerve.
 
 Every robot loop, robot code puts everything that happened since the previous loop into a **batch**: the odometry, the camera frames,
@@ -72,15 +72,14 @@ void addCameraFrames(GTSAMCycleBatch batch) {
             tags.add(new TagObservation(target.getFiducialId(), corners));
         }
         if (!tags.isEmpty())
-            batch.addTagFrame(new TagFrame(FRONT_CAMERA_ID, result.getTimestampSeconds(), tags, null));
+            batch.addTagFrame(new TagFrame(FRONT_CAMERA_ID, result.getTimestampSeconds(), tags));
     }
 }
 ```
 
-The last argument is the camera's pose on the robot for this frame, for a camera on a turret; `null` uses the configured one.
-
 **Pose resets.** A `PoseReset` is a pose robot code knows, such as the autonomous starting pose, with its standard deviations. The
-localizer needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves.
+localizer needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves, passed
+as [pose candidates](../using/cameras.md#pose-candidates).
 
 ## 4. Use the pose
 
@@ -94,7 +93,7 @@ if (result != null && result.hasPose()) {
 ```
 
 The result also has the full covariance, the health (`OK`, `DEGRADED` when no frame was accepted for a while, or `LOST`), and a report
-on every frame. Two helpers make it production-ready, both on the
+on every frame. Two helpers cover what a match needs, both on the
 [health, uncertainty and fallback](../using/health-and-fallback.md) page:
 
 - `GTSAMFallbackPolicy` decides each loop whether to drive on the localizer or on another pose estimator the robot keeps running.

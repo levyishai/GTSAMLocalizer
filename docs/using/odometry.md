@@ -10,10 +10,11 @@ OdometryStep step = new OdometryStep(startTimeSeconds, endTimeSeconds, motion, s
 ```
 
 - `motion` is a `Transform3d` from the robot's pose at the start to its pose at the end, in the robot's frame at the start: x forward,
-  y left. The difference between two consecutive odometry poses works: `new Transform3d(previousPose, currentPose)`.
-- `standardDeviations` are six `PoseStandardDeviations` (x, y, z, roll, pitch, yaw) for the step's motion, and all six must be above
-  zero: a step with a value that is not is dropped and counted. The floor factor holds every pose's z, roll and pitch, so their values
-  matter little; the step builder gives them the translation's and the rotation's.
+  y left. The difference between two consecutive odometry poses works: `new Transform3d(previousPose, currentPose)`, with `Pose3d`s
+  (`new Pose3d(pose2d)` makes one from a drivetrain's `Pose2d`).
+- `standardDeviations` is a `PoseStandardDeviations` (x, y, z, roll, pitch, yaw) for the step's motion, and all six values must be
+  above zero: a step with a value that is not is dropped and counted. The floor factor holds every pose's z, roll and pitch, so their
+  values matter little; the step builder gives them the translation's and the rotation's.
 - Each step starts where the previous one ended. A small gap is bridged (see `maximumOdometryGapSeconds` in the
   [configuration reference](configuration.md#odometry)); a step that overlaps the previous one is dropped and counted.
 
@@ -66,9 +67,9 @@ Each step's standard deviations are
 - translation: `factor × (floor × √duration + perMeter × length + residualGain × kinematicResidual + mismatchGain × yawMismatch)`
 - rotation: `factor × (rotationFloor × √duration + perRadian × |rotation| + gyroJump)`
 
-where `gyroJump` applies only on a gyro jump, and `factor` is the collision factor during a collision and 1 otherwise. The floors grow
-with the square root of the duration, so they add up the same at any odometry rate. The [math page](../understanding/math.md#the-odometry-noise-model)
-explains why.
+where `gyroJump` applies only on a gyro jump, and `factor` is the collision factor during a collision and 1 otherwise. The
+[floors](../understanding/math.md#the-odometry-noise-model) grow with the square root of the duration, so they add up the same at any
+odometry rate.
 
 `OdometryStepConfig` holds the formula's values and the builder's thresholds:
 
@@ -80,13 +81,13 @@ explains why.
 | `yawMismatchGainMetersPerRadian` | 0.1 | How much the wheel versus gyro mismatch adds. |
 | `rotationStandardDeviationFloorRadiansPerSquareRootSecond` | 0.0015 | The rotation noise of a step that does not turn. |
 | `rotationStandardDeviationPerRadian` | 0.01 | The rotation noise per radian turned. |
-| `gyroJumpRotationStandardDeviationRadians` | 2° | Added to a gyro jump's step, which takes its rotation from the wheels. |
+| `gyroJumpRotationStandardDeviationRadians` | 0.035 (2°) | Added to a gyro jump's step, which takes its rotation from the wheels. |
 | `collisionStandardDeviationFactor` | 10 | What the standard deviations are multiplied by during a collision. |
-| `unexpectedGyroJumpThresholdRadians` | 0.5 | A wheel versus gyro mismatch beyond this is a gyro jump whenever it happens... |
-| `expectedGyroJumpThresholdRadians` | 3° | ...and beyond this within the window after `expectGyroJump`. |
-| `expectedGyroJumpWindowSeconds` | 0.25 | That window. |
-| `collisionHorizontalAccelerationThresholdG` | 2 | A horizontal acceleration beyond this, in g, is a collision... |
-| `collisionTiltThresholdDegrees` | 5 | ...and so is a pitch or roll beyond this. |
+| `unexpectedGyroJumpThresholdRadians` | 0.5 | A wheel versus gyro mismatch beyond this is a gyro jump at any time. |
+| `expectedGyroJumpThresholdRadians` | 0.052 (3°) | Within the window after `expectGyroJump`, a mismatch beyond this is a gyro jump. |
+| `expectedGyroJumpWindowSeconds` | 0.25 | How long that window lasts after `expectGyroJump`. |
+| `collisionHorizontalAccelerationThresholdG` | 2 | A horizontal acceleration beyond this, in g, is a collision. |
+| `collisionTiltThresholdDegrees` | 5 | A pitch or roll beyond this, in degrees, is a collision. |
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
 
 The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
