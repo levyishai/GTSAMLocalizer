@@ -371,7 +371,8 @@ jobs:
       # The release's archive, unpacked as a team unpacks it: it holds the program's folder and nothing of the source, the program
       # starts on ARM64 Linux with the libraries beside it and keeps running while it waits for a robot, and neither it nor WPILib's
       # libraries need a newer glibc or libstdc++ than Debian 12 has (glibc 2.36, GCC 12), which is what the documentation states. It
-      # reports the version this run builds.
+      # reports the version this run builds. In a Debian 12 without libatomic1 the installer refuses and names it, and with it the program
+      # starts.
       - name: Check the coprocessor program
         run: |
           version="$VERSION"
@@ -391,6 +392,14 @@ jobs:
           test "$status" -eq 124
           grep -F "gtsamlocalizer-coprocessor ${version}: serving" serving.txt
           bash scripts/check-linux-requirements.sh 2.36 3.4.30 "$program" "$folder"/*.so
+          docker run --rm -v "$PWD/$folder:/program:ro" debian:bookworm-slim sh -euc '
+            if /program/install.sh 1 2> refusal.txt; then exit 1; fi
+            cat refusal.txt
+            grep -F "libatomic.so.1: cannot open" refusal.txt
+            test ! -e /opt/gtsamlocalizer-coprocessor
+            apt-get update > /dev/null
+            apt-get install -y --no-install-recommends libatomic1 > /dev/null
+            /program/gtsamlocalizer-coprocessor --version'
 
   # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on the oldest
   # supported Ubuntu (glibc 2.35), so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick

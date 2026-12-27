@@ -21,6 +21,14 @@ here="$(cd "$(dirname "$0")" && pwd)"
 program_folder=/opt/gtsamlocalizer-coprocessor
 service=gtsamlocalizer-coprocessor
 
+# A system without a library the program needs fails here, with nothing installed, and not in a service that restarts forever.
+if ! "$here/gtsamlocalizer-coprocessor" --version > /dev/null; then
+    echo "The program does not start on this system, so nothing was installed. If the message above names libatomic.so.1, install it" \
+        "with: sudo apt-get install libatomic1. If it names a GLIBC or GLIBCXX version, the system is too old: it needs Debian 12 or" \
+        "Ubuntu 24.04, or newer." >&2
+    exit 1
+fi
+
 # The service runs as a user of its own, which must be able to read everything here whatever root's umask is.
 umask 022
 # install puts a new file in the old one's place instead of writing into it, which a program that is running does not allow.
