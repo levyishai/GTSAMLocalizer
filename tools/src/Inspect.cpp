@@ -45,13 +45,23 @@ namespace gtsamlocalizer::tools {
             }
         }
 
+        void describeModuleLocations(const std::vector<SwerveModuleLocation> &moduleLocations, std::ostringstream &out) {
+            if (moduleLocations.empty())
+                return;
+            out << "  swerve modules:";
+            for (const SwerveModuleLocation &location : moduleLocations)
+                out << " (" << format("%.4f", location.xMeters) << ", " << format("%.4f", location.yMeters) << ")";
+            out << " m\n";
+        }
+
         void describeSegment(const LogSegment &segment, std::ostringstream &out) {
             out << segment.name << " (library " << segment.libraryVersion << ")\n";
             describeConfig(segment.config, out);
+            describeModuleLocations(segment.config.swerveModuleLocations, out);
             out << "  map: " << (segment.mapText.empty() ? "none" : std::to_string(segment.mapText.size()) + " bytes") << "\n";
 
             double firstTimeSeconds = NAN, lastTimeSeconds = NAN, spinYawRadians = 0, spinSeconds = 0;
-            size_t stepCount = 0, signalStepCount = 0, gyroJumpCount = 0, collisionStepCount = 0, resetCount = 0, candidateCount = 0,
+            size_t stepCount = 0, signalStepCount = 0, moduleReadingStepCount = 0, gyroJumpCount = 0, collisionStepCount = 0, resetCount = 0, candidateCount = 0,
                     multiTagCandidateCount = 0;
             std::map<int, size_t> frameCounts, unknownTagFrameCounts;
             std::map<int, std::map<int, size_t>> tagCountsByCamera;
@@ -62,6 +72,7 @@ namespace gtsamlocalizer::tools {
                     lastTimeSeconds = step.endTimeSeconds;
                     stepCount++;
                     signalStepCount += hasQualitySignals(step) ? 1 : 0;
+                    moduleReadingStepCount += step.moduleReadings.empty() ? 0 : 1;
                     gyroJumpCount += step.isGyroJump ? 1 : 0;
                     collisionStepCount += step.isCollisionDetected ? 1 : 0;
                     if (isSpinningInPlace(step)) {
@@ -92,6 +103,9 @@ namespace gtsamlocalizer::tools {
                     << format("%.4f", lastTimeSeconds) << "), " << format("%.0f", durationSeconds > 0 ? stepCount / durationSeconds : 0)
                     << " per second; quality signals on " << signalStepCount << ", gyro jumps " << gyroJumpCount << ", collision steps "
                     << collisionStepCount;
+                // Said only when there are any, as the swerve modules' locations are, so what is said of a file without them stays as it was.
+                if (moduleReadingStepCount > 0)
+                    out << ", module readings on " << moduleReadingStepCount;
             }
             // What the odometry calibration takes: stretches of at least a quarter turn, nearly without moving.
             const std::vector<SpinStretch> stretches = findSpinStretches(segment);

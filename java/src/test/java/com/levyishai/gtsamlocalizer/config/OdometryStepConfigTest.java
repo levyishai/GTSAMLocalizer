@@ -3,12 +3,30 @@ package com.levyishai.gtsamlocalizer.config;
 import com.levyishai.gtsamlocalizer.TestFiles;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OdometryStepConfigTest {
+    /**
+     * The calibration tools read a JSON file with this class's field names and refuse a name they do not know. Their test reads the names
+     * from the same list, so a field added here must be added to the list, and fails there until the tools know it.
+     */
+    @Test
+    void everyFieldIsInTheListTheToolsShare() {
+        final List<String> fieldNames = Arrays.stream(OdometryStepConfig.class.getFields())
+                .filter(field -> !Modifier.isStatic(field.getModifiers()))
+                .map(Field::getName)
+                .sorted()
+                .toList();
+
+        assertEquals(TestFiles.readSharedTable("odometry-step-config-fields.csv").stream().sorted().toList(), fieldNames);
+    }
+
     /**
      * The noise formula matches the table the calibration tools' C++ formula is checked against too, so a fit from the tools means the same
      * in robot code.
