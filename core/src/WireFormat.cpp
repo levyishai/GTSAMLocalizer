@@ -31,6 +31,9 @@ namespace gtsamlocalizer {
         constexpr size_t CAMERA_CONFIG_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + POSE_SIZE + 2 * INTRINSICS_SIZE + 3 * DOUBLE_SIZE + 3 +
                                               STANDARD_DEVIATIONS_SIZE;
         constexpr size_t ODOMETRY_STEP_SIZE = RECORD_LENGTH_SIZE + 2 * DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
+        /** These two are plain values, not records: a module's x and y, and its distance change and two steering angles. */
+        constexpr size_t SWERVE_MODULE_LOCATION_SIZE = 2 * DOUBLE_SIZE;
+        constexpr size_t SWERVE_MODULE_READING_SIZE = 3 * DOUBLE_SIZE;
         constexpr size_t POSE_RESET_SIZE = RECORD_LENGTH_SIZE + DOUBLE_SIZE + POSE_SIZE + STANDARD_DEVIATIONS_SIZE;
         constexpr size_t TAG_FRAME_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + DOUBLE_SIZE + COUNT_SIZE + 1;
         constexpr size_t TAG_OBSERVATION_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + TAG_CORNERS_SIZE;
@@ -500,6 +503,60 @@ namespace gtsamlocalizer {
                     &config.maximumSpeedMetersPerSecond, &config.maximumAngularSpeedRadiansPerSecond};
         }
 
+        void writeModuleLocations(Writer &writer, const std::vector<SwerveModuleLocation> &moduleLocations) {
+            writer.writeCount(moduleLocations.size());
+            for (const SwerveModuleLocation &location : moduleLocations) {
+                writer.writeDouble(location.xMeters);
+                writer.writeDouble(location.yMeters);
+            }
+        }
+
+        /**
+         * The count missing at the record's end, from a writer before the locations, reads as none.
+         */
+        std::vector<SwerveModuleLocation> readModuleLocations(Reader &reader) {
+            const uint32_t count = reader.readCount(SWERVE_MODULE_LOCATION_SIZE);
+            std::vector<SwerveModuleLocation> moduleLocations(count);
+            for (SwerveModuleLocation &location : moduleLocations) {
+                location.xMeters = reader.readDouble(location.xMeters);
+                location.yMeters = reader.readDouble(location.yMeters);
+            }
+            return moduleLocations;
+        }
+
+        void writeModuleReadings(Writer &writer, const std::vector<SwerveModuleReading> &moduleReadings) {
+            writer.writeCount(moduleReadings.size());
+            for (const SwerveModuleReading &reading : moduleReadings) {
+                writer.writeDouble(reading.driveDistanceChangeMeters);
+                writer.writeDouble(reading.startSteeringAngleRadians);
+                writer.writeDouble(reading.endSteeringAngleRadians);
+            }
+        }
+
+        /**
+         * The count missing at the record's end, from a writer before the readings, reads as none.
+         */
+        std::vector<SwerveModuleReading> readModuleReadings(Reader &reader) {
+            const uint32_t count = reader.readCount(SWERVE_MODULE_READING_SIZE);
+            std::vector<SwerveModuleReading> moduleReadings(count);
+            for (SwerveModuleReading &reading : moduleReadings) {
+                reading.driveDistanceChangeMeters = reader.readDouble(reading.driveDistanceChangeMeters);
+                reading.startSteeringAngleRadians = reader.readDouble(reading.startSteeringAngleRadians);
+                reading.endSteeringAngleRadians = reader.readDouble(reading.endSteeringAngleRadians);
+            }
+            return moduleReadings;
+        }
+
+        /**
+         * Reads past a step's module readings, with the checks of reading them.
+         */
+        void skipModuleReadings(Reader &reader) {
+            const uint32_t count = reader.readCount(SWERVE_MODULE_READING_SIZE);
+            for (uint32_t i = 0; i < count; i++)
+                for (size_t value = 0; value < SWERVE_MODULE_READING_SIZE / sizeof(double); value++)
+                    reader.readDouble(0);
+        }
+
         void writePoseCandidate(Writer &writer, const PoseCandidate &candidate) {
             writer.writeRecord([&] {
                 writer.writeInt32(candidate.cameraID);
@@ -773,6 +830,7 @@ namespace gtsamlocalizer {
             for (const double *value : getConfigNumbers(numbersSource))
                 writer.writeDouble(*value);
             writeReinit(writer, config.reinit);
+            writeModuleLocations(writer, config.swerveModuleLocations);
         });
         return writer.takeBytes();
     }
@@ -804,6 +862,7 @@ namespace gtsamlocalizer {
             for (double *value : getConfigNumbers(config))
                 *value = reader.readDouble(*value);
             config.reinit = readReinit(reader);
+            config.swerveModuleLocations = readModuleLocations(reader);
             return config;
         });
     }
@@ -838,6 +897,8 @@ namespace gtsamlocalizer {
                     writer.writeDouble(step.kinematicResidualMeters);
                     writer.writeBool(step.isCollisionDetected);
                     writer.writeBool(step.isGyroJump);
+                    writer.writeDouble(step.gyroYawChangeRadians);
+                    writeModuleReadings(writer, step.moduleReadings);
                 });
             }
             writer.writeCount(batch.resets.size());
@@ -860,44 +921,63 @@ namespace gtsamlocalizer {
         return writer.takeBytes();
     }
 
+    namespace {
+        /**
+         * @param shouldKeepModuleReadings whether the odometry steps keep their module readings, which the localizer does not use
+         */
+        std::optional<CycleBatch> decodeBatchMessage(const uint8_t *data, size_t size, bool shouldKeepModuleReadings, std::string &errorMessage) {
+            return decodeMessage<CycleBatch>(data, size, WireFormat::MessageType::BATCH, errorMessage, [shouldKeepModuleReadings](Reader &reader) {
+                CycleBatch batch;
+                batch.cycleID = reader.readInt64(batch.cycleID);
+                batch.cycleTimeSeconds = reader.readDouble(batch.cycleTimeSeconds);
+                const uint32_t stepCount = reader.readCount(ODOMETRY_STEP_SIZE);
+                batch.odometry.reserve(stepCount);
+                for (uint32_t i = 0; i < stepCount; i++) {
+                    Reader stepReader = reader.readRecord(true);
+                    OdometryStep step;
+                    step.startTimeSeconds = stepReader.readDouble(step.startTimeSeconds);
+                    step.endTimeSeconds = stepReader.readDouble(step.endTimeSeconds);
+                    step.motion = readPose(stepReader);
+                    step.standardDeviations = readStandardDeviations(stepReader, step.standardDeviations);
+                    step.wheelYawChangeRadians = stepReader.readDouble(step.wheelYawChangeRadians);
+                    step.kinematicResidualMeters = stepReader.readDouble(step.kinematicResidualMeters);
+                    step.isCollisionDetected = stepReader.readBool(step.isCollisionDetected);
+                    step.isGyroJump = stepReader.readBool(step.isGyroJump);
+                    step.gyroYawChangeRadians = stepReader.readDouble(step.gyroYawChangeRadians);
+                    if (shouldKeepModuleReadings)
+                        step.moduleReadings = readModuleReadings(stepReader);
+                    else
+                        skipModuleReadings(stepReader);
+                    batch.odometry.push_back(std::move(step));
+                }
+                const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);
+                for (uint32_t i = 0; i < resetCount; i++) {
+                    Reader resetReader = reader.readRecord(true);
+                    PoseReset reset;
+                    reset.timeSeconds = resetReader.readDouble(reset.timeSeconds);
+                    reset.fieldToRobot = readPose(resetReader);
+                    reset.standardDeviations = readStandardDeviations(resetReader, reset.standardDeviations);
+                    batch.resets.push_back(reset);
+                }
+                const uint32_t frameCount = reader.readCount(TAG_FRAME_SIZE);
+                for (uint32_t i = 0; i < frameCount; i++)
+                    batch.tagFrames.push_back(readTagFrame(reader));
+                const uint32_t candidateCount = reader.readCount(POSE_CANDIDATE_SIZE);
+                for (uint32_t i = 0; i < candidateCount; i++)
+                    batch.poseCandidates.push_back(readPoseCandidate(reader));
+                batch.shouldReinit = reader.readBool(batch.shouldReinit);
+                batch.shouldFreezeMap = reader.readBool(batch.shouldFreezeMap);
+                return batch;
+            });
+        }
+    }
+
     std::optional<CycleBatch> WireFormat::decodeBatch(const uint8_t *data, size_t size, std::string &errorMessage) {
-        return decodeMessage<CycleBatch>(data, size, MessageType::BATCH, errorMessage, [](Reader &reader) {
-            CycleBatch batch;
-            batch.cycleID = reader.readInt64(batch.cycleID);
-            batch.cycleTimeSeconds = reader.readDouble(batch.cycleTimeSeconds);
-            const uint32_t stepCount = reader.readCount(ODOMETRY_STEP_SIZE);
-            for (uint32_t i = 0; i < stepCount; i++) {
-                Reader stepReader = reader.readRecord(true);
-                OdometryStep step;
-                step.startTimeSeconds = stepReader.readDouble(step.startTimeSeconds);
-                step.endTimeSeconds = stepReader.readDouble(step.endTimeSeconds);
-                step.motion = readPose(stepReader);
-                step.standardDeviations = readStandardDeviations(stepReader, step.standardDeviations);
-                step.wheelYawChangeRadians = stepReader.readDouble(step.wheelYawChangeRadians);
-                step.kinematicResidualMeters = stepReader.readDouble(step.kinematicResidualMeters);
-                step.isCollisionDetected = stepReader.readBool(step.isCollisionDetected);
-                step.isGyroJump = stepReader.readBool(step.isGyroJump);
-                batch.odometry.push_back(step);
-            }
-            const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);
-            for (uint32_t i = 0; i < resetCount; i++) {
-                Reader resetReader = reader.readRecord(true);
-                PoseReset reset;
-                reset.timeSeconds = resetReader.readDouble(reset.timeSeconds);
-                reset.fieldToRobot = readPose(resetReader);
-                reset.standardDeviations = readStandardDeviations(resetReader, reset.standardDeviations);
-                batch.resets.push_back(reset);
-            }
-            const uint32_t frameCount = reader.readCount(TAG_FRAME_SIZE);
-            for (uint32_t i = 0; i < frameCount; i++)
-                batch.tagFrames.push_back(readTagFrame(reader));
-            const uint32_t candidateCount = reader.readCount(POSE_CANDIDATE_SIZE);
-            for (uint32_t i = 0; i < candidateCount; i++)
-                batch.poseCandidates.push_back(readPoseCandidate(reader));
-            batch.shouldReinit = reader.readBool(batch.shouldReinit);
-            batch.shouldFreezeMap = reader.readBool(batch.shouldFreezeMap);
-            return batch;
-        });
+        return decodeBatchMessage(data, size, true, errorMessage);
+    }
+
+    std::optional<CycleBatch> WireFormat::decodeBatchWithoutModuleReadings(const uint8_t *data, size_t size, std::string &errorMessage) {
+        return decodeBatchMessage(data, size, false, errorMessage);
     }
 
     std::vector<uint8_t> WireFormat::encodeResult(const CycleResult &result) {

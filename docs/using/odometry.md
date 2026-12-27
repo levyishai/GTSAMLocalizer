@@ -27,7 +27,9 @@ Too small, and the cameras cannot correct a slip; too large, and the pose jitter
 ## The step builder
 
 For swerve drives, `GTSAMOdometryStepBuilder` makes the steps from the module positions and the gyro, with standard deviations that
-grow when the wheels are probably wrong. It is optional.
+grow when the wheels are probably wrong. It is optional. The module positions and the gyro yaw go in as the drivetrain reports them:
+a module's wheel radius, its steering encoder's offset and the gyro's own trim are corrected in the drivetrain's constants, where they
+also correct how the robot drives.
 
 ```java
 OdometryStepConfig odometryStepConfig = new OdometryStepConfig();      // the defaults, or values fitted by gtsamcalibrator
@@ -44,11 +46,22 @@ List<OdometryStep> steps = stepBuilder.addSamples(
 ```
 
 It builds a step between each pair of consecutive samples, including the last sample of the previous call. It copies the samples, so
-robot code may reuse its arrays. A sample whose time is not a number, or does not move forward, is skipped. It is not thread-safe:
-call it from one thread, such as the odometry thread, and hand the steps to the main loop through a thread-safe queue.
+robot code may reuse its arrays. It is not thread-safe: call it from one thread, such as the odometry thread, and hand the steps to
+the main loop through a thread-safe queue.
 
-Each step's rotation comes from the gyro, like WPILib's swerve odometry. Each step also carries four **quality signals**, which the
-localizer does not use but `gtsamcalibrator` does:
+A sample is skipped, and the next step spans it, when:
+
+- its time is not finite, or is not after the time of the sample before it;
+- a wheel position or the gyro's rotation is missing or not finite;
+- it does not hold one position per module.
+
+`getDroppedSampleCount()` counts the skipped samples. A skipped sample does not extend the collision hold either. When the arrays
+of wheel positions, gyro rotations and timestamps differ in length, the samples beyond the shortest are not read, and not counted.
+Nothing else leaves a sample out: a gyro jump, a collision and the [slip rejection](#the-slip-rejection) change how a step is
+built, and every valid sample still ends one.
+
+Each step's rotation comes from the gyro, and its translation from the rigid motion that fits the module displacements best, like
+WPILib's swerve odometry. Each step also carries four **quality signals**, which the localizer does not use but `gtsamcalibrator` does:
 
 | Signal | What it is |
 | --- | --- |
@@ -59,6 +72,93 @@ localizer does not use but `gtsamcalibrator` does:
 
 Before setting the gyro, call `stepBuilder.expectGyroJump(timestampSeconds)`: a smaller mismatch in the next moment is then taken as the
 jump. A large mismatch is a jump whenever it happens.
+
+### The raw readings
+
+Each step also carries what the sensors read over it, before anything is fitted. The localizer does not use the readings. They are
+saved in [batch files](logging-and-replay.md#batch-files) for [`gtsamcalibrator swerve`](../calibration/calibrating-a-robot.md#the-swerve-modules),
+which calibrates the modules against each other, so any log a robot has can be used for that.
+
+- The gyro's yaw change. On a gyro jump it holds the jump, which the step's motion does not.
+- Every module's readings: the change of its drive distance and its steering angle at the step's start and end, as a list of
+  `SwerveModuleReading` in the order of the module locations.
+
+What they cost, with four modules:
+
+| Where | Cost |
+| --- | --- |
+| Each step, in every batch message and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
+| The step builder, in the robot program | 248 bytes per step in 7 short-lived objects, of the 1.7 kB the builder allocates per step in all (measured on a desktop JVM, one sample per call). |
+| The localizer, where it reads the message (the robot program, or the coprocessor) | Nothing allocated: it checks the readings' bytes and reads past them. |
+
+They are recorded by default, so a log recorded for another reason can calibrate the modules later. To leave the module readings out,
+set `shouldRecordModuleReadings = false` in the `OdometryStepConfig`. A step then carries 12 bytes instead of 108, and moves the robot
+exactly as before, but `gtsamcalibrator swerve` cannot use the log. A step made without the step builder has no module readings
+either.
+
+The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
+from the same array, so the two cannot differ:
+
+```java
+config.swerveModuleLocations = MODULE_LOCATIONS;
+GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(config.swerveModuleLocations, odometryStepConfig);
+```
+
+### The midpoint steering angle
+
+A module's displacement over a step is the change of its drive distance along a direction. By default that direction is its steering
+angle at the step's end, as in WPILib's swerve odometry. While a module steers, that is off by half the steering change: at 250 Hz a
+module steering at 180° per second is off by 0.36° on every step, and at 50 Hz by 1.8°.
+
+With `isMidpointSteeringAngleEnabled = true` the displacement is the chord of the arc the module drove: along the steering angle
+halfway through the step, and shorter than the driven distance by `sin(change / 2) / (change / 2)`. That is exact for a module that
+steers at a steady rate while it drives at a steady speed.
+
+- **When it helps:** while modules steer and drive at once, such as turning while translating, and more at a lower odometry rate. The
+  kinematic residual then no longer rises from steering alone.
+- **When it does not:** while no module steers, where both rules give the same step. It does not correct a steering encoder that lags
+  or leads the drive encoder in time.
+- **What changes with it:** the motion, the kinematic residual and the wheels' yaw change of every step in which a module steers.
+  Noise values fitted with the option off describe other residuals, so [fit them again](../calibration/calibrating-a-robot.md#the-odometry-noise)
+  after turning it on.
+- **A steering jump:** a steering angle that changes by more than a quarter turn within one step is not steering, since the reading
+  was set anew or flipped by half a turn. That module's displacement is taken along the end angle, as with the option off. A module
+  that reverses its drive direction keeps its steering angle while its distance runs backwards, and needs no special case.
+
+It is off by default, so the steps stay exactly as they were.
+
+### The slip rejection
+
+A step's translation is the rigid motion that fits all modules best, so a module that spins or skids pulls it: one of four modules
+slipping by 2 cm moves the step by 5 mm. With `moduleSlipRejectionSpeedMetersPerSecond` above zero, a module that disagrees with
+the others gets less say.
+
+Given the gyro's yaw change, each module implies the chassis translation on its own. The step's translation becomes the weighted
+mean of these, where a module's weight falls with its distance from the others: a half at the setting times the step's duration, a
+fifth at twice that. The setting is a speed, so it means the same at any odometry rate. `0.5` is a value to start from: 2 mm on a
+4 ms step, 1 cm on a 20 ms step.
+
+- **When it helps:** while one module slips and the others agree, such as one wheel unloaded or on a slick patch. In the example
+  above, at a scale of 2 mm, under 0.1 mm of the slip is left in the step.
+- **When it does not:** it cannot tell which modules are right. When most of them slip alike, such as three of four spinning by the
+  same amount under hard acceleration, it follows them, and the step is farther off than the fit of all modules (the whole slip
+  instead of three quarters of it). When two of four slip alike, it stays between the pairs, as the fit does. A slip of about the
+  scale is only partly rejected.
+- **What it does on real matches:** on 32 recorded matches of two swerve robots, replayed offline, odometry was compared with
+  the pose solves of frames with two or more tags, over windows of 0.5 to 3 s. `0.5` lowered the mean difference from 145 to 139 mm:
+  the mean fell in 22 of the matches and rose in the others. Values from 0.4 to 0.7 did about as well, and on neither robot was the
+  best value outside that range. The gain is in hard driving: windows with little wheel current did not change. The pose solves have
+  errors of their own, which are part of both numbers.
+- **Choosing the value:** modules disagree a little on every step, from encoder noise and timing. A value near that ordinary
+  disagreement takes weight from good modules; a large one does nothing. `getLatestKinematicResidualMeters()` divided by the
+  step's duration, while driving without slipping, shows the ordinary disagreement as a speed.
+- **What stays as it was:** the step's rotation, its kinematic residual, its wheel yaw change and its standard deviations are still
+  those of the fit of all modules. The noise formula so keeps describing a step from the signals it carries, as `gtsamcalibrator`
+  recomputes it from a log, and a step in which a module disagreed stays less trusted. A gyro jump's step, and a drive with fewer
+  than three modules, keep the fit of all modules. With an off-center module layout the translation also differs slightly from
+  the fit's whenever the wheels' yaw change differs from the gyro's, since it takes the gyro's.
+
+It is off by default (`0`), so the steps stay exactly as they were.
 
 ### The noise formula
 
@@ -71,7 +171,7 @@ where `gyroJump` applies only on a gyro jump, and `factor` is the collision fact
 [floors](../understanding/math.md#the-odometry-noise-model) grow with the square root of the duration, so they add up the same at any
 odometry rate.
 
-`OdometryStepConfig` holds the formula's values and the builder's thresholds:
+`OdometryStepConfig` holds the formula's values, the builder's thresholds and its options:
 
 | Field | Default | What it does |
 | --- | --- | --- |
@@ -89,6 +189,9 @@ odometry rate.
 | `collisionHorizontalAccelerationThresholdG` | 2 | A horizontal acceleration beyond this, in g, is a collision. |
 | `collisionTiltThresholdDegrees` | 5 | A pitch or roll beyond this, in degrees, is a collision. |
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
+| `isMidpointSteeringAngleEnabled` | `false` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
+| `moduleSlipRejectionSpeedMetersPerSecond` | 0 (off) | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
+| `shouldRecordModuleReadings` | `true` | Whether every step carries [what each module read](#the-raw-readings), for `gtsamcalibrator swerve`. The motion is the same either way. |
 
 The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
 more. A floor of zero would give a robot at rest a standard deviation of zero.
@@ -102,3 +205,7 @@ A wheel whose real radius differs from the configured one makes every distance a
 `config.odometryScale` to the ratio of the real distance to the reported one, or better, fix the wheel radius in the drivetrain's
 constants. `gtsamcalibrator odometry` measures the scale from turning in place; see
 [calibrating a robot](../calibration/calibrating-a-robot.md#the-wheel-scale).
+
+Corrections of a single module, its wheel radius or its steering encoder's offset, belong in the drivetrain's constants, where they
+also correct how the robot drives; the library has no setting for them. `gtsamcalibrator swerve` measures them from the
+[raw readings](#the-raw-readings); see [calibrating a robot](../calibration/calibrating-a-robot.md#the-swerve-modules).

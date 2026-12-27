@@ -55,10 +55,18 @@ same as at its start): x forward, y left.
 A corner $p$ of a tag, given in the tag's frame, is expressed in the camera's frame as
 
 $$
-X = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p ,
+X_c = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p .
 $$
 
-in the optical convention (z forward, x right, y down). Its normalized coordinates $(x, y) = (X_x / X_z, X_y / X_z)$ pass through
+The mount $T_{\text{robot}\to\text{camera}}$ is in WPILib's camera frame (x forward, y left, z up), and so is $X_c$. The lens model
+takes the optical frame (z forward, x right, y down), which is a fixed change of axes away:
+
+$$
+X = R_{\text{optical}} \, X_c = (-X_{c,y},\; -X_{c,z},\; X_{c,x}), \qquad
+R_{\text{optical}} = \begin{pmatrix} 0 & -1 & 0 \\ 0 & 0 & -1 \\ 1 & 0 & 0 \end{pmatrix} .
+$$
+
+Its normalized coordinates $(x, y) = (X_x / X_z, X_y / X_z)$ pass through
 OpenCV's rational distortion model, the 8-coefficient model PhotonVision calibrates, with $\rho^2 = x^2 + y^2$:
 
 $$
@@ -165,6 +173,17 @@ displacements, $\delta\psi$ the wheels' yaw change minus the gyro's, $\Delta\the
 term applied only to a step across a gyro reset, and $\phi$ the collision factor while a collision is flagged (1 otherwise). The
 floor terms grow with $\sqrt{\Delta t}$, as for a random walk, so the variance accumulated over an interval does not depend on the
 odometry rate.
+
+A module's displacement in the fit is its drive distance change $d$ along its steering angle at the step's end, $\theta_1$. With
+`isMidpointSteeringAngleEnabled` it is the chord of the arc a module drives while it steers at a steady rate from $\theta_0$ to
+$\theta_1$: with $\Delta$ the steering change wrapped to $(-\pi, \pi]$, a length of $d \, \sin(\Delta / 2) / (\Delta / 2)$ along
+$\theta_0 + \Delta / 2$. The end angle's direction is off by $\Delta / 2$, an error of first order in the steering change, which the
+chord does not have. For $|\Delta| > \pi / 2$ the end angle is used.
+
+With `moduleSlipRejectionSpeedMetersPerSecond` set to $v$, the translation of a step whose rotation is the gyro's $\Delta\theta$ is
+not the fit's. Module $i$ at $(x_i, y_i)$ with displacement $m_i$ implies the translation $t_i = m_i + \Delta\theta \, (y_i, -x_i)$,
+and the step's translation $t$ is their weighted mean with Cauchy weights $w_i = 1 / (1 + \lVert t_i - t \rVert^2 / (v \, \Delta t)^2)$,
+iterated six times from the median of each coordinate. $e_k$ and $\delta\psi$ stay those of the least-squares fit.
 
 | Symbol | `OdometryStepConfig` field |
 | --- | --- |

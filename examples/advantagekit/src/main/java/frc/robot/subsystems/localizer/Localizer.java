@@ -51,6 +51,7 @@ import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 public class Localizer {
   private final LocalizerIO io;
   private final LocalizerIOInputsAutoLogged inputs = new LocalizerIOInputsAutoLogged();
+  private final Translation2d[] moduleLocations;
   private final Transform3d[] robotToCameras;
   private final AprilTagFieldLayout fieldLayout;
   private final GTSAMOdometryStepBuilder odometryStepBuilder;
@@ -90,6 +91,7 @@ public class Localizer {
       Transform3d[] robotToCameras,
       AprilTagFieldLayout fieldLayout) {
     this.io = io;
+    this.moduleLocations = moduleLocations;
     this.robotToCameras = robotToCameras;
     this.fieldLayout = fieldLayout;
     this.odometryStepBuilder =
@@ -258,6 +260,8 @@ public class Localizer {
    */
   private void tryStart(double timeSeconds, Pose2d estimatorPose) {
     final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
+    // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
+    newConfig.swerveModuleLocations = moduleLocations;
     if (LocalizerConstants.SHOULD_LEARN_FIELD) {
       newConfig.tagEstimation = TagEstimationConfig.createLearn();
     }

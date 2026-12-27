@@ -9,6 +9,7 @@
 namespace gtsamlocalizer::tools {
     enum class Command {
         ODOMETRY,
+        SWERVE,
         CAMERAS,
         ROBOT,
         TAGS,
@@ -68,6 +69,9 @@ namespace gtsamlocalizer::tools {
     std::string getHelpText(std::optional<Command> command);
 
     std::string getCommandName(Command command);
+
+    /** Every command the command line takes, in the order of their names. */
+    std::vector<Command> getCommands();
 
     /** The options a command takes, by name without the dashes, in alphabetical order. */
     std::vector<std::string> getOptionNames(Command command);

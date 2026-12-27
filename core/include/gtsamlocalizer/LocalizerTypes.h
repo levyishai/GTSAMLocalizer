@@ -24,6 +24,17 @@ namespace gtsamlocalizer {
     };
 
     /**
+     * What one swerve module's sensors read over an odometry step, before anything is fitted to it.
+     */
+    struct SwerveModuleReading {
+        /** The change of the module's drive distance over the step, in meters, negative when it drove backwards. */
+        double driveDistanceChangeMeters = 0;
+        /** The module's steering angle at the step's start and at its end, in radians, counter-clockwise from the robot's forward. */
+        double startSteeringAngleRadians = 0;
+        double endSteeringAngleRadians = 0;
+    };
+
+    /**
      * One odometry step: how the robot moved, in its own frame, between two times.
      * <p>
      * Every time the localizer takes or returns is in seconds on one clock, the one the odometry and the camera timestamps use (on a WPILib
@@ -47,6 +58,15 @@ namespace gtsamlocalizer {
         bool isCollisionDetected = false;
         /** Whether the gyro was set during the step, so its rotation came from the wheels instead of the gyro. */
         bool isGyroJump = false;
+
+        /*
+         * Raw readings, optional and unused by the localizer in the same way: they ride along in batch files, so the offline tools can
+         * calibrate the swerve modules. A step without them has NaN and no module readings.
+         */
+        /** The gyro's yaw change over the step as it was read, in radians. On a gyro jump it holds the jump, which the motion does not. */
+        double gyroYawChangeRadians = std::numeric_limits<double>::quiet_NaN();
+        /** What each swerve module read over the step, in the order of the config's swerve module locations. */
+        std::vector<SwerveModuleReading> moduleReadings;
     };
 
     /**

@@ -1,6 +1,8 @@
 #include "LogSegment.h"
 #include "TestOutput.h"
 
+#include "Inspect.h"
+
 #include "gtsamlocalizer/BatchFile.h"
 #include "gtsamlocalizer/WireFormat.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
@@ -162,4 +164,32 @@ TEST(LogSegmentTest, farTagsAreLeftOutByTheirSizeInTheImage) {
     EXPECT_DOUBLE_EQ(4, frames[2].captureTimeSeconds);
     ASSERT_EQ(1u, segment.batches[0].poseCandidates.size()) << "the candidate solved with a far tag goes";
     EXPECT_DOUBLE_EQ(4, segment.batches[0].poseCandidates[0].timeSeconds);
+}
+
+/**
+ * Inspecting a segment says whether it holds what a swerve module calibration needs: the modules' locations and the steps' module
+ * readings. A segment without them is described as it always was.
+ */
+TEST(LogSegmentTest, inspectSaysWhichStepsCarryModuleReadings) {
+    LogSegment segment;
+    segment.name = "drive.batches";
+    CycleBatch batch;
+    for (int i = 0; i < 3; i++) {
+        OdometryStep step;
+        step.startTimeSeconds = 0.02 * i;
+        step.endTimeSeconds = 0.02 * (i + 1);
+        batch.odometry.push_back(step);
+    }
+    segment.batches.push_back(batch);
+    const std::string withoutReadings = inspectSegments({segment});
+
+    segment.config.swerveModuleLocations = {{0.3, 0.25}, {0.3, -0.25}, {-0.3, 0.25}, {-0.3, -0.25}};
+    segment.batches.front().odometry[0].moduleReadings.assign(4, SwerveModuleReading());
+    segment.batches.front().odometry[2].moduleReadings.assign(4, SwerveModuleReading());
+    const std::string withReadings = inspectSegments({segment});
+
+    EXPECT_EQ(std::string::npos, withoutReadings.find("module"));
+    EXPECT_NE(std::string::npos, withReadings.find("module readings on 2")) << withReadings;
+    EXPECT_NE(std::string::npos, withReadings.find("swerve modules: (0.3000, 0.2500) (0.3000, -0.2500) (-0.3000, 0.2500) (-0.3000, -0.2500) m"))
+                        << withReadings;
 }

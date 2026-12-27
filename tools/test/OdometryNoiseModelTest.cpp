@@ -93,3 +93,23 @@ TEST(OdometryNoiseModelTest, jsonUsesTheJavaConfigsNames) {
     EXPECT_NE(std::string::npos, errorMessage.find("kinematicGain"));
     EXPECT_DOUBLE_EQ(0.3, read.yawMismatchGainMetersPerRadian) << "a refused JSON changes nothing";
 }
+
+/**
+ * A file with every field of the Java OdometryStepConfig is read: the formula's fields are taken, and the step builder's thresholds and
+ * options, whatever their type, are skipped. The names come from the list the Java test checks against the class.
+ */
+TEST(OdometryNoiseModelTest, jsonWithEveryFieldOfTheJavaConfigIsRead) {
+    nlohmann::json json = nlohmann::json::object();
+    for (const std::vector<std::string> &row : readSharedTable("odometry-step-config-fields.csv"))
+        json[row.at(0)] = 0.5;
+    json["isMidpointSteeringAngleEnabled"] = true;
+    json["shouldRecordModuleReadings"] = false;
+    ASSERT_GT(json.size(), 10u);
+    OdometryNoiseModel read;
+    std::string errorMessage;
+
+    ASSERT_TRUE(read.readJson(json, errorMessage)) << errorMessage;
+
+    EXPECT_DOUBLE_EQ(0.5, read.kinematicResidualGain);
+    EXPECT_DOUBLE_EQ(0.5, read.collisionStandardDeviationFactor);
+}

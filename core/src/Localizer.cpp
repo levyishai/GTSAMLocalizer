@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <limits>
 #include <set>
+#include <utility>
 
 namespace gtsamlocalizer {
     namespace {
@@ -447,7 +448,7 @@ namespace gtsamlocalizer {
                 droppedOverlapSeconds = 0;
             }
             limitedStep.standardDeviations = limitStandardDeviations(limitedStep.standardDeviations);
-            validBatch.odometry.push_back(limitedStep);
+            validBatch.odometry.push_back(std::move(limitedStep));
             lastOdometryEndTimeSeconds = step.endTimeSeconds;
             hasOdometry = true;
         };

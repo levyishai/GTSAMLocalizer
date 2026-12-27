@@ -65,7 +65,8 @@ namespace gtsamlocalizer {
     std::vector<uint8_t> MessageLocalizer::process(const std::vector<uint8_t> &batchMessage) {
         try {
             std::string errorMessage;
-            const std::optional<CycleBatch> batch = WireFormat::decodeBatch(batchMessage.data(), batchMessage.size(), errorMessage);
+            const std::optional<CycleBatch> batch = WireFormat::decodeBatchWithoutModuleReadings(batchMessage.data(), batchMessage.size(),
+                                                                                                 errorMessage);
             if (!batch.has_value())
                 return createFaultResult(0, "The batch could not be read: " + errorMessage);
             if (hasSolverThrown)

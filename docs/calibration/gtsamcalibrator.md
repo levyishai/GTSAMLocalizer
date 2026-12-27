@@ -6,13 +6,14 @@ gtsamcalibrator <command> --help
 gtsamcalibrator gui [--port <port>] [--no-browser]
 ```
 
-It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs, and prints a
-report. A calibration command also writes its result as JSON, which a person reviews and `--apply` reads. Options and batch files come
+It reads [batch files](../using/logging-and-replay.md#batch-files), runs them through the same localizer the robot runs (`odometry`
+and `swerve` read the odometry steps only), and prints a report. A calibration command also writes its result as JSON, which a person reviews and `--apply` reads. Options and batch files come
 in any order; an option's value follows it or is joined with `=` (`--tag=8`). A batch file may be a pattern, such as `logs/*.batches`.
 
 | Command | What it does |
 | --- | --- |
 | [`odometry`](#odometry) | The wheel scale, from turning in place, with the gyro as the reference. No camera needed. |
+| [`swerve`](#swerve) | Each swerve module's wheel radius against the others', and its steering offset, from driving. Optional. |
 | [`cameras`](#cameras) | The cameras' mounts and time offsets (and lens calibrations), against one trusted tag. |
 | [`robot`](#robot) | `odometry`, then `cameras` with its result: the usual calibration at home. |
 | [`tags`](#tags) | A field's tag map, for a calibrated robot. |
@@ -51,6 +52,8 @@ command or read a file. The page views and reveals only the files its last comma
 
 ## Options of every calibration command
 
+`swerve` takes `--output` only.
+
 | Option | What it does |
 | --- | --- |
 | `--output <folder>` | Where the result and the report go. The default is `gtsamcalibrator-output` in the current folder; files of the same command there are replaced. |
@@ -73,6 +76,73 @@ are left out. It needs three or more turns in all, both ways; it is confirmed wh
 | `--fit-noise` | Also fits the odometry noise formula. The logs need driving with tags in view, calibrated cameras (`--apply` a `cameras` or `robot` result) and tags where the config says they are. At home, use `robot --fit-noise` instead. |
 
 Result: `odometry.json`, with the odometry scale, its standard deviation, the turns behind it, and the wheel radius factor.
+
+## swerve
+
+Each swerve module against the others: the factor its wheel radius is off by, relative to the modules' mean, and the error of its
+steering offset. A rigid robot's modules move together, so over a stretch of driving each module's displacement must equal the robot's
+translation plus its turn about the module's location. What is left over is the kinematic residual, and the values are those that
+leave the least of it. No camera is needed. The command is optional: no other command needs its result, and the library applies none
+of it.
+
+The logs:
+
+- Any driving that also turns, such as a match, or a minute of driving around while turning both ways.
+- The batch files must carry the [module locations and the module readings](../using/odometry.md#the-raw-readings) of every step.
+  A file without them is refused, with what to set.
+- Steps with a collision, a gyro jump or a steering angle set anew, and stretches standing still, are left out, and a gap in time
+  ends the stretch before it; the report counts them.
+
+How it works:
+
+- The steps are summed into windows of 0.2 m of driving. The values are fitted with every module's displacement taken as measured,
+  so the encoders' noise does not pull the factors down, and windows that fit badly (a wheel slipping) get less weight.
+- A value's standard deviation is the larger of two: what the residuals' variance gives, and the spread of the value when each eighth
+  of the logs is left out in turn, which also sees errors that last longer than a window. When the logs without one of their
+  eighths do not determine the values, the spread is unknown and no value is confirmed.
+- A value is confirmed when it is certain enough (0.005 for a factor, 0.5° for an offset) and the values of each of the logs' two
+  parts (alternating eighths), solved alone, lower the kinematic residual in more of the other part's windows than chance gives.
+  Values that are noise lower it in about half of the windows; the count has to be above half by three standard deviations of a
+  count of coin flips (94 of 150 windows). The report gives both counts.
+- A drivetrain with nothing to correct is reported as "not confirmed: the logs show no module error to correct": its values are
+  noise. So is a log whose module errors do not hold from one eighth to the next.
+
+Refused, with the reason:
+
+- Logs that do not determine the values. Driving without turning leaves the steering offset all modules share open, and turning in
+  place leaves the modules' differences open. With sensor noise both would still give values, so the command compares what each
+  direction of the values leaves with what the solution leaves, which is noise, and refuses under twice that.
+- Module locations that fit the driving only in another order, or with y negated. Such locations do not show in the values, so the
+  other layouts are solved too: every order for up to four modules, every swap of two locations for more, each mirrored as well.
+  The locations are refused when another layout leaves less than half their residual over all windows, with values a drivetrain
+  can have, and that layout is named. Driving cannot tell a layout from the same layout turned by half a turn, so the named order
+  may be that one.
+- Values no working drivetrain has: a factor more than 25% from 1, or an offset beyond 0.5 rad.
+- Module locations that are not numbers or all at one place, fewer than three modules, and too little driving.
+
+Result: `swerve.json` and the report. Per module, in the order of the module locations:
+
+| Value | What to do with it |
+| --- | --- |
+| `wheelRadiusFactor` | Multiply the module's wheel radius in the drivetrain's constants by it. |
+| `steeringOffsetChangeRadians`, with `degrees` and `rotations` | Add it to the steering angle the robot code reads, counter-clockwise positive. An offset that is added to the encoder's raw angle, as a CANcoder's `MagnetOffset` is (in rotations), becomes the old offset plus the change. An offset the code subtracts from the raw angle becomes the old offset minus the change. |
+
+Each value has its standard deviation, the two parts' values, and whether it is confirmed. The result also has the kinematic
+residual without and with the values, and for each part (`heldOutParts`) its windows, how many of them the other part's values
+lower, and how many it takes. `--apply` does not take `swerve.json`.
+
+Limits:
+
+- The factors' mean is 1: driving cannot tell the scale all wheels share. [`odometry`](#odometry) finds that scale, so applying both
+  results corrects nothing twice.
+- The gyro's scale and drift are not estimated. The gyro only gives the direction of each stretch's turn, so its scale does not
+  reach the values, and nothing in a batch file can tell it from the wheels' common scale.
+- The module locations are taken as exact.
+- A wheel that spins more than the others through the whole log reports more than it drove, and reads as a smaller wheel (a factor
+  below 1); one that drags reads as a larger one. Slip now and then is weighted down; slip all the way through is not.
+- A module whose readings arrive later than the gyro's reads as a steering offset while the robot turns one way. Turning both ways
+  cancels it.
+- The part of the steering offsets that all modules share shows only while the robot turns, and is the least certain.
 
 ## cameras
 

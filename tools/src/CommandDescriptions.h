@@ -37,7 +37,7 @@ namespace gtsamlocalizer::tools {
 
     /**
      * Every command and its options, short enough for a form; gtsamcalibrator <command> --help has the full text. A test keeps the
-     * options, and which of them are flags, the same as the command line's.
+     * commands, their options, and which of those are flags, the same as the command line's.
      */
     const std::vector<CommandDescription> &getCommandDescriptions();
 

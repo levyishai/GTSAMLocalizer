@@ -110,6 +110,10 @@ namespace gtsamlocalizer::tools {
                  "The wheel scale, from spinning in place, with the gyro as the reference. No camera is needed.",
                  join(createCalibrationOptions(),
                       {createFlag("fit-noise", "Also fits the odometry noise formula, from driving with tags in view and calibrated cameras.")})},
+                {Command::SWERVE, "Swerve modules",
+                 "Each module's wheel radius against the others' and its steering offset, from driving and turning. No camera is needed.",
+                 {createFolder("output", "Where the result and the report go (default: gtsamcalibrator-output in the folder the calibrator "
+                                         "runs in).")}},
                 {Command::CAMERAS, "Camera mounts",
                  "Each camera's mount and time offset, against one trusted tag whose height, roll and pitch are known.",
                  join(join(createCalibrationOptions(), createTrustedTagOptions()), {createIgnoreOtherTagsOption()})},

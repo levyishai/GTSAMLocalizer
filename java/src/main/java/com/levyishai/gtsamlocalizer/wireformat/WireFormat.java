@@ -5,6 +5,7 @@ import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
+import com.levyishai.gtsamlocalizer.SwerveModuleReading;
 import com.levyishai.gtsamlocalizer.TagFrame;
 import com.levyishai.gtsamlocalizer.TagObservation;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
@@ -24,11 +25,13 @@ import com.levyishai.gtsamlocalizer.result.ReinitEvent;
 import com.levyishai.gtsamlocalizer.result.TagObservationStatistics;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Transform3d;
+import edu.wpi.first.math.geometry.Translation2d;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -107,6 +110,13 @@ public final class WireFormat {
                     config.maximumStandardDeviation, config.maximumOdometryGapSeconds, config.maximumSpeedMetersPerSecond,
                     config.maximumAngularSpeedRadiansPerSecond});
             writeReinit(writer, config.reinit);
+            final Translation2d[] moduleLocations = Objects.requireNonNull(config.swerveModuleLocations,
+                    "GTSAMLocalizerConfig.swerveModuleLocations must not be null: leave it empty when the module locations are unknown");
+            writer.writeCount(moduleLocations.length);
+            for (Translation2d moduleLocation : moduleLocations) {
+                writer.writeDouble(moduleLocation.getX());
+                writer.writeDouble(moduleLocation.getY());
+            }
         });
         return writer.toByteArray();
     }
@@ -141,6 +151,13 @@ public final class WireFormat {
                     writer.writeDouble(step.kinematicResidualMeters());
                     writer.writeBool(step.isCollisionDetected());
                     writer.writeBool(step.isGyroJump());
+                    writer.writeDouble(step.gyroYawChangeRadians());
+                    writer.writeCount(step.moduleReadings().size());
+                    for (SwerveModuleReading reading : step.moduleReadings()) {
+                        writer.writeDouble(reading.driveDistanceChangeMeters());
+                        writer.writeDouble(reading.startSteeringAngleRadians());
+                        writer.writeDouble(reading.endSteeringAngleRadians());
+                    }
                 });
             }
             writer.writeCount(batch.getResets().size());

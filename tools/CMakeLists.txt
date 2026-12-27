@@ -39,6 +39,8 @@ add_library(gtsamlocalizer_tools STATIC
         src/ResultFiles.cpp
         src/RobotCalibration.cpp
         src/SegmentRun.cpp
+        src/SwerveCalibration.cpp
+        src/SwerveMotionWindows.cpp
         src/TagPlacement.cpp
         src/TagsCalibration.cpp
         src/Validation.cpp

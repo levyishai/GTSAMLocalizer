@@ -91,7 +91,20 @@ any version. To go back to releases, install a release's vendordep over the deve
 
 ## Changes since 26.0.0-alpha-3
 
-Not released yet. What robot code written for 26.0.0-alpha-3 must change for the next version:
+Not released yet. What is new:
+
+- The runner status and the localizer's result are WPILib protobuf types, so the whole status is
+  [logged as one value](../using/logging-and-replay.md#what-to-log).
+- Two options of `GTSAMOdometryStepBuilder`, both off by default: the
+  [midpoint steering angle](../using/odometry.md#the-midpoint-steering-angle) and the
+  [slip rejection](../using/odometry.md#the-slip-rejection).
+- Every step from the step builder carries [what the gyro and each module read](../using/odometry.md#the-raw-readings), and
+  `config.swerveModuleLocations` puts the module locations in the batch file. `shouldRecordModuleReadings = false` leaves the module
+  readings out.
+- [`gtsamcalibrator swerve`](../calibration/calibrating-a-robot.md#the-swerve-modules) measures each module's wheel radius and steering
+  offset against the others from such a file.
+
+Batch files written by 26.0.0-alpha-3 can still be read. What robot code written for 26.0.0-alpha-3 must change:
 
 - `RunnerStatus` is a WPILib protobuf type that holds its result, to log as one value (see
   [logging and replay](../using/logging-and-replay.md#what-to-log)). It is a class, no longer a record; its constructor no longer takes

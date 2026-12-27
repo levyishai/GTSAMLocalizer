@@ -6,6 +6,7 @@
 #include <gtsam/geometry/Pose3.h>
 
 #include <map>
+#include <vector>
 
 namespace gtsamlocalizer {
     /**
@@ -125,6 +126,12 @@ namespace gtsamlocalizer {
         double timeOffsetPriorStandardDeviationSeconds = 0.005;
     };
 
+    /** A swerve module's location relative to the robot's center, in meters: x forward and y to the left. */
+    struct SwerveModuleLocation {
+        double xMeters = 0;
+        double yMeters = 0;
+    };
+
     /**
      * Every setting of the localizer. The defaults are starting points for a typical FRC robot; tune them from logs of yours. Times are in
      * seconds on the clock the inputs use.
@@ -141,6 +148,12 @@ namespace gtsamlocalizer {
         double odometryScalePriorStandardDeviation = 0.01;
 
         std::map<int, CameraConfig> cameras;
+
+        /**
+         * The swerve modules' locations, in the order of every odometry step's module readings, or none when unknown. The localizer does
+         * not use them: a batch file carries them once, in its config, for the offline tools that calibrate the modules from the readings.
+         */
+        std::vector<SwerveModuleLocation> swerveModuleLocations;
 
         /** The field's size, from the tag layout. The defaults are the 2026 field. */
         double fieldLengthMeters = 16.541;

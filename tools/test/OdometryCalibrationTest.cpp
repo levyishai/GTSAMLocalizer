@@ -24,7 +24,7 @@ namespace {
             OdometryStep step;
             step.startTimeSeconds = timeSeconds;
             step.endTimeSeconds = timeSeconds + 0.02;
-            step.motion = gtsam::Pose3(gtsam::Rot3::Yaw(isPause ? 0 : stepRadians), gtsam::Point3());
+            step.motion = gtsam::Pose3(gtsam::Rot3::Yaw(isPause ? 0 : stepRadians), gtsam::Point3::Zero());
             step.wheelYawChangeRadians = isPause ? 0 : stepRadians / scale;
             step.kinematicResidualMeters = 0;
             step.standardDeviations = {0.001, 0.001, 0.001, 0.001, 0.001, 0.001};

@@ -89,9 +89,11 @@ TEST(CalibratorPageTest, theFormHasExactlyTheOptionsTheCommandLineTakes) {
         std::sort(names.begin(), names.end());
         EXPECT_EQ(getOptionNames(command.command), names) << getCommandName(command.command);
     }
+    // Every command the command line takes, so one that is added there cannot be left out of the page.
+    std::vector<Command> taken = getCommands();
+    std::sort(taken.begin(), taken.end());
     std::sort(described.begin(), described.end());
-    EXPECT_EQ((std::vector<Command>{Command::ODOMETRY, Command::CAMERAS, Command::ROBOT, Command::TAGS, Command::ALL, Command::BENCHMARK,
-                                    Command::INSPECT}), described);
+    EXPECT_EQ(taken, described);
 }
 
 TEST(CalibratorPageTest, theDescriptionSaysWhichOptionsRepeat) {
@@ -99,7 +101,7 @@ TEST(CalibratorPageTest, theDescriptionSaysWhichOptionsRepeat) {
     const HttpResponse response = page.handle(createRequest("GET", "/api/describe"));
     ASSERT_EQ(200, response.status);
     const nlohmann::json commands = parse(response).at("commands");
-    EXPECT_EQ(7u, commands.size());
+    EXPECT_EQ(getCommands().size(), commands.size());
     for (const nlohmann::json &command : commands) {
         for (const nlohmann::json &option : command.at("options")) {
             const std::string name = option.at("name").get<std::string>();

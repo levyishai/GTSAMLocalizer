@@ -27,10 +27,14 @@ namespace gtsamlocalizer::tools {
                 {"gyroJumpRotationStandardDeviationRadians", &OdometryNoiseModel::gyroJumpRotationStandardDeviationRadians},
                 {"collisionStandardDeviationFactor", &OdometryNoiseModel::collisionStandardDeviationFactor}
         };
-        /** The step builder's settings that are not part of the noise formula. A file the robot code's config wrote may have them. */
-        const std::set<std::string> STEP_BUILDER_THRESHOLD_FIELDS = {
+        /**
+         * The step builder's settings that are not part of the noise formula: its thresholds and its options. A file the robot code's
+         * config wrote may have them, and they are skipped.
+         */
+        const std::set<std::string> OTHER_STEP_BUILDER_FIELDS = {
                 "unexpectedGyroJumpThresholdRadians", "expectedGyroJumpThresholdRadians", "expectedGyroJumpWindowSeconds",
-                "collisionHorizontalAccelerationThresholdG", "collisionTiltThresholdDegrees", "collisionHoldSeconds"
+                "collisionHorizontalAccelerationThresholdG", "collisionTiltThresholdDegrees", "collisionHoldSeconds",
+                "isMidpointSteeringAngleEnabled", "moduleSlipRejectionSpeedMetersPerSecond", "shouldRecordModuleReadings"
         };
     }
 
@@ -94,7 +98,7 @@ namespace gtsamlocalizer::tools {
         }
         OdometryNoiseModel read = *this;
         for (const auto &[name, value] : json.items()) {
-            if (STEP_BUILDER_THRESHOLD_FIELDS.count(name) > 0)
+            if (OTHER_STEP_BUILDER_FIELDS.count(name) > 0)
                 continue;
             const auto field = std::find_if(std::begin(FIELDS), std::end(FIELDS), [&](const auto &entry) {
                 return name == entry.first;

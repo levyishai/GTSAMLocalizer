@@ -1,8 +1,8 @@
 package com.levyishai.gtsamlocalizer.config;
 
 /**
- * The settings of {@link com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder}: the odometry noise formula, and when a step counts as a
- * gyro jump or a collision.
+ * The settings of {@link com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder}: the odometry noise formula, when a step counts as a
+ * gyro jump or a collision, and the builder's options.
  * <p>
  * Each step's translation standard deviation is
  * {@code factor * (floor * sqrt(duration) + perMeter * length + residualGain * kinematicResidual + mismatchGain * yawMismatch)}, and its
@@ -48,6 +48,37 @@ public class OdometryStepConfig {
     public double collisionStandardDeviationFactor = 10;
 
     /**
+     * Whether a module's displacement over a step is taken along its steering angle halfway through the step, and shortened to the chord of
+     * the arc it drove, instead of along its steering angle at the step's end. It is exact for a module that steers at a steady rate, where
+     * the end angle is off by half the steering change. Off by default, so steps stay as they were; turning it on changes the motion, the
+     * kinematic residual and the wheels' yaw change of every step in which a module steers, so noise values fitted with it off are to be
+     * fitted again.
+     */
+    public boolean isMidpointSteeringAngleEnabled = false;
+    /**
+     * Gives a slipping module less say in a step's translation, when set above zero. Given the gyro's yaw change, each module implies the
+     * chassis translation on its own, and the step's translation becomes their weighted mean instead of the fit of all modules: a
+     * module whose translation is this speed, in meters per second, times the step's duration away from the others' has half the weight,
+     * and one much farther has next to none. 0.5 is a value to start from: 2 mm on a step of 4 ms.
+     * <p>
+     * It helps while one module slips and the others agree. It cannot tell which modules are right: when most slip alike (three of
+     * four spinning by the same amount), it follows them, and the step is farther off than the fit of all modules would be. A value near
+     * the modules' ordinary disagreement gives good modules less weight too. A gyro jump's step, and a drive of fewer than three
+     * modules, keep the fit of all modules.
+     * <p>
+     * The step's standard deviations, kinematic residual and wheel yaw change stay those of the fit of all modules, so the noise formula
+     * keeps describing a step from its logged signals, and a step with a module that disagreed stays less trusted. Zero, the default,
+     * turns it off.
+     */
+    public double moduleSlipRejectionSpeedMetersPerSecond = 0;
+    /**
+     * Whether every step carries what each module read over it, for the offline tools that calibrate the modules. The localizer does not
+     * use the readings, so this never changes a step's motion or its uncertainty. Turning it off makes the batch messages and the batch
+     * files smaller, by 96 bytes a step with four modules, and leaves the files of no use to {@code gtsamcalibrator swerve}.
+     */
+    public boolean shouldRecordModuleReadings = true;
+
+    /**
      * @param durationSeconds         the step's duration, in seconds
      * @param lengthMeters            how far the step moved, in meters
      * @param kinematicResidualMeters the step's kinematic residual, in meters
@@ -82,8 +113,8 @@ public class OdometryStepConfig {
     }
 
     /**
-     * Checks that every value can be used: the floors and the collision factor above zero, the other noise values zero or more, and the
-     * thresholds and times above zero.
+     * Checks that every value can be used: the floors and the collision factor above zero, the other noise values and the slip rejection
+     * speed zero or more, and the thresholds and times above zero.
      *
      * @throws IllegalArgumentException naming the first value that cannot
      */
@@ -102,6 +133,7 @@ public class OdometryStepConfig {
         requirePositive("collisionHorizontalAccelerationThresholdG", collisionHorizontalAccelerationThresholdG);
         requirePositive("collisionTiltThresholdDegrees", collisionTiltThresholdDegrees);
         requireNotNegative("collisionHoldSeconds", collisionHoldSeconds);
+        requireNotNegative("moduleSlipRejectionSpeedMetersPerSecond", moduleSlipRejectionSpeedMetersPerSecond);
     }
 
     private static void requirePositive(String name, double value) {

@@ -46,6 +46,7 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | `maximumOdometryGapSeconds` | 2.0 | A gap up to this long, such as a CAN dropout, is bridged by a step that allows any motion the robot could make in it. A longer jump that the next step confirms is a clock change: the localizer starts over without a pose. |
 | `maximumSpeedMetersPerSecond` | 6.0 | The robot's top speed, for bridging gaps. |
 | `maximumAngularSpeedRadiansPerSecond` | 12.57 (4π) | Its top turn rate, for bridging gaps. |
+| `swerveModuleLocations` | none | The swerve modules' locations relative to the robot's center, in the order of the wheel positions. The localizer does not use them: a batch file carries them in its config, for the offline tools that calibrate the modules from the steps' [raw readings](odometry.md#the-raw-readings). |
 
 ## Input limits
 
@@ -131,5 +132,6 @@ batch before `submit` returns.
 
 ## Odometry step builder
 
-`OdometryStepConfig` is the optional step builder's: its noise formula and its thresholds for gyro jumps and collisions. It is on the
+`OdometryStepConfig` is the optional step builder's: its noise formula, its thresholds for gyro jumps and collisions, and its options
+(the midpoint steering angle, the slip rejection, and whether the module readings are recorded). It is on the
 [odometry](odometry.md#the-noise-formula) page.

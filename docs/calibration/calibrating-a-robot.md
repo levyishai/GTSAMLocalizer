@@ -80,6 +80,33 @@ Spin as above, ideally on the carpet the robot drives on. The result is the odom
 by. It is confirmed when the turns both ways agree. Its limits: the gyro's own scale error is in the result, and so is any error in the
 modules' locations, which turning in place cannot tell from the wheel radius.
 
+## The swerve modules
+
+Optional. `odometry` gives the scale all wheels share. `swerve` tells the modules apart: each module's wheel radius against the
+others', and the error of its steering offset, from any log that drives and turns.
+
+```
+gtsamcalibrator swerve match.batches
+```
+
+- **When to run it:** when the step builder's kinematic residual stays high while the robot drives without slipping, after wheels or
+  treads were changed on some modules only, or when a steering encoder may have moved. A robot whose modules agree gets "not
+  confirmed: the logs show no module error to correct", and nothing needs changing. A log with much wheel slip gets the same line,
+  since its values do not hold from one part of it to the next.
+- **The log:** set `config.swerveModuleLocations` and build the steps with the step builder (see
+  [the raw readings](../using/odometry.md#the-raw-readings)). Drive for a minute or more and turn both ways. A match log works; logs
+  with much wheel slip give uncertain values. Driving without turning, or turning in place only, is refused, and so are module
+  locations in another order than the modules or with y to the right, with the order that fits.
+- **The result:** per module, the factor to multiply its wheel radius by, and the change of its steering offset in degrees and
+  rotations, each with its standard deviation and whether it is confirmed. The values go into the drivetrain's own constants; the
+  report spells out the offset's sign. The library has nowhere to put them.
+- **With `odometry`:** the factors' mean is 1, so the two results do not overlap. Apply either first.
+- **What to expect:** modules that agree lower the kinematic residual, which the [noise formula](../using/odometry.md#the-noise-formula)
+  and the [slip rejection](../using/odometry.md#the-slip-rejection) read. A step's motion is fitted to all modules, which already
+  averages their differences, so the odometry's drift barely changes.
+
+Its limits are in the [reference](gtsamcalibrator.md#swerve).
+
 ## The odometry noise
 
 The values of the [noise formula](../using/odometry.md#the-noise-formula) decide how much the localizer trusts the wheels. `--fit-noise`
@@ -119,8 +146,11 @@ gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
 
 Every result is checked on data it was not fitted on: with several logs, each is held out in turn; with one log, its two halves are.
 **Confirmed** means the estimates from the separate parts agree within their uncertainties, and the values fit the data they were not
-fitted on at least as well as the old values. **Not confirmed** comes with the reason, such as a camera that moved between logs or a half that
-saw too little. A check of this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.
+fitted on at least as well as the old values. `swerve` differs in both. Its parts' values are reported, not compared with each
+other: their difference counts through each value's spread over the log, which has to leave the value certain enough. And its
+values, which may be nothing but noise, have to fit the data they were not fitted on better than the old values, in more windows
+than chance gives.
+**Not confirmed** comes with the reason, such as a camera that moved between logs or a half that saw too little. A check of this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.
 
 ## Results into robot code
 

@@ -2,6 +2,7 @@ package com.levyishai.gtsamlocalizer.config;
 
 import edu.wpi.first.apriltag.AprilTag;
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
+import edu.wpi.first.math.geometry.Translation2d;
 
 import java.util.TreeMap;
 
@@ -87,6 +88,13 @@ public class GTSAMLocalizerConfig {
     public double maximumAngularSpeedRadiansPerSecond = 4 * Math.PI;
     /** Reinitialization settings. */
     public ReinitConfig reinit = new ReinitConfig();
+    /**
+     * The swerve modules' locations relative to the robot's center, in meters, in the order of the wheel positions, or none when unknown.
+     * The localizer does not use them: a batch file carries them once, in its config, for the offline tools that calibrate the modules
+     * from the readings {@link com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder} puts on every step. The step builder can be made
+     * from this same array, so the two cannot differ.
+     */
+    public Translation2d[] swerveModuleLocations = new Translation2d[0];
 
     /**
      * @param layout a tag layout, such as {@code AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField)}

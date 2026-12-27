@@ -16,8 +16,8 @@ namespace gtsamlocalizer::tools {
         const std::vector<Command> CALIBRATION_COMMANDS = {Command::ODOMETRY, Command::CAMERAS, Command::ROBOT, Command::TAGS, Command::ALL};
 
         const std::map<std::string, Command> COMMAND_NAMES = {
-                {"odometry", Command::ODOMETRY}, {"cameras", Command::CAMERAS}, {"robot", Command::ROBOT}, {"tags", Command::TAGS},
-                {"all", Command::ALL}, {"benchmark", Command::BENCHMARK}, {"inspect", Command::INSPECT}
+                {"odometry", Command::ODOMETRY}, {"swerve", Command::SWERVE}, {"cameras", Command::CAMERAS}, {"robot", Command::ROBOT},
+                {"tags", Command::TAGS}, {"all", Command::ALL}, {"benchmark", Command::BENCHMARK}, {"inspect", Command::INSPECT}
         };
 
         /** One option: which commands take it, and how its value is read into the options. */
@@ -133,7 +133,7 @@ namespace gtsamlocalizer::tools {
         const std::map<std::string, OptionSpecification> &getOptionSpecifications() {
             static const std::vector<Command> solvingCommands = join(CALIBRATION_COMMANDS, {Command::BENCHMARK});
             static const std::map<std::string, OptionSpecification> specifications = {
-                    {"output", {join(CALIBRATION_COMMANDS, {Command::BENCHMARK}), [](const std::string &value, Options &options) {
+                    {"output", {join(CALIBRATION_COMMANDS, {Command::BENCHMARK, Command::SWERVE}), [](const std::string &value, Options &options) {
                         options.outputDirectory = value;
                         return std::string();
                     }}},
@@ -198,6 +198,8 @@ robot code.
 Calibration commands:
   odometry   The wheel scale (the wheel radius error), from spinning in place, with the gyro as the reference. No camera is needed.
              --fit-noise also fits the odometry noise formula, from logs with tags.
+  swerve     Each swerve module's wheel radius relative to the others, and its steering offset, from driving and turning. No camera
+             is needed. Optional: its values go into the drivetrain's own constants.
   cameras    The camera mounts and time offsets (and with --refine-intrinsics the lens calibration), against one trusted tag whose height,
              roll and pitch are known.
   robot      odometry, then cameras with its result: the usual calibration of a robot at home, on the same logs.
@@ -266,6 +268,42 @@ radius.
                 The report gives each value with its standard deviation, which quality signals helped (by the likelihood each adds)
                 and which to drop, the predicted against the actual error, and a check on each half of the logs by values fitted on
                 the other. The result's odometryNoise has every value: the fitted ones, and the kept ones as they were.
+)";
+
+        const char *const SWERVE_HELP = R"(gtsamcalibrator swerve [options] <batch files...>
+
+Calibrates each swerve module against the others: the factor its wheel radius is off by, relative to the modules' mean, and the error
+of its steering offset. A rigid robot's modules move together, so over any stretch of driving each module's displacement must equal
+the robot's translation plus its turn about the module's location; what is left over, the kinematic residual, is smallest with the
+right values. No camera or tag is needed. The command is optional: nothing else needs its result, and the library applies none of it.
+
+The logs: any driving with turning, such as a match or a minute of driving around while turning both ways; both are needed, and
+turning both ways cancels a delay between the modules' readings and the gyro's. The batch files must carry the modules' locations
+(the config's swerveModuleLocations) and the module readings of every odometry step (GTSAMOdometryStepBuilder records them); a file
+without them is refused. Steps with a collision, a gyro jump or a steering angle set anew, and stretches standing still, are left out,
+and a gap in time ends the stretch before it.
+
+Confirmed: every value is certain enough (0.005 for a factor, 0.5 degrees for an offset; the standard deviation holds the value's
+spread over the eighths of the logs), and the values of each of the logs' two parts (alternating eighths), solved alone, lower the
+kinematic residual in more of the other part's windows than chance gives: half of them, and three standard deviations of a count of
+coin flips more. The values of a drivetrain with nothing to correct are noise, which lowers it in about half; it is reported as "not
+confirmed: the logs show no module error to correct".
+
+Refused, with the reason: logs that do not determine the values (driving without turning leaves the steering offset all modules share
+open, and turning in place the modules' differences), module locations that fit the driving only in another order or with y negated
+(the order that fits is named), and values no working drivetrain has.
+
+Result (swerve.json): per module, in the order of the module locations, the factor to multiply its wheel radius by and the change of
+its steering offset, in degrees, radians and rotations, each with its standard deviation and the two parts' values; the kinematic
+residual before and after. The values go into the drivetrain's own constants: the change is added to the steering angle the robot code
+reads, so an offset that is added to the encoder's raw angle (a CANcoder's MagnetOffset) grows by it. --apply does not take the file.
+
+Limits: the factors' mean is 1, since driving cannot tell the scale all wheels share; gtsamcalibrator odometry finds that one, and
+applying both corrects nothing twice. The gyro's scale is not estimated and does not reach the result. The module locations are taken
+as exact. A wheel that spins more than the others through the whole log reports more than it drove and reads as a smaller wheel; one
+that drags reads as a larger one.
+
+  --output <directory>   Where swerve.json and swerve-report.txt are written (default: gtsamcalibrator-output in the current directory).
 )";
 
         const char *const CAMERAS_HELP = R"(gtsamcalibrator cameras [options] <batch files...>
@@ -479,6 +517,8 @@ turns in place, and whether the steps carry the quality signals. Use it to check
         switch (command.value()) {
             case Command::ODOMETRY:
                 return std::string(ODOMETRY_HELP) + SHARED_OPTIONS_HELP;
+            case Command::SWERVE:
+                return SWERVE_HELP;
             case Command::CAMERAS:
                 return std::string(CAMERAS_HELP) + SHARED_OPTIONS_HELP;
             case Command::ROBOT:
@@ -500,5 +540,12 @@ turns in place, and whether the steps carry the quality signals. Use it to check
             if (value == command)
                 return name;
         return "";
+    }
+
+    std::vector<Command> getCommands() {
+        std::vector<Command> commands;
+        for (const auto &[name, command] : COMMAND_NAMES)
+            commands.push_back(command);
+        return commands;
     }
 }
