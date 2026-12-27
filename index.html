@@ -1645,15 +1645,15 @@ Windows.</p>
 <p><strong>Status: alpha, not yet verified on a robot.</strong> Everything on this site is tested in simulation: a C++ simulator with injected
 errors, PhotonVision's simulation, and the RoboRIO build under emulation. Nothing has been measured on a real robot yet; the
 <a href="results/real-robot/">real-robot validation</a> page will report it.</p>
-<p><strong>Disclaimer:</strong> This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed and heavily
-tested in simulations - <em>USE AT YOUR OWN RISK</em>. Unfortunately I lack the time and somewhat the skills to do this solely myself. This is
-simply a library I developed for my team, and saw fit to publish :)</p>
+<p><strong>Disclaimer:</strong> This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily
+tested in simulations - <em>USE AT YOUR OWN RISK</em>. Unfortunately I lack the time and perhaps the skills to do this solely myself. This is
+simply a library I developed for myself and neighboring teams, and saw fit to publish :)</p>
 </div>
 <h2 id="why-another-localizer">Why another localizer<a class="headerlink" href="#why-another-localizer" title="Permanent link">&para;</a></h2>
 <p>The usual approach feeds each camera's own pose solve into a Kalman-style estimator, with standard deviations tuned by hand per tag
-and per distance. A pose solve has already thrown information away, and the filter has limits no tuning removes: tags near the edge of
-the image are biased by lens distortion, a frame that arrives late is applied at the wrong time, one flipped detection drags the pose,
-and a field whose tags are a few centimeters off its layout stays wrong.</p>
+count and distance. A pose solve has to get all six degrees of freedom from one frame, so a far or lone tag gives a weak or flipped
+pose, which the filter can only trust less. And the solve takes the camera mounts and the tag layout as given: a camera mounted a degree
+off, or a field whose tags are a few centimeters off its layout, biases every pose.</p>
 <p>GTSAMLocalizer works from the corners themselves, over the last two seconds of the robot's motion:</p>
 <table>
 <thead>
@@ -1664,12 +1664,12 @@ and a field whose tags are a few centimeters off its layout stays wrong.</p>
 </thead>
 <tbody>
 <tr>
-<td><strong>Raw corners, the lens inside</strong></td>
-<td>Each corner is projected through the camera's full lens model (the 8-coefficient model PhotonVision calibrates), so a tag at the edge of the image counts as much as one in the middle. No per-tag tuning.</td>
+<td><strong>The corners are the measurement</strong></td>
+<td>Each corner is projected through the camera's full lens model (the 8-coefficient model PhotonVision calibrates) and weighted by its pixel noise, so nothing is tuned per tag count or distance.</td>
 </tr>
 <tr>
-<td><strong>Late frames correct the past</strong></td>
-<td>A frame attaches to the robot's pose at its own capture time, and the correction carries forward to now.</td>
+<td><strong>The last two seconds, solved together</strong></td>
+<td>Every corner from every camera in the window constrains the poses jointly. A late frame joins the pose at its capture time.</td>
 </tr>
 <tr>
 <td><strong>Bad detections are rejected or bounded</strong></td>
