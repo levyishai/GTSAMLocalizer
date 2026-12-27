@@ -13,10 +13,10 @@ SCRIPT = Path(__file__).resolve().parent.parent / "push-site.py"
 BOT = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
 PERSON = ["-c", "user.name=A Person", "-c", "user.email=person@example.com"]
 OLD_DATE = "2020-01-01T00:00:00+00:00"
-RELEASE = "Publish GTSAMLocalizer 26.0.0-alpha-3"
+RELEASE = "Publish GTSAMLocalizer 2026.0.0-alpha-3"
 DOCUMENTATION = "The documentation of 1234567"
-DEV_BUILD = "Development build 26.0.0-alpha-3-dev-1-g1234567 and its documentation"
-NEW_DEV_BUILD = "Development build 26.0.0-alpha-3-dev-2-g89abcde and its documentation"
+DEV_BUILD = "Development build 2026.0.0-alpha-3-dev-1-g1234567 and its documentation"
+NEW_DEV_BUILD = "Development build 2026.0.0-alpha-3-dev-2-g89abcde and its documentation"
 
 
 def git(folder, *arguments, identity=(), environment=None):
@@ -103,8 +103,8 @@ class PushSiteTest(unittest.TestCase):
     def test_a_release_adds_a_commit_over_a_push_to_mains(self):
         self.commit(RELEASE)
         self.commit(DEV_BUILD)
-        self.assertEqual(self.pushed(self.check_out(), "release", "Publish GTSAMLocalizer 26.0.0-alpha-4"), "added")
-        self.assertEqual(self.history(), ["Publish GTSAMLocalizer 26.0.0-alpha-4", DEV_BUILD, RELEASE])
+        self.assertEqual(self.pushed(self.check_out(), "release", "Publish GTSAMLocalizer 2026.0.0-alpha-4"), "added")
+        self.assertEqual(self.history(), ["Publish GTSAMLocalizer 2026.0.0-alpha-4", DEV_BUILD, RELEASE])
 
     def test_a_persons_commit_is_never_replaced_whatever_its_message(self):
         self.commit(RELEASE)
@@ -135,16 +135,16 @@ class PushSiteTest(unittest.TestCase):
         self.commit(RELEASE)
         self.commit(DEV_BUILD)
         site = self.check_out()
-        landed = self.commit("Publish GTSAMLocalizer 26.0.0-alpha-4")
+        landed = self.commit("Publish GTSAMLocalizer 2026.0.0-alpha-4")
         self.assertNotEqual(self.push(site, "main").returncode, 0)
         self.assertEqual(git(self.remote, "rev-parse", "gh-pages"), landed)
-        self.assertEqual(self.history(), ["Publish GTSAMLocalizer 26.0.0-alpha-4", DEV_BUILD, RELEASE])
+        self.assertEqual(self.history(), ["Publish GTSAMLocalizer 2026.0.0-alpha-4", DEV_BUILD, RELEASE])
 
     def test_an_adding_push_is_refused_when_a_commit_landed_since_the_checkout(self):
         self.commit(RELEASE)
         site = self.check_out()
         landed = self.commit(DEV_BUILD)
-        self.assertNotEqual(self.push(site, "release", "Publish GTSAMLocalizer 26.0.0-alpha-4").returncode, 0)
+        self.assertNotEqual(self.push(site, "release", "Publish GTSAMLocalizer 2026.0.0-alpha-4").returncode, 0)
         self.assertEqual(git(self.remote, "rev-parse", "gh-pages"), landed)
 
 

@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
-# The version lives in version.txt, which the Java side's build reads too: <year>.<minor>.<patch>, the year being the FRC season's (26 for
-# 2026), with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release. CMake's own version takes the numbers only; the library reports all of it.
+# The version lives in version.txt, which the Java side's build reads too: <year>.<minor>.<patch>, the year being the FRC
+# season's, with -alpha-<n>, -beta-<n> or -rc-<n> for a pre-release. CMake's own version takes the numbers only; the library reports all of it.
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" GTSAMLOCALIZER_VERSION LIMIT_COUNT 1)
 string(STRIP "${GTSAMLOCALIZER_VERSION}" GTSAMLOCALIZER_VERSION)
-if(NOT GTSAMLOCALIZER_VERSION MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-(alpha|beta|rc)-[0-9]+)?$")
-    message(FATAL_ERROR "version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (26.0.2, 27.0.0-beta-1), "
+if(NOT GTSAMLOCALIZER_VERSION MATCHES "^(20[0-9][0-9]\\.[0-9]+\\.[0-9]+)(-(alpha|beta|rc)-[0-9]+)?$")
+    message(FATAL_ERROR "version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (2026.0.2, 2027.0.0-beta-1), "
                         "not ${GTSAMLOCALIZER_VERSION}")
 endif()
 set(GTSAMLOCALIZER_NUMERIC_VERSION "${CMAKE_MATCH_1}")

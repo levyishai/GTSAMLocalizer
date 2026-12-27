@@ -1,15 +1,19 @@
 """Puts a release's vendordep on the GitHub Pages site, into the files robot projects install from and check for updates.
 
-The site keeps, for each FRC year (a version's first number: 26 for 2026):
+The site keeps, for each FRC year (a version's first number):
 - vendordeps/<year>/GTSAMLocalizer.json: the year's newest full release, which full releases name as their jsonUrl;
 - vendordeps/<year>/GTSAMLocalizer-prerelease.json: the year's newest version of any kind, which pre-releases name as their jsonUrl, so a
   team on a beta is offered the next beta, and then the full release;
 and every version's own file, vendordeps/GTSAMLocalizer-<version>.json, and GTSAMLocalizer.json at the top: the newest full release of the
-newest year, the address to install from. A file only moves forward: a 26.x fix released after 27.0.0 leaves the top file at 27.0.0.
+newest year, the address to install from. A file only moves forward: a 2026 fix released after 2027.0.0 leaves the top
+file at 2027.0.0.
 Until the first full release, the top file holds the newest pre-release instead, so the address works from the first version on. The
-first full release takes it, and from then on no pre-release replaces it, whatever its year: 27.0.0-alpha-1 after 26.0.0 leaves it at
-26.0.0. A site without the top file gets it on any run, a development build's too, from the versions' own files by the same rules, so a
+first full release takes it, and from then on no pre-release replaces it, whatever its year: 2027.0.0-alpha-1 after 2026.0.0 leaves it
+at 2026.0.0. A site without the top file gets it on any run, a development build's too, from the versions' own files by the same rules, so a
 site published before the top file held pre-releases has it from its next push on.
+
+The first pre-releases, 26.0.0-alpha-1 to 26.0.0-alpha-4, named the year by two digits, and look for updates in vendordeps/26/. The year's
+newest version is put there too, so they are offered it.
 
 A development build (a version with -dev-<commits>-g<hash>, see scripts/build-version.py) goes to one file instead,
 vendordeps/GTSAMLocalizer-dev.json, which development builds name as their jsonUrl, and touches none of the files above. The site keeps
@@ -140,6 +144,9 @@ def main():
     year = parse_version(version)[0]
     shutil.copyfile(vendordep, versions / f"GTSAMLocalizer-{version}.json")
     put_if_newer(vendordep, version, versions / str(year) / "GTSAMLocalizer-prerelease.json")
+    two_digit_year_file = versions / str(year)[-2:] / "GTSAMLocalizer-prerelease.json"
+    if two_digit_year_file.exists():
+        put_if_newer(vendordep, version, two_digit_year_file)
     top_version = read_version(top)
     top_is_full_release = top_version is not None and not is_prerelease(top_version)
     is_latest = False

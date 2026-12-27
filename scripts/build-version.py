@@ -3,11 +3,11 @@
 A development build is a build of a commit of the main branch that is not a release. Its version is version.txt's with a suffix that
 names the commit:
 
-    <version.txt>-dev-<commits since the newest release tag>-g<the commit's short hash>     26.0.1-dev-0012-g1a2b3c4
+    <version.txt>-dev-<commits since the newest release tag>-g<the commit's short hash>     2026.0.1-dev-0012-g1a2b3c4
 
 so it is never a release's version, and no two commits share one. The commits are written with four digits, because WPILib's check for
-updates compares what follows the version as text: "0012" comes after "0009", and "12" would come before "9". The newest release tag is the highest version among the tags
-v<version> that the commit descends from; with none, the commits are counted from the first.
+updates compares what follows the version as text: "0012" comes after "0009", and "12" would come before "9". The newest release tag is
+the highest version among the tags v<version> that the commit descends from; with none, the commits are counted from the first.
 
 python3 scripts/build-version.py release|dev [--repository <folder>]
     Prints, one per line, as GitHub Actions reads a job's outputs:
@@ -49,7 +49,8 @@ def newest_release_tag(repository, order):
 def build_version(repository, kind):
     order = load_version_order()
     base = (repository / "version.txt").read_text(encoding="utf-8").strip()
-    order.parse_version(base)
+    if order.parse_version(base)[0] < 2000:
+        raise SystemExit(f"version.txt holds {base}, but a version begins with the whole year, as in 2026.0.2")
     previous_tag = newest_release_tag(repository, order)
     suffix = ""
     if kind == "dev":

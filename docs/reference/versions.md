@@ -3,13 +3,13 @@
 ## Version numbers
 
 Versions follow the FRC season, like WPILib's vendor libraries: `<year>.<minor>.<patch>`, where the year is the WPILib season the
-release is built for (`26` for 2026), as in `26.0.2`.
+release is built for, as in `2026.0.2`.
 
 | Kind | Form | Example |
 | --- | --- | --- |
-| Full release | `<year>.<minor>.<patch>` | `26.1.0` |
-| Pre-release | `-alpha-<n>`, `-beta-<n>` or `-rc-<n>` added | `26.0.0-alpha-1`, `27.0.0-beta-2` |
-| [Development build](#development-builds) | `-dev-<commits>-g<commit>` added to the version in the repository | `26.0.1-dev-0012-g1a2b3c4` |
+| Full release | `<year>.<minor>.<patch>` | `2026.1.0` |
+| Pre-release | `-alpha-<n>`, `-beta-<n>` or `-rc-<n>` added | `2026.1.0-alpha-1`, `2027.0.0-beta-2` |
+| [Development build](#development-builds) | `-dev-<commits>-g<commit>` added to the version in the repository | `2026.0.1-dev-0012-g1a2b3c4` |
 
 Within a year, `minor` grows with new features and `patch` with fixes. A new season starts a new year, built for that season's WPILib.
 
@@ -57,7 +57,7 @@ and differs in three things:
   event, use a release.
 - **Its version names its commit**: the version in the repository's `version.txt` (the last release, or the next one once its number is
   raised), then `-dev-`, the number of commits since the newest release, and `-g` with the commit's short hash, as in
-  `26.0.1-dev-0012-g1a2b3c4`. It is never a release's version. `GTSAMLocalizerVersion.VERSION` and the native library report
+  `2026.0.1-dev-0012-g1a2b3c4`. It is never a release's version. `GTSAMLocalizerVersion.VERSION` and the native library report
   it, so a log says which commit ran.
 - **Only the newest one is kept.** Its vendordep is always at `vendordeps/GTSAMLocalizer-dev.json`; its files are on the one GitHub
   pre-release [Latest Development Build](https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev), under the tag `dev`, which moves with
