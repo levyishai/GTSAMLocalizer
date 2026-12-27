@@ -50,3 +50,17 @@ A published version never changes: CI refuses to publish a version twice, and re
 | 26.0.0-alpha-3 | 2026-12-27 | The core hardened, and its time per loop 35 to 80% lower; camera timing noise (`captureTimeStandardDeviationSeconds`) and the far-tag results explained; `gtsamcalibrator` in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with `GTSAMCoprocessorRunner`; release notes that list the merged pull requests. Tested in simulation only. |
 | 26.0.0-alpha-2 | 2026-12-25 | The documentation site, with its results and animations, and the basic, advanced and AdvantageKit example projects, each attached to the release as a zip. The library itself is unchanged apart from its Javadoc. Tested in simulation only. |
 | 26.0.0-alpha-1 | 2026-12-24 | The first public pre-release: the localizer, the Java API and its runners, the fallback policy, the step builder, live learning, batch files, and `gtsamcalibrator`. Tested in simulation only. |
+
+## Changes since 26.0.0-alpha-3
+
+Not released yet. What robot code written for 26.0.0-alpha-3 must change for the next version:
+
+- `RunnerStatus` is a WPILib protobuf type that holds its result, to log as one value (see
+  [logging and replay](../using/logging-and-replay.md#what-to-log)). It is a class, no longer a record; its constructor no longer takes
+  the result's bytes, and takes `wasLatestBatchDropped` and `wasLatestVisionDropped` at its end; and `latestResultMessage()` is gone,
+  since `latestResult()` in a logged status replaces decoding the bytes.
+- `GTSAMLocalizerResult` is a WPILib protobuf type too, and still a record, so AdvantageKit's `Logger.recordOutput(key, result)` and
+  `LogTable.put(key, result)` no longer compile for it. Pass the type: `Logger.recordOutput(key, GTSAMLocalizerResult.proto, result)`.
+- `GTSAMAsyncRunner` gives the localizer the reset of a batch it dropped for a full queue, with the next batch it takes. Robot code
+  that gave such a reset again can stop.
+- The AdvantageKit example logs the status as one input, so a log recorded with the earlier example does not replay with this one.

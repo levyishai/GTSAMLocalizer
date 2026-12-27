@@ -13,7 +13,7 @@ page is a map of the classes a robot program uses.
 | `GTSAMCoprocessorRunner` | `runner` | Solves on a coprocessor, over NetworkTables ([solving on a coprocessor](../using/coprocessor.md)). |
 | `GTSAMInlineRunner` | `runner` | Solves on the calling thread: for robots whose solve fits the loop, and for replays. |
 | `RunnerStatus`, `FaultCode` | `runner` | The newest result, solve times, stall, overload, queue depth, drops, whether the latest batch was dropped, and faults. A WPILib protobuf type, to log as one value. |
-| `SubmitReport` | `runner` | What happened to a submitted batch: taken whole, without its frames, or dropped. The status reports the same of the latest batch. A dropped batch's reset, reinitialization request and map freeze reach the localizer with the next batch the runner takes. |
+| `SubmitReport` | `runner` | What happened to a submitted batch: taken whole, without its frames, or dropped. The status reports the same of the latest batch. A batch that `GTSAMAsyncRunner` drops for a full queue still gets its reset, reinitialization request and map freeze to the localizer, with the next batch the runner takes; a batch dropped because the runner is closed, the batch cannot be encoded, or a coprocessor has no session leaves nothing. |
 | `GTSAMFallbackPolicy`, `FallbackDecision`, `FallbackReason` | `runner` | Whether to use the localizer or another pose source this loop. |
 | `GTSAMSmartPoseProvider` | (root) | The pose now, or at any recent time, from the newest result and the odometry since. |
 | `GTSAMLocalizer` | (root) | The native localizer itself, which the runners hold. Robot code rarely uses it directly; `calculateMapHash` is here. |

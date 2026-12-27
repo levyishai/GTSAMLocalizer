@@ -32,8 +32,10 @@ import frc.robot.subsystems.vision.VisionIO.PoseObservation;
 import frc.robot.subsystems.vision.VisionIO.PoseObservationType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 
@@ -66,7 +68,9 @@ public class Localizer {
   private long cycleID = 0;
   private GTSAMLocalizerResult latestResult = null;
   private Optional<Pose2d> usablePose = Optional.empty();
-  private int reportedWarningCount = 0;
+  /** The running localizer's warnings that were reported, so each is reported once. */
+  private final Set<String> reportedWarnings = new HashSet<>();
+
   /**
    * The dashboard switch that turns the localizer's pose off, for the drive's own estimator alone.
    * AdvantageKit logs its value, so a replay makes the same decisions.
@@ -180,7 +184,7 @@ public class Localizer {
     final FallbackDecision decision =
         fallbackPolicy.update(shouldUseLocalizer.get(), inputs.status);
     if (decision.shouldRestart() && config != null) {
-      io.start(config);
+      start();
       setReset(estimatorPose);
     }
 
@@ -281,7 +285,7 @@ public class Localizer {
     }
 
     config = newConfig;
-    io.start(config);
+    start();
     if (wasResetBeforeStart) {
       setReset(estimatorPose);
     }
@@ -301,17 +305,23 @@ public class Localizer {
   }
 
   /**
+   * Starts a localizer from the config, replacing a running one. The new localizer's warnings are
+   * its own, so they are reported even when the one before it gave the same ones.
+   */
+  private void start() {
+    reportedWarnings.clear();
+    io.start(config);
+  }
+
+  /**
    * Reports each warning of the running localizer once, such as a map that cannot be read. The
    * warnings are a logged input, so a replay reports the same ones.
    */
   private void reportNewWarnings() {
-    if (inputs.warnings.length < reportedWarningCount) {
-      // A localizer that started again warns from the beginning.
-      reportedWarningCount = 0;
-    }
-    for (; reportedWarningCount < inputs.warnings.length; reportedWarningCount++) {
-      DriverStation.reportWarning(
-          "GTSAMLocalizer: " + inputs.warnings[reportedWarningCount], false);
+    for (String warning : inputs.warnings) {
+      if (reportedWarnings.add(warning)) {
+        DriverStation.reportWarning("GTSAMLocalizer: " + warning, false);
+      }
     }
   }
 

@@ -41,10 +41,16 @@ passes `inputs.status` to the fallback policy, in a real run and in a replay ali
   a replay then needs no file.
 
 The status also says whether the batch submitted last was dropped, or lost its tag frames (`wasLatestBatchDropped()` and
-`wasLatestVisionDropped()`), so the log holds what `submit` returned without another input. It is information only: robot code does
-not resend anything after a drop. A whole batch is dropped only when the solver's queue is full, and the runner then keeps the batch's
-newest reset, with its own time, and its reinitialization request and map freeze, and adds them to the next batch it takes. The
-dropped odometry and frames are lost; the localizer bridges the gap in the odometry and counts it.
+`wasLatestVisionDropped()`), so the log holds what `submit` returned without another input. A whole batch is dropped in four cases:
+
+- **`GTSAMAsyncRunner`'s queue is full.** The runner keeps the batch's reset, with its own time, and its reinitialization request
+  and map freeze, and adds them to the next batch it takes, so robot code resends nothing. A reset given later replaces the kept one,
+  as it would had no batch been dropped. The dropped odometry and frames are lost; the localizer bridges the gap in the odometry and
+  counts it.
+- **The batch cannot be encoded.** Nothing of it is kept, and the status reports a fault.
+- **`GTSAMCoprocessorRunner` has no session**: before the first `start`, or after the session was lost, which the status reports as
+  a fault. No batch is taken until robot code starts the localizer again, with a reset of its own.
+- **The runner is closed.**
 
 `GTSAMFallbackPolicy` and `GTSAMSmartPoseProvider` decide only from the values they are given, so a replay that feeds them the logged
 status makes the same decisions and gives the same poses on the same loops.
@@ -88,7 +94,8 @@ GTSAMLocalizer's pose stays on the robot; WPILib's estimator, fed with PhotonVis
 ## Two ways to replay
 
 **Replaying the logged results.** The default: the logged status is used as it is, and the robot code around the localizer replays
-exactly as it ran. Use it to debug robot code. It is exact.
+exactly as it ran. Use it to debug robot code. It is exact: a status read back from the log is the logged one bit for bit, the poses in
+its result included.
 
 **Solving again.** In a replay, a `GTSAMInlineRunner` can solve the logged batches again, with the same or other settings, next to the
 logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
