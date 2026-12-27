@@ -37,11 +37,11 @@ namespace gtsamlocalizer {
         /** How the detected corners are uncertain. */
         struct Noise {
             /** The noise of each detected corner coordinate, in pixels. */
-            double pixelStandardDeviation = 1;
+            double pixelStandardDeviation;
             /** The Huber loss's threshold, in standard deviations of a corner's pixel error. */
-            double huberThreshold = 1.345;
+            double huberThreshold;
             /** How far the frame's real capture time may be from the one it reports; zero for a timestamp known exactly. */
-            double captureTimeStandardDeviationSeconds = 0;
+            double captureTimeStandardDeviationSeconds;
         };
 
         BatchedReprojectionFactor(gtsam::Key robotPoseKey,
@@ -71,8 +71,10 @@ namespace gtsamlocalizer {
                                            const FactorSlot<double> &timeOffsetSeconds);
 
         /**
-         * @return how much eliminating the capture time's error lowers the frame's error: (u^T r)^2 / 2 (u^T u + sigma_t^-2), with r the
-         * whitened, Huber-weighted pixel errors and u their derivatives by the capture time
+         * @return how much eliminating the capture time's error lowers the frame's error: (u^T r)^2 / (2 (u^T u + sigma_t^-2)), with r the
+         * whitened, Huber-weighted pixel errors and u their derivatives by the capture time. For Gaussian corners that is exactly the
+         * drop to the least error over the timing error, to first order in it. With corners past the Huber threshold it is the same
+         * expression with their weights held at the current residuals, as linearize() holds them: an approximation of that drop
          */
         double calculateCaptureTimeErrorReduction(const gtsam::Values &values) const;
 

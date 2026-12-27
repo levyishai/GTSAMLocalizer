@@ -18,6 +18,9 @@ import simulation
 
 # How often the log holds a pose, in its own (possibly slowed) time.
 LOG_PERIOD_SECONDS = 0.01
+# The log's first time stamp, for the schemas and whatever does not change, and what every record's time is later than: a time stamp
+# of 0 would mean the computer's clock now.
+FIRST_STAMP_MICROSECONDS = 1
 
 SCHEMAS = [
     ("struct:Translation3d", "double x;double y;double z"),
@@ -75,11 +78,14 @@ def main():
                                    quaternion_from_rpy(mounts["roll"][i], mounts["pitch"][i], mounts["yaw"][i])])
              for i, name in enumerate(mounts["mount"])}
 
-    first = 1
+    first = FIRST_STAMP_MICROSECONDS
     log = wpiutil.DataLogWriter(str(Path(arguments.output).resolve()))
     for name, schema in SCHEMAS:
         log.addSchema(name, "structschema", schema, first)
-    entry = lambda name, kind: wpiutil.log.RawLogEntry(log, "/MountLearning/" + name, "", kind, first)
+
+    def entry(name, kind):
+        return wpiutil.log.RawLogEntry(log, "/MountLearning/" + name, "", kind, first)
+
     robot = entry("TruePose", "struct:Pose3d")
     components = {name: entry(name.capitalize() + "Mount", "struct:Pose3d[]") for name in ("true", "configured", "learned")}
     rays = {name: entry(name.capitalize() + "Ray", "struct:Pose3d[]") for name in ("true", "configured", "learned")}
@@ -92,6 +98,8 @@ def main():
     tag_ids.append([int(i) for i in tags["id"]], first)
     components["true"].append(encode([named["true"]]), first)
     components["configured"].append(encode([named["configured"]]), first)
+    # Until its first estimate is reported, the localizer's mount is the configured one.
+    components["learned"].append(encode([named["configured"]]), first)
 
     learned_times = estimates["time"]
     learned = [np.concatenate([[estimates["x"][i], estimates["y"][i], estimates["z"][i]],
@@ -106,11 +114,12 @@ def main():
     yaws = np.interp(times, cycles["time"], np.unwrap(cycles["true_yaw"]))
     newest_shown = -1
     for time, x, y, yaw in zip(times, xs, ys, yaws):
-        stamp = microseconds((time - start) * arguments.slower + 1e-6)
+        stamp = microseconds((time - start) * arguments.slower) + FIRST_STAMP_MICROSECONDS
         pose = np.concatenate([[x, y, 0], quaternion_from_rpy(0, 0, yaw)])
         robot.append(encode([pose]), stamp)
         newest = np.searchsorted(learned_times, time, side="right") - 1
-        current = {"true": named["true"], "configured": named["configured"], "learned": learned[max(newest, 0)]}
+        current = {"true": named["true"], "configured": named["configured"],
+                   "learned": learned[newest] if newest >= 0 else named["configured"]}
         if newest > newest_shown:
             components["learned"].append(encode([current["learned"]]), stamp)
             newest_shown = newest

@@ -59,7 +59,7 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels, and the check of the Linux JNI library. |
+| `scripts/` | Local publishing, the release's vendordep channels, the examples' vendordep versions, and the check of the Linux JNI library. |
 
 ## Building and testing
 
@@ -93,13 +93,12 @@ The Java tests run after the C++ ones, which write a simulator run that the Java
 `scripts/PublishLocal.ps1` also cross-builds the RoboRIO library (the `roborio-windows` preset) and publishes both to the local Maven
 repository (`~/.m2`).
 The `msvc-asan` preset runs everything under AddressSanitizer, and `msvc-checked` with assertions on and every Eigen value that was never
-set starting as NaN.
+set starting as NaN. `-DGTSAMLOCALIZER_ENABLE_LTO=ON` adds link-time optimization to GCC and Clang release builds; it is off by default.
 
 The documentation site builds with `pip install -r docs/requirements.txt` and `mkdocs serve`.
 
-The tests are built to fail when something breaks: the simulator injects known errors (wrong tag positions, a wrong mount, a clock
-offset, a wheel radius error, flipped detections, wrong resets, kidnapped starts) and the tests check that the localizer recovers them,
-against limits set from requirements.
+The simulator injects known errors (wrong tag positions, a wrong mount, a time offset, a wheel radius error, flipped detections, wrong
+resets, kidnapped starts), and the tests check that the localizer recovers each one, against limits set from requirements.
 
 ## Releasing
 

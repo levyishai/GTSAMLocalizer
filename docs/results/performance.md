@@ -1,7 +1,8 @@
 # Performance and benchmarks
 
 The localizer's cost is its time per robot loop: the time it takes to process one loop's batch. With `GTSAMAsyncRunner` the solve runs
-on a thread of its own, so a slow loop delays the result, not the robot loop (see the [quick start](../getting-started/quick-start.md)).
+on a thread of its own, so a slow loop delays the result, not the robot loop (see the
+[runners](../reference/java-api.md#running-the-localizer)).
 
 ## On a computer
 
@@ -16,7 +17,8 @@ field, four cameras, the robot driving and turning all over it), 6,000 loops at 
 | One camera's mount and time offset estimated | 75 a second | **0.56 ms** | 6.1 ms | 15 ms | 45 MB |
 | The whole field learned (`createLearnFull()`, 32 tags) | 75 a second | **5.5 ms** | 62 ms | 160 ms | 90 MB |
 
-Peak memory is the whole calibrator process's. A robot controller is much slower than a laptop.
+Peak memory is the whole calibrator process's. A robot controller is slower than a laptop; by how much has not been measured
+(see [below](#on-a-robot-controller)).
 
 ## What drives the cost
 
@@ -49,7 +51,7 @@ gtsamcalibrator benchmark robot.batches
 `--priors <file>` runs the log again with a setting changed, such as a longer smoother lag or another gauge, and ends with a table
 comparing them.
 
-The logs above come from the library's own simulator, built with its tests (see the repository's README):
+The logs above come from the library's own simulator, built with its tests (see the repository's README). On Windows:
 
 ```
 gtsamlocalizer_docs_runs benchmark logs

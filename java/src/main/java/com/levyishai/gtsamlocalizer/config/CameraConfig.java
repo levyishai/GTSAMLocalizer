@@ -30,7 +30,7 @@ public class CameraConfig {
      * timestamp jitter, the exposure, a rolling shutter's readout. A timing error moves every corner of the frame by its image velocity
      * times the error, which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's
      * corners. Zero, the default, trusts the timestamps exactly; a timing noise set where there is none costs the frames information on
-     * every fast turn.
+     * every fast turn. Its scale is milliseconds: 0.005 is 5 ms.
      */
     public double captureTimeStandardDeviationSeconds = 0;
     /** Whether the camera's pose on the robot ({@link #robotToCamera}) is estimated. */

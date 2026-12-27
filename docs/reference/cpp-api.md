@@ -1,8 +1,9 @@
 # C++ API
 
-The core is plain C++17 on GTSAM and Eigen, with no WPILib, so offline tools, simulators and coprocessor programs can run the localizer
-without robot code. The Java API is a thin layer over it. Its headers are in `core/include/gtsamlocalizer/` in the repository; build it
-with CMake (see the repository's README).
+The core is plain C++17 on GTSAM and Eigen, with no WPILib, so offline tools (such as
+[`gtsamcalibrator`](../calibration/gtsamcalibrator.md)), simulators and coprocessor programs can run the localizer without robot code.
+The Java API is a thin layer over it. Its headers are in `core/include/gtsamlocalizer/` in the repository; build it with CMake (see
+the repository's README).
 
 ## One call per loop
 

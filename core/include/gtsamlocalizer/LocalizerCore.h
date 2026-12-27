@@ -152,21 +152,6 @@ namespace gtsamlocalizer {
 
         const EstimatedQuantities &getEstimatedQuantities() const;
 
-        /**
-         * The gate's chi-square of a frame whose only uncertain inputs are N: the robot pose (6), and its capture time (a seventh) when
-         * the camera's timestamps are uncertain.
-         *
-         * @param GtG                the sum over the frame's pixel values of G^T G, with G the derivative of the pixels by the inputs
-         * @param Gtr                the sum of G^T r, with r the residuals
-         * @param squaredResidualSum r^T r
-         * @param covariance         the inputs' covariance
-         * @return r^T S^-1 r with S = G C G^T + sigma^2 I; defined for N = 6 and 7
-         */
-        template<int N>
-        static double calculateWoodburyChiSquare(const Eigen::Matrix<double, N, N> &GtG, const Eigen::Matrix<double, N, 1> &Gtr,
-                                                 double squaredResidualSum, const Eigen::Matrix<double, N, N> &covariance,
-                                                 double pixelStandardDeviation);
-
     private:
         void tryInitializeFromPendingReset();
 

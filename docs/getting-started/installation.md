@@ -3,8 +3,8 @@
 ## Requirements
 
 - A Java robot project on **WPILib 2026** (GradleRIO 2026.2.1 or newer within 2026).
-- Cameras on **PhotonVision**, each calibrated at the resolution it runs. The localizer uses each frame's raw tag corners and the camera's
-  calibration (its camera matrix and 8 distortion coefficients), both of which PhotonLib reports.
+- Cameras that report each tag's four corners, each with a calibration at the resolution it runs (a camera matrix and OpenCV's 8
+  distortion coefficients). **PhotonVision** gives both through PhotonLib, and is what this site's pages, examples and tests use.
 - Odometry that gives the robot's motion between two times. Swerve robots can use the library's
   [step builder](../using/odometry.md#the-step-builder).
 
@@ -43,14 +43,16 @@ For example `GTSAMLocalizer-26.0.0-alpha-1.json`. Every version is listed on the
 > [!NOTE]
 > Until the first full release, only pre-releases exist: install one by its version's address. The releases page lists them.
 
-Then build the project once with an internet connection, so Gradle downloads the library. To check that the native library loads, run the robot simulation
-and read `runner.getStatus().faultCode()` after `start`: a localizer that cannot load its native library reports `NATIVE_LIBRARY_UNAVAILABLE`
-there instead of throwing. Log `GTSAMLocalizerVersion.VERSION` too, so every log says which version ran.
+Then:
+
+1. Build the project once with an internet connection, so Gradle downloads the library.
+2. Run the robot simulation and read `runner.getStatus().faultCode()` after `start`: `NATIVE_LIBRARY_UNAVAILABLE` means the native
+   library did not load (the runner reports it instead of throwing).
+3. Log `GTSAMLocalizerVersion.VERSION`, so every log says which version ran.
 
 ## Versions and updates
 
-Versions follow the FRC season: `<year>.<minor>.<patch>`, where the year is WPILib's (`26` for 2026), as in `26.0.2`. Pre-releases add
-`-alpha-<n>`, `-beta-<n>` or `-rc-<n>`, as in `27.0.0-beta-1`.
+Versions follow the FRC season, as in `26.0.2` for WPILib 2026 (see [version numbers](../reference/versions.md#version-numbers)).
 
 WPILib's **Check for updates (online)** looks at the address in the vendordep's `jsonUrl`:
 
@@ -58,8 +60,8 @@ WPILib's **Check for updates (online)** looks at the address in the vendordep's 
 - a pre-release is offered the newest version of its season of any kind, so a team on a beta gets the next beta, and then the full
   release.
 
-No vendordep is ever offered another season's version, which needs that season's WPILib. See [Versions and releases](../reference/versions.md)
-for the details and the changes in each release.
+No vendordep is ever offered another season's version, which needs that season's WPILib. See
+[Versions and releases](../reference/versions.md) for the details and the changes in each release.
 
 ## A version you built yourself
 

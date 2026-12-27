@@ -172,7 +172,9 @@ namespace gtsamlocalizer {
                 }
             }
         }
-        constexpr Eigen::Index MAXIMUM_AUGMENTED_COLUMNS = 32;
+
+        /** The columns of the widest [A | b]: the robot pose, a tag, the mount, the intrinsics, the time offset, and b. */
+        constexpr Eigen::Index MAXIMUM_AUGMENTED_COLUMNS = 3 * 6 + CameraModel::INTRINSICS_DIMENSION + 1 + 1;
 
         /**
          * Eliminates the frame's capture-time error from [A | b]: whitens the rows by W = (I + sigma_t^2 u u^T)^(-1/2) =
@@ -401,10 +403,12 @@ namespace gtsamlocalizer {
 
         const Eigen::Index totalRows = static_cast<Eigen::Index>(corners.size() * 2);
         constexpr Eigen::Index MAX_STACK_ROWS = 32;
-        std::array<double, MAX_STACK_ROWS> stackTimeDerivatives{};
+        // The derivatives start at zero, which a corner out of view keeps. Without capture-time noise they are neither set nor read.
+        std::array<double, MAX_STACK_ROWS> stackTimeDerivatives;
         Eigen::VectorXd heapTimeDerivatives;
         if (captureTimeVariance > 0) {
             if (totalRows <= MAX_STACK_ROWS) {
+                stackTimeDerivatives.fill(0.0);
                 ctx.timeDerivatives = stackTimeDerivatives.data();
             } else {
                 heapTimeDerivatives = Eigen::VectorXd::Zero(totalRows);

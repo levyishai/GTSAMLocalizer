@@ -19,20 +19,20 @@ Windows, Linux and macOS.
 ## Why another localizer
 
 The usual approach feeds each camera's own pose solve into a Kalman-style estimator, with standard deviations tuned by hand per tag
-and per distance. A pose solve has already thrown information away, and the filter has limits no tuning removes: tags near the edge of
-the image are biased by lens distortion, a frame that arrives late is applied at the wrong time, one flipped detection drags the pose,
-and a field whose tags are a few centimeters off its layout stays wrong.
+count and distance. A pose solve has to get all six degrees of freedom from one frame, so a far or single tag gives a weak or flipped
+pose, which the filter can only trust less. And what the solve assumes (the camera mounts, the tag layout) stays wrong when it is
+wrong: a field whose tags are a few centimeters off its layout biases every pose.
 
 GTSAMLocalizer works from the corners themselves, over the last two seconds of the robot's motion:
 
-| | |
+| Feature | What it does |
 | --- | --- |
-| **Raw corners, the lens inside** | Each corner is projected through the camera's full lens model (the 8-coefficient model PhotonVision calibrates), so a tag at the edge of the image counts as much as one in the middle. No per-tag tuning. |
-| **Late frames correct the past** | A frame attaches to the robot's pose at its own capture time, and the correction carries forward to now. |
+| **The corners are the measurement** | Each detected corner is compared with its prediction through the camera's full lens model (the 8-coefficient model PhotonVision calibrates) and weighted by its pixel noise, so no standard deviation is tuned per tag or per distance. |
+| **Late frames re-solve the past** | A frame attaches to the robot's pose at its capture time, inside the two seconds that are still being solved, so it corrects every pose since, not only the newest. |
 | **Bad detections are rejected or bounded** | Every frame passes a statistical gate that knows how sure the pose is, and every corner has a robust loss. |
-| **Recovers when lost** | Pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags. |
-| **Learns the field and the robot** | Tag poses, camera mounts, lens calibrations, camera clock offsets and the wheel scale can each be estimated, saved and loaded. |
-| **Deterministic** | The same inputs give the same outputs, bit for bit, on the same build, so AdvantageKit replay reproduces a match exactly. |
+| **Recovers when lost** | Pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags within 5 m. |
+| **Learns the field and the robot** | Tag poses, camera mounts, lens calibrations, camera time offsets and the wheel scale can each be estimated, saved and loaded. |
+| **Deterministic** | The same inputs give the same outputs, so an AdvantageKit replay [reproduces a match exactly](using/logging-and-replay.md). |
 
 Read on: [What is GTSAM?](understanding/what-is-gtsam.md) and [how the localizer works](understanding/how-it-works.md).
 
@@ -54,23 +54,12 @@ as it drives; WPILib's `SwerveDrivePoseEstimator`, fed with PhotonVision's pose 
 
 Far from the tags, on a field built exactly to its layout, with every camera calibrated and the wheels slipping hard, the robot's two
 cameras see only two tags, 6 to 7 m away. With the library's defaults, over two 90-second runs, GTSAMLocalizer's position error was
-**2.1 and 1.9 cm** RMS, and that of WPILib's estimator, fed the far pose solves, 18.2 and 17.8 cm. Nearer the tags, or with good
-wheels, the two are within about a centimeter of each other ([every run](results/simulation.md#far-from-the-tags)).
+**2.1 and 1.9 cm** RMS, and that of WPILib's estimator, fed the far pose solves, 18.2 and 17.8 cm. In earlier runs nearer the tags,
+the two were within about a centimeter of each other ([every run, with its videos](results/simulation.md#far-from-the-tags)).
 
-<figure>
-<video autoplay loop muted playsinline src="media/comparison-far-tags.mp4"></video>
-<figcaption>Far from the tags, at 1.5 times real speed.</figcaption>
-</figure>
-
-<figure>
-<video autoplay loop muted playsinline src="media/advantagescope-far-tags.mp4"></video>
-<figcaption>The same run in AdvantageScope: GTSAMLocalizer in green, WPILib's estimator in red, a line from the robot to the tag in
-each camera's pose solve, and each pose's error now and its RMS so far.</figcaption>
-</figure>
-
-Offline, from a 90-second drive and a minute of spinning, the other 31 tags of a 32-tag field are placed to 2.7 mm RMS, and camera
-mounts are calibrated to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not model, is on the
-[simulation results](results/simulation.md) page.
+Offline, from a 90-second drive and a minute of spinning, 31 tags of a 32-tag field (all but the measured one) are placed to 2.7 mm
+RMS, and camera mounts are calibrated to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not
+model, is on the [simulation results](results/simulation.md) page.
 
 ## Get started
 

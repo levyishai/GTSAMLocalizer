@@ -17,8 +17,8 @@ MUTED = "#9aa0a6"
 TRUTH = "#5b8cff"
 GTSAM = "#3fcf78"
 OTHER = "#ef6b62"
-# A health of OK.
-GOOD = "#5cc46a"
+# A health of OK: the green of an accepted frame.
+GOOD = GTSAM
 TAG = "#d9d9d9"
 LAYOUT = "#8a8f98"
 WARNING = "#f2b94a"

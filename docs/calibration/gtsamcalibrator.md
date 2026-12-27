@@ -55,7 +55,7 @@ command or read a file. The page views and reveals only the files its last comma
 | `--maximum-tag-distance <m>` | Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has. |
 
 Every value comes with its standard deviation and whether the data tightened it, and every result is checked on data it was not fitted on
-(see [reading "confirmed"](calibrating-a-robot.md#reading-confirmed)). The reports print the priors the estimates used.
+(see [what confirmed means](calibrating-a-robot.md#what-confirmed-means)). The reports print the priors the estimates used.
 
 ## odometry
 
@@ -105,7 +105,7 @@ A field's tag map, for a robot whose cameras are calibrated. Every tag's whole p
 | --- | --- |
 | `--gauge <average\|reference>` | What pins the map: the layout's average (the default), or one reference tag. |
 | `--tag <id>` | The reference tag (default: the config's). |
-| `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default), or its whole pose. |
+| `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default here, unlike the live config's `FULL_POSE`), or its whole pose. |
 
 Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
 (a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
@@ -133,7 +133,8 @@ many frames), the slowest loops, and the peak memory. Times are the computer's; 
 | --- | --- |
 | `--priors <file>` | A setting to compare: the config changed by the file, which here may also set `smootherLagSeconds` and the gauge. May be given more than once; each is run after the batch files' own config, and the report ends with a table of them. |
 | `--output <folder>` | Also writes the report there. |
-| `--apply`, `--lag`, `--maximum-tag-distance` | As for the calibration commands. |
+| `--lag <seconds>` | The smoother's window (default: the batch files' own). The calibrations' 3 s minimum does not apply. |
+| `--apply`, `--maximum-tag-distance` | As for the calibration commands. |
 
 It exits with an error when a localizer faults, since its times are then not those of a working localizer.
 
