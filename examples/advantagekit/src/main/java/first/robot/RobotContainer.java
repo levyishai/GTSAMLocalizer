@@ -114,11 +114,10 @@ public class RobotContainer {
                     camera0Name, robotToCamera0, drive::getWheelOdometryPose),
                 new VisionIOPhotonVisionSim(
                     camera1Name, robotToCamera1, drive::getWheelOdometryPose));
-        // GTSAMLocalizer: start in front of the blue alliance's tags, facing the red alliance. A
-        // pose
-        // is measured from the field's center, x toward the blue alliance's wall, and at the center
-        // the tags are too far for the localizer to start from them
-        drive.setPose(new Pose2d(6.1, 0, Rotation2d.PI));
+        // GTSAMLocalizer: the robot starts in front of the blue alliance's tags, facing the red
+        // alliance. A pose is measured from the field's center, x toward the blue alliance's wall,
+        // and at the center the tags are too far for the localizer to start from them.
+        drive.setSimulatedPose(new Pose2d(6.1, 0, Rotation2d.PI));
         break;
 
       default:

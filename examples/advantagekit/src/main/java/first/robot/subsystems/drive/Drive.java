@@ -373,6 +373,15 @@ public class Drive extends SubsystemBase {
     wheelOdometry.resetPosition(rawGyroRotation, getModulePositions(), pose);
   }
 
+  /**
+   * GTSAMLocalizer: places the simulated robot on the field. The robot code is not told, and finds
+   * the robot from its cameras as on a real field: a reset here would be missing from a replay of
+   * the log, which does not run the simulation.
+   */
+  public void setSimulatedPose(Pose2d pose) {
+    wheelOdometry.resetPosition(rawGyroRotation, getModulePositions(), pose);
+  }
+
   /** Adds a new timestamped vision measurement. */
   public void addVisionMeasurement(
       Pose2d visionRobotPoseMeters,

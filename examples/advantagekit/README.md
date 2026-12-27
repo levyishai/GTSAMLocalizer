@@ -10,7 +10,7 @@ are the template's characterization ones; add your own to `RobotContainer`'s cho
   logs too. So a replay rebuilds the same batches.
 - `LocalizerIO` logs the runner's status, with the newest result inside, as one input: `RunnerStatus` is a WPILib protobuf type, so
   AdvantageScope shows its fields. `LocalizerIOReal` runs `GTSAMAsyncRunner`; in a replay, `LocalizerIOReplay` reads the logged
-  status, so the replay is exact.
+  status, so it makes the same decisions.
 - **A coprocessor**: with `LocalizerConstants.SHOULD_USE_COPROCESSOR` set, `RobotContainer` creates `LocalizerIOCoprocessor` instead of
   `LocalizerIOReal`, on a real and on a simulated robot. It runs `GTSAMCoprocessorRunner`, so a coprocessor running the
   `gtsamlocalizer-coprocessor` program solves instead of the robot. It logs the same inputs as `LocalizerIOReal`, so both replay modes
