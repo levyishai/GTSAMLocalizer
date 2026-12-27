@@ -572,7 +572,8 @@ TEST(SwerveCalibrationTest, theCommandReadsBatchFilesAndWritesItsResult) {
     EXPECT_NE(std::string::npos, readFile(writtenFiles[0]).find("Swerve modules:"));
 
     writtenFiles.clear();
-    const std::string copy = writeBatchFile(record(drive), "swerve-drive-copy.batches");
+    const std::string copy = getTestCaseOutputPath("swerve-drive-copy.batches");
+    std::filesystem::copy_file(batchFile, copy, std::filesystem::copy_options::overwrite_existing);
     EXPECT_EQ(1, runCommandLine({"swerve", batchFile, copy, "--output", outputFolder.string()}, writtenFiles));
     EXPECT_TRUE(writtenFiles.empty());
 
