@@ -162,7 +162,8 @@ namespace gtsamlocalizer::simulator {
                                                     SimulationResult &result) {
             TagFrame frame;
             frame.cameraID = camera.cameraID;
-            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds + captureTimeRandom.normal(camera.captureTimeJitterSeconds);
+            frame.captureTimeSeconds = captureTimeSeconds - camera.clockOffsetSeconds +
+                                       captureTimeRandom.normal(camera.captureTimeStandardDeviationSeconds);
 
             for (const auto &[tagID, tag] : scenario.trueLayout.tags) {
                 const std::optional<std::array<Eigen::Vector2d, 4>> corners = SimulatedCamera::detectTag(camera, truePose, tag);

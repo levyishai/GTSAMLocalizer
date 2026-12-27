@@ -26,8 +26,9 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
         "tagEstimation": {"gauge": "REFERENCE_TAG", "referenceTagID": 31, "referenceTagHold": "PLANAR_POSE",
                           "priorPositionStandardDeviationMeters": 0.05},
         "cameras": {
-            "all": {"mountPriorStandardDeviations": {"x": 0.03, "yaw": 0.07}, "timeOffsetPriorStandardDeviationSeconds": 0.01},
-            "3": {"timeOffsetPriorStandardDeviationSeconds": 0.02, "pixelStandardDeviation": 0.5,
+            "all": {"mountPriorStandardDeviations": {"x": 0.03, "yaw": 0.07}, "timeOffsetPriorStandardDeviationSeconds": 0.01,
+                    "captureTimeStandardDeviationSeconds": 0.004},
+            "3": {"timeOffsetPriorStandardDeviationSeconds": 0.02, "pixelStandardDeviation": 0.5, "captureTimeStandardDeviationSeconds": 0,
                   "intrinsicsPriorStandardDeviations": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}
         }
     })");
@@ -50,6 +51,8 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
     EXPECT_DOUBLE_EQ(0.01, config.cameras.at(0).timeOffsetPriorStandardDeviationSeconds);
     EXPECT_DOUBLE_EQ(0.02, config.cameras.at(3).timeOffsetPriorStandardDeviationSeconds) << "a named camera comes after all";
     EXPECT_DOUBLE_EQ(0.5, config.cameras.at(3).pixelStandardDeviation);
+    EXPECT_DOUBLE_EQ(0.004, config.cameras.at(0).captureTimeStandardDeviationSeconds);
+    EXPECT_DOUBLE_EQ(0, config.cameras.at(3).captureTimeStandardDeviationSeconds) << "zero, for exact timestamps, is a value";
     EXPECT_DOUBLE_EQ(12, config.cameras.at(3).intrinsicsPriorStandardDeviations(11));
     EXPECT_DOUBLE_EQ(CameraConfig().pixelStandardDeviation, config.cameras.at(0).pixelStandardDeviation);
 }
@@ -73,6 +76,8 @@ TEST(ConfigOverridesTest, mistakesAreRefusedAndChangeNothing) {
             {R"({"tagEstimation": {"priorAngleStandardDeviationRadians": 0}})", "must be above zero"},
             {R"({"cameras": {"all": {"mountPriorStandardDeviations": {"x": -0.01}}}})", "mountPriorStandardDeviations.x must be above zero"},
             {R"({"cameras": {"0": {"pixelStandardDeviation": 0}}})", "pixelStandardDeviation must be above zero"},
+            {R"({"cameras": {"0": {"captureTimeStandardDeviationSeconds": -0.001}}})",
+             "captureTimeStandardDeviationSeconds must be zero or more"},
             {R"({"frameGateProbability": 1.5})", "must be below 1"},
             {R"({"covarianceIntervalSeconds": -1})", "must be zero or more"},
             {R"({"degradedAfterSeconds": 20})", "below lostAfterSeconds"},
