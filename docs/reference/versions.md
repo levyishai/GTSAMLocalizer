@@ -42,7 +42,7 @@ Each release is built and tested on every platform by CI, from a tag on the main
   attached to the release;
 - the [example projects](../getting-started/examples.md), each a zip with the release's vendordep, attached to the release;
 - `SHA256SUMS.txt`, and GitHub's build attestations for every file, which `gh attestation verify <file> -R levyishai/GTSAMLocalizer`
-  checks.
+  checks;
 - the release notes: the pull requests merged since the previous version, with their authors, and a link to the full changelog.
 
 A published version never changes: CI refuses to publish a version twice, and release tags cannot be moved.
@@ -73,6 +73,32 @@ any version. To go back to releases, install a release's vendordep over the deve
 
 | Version | Date | Changes |
 | --- | --- | --- |
-| 26.0.0-alpha-3 | 2026-12-27 | The core hardened, and its time per loop 35 to 80% lower; camera timing noise (`captureTimeStandardDeviationSeconds`) and the far-tag results explained; `gtsamcalibrator` in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with `GTSAMCoprocessorRunner`; release notes that list the merged pull requests. Tested in simulation only. |
+| 26.0.0-alpha-3 | 2026-12-27 | The core hardened, and its mean time per loop a third to four fifths lower; camera timing noise (`captureTimeStandardDeviationSeconds`) and the far-tag results explained; `gtsamcalibrator` in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with `GTSAMCoprocessorRunner`; release notes that list the merged pull requests. Tested in simulation only. |
 | 26.0.0-alpha-2 | 2026-12-25 | The documentation site, with its results and animations, and the basic, advanced and AdvantageKit example projects, each attached to the release as a zip. The library itself is unchanged apart from its Javadoc. Tested in simulation only. |
 | 26.0.0-alpha-1 | 2026-12-24 | The first public pre-release: the localizer, the Java API and its runners, the fallback policy, the step builder, live learning, batch files, and `gtsamcalibrator`. Tested in simulation only. |
+
+**From 26.0.0-alpha-2 to 26.0.0-alpha-3:**
+
+- Robot code builds unchanged: the Java API only gained classes, methods and one setting.
+- That setting, `captureTimeStandardDeviationSeconds`, is zero by default, so camera timing noise is not modeled, as in alpha-2.
+- Batch files and logged results written by alpha-2 can still be read: the binary format only gained a field at the end of a
+  camera's settings.
+- `GTSAMOdometryStepBuilder` now also skips a sample whose wheel positions or gyro rotation are missing or not finite, or that does not
+  hold one position per module, and counts it in `getDroppedSampleCount()`.
+- `gtsamcalibrator`'s new Linux and macOS downloads are `.tar.gz` archives; the Windows one is still an `.exe`.
+- With `GTSAMCoprocessorRunner`, new in this release, the coprocessor program must be the vendordep's version, or the runner reports
+  `NATIVE_LIBRARY_UNAVAILABLE`: update both together.
+
+## Changes since 26.0.0-alpha-3
+
+Not released yet. What robot code written for 26.0.0-alpha-3 must change for the next version:
+
+- `RunnerStatus` is a WPILib protobuf type that holds its result, to log as one value (see
+  [logging and replay](../using/logging-and-replay.md#what-to-log)). It is a class, no longer a record; its constructor no longer takes
+  the result's bytes, and takes `wasLatestBatchDropped` and `wasLatestVisionDropped` at its end; and `latestResultMessage()` is gone,
+  since `latestResult()` in a logged status replaces decoding the bytes.
+- `GTSAMLocalizerResult` is a WPILib protobuf type too, and still a record, so AdvantageKit's `Logger.recordOutput(key, result)` and
+  `LogTable.put(key, result)` no longer compile for it. Pass the type: `Logger.recordOutput(key, GTSAMLocalizerResult.proto, result)`.
+- `GTSAMAsyncRunner` gives the localizer the reset of a batch it dropped for a full queue, with the next batch it takes. Robot code
+  that gave such a reset again can stop.
+- The AdvantageKit example logs the status as one input, so a log recorded with the earlier example does not replay with this one.

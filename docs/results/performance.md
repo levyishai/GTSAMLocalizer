@@ -2,7 +2,7 @@
 
 The localizer's cost is its time per robot loop: the time it takes to process one loop's batch. With `GTSAMAsyncRunner` the solve runs
 on a thread of its own, so a slow loop delays the result, not the robot loop (see the
-[runners](../reference/java-api.md#running-the-localizer)).
+[runners](../getting-started/quick-start.md#2-start-a-runner)).
 
 ## On a computer
 
@@ -26,7 +26,8 @@ Peak memory is the whole calibrator process's. A robot controller is slower than
 
 ## What drives the cost
 
-- **Frames.** Each accepted frame adds its corners to the graph; twice the frames cost about 6% more here.
+- **Frames.** Each accepted frame adds its corners to the graph; twice the frames cost little more here: a mean of
+  0.102 ms against 0.096 ms.
 - **Estimated quantities.** A fixed map leaves the graph a chain of the last two seconds of poses, which each update touches only at its
   end. An estimated tag or camera is tied to every pose that saw it, so an update reaches much further back. The smoother is then
   updated at most every `estimationUpdateIntervalSeconds` (0.1 s) instead of every loop, which is why one estimated camera's mean is
@@ -44,7 +45,7 @@ The benchmark's report lists the loops over twice the median by which of these h
 | Controller | Time per loop |
 | --- | --- |
 | RoboRIO | Not yet available |
-| SystemCore | Not yet available |
+| SystemCore | Not supported yet: the vendordep has no native library for it |
 
 Nor is there a timing of the [coprocessor program](../using/coprocessor.md) on a coprocessor, or of the round trip to one.
 

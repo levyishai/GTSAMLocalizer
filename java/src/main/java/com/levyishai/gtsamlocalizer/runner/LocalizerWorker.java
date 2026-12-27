@@ -22,15 +22,14 @@ class LocalizerWorker implements AutoCloseable {
     private byte[] configMessage = null;
     private byte[] mapMessage = null;
     private GTSAMLocalizerResult latestResult = null;
-    private byte[] latestResultMessage = null;
     private FaultCode faultCode = FaultCode.NONE;
     private String faultMessage = "";
 
     /**
      * The worker's state at one moment, to hand to another thread.
      */
-    record Snapshot(GTSAMLocalizerResult latestResult, byte[] latestResultMessage, double meanSolveTimeSeconds, double p99SolveTimeSeconds,
-                    double maximumSolveTimeSeconds, FaultCode faultCode, String faultMessage, String batchFileError) {
+    record Snapshot(GTSAMLocalizerResult latestResult, double meanSolveTimeSeconds, double p99SolveTimeSeconds, double maximumSolveTimeSeconds,
+                    FaultCode faultCode, String faultMessage, String batchFileError) {
     }
 
     /**
@@ -41,7 +40,6 @@ class LocalizerWorker implements AutoCloseable {
         this.configMessage = configMessage;
         this.mapMessage = mapMessage;
         latestResult = null;
-        latestResultMessage = null;
         faultCode = FaultCode.NONE;
         faultMessage = "";
 
@@ -74,7 +72,6 @@ class LocalizerWorker implements AutoCloseable {
             final byte[] resultMessage = localizer.processMessage(batchMessage);
             solveTimes.add((System.nanoTime() - startNanos) / 1e9);
             latestResult = WireFormat.decodeResult(resultMessage);
-            latestResultMessage = resultMessage;
             if (latestResult.isCreationFault())
                 setFault(FaultCode.CREATE_FAILED, latestResult.faultMessage());
         } catch (RuntimeException exception) {
@@ -128,8 +125,8 @@ class LocalizerWorker implements AutoCloseable {
 
     Snapshot createSnapshot() {
         final SolveTimeWindow.Statistics statistics = solveTimes.createStatistics();
-        return new Snapshot(latestResult, latestResultMessage, statistics.meanSeconds(), statistics.p99Seconds(), statistics.maximumSeconds(),
-                faultCode, faultMessage, batchFile.getError());
+        return new Snapshot(latestResult, statistics.meanSeconds(), statistics.p99Seconds(), statistics.maximumSeconds(), faultCode, faultMessage,
+                batchFile.getError());
     }
 
     @Override

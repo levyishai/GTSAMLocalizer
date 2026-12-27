@@ -9,41 +9,46 @@ import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.TagFrame;
 import com.levyishai.gtsamlocalizer.TagObservation;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
+import com.levyishai.gtsamlocalizer.config.EstimationMode;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
+import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
+import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
+import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
-import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
-import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
-import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import com.levyishai.gtsamlocalizer.wireformat.WireFormatException;
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import edu.wpi.first.wpilibj.DriverStation;
 import frc.robot.subsystems.vision.VisionIO;
 import frc.robot.subsystems.vision.VisionIO.PoseObservation;
 import frc.robot.subsystems.vision.VisionIO.PoseObservationType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.littletonrobotics.junction.Logger;
+import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 
 /**
  * Runs GTSAMLocalizer next to the drive's own pose estimator, and decides each cycle whether the
  * robot uses the localizer's pose.
  *
  * <p>Every batch is built on the robot loop's thread, from values AdvantageKit logs as inputs: the
- * odometry samples, and each camera's raw tag corners and pose solves. So a replay rebuilds the
- * same batches, and with the runner's status logged as an input too, makes the same decisions.
+ * odometry samples with the gyro's pitch, roll and acceleration, and each camera's raw tag corners
+ * and pose solves. So a replay rebuilds the same batches, and with the runner's status logged as an
+ * input too, makes the same decisions.
  */
 public class Localizer {
-  private static final double[] NO_QUALITY_SIGNALS = new double[0];
-
   private final LocalizerIO io;
   private final LocalizerIOInputsAutoLogged inputs = new LocalizerIOInputsAutoLogged();
   private final Transform3d[] robotToCameras;
@@ -61,9 +66,17 @@ public class Localizer {
   private boolean wasResetBeforeStart = false;
   private double firstUpdateTimeSeconds = Double.NaN;
   private long cycleID = 0;
-  private byte[] decodedResultMessage = null;
   private GTSAMLocalizerResult latestResult = null;
   private Optional<Pose2d> usablePose = Optional.empty();
+  /** The running localizer's warnings that were reported, so each is reported once. */
+  private final Set<String> reportedWarnings = new HashSet<>();
+
+  /**
+   * The dashboard switch that turns the localizer's pose off, for the drive's own estimator alone.
+   * AdvantageKit logs its value, so a replay makes the same decisions.
+   */
+  private final LoggedNetworkBoolean shouldUseLocalizer =
+      new LoggedNetworkBoolean("/SmartDashboard/Localizer/Use Localizer", true);
 
   /**
    * @param io the localizer's IO
@@ -133,12 +146,19 @@ public class Localizer {
    * @param wheelPositions the module positions of each odometry sample
    * @param gyroYaws the gyro's yaw at each sample
    * @param timestamps the time of each sample, in FPGA seconds
+   * @param pitchDegrees the gyro's pitch at each sample, or an empty array when unknown
+   * @param rollDegrees the gyro's roll at each sample, or an empty array when unknown
+   * @param horizontalAccelerationsG the gyro's horizontal acceleration magnitude at each sample, in
+   *     g, or an empty array when unknown
    * @param estimatorPose the drive's own estimated pose now
    */
   public void update(
       SwerveModulePosition[][] wheelPositions,
       Rotation2d[] gyroYaws,
       double[] timestamps,
+      double[] pitchDegrees,
+      double[] rollDegrees,
+      double[] horizontalAccelerationsG,
       Pose2d estimatorPose) {
     final double timeSeconds = Logger.getTimestamp() / 1e6;
     if (Double.isNaN(firstUpdateTimeSeconds)) {
@@ -149,9 +169,9 @@ public class Localizer {
             wheelPositions,
             gyroYaws,
             timestamps,
-            NO_QUALITY_SIGNALS,
-            NO_QUALITY_SIGNALS,
-            NO_QUALITY_SIGNALS);
+            pitchDegrees,
+            rollDegrees,
+            horizontalAccelerationsG);
     steps.forEach(poseProvider::addOdometry);
     if (config == null) {
       tryStart(timeSeconds, estimatorPose);
@@ -159,10 +179,12 @@ public class Localizer {
 
     io.updateInputs(inputs);
     Logger.processInputs("Localizer", inputs);
-    latestResult = decodeResult(inputs.latestResultMessage);
-    final FallbackDecision decision = fallbackPolicy.update(true, createRunnerStatus());
+    reportNewWarnings();
+    latestResult = inputs.status.latestResult();
+    final FallbackDecision decision =
+        fallbackPolicy.update(shouldUseLocalizer.get(), inputs.status);
     if (decision.shouldRestart() && config != null) {
-      io.start(config);
+      start();
       setReset(estimatorPose);
     }
 
@@ -181,11 +203,12 @@ public class Localizer {
     }
     cycleID++;
 
-    usablePose =
-        decision.isUsingLocalizer()
-            ? poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d)
-            : Optional.empty();
-    log(decision);
+    // The result's pose is a loop or more old, so the pose to use and to log is brought forward to
+    // the newest odometry.
+    final Optional<Pose2d> newestPose =
+        poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d);
+    usablePose = decision.isUsingLocalizer() ? newestPose : Optional.empty();
+    log(decision, newestPose);
   }
 
   /**
@@ -209,12 +232,35 @@ public class Localizer {
   }
 
   /**
+   * Returns whether the gyro's pitch, roll or acceleration showed a collision or tipping during the
+   * last cycle's odometry samples, or shortly before them.
+   */
+  public boolean wasCollisionDetected() {
+    return odometryStepBuilder.wasCollisionDetected();
+  }
+
+  /**
+   * Saves what the localizer has learned of the field as a map file, to start from on a later run.
+   */
+  public void saveMap() {
+    io.saveMap();
+  }
+
+  /** Saves every estimated quantity, such as the learned camera mounts, as JSON. */
+  public void saveCalibration() {
+    io.saveCalibration();
+  }
+
+  /**
    * Starts the localizer once every camera has reported its calibration, or after the timeout with
    * the cameras that have. A reset made before the start is replaced by the drive's estimated pose,
    * which has followed the robot since that reset.
    */
   private void tryStart(double timeSeconds, Pose2d estimatorPose) {
     final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
+    if (LocalizerConstants.SHOULD_LEARN_FIELD) {
+      newConfig.tagEstimation = TagEstimationConfig.createLearn();
+    }
     for (int camera = 0; camera < robotToCameras.length; camera++) {
       if (cameraMatrices[camera] == null) {
         continue;
@@ -222,6 +268,12 @@ public class Localizer {
       final CameraConfig cameraConfig = new CameraConfig();
       cameraConfig.robotToCamera = robotToCameras[camera];
       cameraConfig.setIntrinsics(cameraMatrices[camera], distortionCoefficients[camera]);
+      if (LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS) {
+        // The mount starts from the configured one, with a prior of 1 cm and 1 degree around it;
+        // the time offset with it, since a late camera otherwise looks like a turned one.
+        cameraConfig.mountMode = EstimationMode.ESTIMATE;
+        cameraConfig.timeOffsetMode = EstimationMode.ESTIMATE;
+      }
       newConfig.cameras.put(camera, cameraConfig);
     }
     final boolean hasEveryCamera = newConfig.cameras.size() == robotToCameras.length;
@@ -233,7 +285,7 @@ public class Localizer {
     }
 
     config = newConfig;
-    io.start(config);
+    start();
     if (wasResetBeforeStart) {
       setReset(estimatorPose);
     }
@@ -252,59 +304,38 @@ public class Localizer {
     poseProvider.addReset(cycleID, resetForNextBatch);
   }
 
-  private GTSAMLocalizerResult decodeResult(byte[] resultMessage) {
-    if (resultMessage.length == 0) {
-      return null;
-    }
-    if (resultMessage == decodedResultMessage) {
-      return latestResult;
-    }
-    decodedResultMessage = resultMessage;
-    try {
-      return WireFormat.decodeResult(resultMessage);
-    } catch (WireFormatException exception) {
-      // A log from another version of the library: the replay goes on without the localizer's
-      // results.
-      Logger.recordOutput("Localizer/ResultDecodingError", exception.toString());
-      return null;
+  /**
+   * Starts a localizer from the config, replacing a running one. The new localizer's warnings are
+   * its own, so they are reported even when the one before it gave the same ones.
+   */
+  private void start() {
+    reportedWarnings.clear();
+    io.start(config);
+  }
+
+  /**
+   * Reports each warning of the running localizer once, such as a map that cannot be read. The
+   * warnings are a logged input, so a replay reports the same ones.
+   */
+  private void reportNewWarnings() {
+    for (String warning : inputs.warnings) {
+      if (reportedWarnings.add(warning)) {
+        DriverStation.reportWarning("GTSAMLocalizer: " + warning, false);
+      }
     }
   }
 
-  private RunnerStatus createRunnerStatus() {
-    return new RunnerStatus(
-        latestResult,
-        inputs.latestResultMessage,
-        inputs.isStalled,
-        inputs.isOverloaded,
-        inputs.queueDepth,
-        inputs.meanSolveTimeSeconds,
-        inputs.p99SolveTimeSeconds,
-        inputs.maximumSolveTimeSeconds,
-        inputs.droppedVisionCycleCount,
-        inputs.droppedBatchCount,
-        parseFaultCode(inputs.faultCode),
-        inputs.faultMessage,
-        inputs.batchFileError);
-  }
-
-  private static FaultCode parseFaultCode(String name) {
-    try {
-      return FaultCode.valueOf(name);
-    } catch (IllegalArgumentException exception) {
-      return FaultCode.UNEXPECTED_EXCEPTION;
-    }
-  }
-
-  private void log(FallbackDecision decision) {
+  private void log(FallbackDecision decision, Optional<Pose2d> newestPose) {
     Logger.recordOutput("Localizer/IsUsingLocalizer", usablePose.isPresent());
     Logger.recordOutput("Localizer/FallbackReason", decision.reason().name());
     Logger.recordOutput("Localizer/IsWaitingForCameraCalibration", config == null);
+    Logger.recordOutput("Localizer/WasCollisionDetected", wasCollisionDetected());
+    newestPose.ifPresent(pose -> Logger.recordOutput("Localizer/Pose", pose));
     if (latestResult == null) {
       return;
     }
     Logger.recordOutput("Localizer/Health", latestResult.health().name());
     if (latestResult.hasPose()) {
-      Logger.recordOutput("Localizer/Pose", latestResult.fieldToRobot().toPose2d());
       Logger.recordOutput(
           "Localizer/PositionStandardDeviationsMeters",
           new double[] {
@@ -312,5 +343,44 @@ public class Localizer {
             latestResult.fieldYStandardDeviationMeters()
           });
     }
+    latestResult.estimationReport().ifPresent(Localizer::logLearnedTags);
+  }
+
+  /**
+   * Logs the tag poses the localizer is learning, for AdvantageScope's 3D field, with their IDs and
+   * how far each has moved from where it started. A result carries a report only once per report
+   * interval, and a logged output keeps its value in between.
+   */
+  private static void logLearnedTags(EstimationReport report) {
+    final List<QuantityEstimate> tags =
+        report.quantities().stream()
+            .filter(quantity -> quantity.kind() == QuantityKind.TAG_POSE)
+            .toList();
+    if (tags.isEmpty()) {
+      return;
+    }
+    final Pose3d[] tagPoses = new Pose3d[tags.size()];
+    final int[] tagIds = new int[tags.size()];
+    final double[] tagShiftsMeters = new double[tags.size()];
+    for (int tag = 0; tag < tags.size(); tag++) {
+      tagPoses[tag] = toPose3d(tags.get(tag).value());
+      tagIds[tag] = tags.get(tag).id();
+      tagShiftsMeters[tag] =
+          tagPoses[tag]
+              .getTranslation()
+              .getDistance(toPose3d(tags.get(tag).startValue()).getTranslation());
+    }
+    Logger.recordOutput("Localizer/Map/TagPoses", tagPoses);
+    Logger.recordOutput("Localizer/Map/TagIds", tagIds);
+    Logger.recordOutput("Localizer/Map/TagShiftsMeters", tagShiftsMeters);
+  }
+
+  /** A tag pose estimate's values are x, y and z in meters, then roll, pitch and yaw in radians. */
+  private static Pose3d toPose3d(List<Double> pose) {
+    return new Pose3d(
+        pose.get(0),
+        pose.get(1),
+        pose.get(2),
+        new Rotation3d(pose.get(3), pose.get(4), pose.get(5)));
   }
 }

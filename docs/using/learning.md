@@ -56,8 +56,12 @@ Moving every tag and the robot together changes nothing the cameras see, so some
 A learned map carries over from practice into matches:
 
 ```java
-// After practice: save what was learned, without blocking the robot loop.
+// After practice: save what was learned. The callback runs once the map is ready: on the solver's thread with GTSAMAsyncRunner,
+// and inside getStatus(), on the robot loop, with GTSAMCoprocessorRunner.
 runner.exportMap().thenAccept(mapText -> {
+    // An empty text means no localizer is running, it is faulted, or the export got no answer: keep the file that is there.
+    if (mapText.isEmpty())
+        return;
     try {
         Files.writeString(Filesystem.getOperatingDirectory().toPath().resolve("learned-map.txt"), mapText);
     } catch (IOException exception) {
@@ -72,8 +76,13 @@ runner.start(config, Files.readString(Filesystem.getDeployDirectory().toPath().r
 
 `exportMap` returns a `CompletableFuture`, since the solver's thread produces the map. The library never reads or writes a map file
 itself: robot code does, and should log the map text it loaded, so a replay loads the same map. The
-[advanced example](../getting-started/examples.md#advanced) does both. `GTSAMLocalizer.calculateMapHash(mapText)` gives
+[advanced example](../getting-started/examples.md#advanced) does both, and the
+[AdvantageKit example](../getting-started/examples.md#advantagekit) does both behind its IO layer, with the map text as a logged
+input. `GTSAMLocalizer.calculateMapHash(mapText)` gives
 a short hash to log.
+
+After starting with a map, read `runner.getWarnings()` once it is done: a map text that cannot be read is ignored, the localizer
+starts from the config's tags, and only the warnings say so.
 
 Two more exports are for people:
 
@@ -112,8 +121,9 @@ first frames and its position within 2.5 s. With the configured mount kept inste
 frames.</figcaption>
 </figure>
 
-Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: an estimated mount costs solver time in every
-loop (see [performance](../results/performance.md)). The [advanced example](../getting-started/examples.md#advanced) does both live
+Once the mount is learned, copy it into the robot code and set the mode back to `FIXED`: while anything is estimated, the smoother
+updates at most every `estimationUpdateIntervalSeconds` (0.1 s), so frames wait up to that long before they correct the pose, and the
+slow loops get slower (see [performance](../results/performance.md#what-drives-the-cost)). The [advanced example](../getting-started/examples.md#advanced) does both live
 steps: `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS`, and a dashboard button that saves the calibration JSON.
 
 ## Watching it learn

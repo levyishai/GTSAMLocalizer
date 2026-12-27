@@ -443,6 +443,10 @@ jobs:
         working-directory: java
         run: bash ./gradlew test -PnativeDirectory=../build/linux/jni -PtestOutputDirectory=../build/linux/test-output --console=plain
 
+      # The committed protobuf classes must be what the .proto file generates.
+      - name: Check the generated protobuf classes
+        run: python3 scripts/generate-protobuf.py --check
+
       - name: Check the JNI library
         run: bash scripts/check-jni-library.sh build/linux/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.35 3.4.30
 
@@ -595,8 +599,9 @@ jobs:
             java/build/vendordep/GTSAMLocalizer.json
 
   # The example robot projects, built as a team would build them, against this run's own Maven repository, so they never fall behind the
-  # library. The advanced example's test drives the simulated robot, on Windows, where the simulation's native libraries run. The job
-  # downloads from the vendors' Maven servers, and publish needs it: when it fails on a vendor's outage, re-run it; do not move the tag.
+  # library. The advanced example's test drives the simulated robot, and the AdvantageKit example's tests run its IO layer, on Windows,
+  # where the simulation's native libraries run. The job downloads from the vendors' Maven servers, and publish needs it: when it fails
+  # on a vendor's outage, re-run it; do not move the tag.
   examples:
     needs: package
     runs-on: windows-2022
@@ -627,7 +632,7 @@ jobs:
         working-directory: examples/advanced
         run: ./gradlew.bat build --console=plain
 
-      - name: Build the AdvantageKit example
+      - name: Build and test the AdvantageKit example
         working-directory: examples/advantagekit
         run: ./gradlew.bat build --console=plain
 

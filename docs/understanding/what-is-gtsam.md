@@ -72,7 +72,7 @@ Gaussian prior on the variables that remain (marginalization), so the cost per l
 ## Fast enough for a robot loop
 
 GTSAM's incremental solver, [iSAM2](https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.pdf), keeps the factorization of the problem between
-loops and updates only the part the new factors affect. With the tags fixed, a loop takes about 0.2 ms on a laptop; see
+loops and updates only the part the new factors affect. With the tags fixed, a loop takes about 0.1 ms on a laptop; see
 [performance](../results/performance.md).
 
 ## Further reading

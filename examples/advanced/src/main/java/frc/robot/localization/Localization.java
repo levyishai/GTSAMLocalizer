@@ -14,8 +14,10 @@ import com.levyishai.gtsamlocalizer.config.CameraConfig;
 import com.levyishai.gtsamlocalizer.config.EstimationMode;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
+import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
+import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
 import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
 import com.levyishai.gtsamlocalizer.runner.GTSAMCoprocessorRunner;
@@ -25,8 +27,10 @@ import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.networktables.StructArrayPublisher;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.LinearAcceleration;
@@ -43,6 +47,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
@@ -54,6 +59,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * switches to it whenever the localizer is not usable, so falling back is instant.
  */
 public class Localization {
+    private static final String USE_LOCALIZER_KEY = "Localization/Use Localizer";
+
     private final Drivetrain drivetrain;
     private final GTSAMLocalizerRunner runner = LocalizationConstants.SHOULD_USE_COPROCESSOR ?
             new GTSAMCoprocessorRunner(NetworkTableInstance.getDefault()) : new GTSAMAsyncRunner();
@@ -70,6 +77,8 @@ public class Localization {
     private final StructPublisher<Pose2d> robotPosePublisher = createPosePublisher("RobotPose");
     private final StructPublisher<Pose2d> localizerPosePublisher = createPosePublisher("LocalizerPose");
     private final StructPublisher<Pose2d> drivetrainPosePublisher = createPosePublisher("DrivetrainPose");
+    private final StructArrayPublisher<Pose3d> learnedTagPosesPublisher = NetworkTableInstance.getDefault()
+            .getStructArrayTopic("Localization/LearnedTagPoses", Pose3d.struct).publish();
     private final double creationTimeSeconds = Timer.getFPGATimestamp();
     /**
      * The FPGA clock minus Phoenix's clock, which the drivetrain's timestamps use. It is read once per loop on the main thread, so a
@@ -84,6 +93,8 @@ public class Localization {
     private GTSAMLocalizerResult latestResult = null;
     private Optional<Pose2d> localizerPose = Optional.empty();
     private boolean isUsingLocalizer = false;
+    /** The running localizer's warnings, until they are reported. */
+    private CompletableFuture<List<String>> runnerWarnings = null;
 
     /**
      * @param drivetrain the drivetrain, whose telemetry callback this takes over to read the odometry at its full rate
@@ -100,6 +111,8 @@ public class Localization {
         BaseStatusSignal.setUpdateFrequencyForAll(drivetrain.getOdometryFrequency(), pitch, roll, accelerationX, accelerationY);
         drivetrain.registerTelemetry(this::addOdometrySample);
         SmartDashboard.putData("Localization/Field", field);
+        // The dashboard switch that turns the localizer's pose off, for the drivetrain's own estimator alone.
+        SmartDashboard.putBoolean(USE_LOCALIZER_KEY, true);
         SmartDashboard.putData("Localization/Save Map", Commands.runOnce(this::saveMap).ignoringDisable(true));
         SmartDashboard.putData("Localization/Save Calibration", Commands.runOnce(this::saveCalibration).ignoringDisable(true));
     }
@@ -127,9 +140,10 @@ public class Localization {
 
         if (config != null) {
             final RunnerStatus status = runner.getStatus();
-            final FallbackDecision decision = fallbackPolicy.update(true, status);
+            reportRunnerWarnings();
+            final FallbackDecision decision = fallbackPolicy.update(SmartDashboard.getBoolean(USE_LOCALIZER_KEY, true), status);
             if (decision.shouldRestart()) {
-                runner.start(config, mapText);
+                startRunner();
                 final PoseReset reset = createResetFromDrivetrain();
                 batch.addReset(reset);
                 poseProvider.addReset(cycleID, reset);
@@ -228,11 +242,31 @@ public class Localization {
 
         config = newConfig;
         mapText = readMap();
-        runner.start(config, mapText);
+        startRunner();
         if (wasResetBeforeStart) {
             resetForNextBatch = createResetFromDrivetrain();
             poseProvider.addReset(cycleID, resetForNextBatch);
         }
+    }
+
+    /**
+     * Starts a localizer from the config and the map, and asks for its warnings, which are reported once the runner has them.
+     */
+    private void startRunner() {
+        runner.start(config, mapText);
+        runnerWarnings = runner.getWarnings();
+    }
+
+    /**
+     * Reports the running localizer's warnings about its config and map, such as a map text it cannot read, once: the runner has them
+     * after the localizer started, and nothing waits for them on the robot loop.
+     */
+    private void reportRunnerWarnings() {
+        if (runnerWarnings == null || !runnerWarnings.isDone())
+            return;
+        if (!runnerWarnings.isCompletedExceptionally())
+            runnerWarnings.join().forEach(warning -> DriverStation.reportWarning("GTSAMLocalizer: " + warning, false));
+        runnerWarnings = null;
     }
 
     /**
@@ -330,6 +364,28 @@ public class Localization {
         });
         SmartDashboard.putBoolean("Localization/Is Using Localizer", isUsingLocalizer);
         SmartDashboard.putString("Localization/Health", getHealth().name());
+        if (LocalizationConstants.SHOULD_LEARN_FIELD && latestResult != null)
+            latestResult.estimationReport().ifPresent(this::publishLearnedTags);
+    }
+
+    /**
+     * Publishes the tag poses the localizer is learning, for AdvantageScope's 3D field. A result carries a report only once per report
+     * interval, and the published poses stay in between.
+     */
+    private void publishLearnedTags(EstimationReport report) {
+        final Pose3d[] tagPoses = report.quantities().stream()
+                .filter(quantity -> quantity.kind() == QuantityKind.TAG_POSE)
+                .map(quantity -> toPose3d(quantity.value()))
+                .toArray(Pose3d[]::new);
+        if (tagPoses.length > 0)
+            learnedTagPosesPublisher.set(tagPoses);
+    }
+
+    /**
+     * @param pose a tag pose estimate's values: x, y and z in meters, then roll, pitch and yaw in radians
+     */
+    private static Pose3d toPose3d(List<Double> pose) {
+        return new Pose3d(pose.get(0), pose.get(1), pose.get(2), new Rotation3d(pose.get(3), pose.get(4), pose.get(5)));
     }
 
     private static StructPublisher<Pose2d> createPosePublisher(String name) {

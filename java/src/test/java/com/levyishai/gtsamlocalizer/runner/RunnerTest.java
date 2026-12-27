@@ -3,6 +3,9 @@ package com.levyishai.gtsamlocalizer.runner;
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.PoseCandidate;
+import com.levyishai.gtsamlocalizer.PoseReset;
+import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
+import com.levyishai.gtsamlocalizer.ResultBits;
 import com.levyishai.gtsamlocalizer.TestBatches;
 import com.levyishai.gtsamlocalizer.TestFiles;
 import com.levyishai.gtsamlocalizer.config.CameraConfig;
@@ -10,7 +13,9 @@ import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
+import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Rotation3d;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,7 +29,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -54,7 +58,7 @@ class RunnerTest {
     }
 
     /**
-     * The solver thread solves every batch in order, so after the same batches its newest result is the inline runner's, byte for byte. The
+     * The solver thread solves every batch in order, so after the same batches its newest result is the inline runner's, bit for bit. The
      * batches arrive faster than a robot loop, so the backlog limit is raised, or the runner would rightly drop their frames.
      */
     @Test
@@ -68,9 +72,11 @@ class RunnerTest {
             }
             waitForCycle(asyncRunner, 50);
 
-            assertArrayEquals(inlineRunner.getStatus().latestResultMessage(), asyncRunner.getStatus().latestResultMessage());
+            ResultBits.assertSameBits(inlineRunner.getStatus().latestResult(), asyncRunner.getStatus().latestResult(), "the newest result");
             assertEquals(TestBatches.START_X_METERS + 1.0, asyncRunner.getStatus().latestResult().fieldToRobot().getX(), 1e-3);
             assertEquals(FaultCode.NONE, asyncRunner.getStatus().faultCode());
+            assertFalse(inlineRunner.getStatus().wasLatestVisionDropped(), "the inline runner solves every batch whole, frames included");
+            assertFalse(inlineRunner.getStatus().wasLatestBatchDropped());
         }
     }
 
@@ -90,6 +96,8 @@ class RunnerTest {
             assertFalse(reports.get(0).wasVisionDropped());
             assertTrue(reports.get(4).wasVisionDropped());
             assertFalse(reports.get(4).wasBatchDropped());
+            assertTrue(runner.getStatus().wasLatestVisionDropped(), "the status reports the latest batch's submit report");
+            assertFalse(runner.getStatus().wasLatestBatchDropped());
             assertTrue(runner.getStatus().droppedVisionCycleCount() >= 1);
             assertTrue(runner.getStatus().latestResult().frameReports().isEmpty());
             assertEquals(TestBatches.START_X_METERS + 0.1, runner.getStatus().latestResult().fieldToRobot().getX(), 1e-3);
@@ -106,12 +114,87 @@ class RunnerTest {
                 reports.add(runner.submit(TestBatches.createDrivingBatch(cycle, 1)));
 
             assertTrue(reports.get(5).wasBatchDropped());
+            assertTrue(runner.getStatus().wasLatestBatchDropped());
+            assertFalse(runner.getStatus().wasLatestVisionDropped());
             assertTrue(runner.getStatus().isOverloaded());
             assertTrue(runner.getStatus().droppedBatchCount() >= 1);
 
             waitUntil(() -> runner.getStatus().queueDepth() == 0);
             runner.submit(TestBatches.createDrivingBatch(7, 1));
             assertFalse(runner.getStatus().isOverloaded());
+            assertFalse(runner.getStatus().wasLatestBatchDropped());
+        }
+    }
+
+    /**
+     * A reset in a batch that is dropped for a full queue reaches the localizer with the next batch the runner takes: once, unchanged, and
+     * in order. So the results are those of a runner that never dropped the reset: one given only the batches that were taken, with the
+     * reset added to the first one taken after the drop.
+     */
+    @Test
+    void aDroppedBatchsResetGoesIntoTheNextBatchTaken() throws InterruptedException {
+        final long resetCycle = 5, lastCycle = 12;
+        final PoseReset reset = new PoseReset(resetCycle * TestBatches.LOOP_PERIOD_SECONDS, new Pose3d(6, 1, 0, new Rotation3d()),
+                new PoseStandardDeviations(0.02, 0.02, 0.001, 0.001, 0.001, 0.02));
+        try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 100, 3, System::nanoTime); GTSAMInlineRunner expected = new GTSAMInlineRunner()) {
+            runner.start(new GTSAMLocalizerConfig(), "");
+            expected.start(new GTSAMLocalizerConfig(), "");
+            runner.injectSolverDelay(0.3);
+            boolean isResetWaiting = false;
+            for (long cycle = 1; cycle <= lastCycle; cycle++) {
+                final GTSAMCycleBatch batch = TestBatches.createDrivingBatch(cycle, 1);
+                if (cycle == resetCycle)
+                    batch.addReset(reset);
+                final boolean wasDropped = runner.submit(batch).wasBatchDropped();
+                if (cycle == resetCycle) {
+                    assertTrue(wasDropped, "the queue is full when the reset's batch is submitted");
+                    isResetWaiting = true;
+                    waitUntil(() -> runner.getStatus().queueDepth() == 0);
+                }
+                if (wasDropped)
+                    continue;
+                final GTSAMCycleBatch takenBatch = TestBatches.createDrivingBatch(cycle, 1);
+                if (isResetWaiting)
+                    takenBatch.addReset(reset);
+                isResetWaiting = false;
+                expected.submit(takenBatch);
+                // After the queue filled up, each batch waits for the one before it, so no later batch is dropped.
+                if (cycle > resetCycle)
+                    waitForCycle(runner, cycle);
+            }
+
+            final GTSAMLocalizerResult result = runner.getStatus().latestResult();
+            assertEquals(lastCycle, result.cycleID());
+            ResultBits.assertSameBits(expected.getStatus().latestResult(), result, "the newest result");
+            assertEquals(reset.fieldToRobot().getY(), result.fieldToRobot().getY(), 0.05, "the pose is the reset's, not the start's");
+            assertTrue(runner.getStatus().droppedBatchCount() >= 1);
+            assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
+        }
+    }
+
+    /**
+     * A new localizer does not get what was kept of the batches dropped before it started.
+     */
+    @Test
+    void aStartForgetsADroppedBatchsReset() throws InterruptedException {
+        final PoseReset reset = new PoseReset(0.1, new Pose3d(6, 1, 0, new Rotation3d()),
+                new PoseStandardDeviations(0.02, 0.02, 0.001, 0.001, 0.001, 0.02));
+        try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 100, 1, System::nanoTime); GTSAMInlineRunner expected = new GTSAMInlineRunner()) {
+            runner.start(new GTSAMLocalizerConfig(), "");
+            runner.injectSolverDelay(0.3);
+            runner.submit(TestBatches.createDrivingBatch(1, 1));
+            final GTSAMCycleBatch droppedBatch = TestBatches.createDrivingBatch(2, 1);
+            droppedBatch.addReset(reset);
+            assertTrue(runner.submit(droppedBatch).wasBatchDropped());
+
+            runner.start(new GTSAMLocalizerConfig(), "");
+            expected.start(new GTSAMLocalizerConfig(), "");
+            runner.submit(TestBatches.createDrivingBatch(1, 1));
+            expected.submit(TestBatches.createDrivingBatch(1, 1));
+            waitForCycle(runner, 1);
+
+            assertEquals(expected.getStatus().latestResult(), runner.getStatus().latestResult());
+            assertEquals(TestBatches.START_Y_METERS, runner.getStatus().latestResult().fieldToRobot().getY(), 1e-3);
         }
     }
 
@@ -170,13 +253,13 @@ class RunnerTest {
     @Test
     void batchFileReplaysToTheSameResults(@TempDir Path folder) {
         final Path path = folder.resolve("run.batches");
-        final List<byte[]> resultMessages = new ArrayList<>();
+        final List<GTSAMLocalizerResult> results = new ArrayList<>();
         try (GTSAMInlineRunner runner = new GTSAMInlineRunner()) {
             runner.start(new GTSAMLocalizerConfig(), "");
             runner.startWritingBatches(path);
             for (long cycle = 1; cycle <= 20; cycle++) {
                 runner.submit(TestBatches.createDrivingBatch(cycle, 1, true));
-                resultMessages.add(runner.getStatus().latestResultMessage());
+                results.add(runner.getStatus().latestResult());
             }
             assertEquals("", runner.getStatus().batchFileError());
         }
@@ -185,7 +268,7 @@ class RunnerTest {
         assertEquals(22, messages.size());
         try (GTSAMLocalizer localizer = new GTSAMLocalizer(messages.get(0), messages.get(1))) {
             for (int i = 2; i < messages.size(); i++)
-                assertArrayEquals(resultMessages.get(i - 2), localizer.processMessage(messages.get(i)), "batch " + (i - 2));
+                ResultBits.assertSameBits(results.get(i - 2), WireFormat.decodeResult(localizer.processMessage(messages.get(i))), "batch " + (i - 2));
         }
     }
 
@@ -230,9 +313,11 @@ class RunnerTest {
     void closedInlineRunnerDropsBatches() {
         final GTSAMInlineRunner runner = new GTSAMInlineRunner();
         runner.start(new GTSAMLocalizerConfig(), "");
+        assertFalse(runner.getStatus().wasLatestBatchDropped());
         runner.close();
 
         assertTrue(runner.submit(TestBatches.createDrivingBatch(1, 1)).wasBatchDropped());
+        assertTrue(runner.getStatus().wasLatestBatchDropped());
         runner.start(new GTSAMLocalizerConfig(), "");
         assertTrue(runner.submit(TestBatches.createDrivingBatch(2, 1)).wasBatchDropped());
         assertNull(runner.getStatus().latestResult());
@@ -313,7 +398,7 @@ class RunnerTest {
         final GTSAMLocalizerResult invalidMapResult = new GTSAMLocalizerResult(1, false, 0, new Pose3d(), false, Collections.nCopies(36, 0.0),
                 0, 0, 0, 0, Health.LOST, 0, true, "Invalid map: tag 8 has an invalid pose", List.of(), List.of(), 0, Optional.empty(),
                 new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
-        final RunnerStatus status = new RunnerStatus(invalidMapResult, null, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "");
+        final RunnerStatus status = new RunnerStatus(invalidMapResult, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "", false, false);
         final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
 
         assertTrue(invalidMapResult.isCreationFault());

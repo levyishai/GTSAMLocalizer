@@ -20,8 +20,8 @@ import java.util.concurrent.CompletableFuture;
  * done. {@link GTSAMCoprocessorRunner} completes its futures only inside {@link #getStatus()}, so waiting for one there would never end.
  * <p>
  * With a solver thread or a coprocessor, which result is finished in a given cycle depends on timing. With AdvantageKit, log the status as
- * an input every cycle, so a replay reads the logged status instead of solving again: {@link RunnerStatus#latestResultMessage()} holds the
- * result's bytes, which {@link com.levyishai.gtsamlocalizer.wireformat.WireFormat#decodeResult(byte[])} turns back into the result.
+ * an input every cycle, so a replay reads the logged status instead of solving again: {@link RunnerStatus} is a WPILib protobuf type, with
+ * the result inside, so it is one field of the inputs.
  */
 public interface GTSAMLocalizerRunner extends AutoCloseable {
     /**
@@ -36,9 +36,13 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
 
     /**
      * Hands over one cycle's batch, which is solved after every batch submitted before it. Submit one batch per cycle, once it is complete.
+     * A runner that drops a whole batch because it has fallen behind keeps the batch's reset, reinitialization request and map freeze for
+     * the next batch it takes, unless a later reset replaces the kept one, so a reset is given once. A batch dropped for another reason
+     * (the runner is closed, the batch cannot be encoded, or a coprocessor has no session) leaves nothing: no batch is taken after it
+     * until the localizer starts again, or the batch itself is the problem.
      *
      * @param batch the cycle's batch, read during this call, so the caller may reuse it afterwards
-     * @return what happened to the batch, which with a solver thread depends on timing, so it belongs in the log next to the status
+     * @return what happened to the batch, which with a solver thread depends on timing; the status reports the same of the latest batch
      */
     SubmitReport submit(GTSAMCycleBatch batch);
 

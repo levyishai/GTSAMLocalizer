@@ -59,6 +59,8 @@ tasks.named('javadoc') {
     options.docTitle = "GTSAMLocalizer ${project.version}"
     if (!project.gradle.startParameter.offline)
         options.links('https://github.wpilib.org/allwpilib/docs/release/java/')
+    // The generated protobuf classes' comments are QuickBuffers' own, which the Javadoc checks do not pass.
+    options.addStringOption('Xdoclint/package:-com.levyishai.gtsamlocalizer.proto', '-quiet')
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -123,6 +125,11 @@ public final class GTSAMLocalizerVersion {
     }
 }
 sourceSets.main.java.srcDir(generateVersion)
+
+// The protobuf messages' classes are committed (scripts/generate-protobuf.py writes them from src/main/proto), so building needs neither
+// protoc nor the QuickBuffers plugin. The .proto files go into the jar, as WPILib's do.
+sourceSets.main.java.srcDir('src/generated/main/java')
+sourceSets.main.resources.srcDir('src/main/proto')
 
 // Packaging as a WPILib vendordep: the jar, one zip of the JNI library per platform in the layout GradleRIO unpacks, and the vendordep
 // file. The native folders hold what CMake built (-PwindowsNativeDirectory, -ProborioNativeDirectory, -PlinuxNativeDirectory and
@@ -267,6 +274,14 @@ tasks.register('jniSoak', JavaExec) {
     systemProperty 'java.library.path', nativeDirectory.absolutePath
     systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
     environment 'PATH', nativeDirectory.absolutePath + File.pathSeparator + System.getenv('PATH')
+}
+
+// The status as a protobuf message, measured by hand: gradlew measureStatusProtobuf prints its bytes and its pack and unpack times over
+// the run the native simulator tests write, so run those first.
+tasks.register('measureStatusProtobuf', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.levyishai.gtsamlocalizer.StatusProtobufMeasurement'
+    systemProperty 'gtsamlocalizer.testOutputDirectory', testOutputDirectory.absolutePath
 }
 
 def testNativeDirectory = layout.buildDirectory.dir('test-natives')

@@ -52,7 +52,7 @@ time sync with the robot runs, which it does by default. Two settings correct a 
 | Setting | For | How to find it |
 | --- | --- | --- |
 | `timeOffsetSeconds` | Frames that are late or early by the same amount every time. The pose lags in turns while that camera sees tags. | [`gtsamcalibrator`](../calibration/calibrating-a-robot.md) measures it. |
-| `captureTimeStandardDeviationSeconds` | Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags. | Re-solve a log's batch file with a few values (see [logging and replay](logging-and-replay.md#two-ways-to-replay)), as [this run](../results/simulation.md#when-timestamps-scatter) does. |
+| `captureTimeStandardDeviationSeconds` | Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags. | In a replay that [solves again](logging-and-replay.md#two-ways-to-replay), try a few values, such as 0.004, 0.008 and 0.012, and keep the smallest past which the `REJECTED_CHI_SQUARE` frames and the pose's jumps on fast turns hardly fall any more. [This run](../results/simulation.md#when-timestamps-scatter) compares such values against the true pose. |
 
 A timing error moves every corner of a frame by the corner's image velocity times the error. Turning at 2 rad/s, 5 ms is 0.01 rad,
 which is 6 cm at 6 m; since the gyro holds the heading, the localizer reads it as that sideways step. With
