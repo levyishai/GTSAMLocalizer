@@ -3,9 +3,10 @@
 A development build is a build of a commit of the main branch that is not a release. Its version is version.txt's with a suffix that
 names the commit:
 
-    <version.txt>-dev-<commits since the newest release tag>-g<the commit's short hash>     26.0.0-alpha-3-dev-12-g1a2b3c4
+    <version.txt>-dev-<commits since the newest release tag>-g<the commit's short hash>     26.0.1-dev-0012-g1a2b3c4
 
-so it is never a release's version, and no two commits share one. The newest release tag is the highest version among the tags
+so it is never a release's version, and no two commits share one. The commits are written with four digits, because WPILib's check for
+updates compares what follows the version as text: "0012" comes after "0009", and "12" would come before "9". The newest release tag is the highest version among the tags
 v<version> that the commit descends from; with none, the commits are counted from the first.
 
 python3 scripts/build-version.py release|dev [--repository <folder>]
@@ -57,7 +58,7 @@ def build_version(repository, kind):
             raise SystemExit("A development build's version counts the commits since the newest release tag, which a shallow clone "
                              "does not hold: fetch the whole history and the tags (git fetch --unshallow --tags)")
         commits = git(repository, "rev-list", "--count", f"{previous_tag}..HEAD" if previous_tag else "HEAD")
-        suffix = f"dev-{commits}-g{git(repository, 'rev-parse', '--short=7', 'HEAD')}"
+        suffix = f"dev-{int(commits):04d}-g{git(repository, 'rev-parse', '--short=7', 'HEAD')}"
     version = f"{base}-{suffix}" if suffix else base
     if suffix and not order.is_dev_version(version):
         raise SystemExit(f"{version} is not a development build's version")
