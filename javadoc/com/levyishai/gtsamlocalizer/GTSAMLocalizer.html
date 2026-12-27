@@ -86,8 +86,10 @@ implements <a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base
  camera mounts, camera intrinsics, camera time offsets and the odometry scale. Each <a href="#process(com.levyishai.gtsamlocalizer.GTSAMCycleBatch)"><code>process(com.levyishai.gtsamlocalizer.GTSAMCycleBatch)</code></a> call solves one cycle's batch and
  returns that cycle's result.
  <p>
- It is synchronous and not thread-safe: call it from one thread only. To keep solving off the robot loop, use a
- <a href="runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner"><code>GTSAMLocalizerRunner</code></a>, which owns a localizer. Close it to free its native memory.
+ It is synchronous: a call returns when its work is done. Its methods are synchronized, which keeps the native localizer alive for the
+ length of each native call, so calls from several threads are safe and run one at a time, but batches must still come in cycle order. To
+ keep solving off the robot loop, use a <a href="runner/GTSAMLocalizerRunner.html" title="interface in com.levyishai.gtsamlocalizer.runner"><code>GTSAMLocalizerRunner</code></a>, which owns a localizer. Close it
+ to free its native memory; one that is never closed is freed when it is garbage collected.
  <p>
  Problems inside the native solver never throw. An invalid config, or a failure while solving, puts the localizer in a fault state: every
  later result is faulted (<a href="result/GTSAMLocalizerResult.html#isFaulted()"><code>GTSAMLocalizerResult.isFaulted()</code></a>) until a new localizer is created. Problems on the Java side, such as a

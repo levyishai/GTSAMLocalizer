@@ -193,7 +193,8 @@ loadScripts(document, 'script');</script>
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">addReset</span><wbr><span class="parameters">(long&nbsp;cycleID,
  <a href="PoseReset.html" title="class in com.levyishai.gtsamlocalizer">PoseReset</a>&nbsp;reset)</span></div>
 <div class="block">Records a reset added to a batch: until a result of that batch's cycle or later arrives, poses start from the reset. A reset whose
- time or pose is not finite is ignored.</div>
+ time or pose is not finite is ignored, and so is one older than the newest recorded reset: one of an earlier cycle, or of the same
+ cycle with an earlier time.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>cycleID</code> - the ID of the batch the reset was added to</dd>
