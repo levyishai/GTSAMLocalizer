@@ -204,6 +204,7 @@ public final class WireFormat {
             writeStandardDeviations(writer, camera.mountPriorStandardDeviations);
             writer.writeDoubles(camera.intrinsicsPriorStandardDeviations);
             writer.writeDouble(camera.timeOffsetPriorStandardDeviationSeconds);
+            writer.writeDouble(camera.captureTimeStandardDeviationSeconds);
         });
     }
 

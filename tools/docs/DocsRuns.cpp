@@ -268,10 +268,11 @@ namespace {
             writeRun(scenario, result, folder / name);
             if (std::string(name) != "learning")
                 continue;
-            // The estimate's error from the true mount, in the robot's frame, and its standard deviations, in the mount's own frame
-            // ({roll, pitch, yaw, x, y, z}), as reported.
+            // The estimate's error from the true mount, in the robot's frame, its standard deviations, in the mount's own frame
+            // ({roll, pitch, yaw, x, y, z}), as reported, and the estimate itself, for AdvantageScope.
             std::ofstream estimates = openCsv(folder / "mount-estimates.csv",
-                                              "time,dx,dy,dz,translation_error_m,rotation_error_rad,sd_roll,sd_pitch,sd_yaw,sd_x,sd_y,sd_z");
+                                              "time,dx,dy,dz,translation_error_m,rotation_error_rad,sd_roll,sd_pitch,sd_yaw,sd_x,sd_y,sd_z,"
+                                              "x,y,z,qw,qx,qy,qz");
             for (const CycleResult &cycle : result.cycleResults) {
                 if (!cycle.estimationReport.has_value())
                     continue;
@@ -285,7 +286,9 @@ namespace {
                               << error.translation().norm() << "," << gtsam::Rot3::Logmap(error.rotation()).norm();
                     for (const double deviation : estimate.standardDeviations)
                         estimates << "," << deviation;
-                    estimates << "\n";
+                    const gtsam::Quaternion rotation = mount.rotation().toQuaternion();
+                    estimates << "," << mount.x() << "," << mount.y() << "," << mount.z() << "," << rotation.w() << "," << rotation.x() << ","
+                              << rotation.y() << "," << rotation.z() << "\n";
                 }
             }
         }

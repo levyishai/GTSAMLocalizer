@@ -68,7 +68,7 @@ def main():
     for index in close_ups:
         field.annotate(str(ids[index]), real[index, :2], xytext=(5, 5), textcoords="offset points", fontsize=10, color=style.TEXT, zorder=6)
     robot_fill = field.fill([], [], color=style.TRUTH, alpha=0.3, linewidth=0, zorder=1)[0]
-    field.text(0.01, 0.01, "the tags the robot saw in green; the six labeled ones close up, at their true scale", transform=field.transAxes,
+    field.text(0.01, 0.01, "the tags the robot saw in blue; the six labeled ones close up, at their true scale", transform=field.transAxes,
                fontsize=11, color=style.MUTED)
 
     right = GridSpecFromSubplotSpec(3, 3, subplot_spec=grid[0, 1], height_ratios=[1, 1, 0.95], hspace=0.55, wspace=0.28)

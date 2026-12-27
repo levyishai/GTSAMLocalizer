@@ -153,15 +153,6 @@ namespace gtsamlocalizer {
 
         const EstimatedQuantities &getEstimatedQuantities() const;
 
-        /**
-         * @param HtH                the sum over the frame's pixel values of H^T H, with H the derivative of the pixels by the robot pose
-         * @param Htr                the sum of H^T r, with r the residuals
-         * @param squaredResidualSum r^T r
-         * @return the gate's chi-square of a frame when only the robot pose is uncertain: r^T S^-1 r with S = H P H^T + sigma^2 I
-         */
-        static double calculatePoseOnlyChiSquare(const gtsam::Matrix6 &HtH, const gtsam::Vector6 &Htr, double squaredResidualSum,
-                                                 const gtsam::Matrix6 &poseCovariance, double pixelStandardDeviation);
-
     private:
         void tryInitializeFromPendingReset();
 
@@ -187,7 +178,7 @@ namespace gtsamlocalizer {
                                                       const FactorSlot<gtsam::Pose3> &mountSlot, const Eigen::MatrixXd &residualsByMount,
                                                       const FactorSlot<CameraModel::Intrinsics> &intrinsicsSlot,
                                                       const Eigen::MatrixXd &residualsByIntrinsics, const FactorSlot<double> &timeOffsetSlot,
-                                                      const Eigen::MatrixXd &residualsByTimeOffset) const;
+                                                      const Eigen::MatrixXd &residualsByTime) const;
 
         /**
          * @return the covariance of the pose at a key's time that the gate measures a frame against

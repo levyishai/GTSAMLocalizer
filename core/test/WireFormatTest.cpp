@@ -98,6 +98,7 @@ namespace {
             camera.mountPriorStandardDeviations = values.nextStandardDeviations();
             camera.intrinsicsPriorStandardDeviations = values.nextIntrinsics();
             camera.timeOffsetPriorStandardDeviationSeconds = values.nextDouble();
+            camera.captureTimeStandardDeviationSeconds = values.nextDouble();
             config.cameras[cameraID] = camera;
         }
         config.fieldLengthMeters = values.nextDouble();

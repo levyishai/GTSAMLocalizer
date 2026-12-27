@@ -9,16 +9,16 @@ Windows.
 
 **Documentation: [levyishai.github.io/GTSAMLocalizer](https://levyishai.github.io/GTSAMLocalizer/)**
 
-![A simulated drive: the true pose in green, GTSAMLocalizer's in blue, WPILib's estimator's in red](docs/media/comparison.gif)
+![A simulated drive: the true pose in blue, GTSAMLocalizer's in green, WPILib's estimator's in red](docs/media/comparison.gif)
 
-*In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (blue) against WPILib's estimator fed
+*In PhotonVision's simulation, on a field whose tags are off the official layout: GTSAMLocalizer (green) against WPILib's estimator fed
 with PhotonVision's pose solves (red).*
 
 ![AdvantageScope replaying a simulated drive far from the tags: the true pose as a solid robot, GTSAMLocalizer's in green, WPILib's estimator's in red](docs/media/advantagescope-far-tags.gif)
 
 *In AdvantageScope, on a field built to its layout, everything calibrated, with only two tags, 6 to 7 m away, and wheels that slip.
-Over two whole 90 s runs, GTSAMLocalizer (green) scored 3.8 and 4.4 cm RMS, with two noise settings changed for this scenario (4.7 and
-4.5 cm with the library's defaults), and WPILib's estimator (red) 17.4 and 15.9 cm.
+Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) scored 2.1 and 1.9 cm RMS, and WPILib's estimator (red)
+18.2 and 17.8 cm.
 [More results](https://levyishai.github.io/GTSAMLocalizer/results/simulation/).*
 
 > [!WARNING]
@@ -59,12 +59,12 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels and notes, and the check of the Linux JNI library. |
+| `scripts/` | Local publishing, the release's vendordep channels and notes, the examples' vendordep versions, and the check of the Linux JNI library. |
 
 ## Building and testing
 
-Windows, with Visual Studio Build Tools 2022, CMake 3.24 or newer, and WPILib 2026 (its JDK and RoboRIO toolchain). The first configure
-downloads GTSAM and GoogleTest.
+**Windows** needs Visual Studio Build Tools 2022, CMake 3.24 or newer and WPILib 2026 (its JDK and RoboRIO toolchain). The first
+configure downloads GTSAM and GoogleTest.
 
 ```
 cmake --preset msvc
@@ -77,13 +77,12 @@ gradlew test
 The Java tests run after the C++ ones, which write a simulator run that the Java tests replay through JNI. `scripts/PublishLocal.ps1`
 also cross-builds the RoboRIO library (the `roborio-windows` preset) and publishes everything to the local Maven repository (`~/.m2`).
 The `msvc-asan` preset runs everything under AddressSanitizer, and `msvc-checked` with assertions on and every Eigen value that was never
-set starting as NaN.
+set starting as NaN. `-DGTSAMLOCALIZER_ENABLE_LTO=ON` adds link-time optimization to GCC and Clang release builds; it is off by default.
 
 The documentation site builds with `pip install -r docs/requirements.txt` and `mkdocs serve`.
 
-The tests are built to fail when something breaks: the simulator injects known errors (wrong tag positions, a wrong mount, a clock
-offset, a wheel radius error, flipped detections, wrong resets, kidnapped starts) and the tests check that the localizer recovers them,
-against limits set from requirements.
+The simulator injects known errors (wrong tag positions, a wrong mount, a time offset, a wheel radius error, flipped detections, wrong
+resets, kidnapped starts), and the tests check that the localizer recovers each one, against limits set from requirements.
 
 ## Releasing
 

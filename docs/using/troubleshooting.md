@@ -10,8 +10,9 @@ than the Java library; the fault message says which. A version mismatch means st
 (`gradlew clean build`) and check that `vendordeps/GTSAMLocalizer.json` has the version you expect. The native library ships for
 the RoboRIO and for Windows x64 only.
 
-**The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration, or a standard deviation
-of zero for something estimated. The fault message names the problem. A restart with the same config cannot fix it.
+**The status has `CREATE_FAILED`.** The config or the map text cannot make a localizer, for example a camera without a calibration, a
+standard deviation of zero for something estimated, or a map text that does not parse. The fault message names the problem. A restart
+with the same config and map cannot fix it.
 
 ## No pose, or LOST at startup
 
@@ -25,11 +26,13 @@ multi-tag solves as candidates.
 | --- | --- | --- |
 | `REJECTED_CHI_SQUARE`, from one camera | Its mount or its calibration is wrong, or the calibration is for another resolution. | [Calibrate the mount](../calibration/calibrating-a-robot.md); recalibrate the lens at the resolution the camera runs. |
 | `REJECTED_CHI_SQUARE`, from every camera | The pose is wrong (a bad reset that claims too much), or the field's tags are far from the layout. | Give resets honest standard deviations; [learn the field](learning.md). |
+| `REJECTED_CHI_SQUARE`, mostly while the robot turns fast | The camera's timing. A constant time offset shifts the pose the same way in every turn of one direction; timestamps that scatter from frame to frame reject frames in turns both ways. | Measure the camera's time offset first, then set [`captureTimeStandardDeviationSeconds`](cameras.md#time) to the scatter. |
 | `REJECTED_TOO_NEW` | The frame's time is ahead of the odometry by more than 0.1 s: its timestamp is not in FPGA time. | Check PhotonVision's time sync; use `result.getTimestampSeconds()`. |
 | `REJECTED_TOO_OLD` | The frame was captured before the smoother's window (2 s), or before the odometry history. | Check the camera's timestamps and the robot's loop timing. |
 | `REJECTED_UNKNOWN_CAMERA` | The frame's camera ID is not in `config.cameras`. | Use the same ID in both. |
 | `REJECTED_NO_KNOWN_TAGS` | None of the frame's tags is in the layout. | Check the field layout and the tag family. |
 | `REJECTED_OUT_OF_VIEW` | The estimate puts a corner behind the camera or beyond what its lens model describes: usually a mount pointing the wrong way. | Check `robotToCamera`'s rotation. |
+| `REJECTED_INVALID` | Not reported: a frame with invalid values is dropped before the gate, without a report. | See [inputs are dropped](#inputs-are-dropped). |
 
 ## The pose is off
 
@@ -43,7 +46,7 @@ best result (see [gauges](learning.md#gauges)).
 the wheel scale is off. Calibrate the [wheel scale](../calibration/calibrating-a-robot.md#the-wheel-scale) and the
 [odometry noise](../calibration/calibrating-a-robot.md#the-odometry-noise).
 
-**It is late when the robot turns, from one camera.** That camera's clock is off: measure its time offset with the calibrator.
+**It lags in turns while one camera sees tags.** That camera's clock is off: measure its time offset with the calibrator.
 
 ## The runner falls behind
 

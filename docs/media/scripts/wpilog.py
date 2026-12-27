@@ -84,3 +84,10 @@ def sample(times, values, at_times):
     """For each of at_times, the newest value at or before it (the first value before the first time)."""
     indices = np.clip(np.searchsorted(times, at_times, side="right") - 1, 0, len(times) - 1)
     return values[indices]
+
+
+def interpolate(times, poses, at_times):
+    """(k, 3) poses (x, y and heading) at at_times, interpolated between the two around each, the heading the short way round."""
+    heading = np.unwrap(poses[:, 2])
+    return np.column_stack([np.interp(at_times, times, poses[:, 0]), np.interp(at_times, times, poses[:, 1]),
+                            np.interp(at_times, times, heading)])
