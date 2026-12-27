@@ -10,9 +10,15 @@
 # site, which keeps every version, and a GitHub release gets the vendordep. The documentation site and the Javadoc go to the same site on
 # every push to main and on every release. A pull request runs the same publishing without pushing it, and keeps the site it would
 # publish as an artifact.
+# Every push to main is also published as the development build: one GitHub pre-release under the tag dev, which moves to the commit, and
+# the site's Maven repository and vendordeps/GTSAMLocalizer-dev.json, each holding the newest development build only. Its version is
+# version.txt's with the commit added (scripts/build-version.py), so it is never a release's. Pull requests build with such a version
+# too, so the build main will run is the build that was tested, and their dry run shows what the development build would publish.
 # To save build minutes, it runs on pull requests, on pushes to main, on release tags and on request, the build folders are cached so GTSAM
-# is not rebuilt each time, and a newer push cancels an older run of the same branch. A cached build folder holds absolute paths, so the
-# cache keys' version is bumped whenever the checkout's path changes (the repository was renamed, for example).
+# is not rebuilt each time, and a newer push cancels an older run of the same pull request. A run on main or on a tag is never cancelled,
+# since it publishes: a newer push to main waits for the run before it, and replaces a push that was still waiting. A cached build folder
+# holds absolute paths, so the cache keys' version is bumped whenever the checkout's path changes (the repository was renamed, for
+# example).
 name: Build and test
 
 on:
@@ -24,7 +30,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CMAKE_VERSION: 3.31.6
@@ -41,9 +47,37 @@ env:
 # Each build folder is cached once per version of the build files (not per commit, so the platforms do not push each other out of the
 # 10 GB limit), and saved whenever the build succeeded, even if a test then failed, so a failing test does not mean rebuilding GTSAM.
 jobs:
+  # The version this run builds: version.txt's on a release tag and on request, and a development build's, which names the commit, on a
+  # push to main and on a pull request. Every build takes the suffix from GTSAMLOCALIZER_DEV_SUFFIX, so the native libraries and the Java
+  # library report one version.
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.version.outputs.base }}
+      suffix: ${{ steps.version.outputs.suffix }}
+      version: ${{ steps.version.outputs.version }}
+      previous_tag: ${{ steps.version.outputs.previous_tag }}
+    steps:
+      # With the history and the tags, which the commits since the newest release are counted from.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Read the version
+        id: version
+        env:
+          KIND: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'dev' || 'release' }}
+        run: |
+          python3 scripts/build-version.py "$KIND" | tee -a "$GITHUB_OUTPUT"
+
   windows:
+    needs: version
     runs-on: windows-2022
     timeout-minutes: 120
+    env:
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -112,8 +146,12 @@ jobs:
           path: build/msvc/tools/RelWithDebInfo/gtsamcalibrator.exe
 
   roborio:
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    env:
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
+      VERSION: ${{ needs.version.outputs.version }}
     container:
       image: wpilib/roborio-cross-ubuntu:2025-22.04
       options: --user root
@@ -172,6 +210,17 @@ jobs:
       - name: Check the JNI library
         run: bash scripts/check-jni-library.sh build/roborio/jni/libgtsamlocalizerjni.so jni/src/GTSAMLocalizerJNI.cpp 2.24 3.4.30
 
+      # No test loads this library, so the version it reports to the Java side, which refuses another, is read from the file: the
+      # run's version, and on a release no development build's.
+      - name: Check the JNI library's version
+        run: |
+          library=build/roborio/jni/libgtsamlocalizerjni.so
+          grep -aqF "$VERSION" "$library" || { echo "::error::${library} does not hold the version ${VERSION}"; exit 1; }
+          if [ -z "$GTSAMLOCALIZER_DEV_SUFFIX" ] && grep -aqF -- "${VERSION}-dev-" "$library"; then
+            echo "::error::${library} holds a development build's version, and this run builds ${VERSION}"
+            exit 1
+          fi
+
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
         with:
@@ -180,8 +229,12 @@ jobs:
           path: build/roborio/jni/libgtsamlocalizerjni.so
 
   arm64-build:
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    env:
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
+      VERSION: ${{ needs.version.outputs.version }}
     container:
       image: wpilib/aarch64-cross-ubuntu:bookworm-22.04
       options: --user root
@@ -256,7 +309,7 @@ jobs:
       # WPILib's libraries next to it, the service and its installer, and the licenses.
       - name: Pack the coprocessor program
         run: |
-          version=$(tr -d '[:space:]' < version.txt)
+          version="$VERSION"
           folder="gtsamlocalizer-coprocessor-${version}"
           mkdir -p "coprocessor-package/${folder}"
           cp build/arm64-coprocessor/coprocessor/gtsamlocalizer-coprocessor build/arm64-coprocessor/coprocessor/*.so coprocessor/install/* \
@@ -283,9 +336,11 @@ jobs:
 
   # The programs built against WPILib's bookworm sysroot (glibc 2.36) run on this runner's newer Ubuntu as they would on a coprocessor.
   arm64-test:
-    needs: arm64-build
+    needs: [version, arm64-build]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -311,10 +366,11 @@ jobs:
 
       # The release's archive, unpacked as a team unpacks it: it holds the program's folder and nothing of the source, the program
       # starts on ARM64 Linux with the libraries beside it and keeps running while it waits for a robot, and neither it nor WPILib's
-      # libraries need a newer glibc or libstdc++ than Debian 12 has (glibc 2.36, GCC 12), which is what the documentation states.
+      # libraries need a newer glibc or libstdc++ than Debian 12 has (glibc 2.36, GCC 12), which is what the documentation states. It
+      # reports the version this run builds.
       - name: Check the coprocessor program
         run: |
-          version=$(tr -d '[:space:]' < version.txt)
+          version="$VERSION"
           tar -xzf "coprocessor-archive/gtsamlocalizer-coprocessor-${version}-linuxarm64.tar.gz"
           folder="gtsamlocalizer-coprocessor-${version}"
           ls -l "$folder"
@@ -326,16 +382,21 @@ jobs:
           "$program" || status=$?
           test "$status" -eq 2
           status=0
-          timeout 3 "$program" --server 127.0.0.1 || status=$?
+          timeout 3 "$program" --server 127.0.0.1 > serving.txt || status=$?
+          cat serving.txt
           test "$status" -eq 124
+          grep -F "gtsamlocalizer-coprocessor ${version}: serving" serving.txt
           bash scripts/check-linux-requirements.sh 2.36 3.4.30 "$program" "$folder"/*.so
 
   # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on the oldest
   # supported Ubuntu (glibc 2.35), so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick
   # ones (the calibrations themselves run on Windows) and the Java side against this build's JNI library.
   linux:
+    needs: version
     runs-on: ubuntu-22.04
     timeout-minutes: 120
+    env:
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -406,8 +467,11 @@ jobs:
   # macOS, one universal build for Apple silicon and Intel Macs: the JNI library and the calibrator. The runner is Apple silicon, so the
   # tests run the arm64 half; the core's and the calibrator's tests then run the Intel half too, under Rosetta.
   macos:
+    needs: version
     runs-on: macos-15
     timeout-minutes: 150
+    env:
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -486,9 +550,11 @@ jobs:
 
   # The vendordep as a team would get it: the jar, every JNI library and the vendordep file in one Maven repository.
   package:
-    needs: [windows, roborio, linux, macos]
+    needs: [version, windows, roborio, linux, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -575,37 +641,90 @@ jobs:
   # names, and a GitHub release gets the vendordep, the calibrator and their SHA-256 sums. GitHub attests that this workflow built the
   # jar, the native zips and the release's files (gh attestation verify <file> -R levyishai/GTSAMLocalizer). A version is published once
   # and never changes: a tag whose version is already there fails. On a release and on every push to main, the documentation site (built
-  # strictly, so a broken link fails) and the Javadoc replace the site's pages, and the Maven repository and the vendordeps stay. On a pull
-  # request it is all a dry run: the same site is built, kept as an artifact, and not pushed.
+  # strictly, so a broken link fails) and the Javadoc replace the site's pages, and the Maven repository and the vendordeps stay.
   # The release also gets the coprocessor program's archive, as the ARM64 jobs made and tested it.
+  #
+  # A push to main publishes the development build the same way, with these differences. Its Maven artifacts replace the development
+  # build before it in the site's repository, and its vendordep goes to vendordeps/GTSAMLocalizer-dev.json and nowhere else
+  # (scripts/publish-vendordep.py); no release's file is touched. The site's commit replaces the commit of the push before it, when
+  # that is the branch's newest (scripts/push-site.py), so the branch holds one development build per release at most and not one per
+  # push. Then the tag dev
+  # moves to the commit (the release tags' protection covers v* only), and the one GitHub pre-release under it, never the latest, gets
+  # the new files and notes, and loses the old files. The site is pushed first: until the release follows, it shows the build before,
+  # whose files are whole.
+  #
+  # On a pull request it is all a dry run of both: the release of version.txt's version and the development build are put into one copy
+  # of the site, which is kept as an artifact with the development release's files and notes, and nothing is pushed, tagged or released.
+  # The run's libraries carry the development version, so the dry run's release holds them under the release's name; a tag builds its own.
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [windows, roborio, linux, macos, arm64-test, package, examples]
+    needs: [version, windows, roborio, linux, macos, arm64-test, package, examples]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
       attestations: write
-    # Two releases at once must not push the site over each other.
+    # Two runs that publish must not push the site over each other, so they take turns. A dry run publishes nothing and takes no turn:
+    # a waiting job is dropped when another starts waiting in its group, which must never drop one that publishes.
     concurrency:
-      group: github-pages-site
+      group: ${{ github.event_name == 'pull_request' && format('site-dry-run-{0}', github.ref) || 'github-pages-site' }}
       cancel-in-progress: false
     env:
       IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
       IS_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # version.txt's version, which a release publishes, and the version this run built: the same on a tag, a development build's
+      # otherwise.
+      BASE_VERSION: ${{ needs.version.outputs.base }}
+      VERSION: ${{ needs.version.outputs.version }}
+      PREVIOUS_TAG: ${{ needs.version.outputs.previous_tag }}
+      GTSAMLOCALIZER_DEV_SUFFIX: ${{ needs.version.outputs.suffix }}
+      DEV_TAG: dev
       NO_MKDOCS_2_WARNING: 1
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read the version
+      # IS_DEV_BUILD: the development build's steps run, on a pull request as a dry run. PUBLISHES_DEV_BUILD: they publish, on a push to
+      # main, unless the development build already published is of a newer commit, or of another line of commits. A run started again
+      # by hand long after its push is such a run: it publishes nothing, the documentation neither, so nothing on the site goes
+      # backwards. A run that a newer push waits behind still publishes its build: the tag dev, which is moved last, is then at an
+      # older commit.
+      - name: Check the version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(tr -d '[:space:]' < version.txt)
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
-          if [ "$IS_RELEASE" = "true" ] && [ "$GITHUB_REF_NAME" != "v${version}" ]; then
-            echo "::error::The tag ${GITHUB_REF_NAME} does not match version.txt, which says ${version}: tag v${version}"
+          set -o pipefail
+          echo "This run built ${VERSION}; version.txt holds ${BASE_VERSION}"
+          if [ "$IS_RELEASE" = "true" ] && [ "$GITHUB_REF_NAME" != "v${BASE_VERSION}" ]; then
+            echo "::error::The tag ${GITHUB_REF_NAME} does not match version.txt, which says ${BASE_VERSION}: tag v${BASE_VERSION}"
             exit 1
           fi
+          if [ "$IS_RELEASE" = "true" ] && [ "$VERSION" != "$BASE_VERSION" ]; then
+            echo "::error::A release was built as ${VERSION}, not as version.txt's ${BASE_VERSION}"
+            exit 1
+          fi
+          is_dev_build=false
+          publishes_dev_build=false
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            is_dev_build=true
+          elif [ "$IS_MAIN_PUSH" = "true" ]; then
+            published=$(git ls-remote origin "refs/tags/${DEV_TAG}" | cut -f1)
+            relation=ahead
+            if [ -n "$published" ]; then
+              relation=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${published}...${GITHUB_SHA}" --jq .status)
+            fi
+            echo "The development build published is of ${published:-no commit}; this run's commit is ${relation} of it"
+            if [ "$relation" = "ahead" ] || [ "$relation" = "identical" ]; then
+              is_dev_build=true
+              publishes_dev_build=true
+            else
+              message="The development build published is of ${published:0:7}, which ${GITHUB_SHA:0:7} is not newer than, so this run publishes nothing: no development build and no documentation"
+              echo "::warning::${message}"
+              { echo "## Nothing was published"; echo; echo "${message}."; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "IS_DEV_BUILD=${is_dev_build}" >> "$GITHUB_ENV"
+          echo "PUBLISHES_DEV_BUILD=${publishes_dev_build}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -613,6 +732,10 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - uses: actions/download-artifact@v4
         with:
@@ -645,17 +768,24 @@ jobs:
           pattern: gtsamcalibrator-*
           path: calibrator
 
+      # With the commit before the newest, which a push to main needs to replace the newest (see Push the site).
       - name: Check out the site
         uses: actions/checkout@v4
         with:
           ref: gh-pages
           path: site
+          fetch-depth: 2
 
+      # Before anything is published, a release included.
+      - name: Test the release scripts
+        run: python3 -m unittest discover -s scripts/test -v
+
+      # The release, or its dry run on a pull request, where the build's version goes back to version.txt's for these steps.
       - name: Refuse to publish a version twice
         if: env.IS_MAIN_PUSH != 'true'
         run: |
-          if [ -d "site/repository/com/levyishai/gtsamlocalizer-java/${VERSION}" ]; then
-            message="Version ${VERSION} is already published, and a published version never changes: raise version.txt"
+          if [ -d "site/repository/com/levyishai/gtsamlocalizer-java/${BASE_VERSION}" ]; then
+            message="Version ${BASE_VERSION} is already published, and a published version never changes: raise version.txt"
             if [ "$IS_RELEASE" = "true" ]; then echo "::error::${message}"; exit 1; fi
             echo "::warning::${message} (a dry run, so it goes on)"
           fi
@@ -664,6 +794,8 @@ jobs:
       - name: Publish into the site's Maven repository
         if: env.IS_MAIN_PUSH != 'true'
         working-directory: java
+        env:
+          GTSAMLOCALIZER_DEV_SUFFIX: ''
         run: bash ./gradlew publishAllPublicationsToBuildRepository "-PrepositoryDirectory=${GITHUB_WORKSPACE}/site/repository" --console=plain
 
       # Its own file, its year's channels, and the top file while it is the newest full release (see the script).
@@ -672,14 +804,8 @@ jobs:
         run: |
           result=$(python3 scripts/publish-vendordep.py site java/build/vendordep/GTSAMLocalizer.json)
           echo "$result"
-          echo "IS_LATEST=${result#latest=}" >> "$GITHUB_ENV"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Test the release notes script
-        run: python3 -m unittest discover -s scripts/test -v
+          latest=$(echo "$result" | grep '^latest=')
+          echo "IS_LATEST=${latest#latest=}" >> "$GITHUB_ENV"
 
       # How to install the version, then the pull requests merged since the previous version's tag, with their authors, and the full
       # changelog (see the script). A dry run writes them too, before anything is pushed, so a release is not the first run of this; a
@@ -691,12 +817,47 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          previous=$(git ls-remote --tags --refs origin 'v*' | python3 scripts/release-notes.py previous-tag "$VERSION")
-          range=(-f "tag_name=v${VERSION}" -f "target_commitish=${GITHUB_SHA}")
+          previous=$(git ls-remote --tags --refs origin 'v*' | python3 scripts/release-notes.py previous-tag "$BASE_VERSION")
+          range=(-f "tag_name=v${BASE_VERSION}" -f "target_commitish=${GITHUB_SHA}")
           if [ -n "$previous" ]; then range+=(-f "previous_tag_name=${previous}"); fi
           gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${range[@]}" --jq .body > generated-notes.md
           python3 scripts/release-notes.py notes java/build/vendordep/GTSAMLocalizer.json generated-notes.md > release-notes.md
           cat release-notes.md
+
+      # The development build, after the release's steps, which a pull request runs too: from here on the build folder holds the
+      # development build's jar and vendordep.
+      - name: Publish the development build into the site's Maven repository
+        if: env.IS_DEV_BUILD == 'true'
+        working-directory: java
+        run: bash ./gradlew publishAllPublicationsToBuildRepository "-PrepositoryDirectory=${GITHUB_WORKSPACE}/site/repository" --console=plain
+
+      # Its vendordep goes to the one file that holds the newest development build, and the development builds before it leave the Maven
+      # repository (see the script). The jar's version is checked against the run's, which the native libraries were built with.
+      - name: Put the development build's vendordep on the site
+        if: env.IS_DEV_BUILD == 'true'
+        run: |
+          python3 scripts/publish-vendordep.py site java/build/vendordep/GTSAMLocalizer.json
+          published=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' site/vendordeps/GTSAMLocalizer-dev.json)
+          if [ "$published" != "$VERSION" ]; then
+            echo "::error::The Java build made ${published}, and the run's version is ${VERSION}"
+            exit 1
+          fi
+          test -f "site/repository/com/levyishai/gtsamlocalizer-java/${VERSION}/gtsamlocalizer-java-${VERSION}.jar"
+
+      # The commit it is, that nothing but CI tested it, how to install it, and the pull requests merged since the newest release (see
+      # the script). GitHub generates them for a tag name that does not exist, which the script replaces with the commit.
+      - name: Write the development build's notes
+        if: env.IS_DEV_BUILD == 'true' && !github.event.pull_request.head.repo.fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          range=(-f "tag_name=v${VERSION}" -f "target_commitish=${GITHUB_SHA}")
+          if [ -n "$PREVIOUS_TAG" ]; then range+=(-f "previous_tag_name=${PREVIOUS_TAG}"); fi
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${range[@]}" --jq .body > generated-dev-notes.md
+          python3 scripts/release-notes.py dev-notes java/build/vendordep/GTSAMLocalizer.json generated-dev-notes.md \
+            --commit "$GITHUB_SHA" --repository-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --previous-tag "$PREVIOUS_TAG" > dev-release-notes.md
+          cat dev-release-notes.md
 
       # The pages replace the site's own; the Maven repository and the vendordeps stay.
       - name: Build the documentation and the Javadoc into the site
@@ -722,20 +883,22 @@ jobs:
             !site/.git
           if-no-files-found: error
 
+      # A release adds a commit. A push to main replaces the branch's newest commit when that is a push to main's too, so the Maven
+      # artifacts of a development build that was replaced do not stay in the branch's history, which every clone downloads. A
+      # release's commit is never replaced, and neither is a person's, nor one this checkout does not hold the parent of (see the
+      # script, which the tests run against a remote of their own).
       - name: Push the site
-        if: env.IS_RELEASE == 'true' || env.IS_MAIN_PUSH == 'true'
-        working-directory: site
+        if: env.IS_RELEASE == 'true' || env.PUBLISHES_DEV_BUILD == 'true'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then echo "The site has not changed"; exit 0; fi
-          if [ "$IS_RELEASE" = "true" ]; then message="Publish GTSAMLocalizer ${VERSION}"; else message="The documentation of ${GITHUB_SHA:0:7}"; fi
-          git commit -m "$message"
-          git push origin gh-pages
+          if [ "$IS_RELEASE" = "true" ]; then
+            python3 scripts/push-site.py site release --message "Publish GTSAMLocalizer ${BASE_VERSION}"
+          else
+            python3 scripts/push-site.py site main --message "Development build ${VERSION} and its documentation"
+          fi
 
+      # The files of a GitHub release: a version's, or the development build's, which carry its version in their names the same way.
       - name: Gather the release's files
-        if: env.IS_RELEASE == 'true'
+        if: env.IS_RELEASE == 'true' || env.IS_DEV_BUILD == 'true'
         run: |
           mkdir release
           cp java/build/vendordep/GTSAMLocalizer.json release/
@@ -754,8 +917,69 @@ jobs:
           done
           (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
+      # What a push to main would publish as the development build, in the log and on the run's summary page.
+      - name: Show what the development build would publish
+        if: github.event_name == 'pull_request'
+        run: |
+          {
+            echo "## The development build this pull request would publish from main"
+            echo
+            echo "Nothing was published: this is a dry run."
+            echo
+            echo "- Version: \`${VERSION}\` (version.txt: \`${BASE_VERSION}\`; the newest release tag: \`${PREVIOUS_TAG:-none}\`)"
+            echo "- The tag \`${DEV_TAG}\` would move to \`${GITHUB_SHA}\`, and the pre-release \"Development build ${VERSION}\" under it, never the latest, would hold the files below and lose every other file"
+            echo "- The site's commit: \"Development build ${VERSION} and its documentation\""
+            echo
+            echo "### The release's files"
+            echo
+            echo '```'
+            (cd release && ls -l | awk 'NR > 1 { printf "%10d  %s\n", $5, $9 }')
+            echo '```'
+            echo
+            echo "### vendordeps/GTSAMLocalizer-dev.json"
+            echo
+            echo '```json'
+            cat site/vendordeps/GTSAMLocalizer-dev.json
+            echo '```'
+            echo
+            echo "### The site's Maven repository"
+            echo
+            echo '```'
+            (cd site && find repository -mindepth 4 -maxdepth 4 -type d | sort)
+            echo
+            (cd site && find repository -path "*${VERSION}*" -type f ! -name '*.md5' ! -name '*.sha1' ! -name '*.sha256' ! -name '*.sha512' | sort)
+            echo
+            cat site/repository/com/levyishai/gtsamlocalizer-jni/maven-metadata.xml
+            echo '```'
+            echo
+            echo "### The vendordep files"
+            echo
+            echo '```'
+            (cd site && for file in GTSAMLocalizer.json $(find vendordeps -type f | sort); do
+              if [ -f "$file" ]; then printf '%-55s %s\n' "$file" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$file")"; fi
+            done)
+            echo '```'
+            if [ -f dev-release-notes.md ]; then
+              echo
+              echo "### The release's notes"
+              echo
+              cat dev-release-notes.md
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the development release a dry run would publish
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-release-preview
+          retention-days: 7
+          path: |
+            release
+            dev-release-notes.md
+          if-no-files-found: error
+
       - name: Attest where they were built
-        if: env.IS_RELEASE == 'true'
+        if: env.IS_RELEASE == 'true' || env.PUBLISHES_DEV_BUILD == 'true'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
@@ -772,3 +996,31 @@ jobs:
           flags=(--latest="${IS_LATEST}")
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "GTSAMLocalizer ${VERSION}" --notes-file release-notes.md "${files[@]}"
+
+      # The tag moves to the commit, then the one pre-release under it takes the new files, the new title and notes, and last loses the
+      # files of the build before, so it never holds less than a whole build. It is edited, not made again, so nobody watching the
+      # repository is told of a release at every push.
+      - name: Update the development release
+        if: env.PUBLISHES_DEV_BUILD == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${DEV_TAG}" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${DEV_TAG}" -f "sha=${GITHUB_SHA}" -F force=true > /dev/null
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${DEV_TAG}" -f "sha=${GITHUB_SHA}" > /dev/null
+          fi
+          title="Development build ${VERSION}"
+          files=(release/*)
+          if gh release view "$DEV_TAG" > /dev/null 2>&1; then
+            previous_files=$(gh release view "$DEV_TAG" --json assets --jq '.assets[].name')
+            gh release upload "$DEV_TAG" "${files[@]}" --clobber
+            gh release edit "$DEV_TAG" --title "$title" --notes-file dev-release-notes.md --prerelease --latest=false --draft=false
+            for name in $previous_files; do
+              if [ ! -e "release/${name}" ]; then gh release delete-asset "$DEV_TAG" "$name" --yes; fi
+            done
+          else
+            gh release create "$DEV_TAG" --verify-tag --prerelease --latest=false --title "$title" --notes-file dev-release-notes.md "${files[@]}"
+          fi
+          gh release view "$DEV_TAG" --json tagName,name,isPrerelease,assets --jq '{tagName, name, isPrerelease, assets: [.assets[].name]}'
