@@ -71,6 +71,12 @@ public class OdometryStepConfig {
      * turns it off.
      */
     public double moduleSlipRejectionSpeedMetersPerSecond = 0;
+    /**
+     * Whether every step carries what each module read over it, for the offline tools that calibrate the modules. The localizer does not
+     * use the readings, so this never changes a step's motion or its uncertainty. Turning it off makes the batch messages and the batch
+     * files smaller, by 96 bytes a step with four modules, and leaves the files of no use to {@code gtsamcalibrator swerve}.
+     */
+    public boolean shouldRecordModuleReadings = true;
 
     /**
      * @param durationSeconds         the step's duration, in seconds

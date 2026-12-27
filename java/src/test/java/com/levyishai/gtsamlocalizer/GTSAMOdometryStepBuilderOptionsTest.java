@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The step builder's options, each of which is off by default.
+ * The step builder's options. Those that change a step's motion are off by default.
  */
 class GTSAMOdometryStepBuilderOptionsTest {
     private static final Translation2d[] MODULE_LOCATIONS = {
@@ -213,6 +213,26 @@ class GTSAMOdometryStepBuilderOptionsTest {
         assertEquals(MODULE_LOCATIONS.length, step.moduleReadings().size());
         assertEquals(new SwerveModuleReading(1.02 - 1, 0.25, 0.5), step.moduleReadings().get(0));
         assertEquals(new SwerveModuleReading(0.99 - 1, 0.25, -0.75), step.moduleReadings().get(2));
+    }
+
+    /**
+     * Without the module readings a step is the same in everything else, the gyro's reading included.
+     */
+    @Test
+    void moduleReadingsCanBeLeftOut() {
+        final SwerveModulePosition[] start = createEqualPositions(1, 0.25);
+        final SwerveModulePosition[] end = createEqualPositions(1.02, 0.5);
+        end[2] = new SwerveModulePosition(0.99, new Rotation2d(-0.75));
+        final OdometryStepConfig config = new OdometryStepConfig();
+        final OdometryStep recorded = createStep(config, start, end, 0.01);
+        config.shouldRecordModuleReadings = false;
+
+        final OdometryStep step = createStep(config, start, end, 0.01);
+
+        assertEquals(MODULE_LOCATIONS.length, recorded.moduleReadings().size());
+        assertEquals(new OdometryStep(recorded.startTimeSeconds(), recorded.endTimeSeconds(), recorded.motion(), recorded.standardDeviations(),
+                recorded.wheelYawChangeRadians(), recorded.kinematicResidualMeters(), recorded.isCollisionDetected(), recorded.isGyroJump(),
+                recorded.gyroYawChangeRadians(), List.of()), step);
     }
 
     @Test
