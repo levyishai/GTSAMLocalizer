@@ -409,6 +409,26 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Test the release notes script
+        run: python3 -m unittest discover -s scripts/test -v
+
+      # How to install the version, then the pull requests merged since the previous version's tag, with their authors, and the full
+      # changelog (see the script). A dry run writes them too, before anything is pushed, so a release is not the first run of this; a
+      # version not tagged yet ends at this commit. A pull request from a fork is left out: its token is read-only, and GitHub needs
+      # write access to generate notes.
+      - name: Write the release notes
+        if: env.IS_MAIN_PUSH != 'true' && !github.event.pull_request.head.repo.fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          previous=$(git ls-remote --tags --refs origin 'v*' | python3 scripts/release-notes.py previous-tag "$VERSION")
+          range=(-f "tag_name=v${VERSION}" -f "target_commitish=${GITHUB_SHA}")
+          if [ -n "$previous" ]; then range+=(-f "previous_tag_name=${previous}"); fi
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${range[@]}" --jq .body > generated-notes.md
+          python3 scripts/release-notes.py notes java/build/vendordep/GTSAMLocalizer.json generated-notes.md > release-notes.md
+          cat release-notes.md
+
       # The pages replace the site's own; the Maven repository and the vendordeps stay.
       - name: Build the documentation and the Javadoc into the site
         run: |
@@ -474,16 +494,7 @@ jobs:
         if: env.IS_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        # The notes: how to install it, then the pull requests merged since the previous version's tag (pre-releases sort before their
-        # release), with their authors, and the full changelog.
         run: |
-          git fetch --quiet --tags origin
-          previous=$(git -c versionsort.suffix=- tag --list 'v*' --sort=v:refname | grep -F -x -B1 "$GITHUB_REF_NAME" | grep -F -v -x "$GITHUB_REF_NAME" || true)
-          range=(-f "tag_name=${GITHUB_REF_NAME}")
-          if [ -n "$previous" ]; then range+=(-f "previous_tag_name=${previous}"); fi
-          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${range[@]}" --jq .body > generated-notes.md
-          python3 scripts/release-notes.py "$VERSION" generated-notes.md > release-notes.md
-          cat release-notes.md
           files=(release/*)
           flags=(--latest="${IS_LATEST}")
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
