@@ -8,7 +8,6 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Twist2d;
-import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 
 import java.util.ArrayList;
@@ -36,8 +35,7 @@ import java.util.List;
  */
 public class GTSAMOdometryStepBuilder {
     private final OdometryStepConfig config;
-    private final SwerveDriveKinematics kinematics;
-    private final Translation2d[] moduleLocations;
+    private final SwerveStepKinematics kinematics;
     private SwerveModulePosition[] previousWheelPositions = null;
     private Rotation2d previousGyroRotation = null;
     private double previousTimestampSeconds = 0;
@@ -54,8 +52,7 @@ public class GTSAMOdometryStepBuilder {
      */
     public GTSAMOdometryStepBuilder(Translation2d[] moduleLocations, OdometryStepConfig config) {
         config.validate();
-        this.moduleLocations = moduleLocations.clone();
-        this.kinematics = new SwerveDriveKinematics(this.moduleLocations);
+        this.kinematics = new SwerveStepKinematics(moduleLocations);
         this.config = config;
     }
 
@@ -152,7 +149,7 @@ public class GTSAMOdometryStepBuilder {
     }
 
     private boolean isValidSample(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation) {
-        if (wheelPositions == null || wheelPositions.length != moduleLocations.length || gyroRotation == null)
+        if (wheelPositions == null || wheelPositions.length != kinematics.getModuleCount() || gyroRotation == null)
             return false;
         if (!Double.isFinite(gyroRotation.getCos()) || !Double.isFinite(gyroRotation.getSin()))
             return false;
@@ -165,10 +162,11 @@ public class GTSAMOdometryStepBuilder {
     }
 
     private OdometryStep createStep(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
-        final Twist2d wheelTwist = kinematics.toTwist2d(previousWheelPositions, wheelPositions);
+        final SwerveModulePosition[] moduleDisplacements = kinematics.calculateModuleDisplacements(previousWheelPositions, wheelPositions);
+        final Twist2d wheelTwist = kinematics.fitChassisTwist(moduleDisplacements);
         final double gyroYawChangeRadians = MathUtil.angleModulus(gyroRotation.minus(previousGyroRotation).getRadians());
         final double yawMismatchRadians = Math.abs(MathUtil.angleModulus(wheelTwist.dtheta - gyroYawChangeRadians));
-        latestKinematicResidualMeters = calculateKinematicResidualMeters(wheelTwist, wheelPositions);
+        latestKinematicResidualMeters = kinematics.calculateKinematicResidualMeters(wheelTwist, moduleDisplacements);
         latestYawMismatchRadians = yawMismatchRadians;
         final boolean isGyroJump = isGyroJump(yawMismatchRadians, timestampSeconds);
         if (isGyroJump) {
@@ -205,23 +203,6 @@ public class GTSAMOdometryStepBuilder {
             return true;
         // No lower bound: robot code may set the gyro and stamp the call a little after the sample that carries the jump.
         return timestampSeconds <= expectedGyroJumpEndTimestampSeconds && yawMismatchRadians > config.expectedGyroJumpThresholdRadians;
-    }
-
-    /**
-     * Compares each module's measured displacement with the one the fitted chassis motion predicts for it.
-     */
-    private double calculateKinematicResidualMeters(Twist2d wheelTwist, SwerveModulePosition[] wheelPositions) {
-        double squaredResidualSum = 0;
-        for (int i = 0; i < moduleLocations.length; i++) {
-            final double distanceMeters = wheelPositions[i].distanceMeters - previousWheelPositions[i].distanceMeters;
-            final Rotation2d angle = wheelPositions[i].angle;
-            final double predictedXMeters = wheelTwist.dx - wheelTwist.dtheta * moduleLocations[i].getY();
-            final double predictedYMeters = wheelTwist.dy + wheelTwist.dtheta * moduleLocations[i].getX();
-            final double errorXMeters = distanceMeters * angle.getCos() - predictedXMeters;
-            final double errorYMeters = distanceMeters * angle.getSin() - predictedYMeters;
-            squaredResidualSum += errorXMeters * errorXMeters + errorYMeters * errorYMeters;
-        }
-        return Math.sqrt(squaredResidualSum);
     }
 
     private PoseStandardDeviations calculateStandardDeviations(double durationSeconds, double stepLengthMeters, double stepRotationRadians,
