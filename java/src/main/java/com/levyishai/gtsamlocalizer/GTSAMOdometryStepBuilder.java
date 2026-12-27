@@ -98,8 +98,8 @@ public class GTSAMOdometryStepBuilder {
     }
 
     /**
-     * Notes that the gyro is about to be set, as a pose reset usually does, so the first step with a wheel versus gyro mismatch past the
-     * smaller threshold in the following moments is taken as the jump.
+     * Notes that the gyro is about to be set, as a pose reset usually does, so in the following moments a step with a wheel versus gyro
+     * mismatch past the smaller threshold is taken as the jump: its rotation comes from the wheels.
      *
      * @param timestampSeconds the time the gyro is set, on the robot clock; a time that is not finite is ignored
      */
@@ -175,10 +175,8 @@ public class GTSAMOdometryStepBuilder {
         latestKinematicResidualMeters = kinematics.calculateKinematicResidualMeters(wheelTwist, moduleDisplacements);
         latestYawMismatchRadians = yawMismatchRadians;
         final boolean isGyroJump = isGyroJump(yawMismatchRadians, timestampSeconds);
-        if (isGyroJump) {
+        if (isGyroJump)
             gyroJumpCount++;
-            expectedGyroJumpEndTimestampSeconds = Double.NEGATIVE_INFINITY;
-        }
 
         final double durationSeconds = timestampSeconds - previousTimestampSeconds;
         final double yawChangeRadians = isGyroJump ? wheelTwist.dtheta : gyroYawChangeRadians;

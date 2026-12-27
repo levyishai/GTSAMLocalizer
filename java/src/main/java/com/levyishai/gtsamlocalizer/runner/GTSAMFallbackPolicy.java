@@ -24,8 +24,9 @@ public class GTSAMFallbackPolicy {
     private int restartCount = 0;
     private boolean isUsingLocalizer = false;
     /**
-     * Whether a restart was asked for and has not happened yet, so one fault asks once even while its result is still the newest. A restart
-     * clears the newest result, after which the next fault may ask again.
+     * Whether a restart was asked for and has not happened yet, so one fault asks once even while its result is still the newest. A status
+     * without a result, or with one that is not faulted, shows the restart happened, after which the next fault may ask again. A restarted
+     * localizer that faults on its very first batch may show neither, and then no further restart is asked for.
      */
     private boolean hasRequestedRestart = false;
     private FallbackReason previousReason = null;

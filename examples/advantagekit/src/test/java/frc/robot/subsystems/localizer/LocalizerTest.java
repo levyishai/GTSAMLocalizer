@@ -13,6 +13,7 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import edu.wpi.first.wpilibj.simulation.SimHooks;
 import frc.robot.subsystems.vision.VisionConstants;
 import frc.robot.subsystems.vision.VisionIO;
 import java.util.ArrayList;
@@ -33,13 +34,13 @@ class LocalizerTest {
   /** Records what the localizer starts and submits. */
   private static class RecordingIO implements LocalizerIO {
     private final List<GTSAMCycleBatch> batches = new ArrayList<>();
-    private int startCount = 0;
+    private final List<Integer> startedCameraCounts = new ArrayList<>();
     private int savedMapCount = 0;
     private int savedCalibrationCount = 0;
 
     @Override
     public void start(GTSAMLocalizerConfig config) {
-      startCount++;
+      startedCameraCounts.add(config.cameras.size());
     }
 
     @Override
@@ -76,7 +77,7 @@ class LocalizerTest {
     // Samples 10 ms apart, each 1 cm farther forward; a sample's time decides only its step.
     update(localizer, 0, NO_SIGNALS, NO_SIGNALS, NO_SIGNALS);
     assertFalse(localizer.wasCollisionDetected());
-    assertEquals(1, io.startCount);
+    assertEquals(List.of(1), io.startedCameraCounts);
 
     update(localizer, 2, new double[] {0, 0}, new double[] {0, 0}, new double[] {0.2, 0.3});
     assertFalse(localizer.wasCollisionDetected());
@@ -93,6 +94,44 @@ class LocalizerTest {
     assertFalse(localizer.wasCollisionDetected());
     update(localizer, 202, new double[] {0, 12}, NO_SIGNALS, NO_SIGNALS);
     assertTrue(localizer.wasCollisionDetected(), "12 degrees of pitch is tipping");
+  }
+
+  /**
+   * A camera that has not reported its calibration holds the start back only until the timeout, and
+   * one that reports it later starts the localizer again, with a reset to the pose known so far.
+   */
+  @Test
+  void aCameraThatConnectsLateIsAdded() {
+    final RecordingIO io = new RecordingIO();
+    final Localizer localizer =
+        new Localizer(
+            io,
+            MODULE_LOCATIONS,
+            new Transform3d[] {VisionConstants.robotToCamera0, VisionConstants.robotToCamera1},
+            VisionConstants.aprilTagLayout);
+    localizer.addCameraInputs(0, createCalibratedCameraInputs());
+    localizer.resetPose(Pose2d.kZero);
+    SimHooks.pauseTiming();
+    try {
+      update(localizer, 0, NO_SIGNALS, NO_SIGNALS, NO_SIGNALS);
+      assertEquals(List.of(), io.startedCameraCounts, "the second camera still has time");
+
+      SimHooks.stepTiming(LocalizerConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS + 1);
+      update(localizer, 2, NO_SIGNALS, NO_SIGNALS, NO_SIGNALS);
+      update(localizer, 4, NO_SIGNALS, NO_SIGNALS, NO_SIGNALS);
+      assertEquals(List.of(1), io.startedCameraCounts);
+
+      localizer.addCameraInputs(1, createCalibratedCameraInputs());
+      update(localizer, 6, NO_SIGNALS, NO_SIGNALS, NO_SIGNALS);
+      update(localizer, 8, NO_SIGNALS, NO_SIGNALS, NO_SIGNALS);
+      assertEquals(List.of(1, 2), io.startedCameraCounts);
+      assertEquals(
+          List.of(1, 0, 1, 0),
+          io.batches.stream().map(batch -> batch.getResets().size()).toList(),
+          "each start's first batch has the reset");
+    } finally {
+      SimHooks.resumeTiming();
+    }
   }
 
   /** The save buttons reach the IO, which is where the files are written. */
@@ -114,11 +153,15 @@ class LocalizerTest {
             MODULE_LOCATIONS,
             new Transform3d[] {VisionConstants.robotToCamera0},
             VisionConstants.aprilTagLayout);
+    localizer.addCameraInputs(0, createCalibratedCameraInputs());
+    return localizer;
+  }
+
+  private static VisionIO.VisionIOInputs createCalibratedCameraInputs() {
     final VisionIO.VisionIOInputs cameraInputs = new VisionIO.VisionIOInputs();
     cameraInputs.cameraMatrix = new double[] {900, 0, 640, 0, 900, 360, 0, 0, 1};
     cameraInputs.distortionCoefficients = new double[8];
-    localizer.addCameraInputs(0, cameraInputs);
-    return localizer;
+    return cameraInputs;
   }
 
   /** Runs one cycle with two odometry samples, the robot driving straight forward. */

@@ -25,7 +25,7 @@ def isDevBuild = !devSuffix.isEmpty()
 if (isDevBuild) {
     if (!(devSuffix ==~ /dev-\d+-g[0-9a-f]{7,40}/))
         throw new GradleException("GTSAMLOCALIZER_DEV_SUFFIX must be dev-<commits>-g<a commit's hash, 7 digits or more> " +
-                "(dev-12-g1a2b3c4), not ${devSuffix}")
+                "(dev-0012-g1a2b3c4), not ${devSuffix}")
     version = "${project.version}-${devSuffix}"
 }
 def versionYear = versionMatch.group(1)
@@ -115,7 +115,7 @@ def generateVersion = tasks.register('generateVersion') {
  * to the exact library it ran with.
  */
 public final class GTSAMLocalizerVersion {
-    /** The library's version, such as "1.2.3". */
+    /** The library's version, such as "26.0.0". */
     public static final String VERSION = "${project.version}";
 
     private GTSAMLocalizerVersion() {

@@ -124,8 +124,8 @@ public class Localization {
     public void update() {
         fpgaMinusPhoenixSeconds = Timer.getFPGATimestamp() - Utils.getCurrentTimeSeconds();
         takeOdometrySteps();
-        if (config == null)
-            tryStart();
+        if (config == null || config.cameras.size() < LocalizationConstants.CAMERAS.length)
+            startWithReadyCameras();
 
         final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycleID, Timer.getFPGATimestamp());
         stepsForNextBatch.forEach(batch::addOdometry);
@@ -166,7 +166,7 @@ public class Localization {
      */
     public void resetPose(Pose2d robotPose) {
         if (config == null) {
-            // Before the localizer starts, the drivetrain's own odometry carries the reset forward (see tryStart).
+            // Before the localizer starts, the drivetrain's own odometry carries the reset forward (see startWithReadyCameras).
             wasResetBeforeStart = true;
             return;
         }
@@ -216,10 +216,10 @@ public class Localization {
 
     /**
      * Starts the localizer once every camera has reported its calibration, or after the timeout with the cameras that have, from the saved
-     * map when there is one. A reset made before the start is replaced by the drivetrain's own pose, which has followed the robot since that
-     * reset.
+     * map when there is one. A camera that reports later starts it again, with that camera too: PhotonVision often connects long after robot
+     * code starts, and the cameras are part of the config a localizer is created from. What it learned since the start is then learned again.
      */
-    private void tryStart() {
+    private void startWithReadyCameras() {
         final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD_LAYOUT);
         if (LocalizationConstants.SHOULD_LEARN_FIELD)
             newConfig.tagEstimation = TagEstimationConfig.createLearn();
@@ -237,13 +237,29 @@ public class Localization {
         }
         final boolean hasEveryCamera = newConfig.cameras.size() == LocalizationConstants.CAMERAS.length;
         final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
-        if (newConfig.cameras.isEmpty() || (!hasEveryCamera && !hasTimedOut))
+        final int startedCameraCount = config == null ? 0 : config.cameras.size();
+        if (newConfig.cameras.size() <= startedCameraCount || (!hasEveryCamera && !hasTimedOut))
             return;
 
+        if (!hasEveryCamera)
+            DriverStation.reportWarning("GTSAMLocalizer starts with the cameras " + newConfig.cameras.keySet() + " of " +
+                    LocalizationConstants.CAMERAS.length + "; the others have not reported a calibration", false);
         config = newConfig;
         mapText = readMap();
         startRunner();
-        if (wasResetBeforeStart) {
+        if (resetForNextBatch == null)
+            setResetToKnownPose();
+    }
+
+    /**
+     * Gives a localizer that just started the pose the robot uses: the one before it had, or the drivetrain's own, which has followed the
+     * robot since a reset made before the first start.
+     */
+    private void setResetToKnownPose() {
+        final Optional<Pose3d> usedPose = isUsingLocalizer ? poseProvider.getNewestPose(latestResult) : Optional.empty();
+        if (usedPose.isPresent()) {
+            setReset(usedPose.get().toPose2d());
+        } else if (latestResult != null || wasResetBeforeStart) {
             resetForNextBatch = createResetFromDrivetrain();
             poseProvider.addReset(cycleID, resetForNextBatch);
         }
