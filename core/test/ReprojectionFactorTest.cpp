@@ -6,6 +6,9 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtest/gtest.h>
 
+#include <optional>
+#include <string>
+
 using gtsamlocalizer::CameraModel;
 using gtsamlocalizer::FactorSlot;
 using gtsamlocalizer::ReprojectionFactor;
@@ -142,6 +145,71 @@ TEST(ReprojectionFactorTest, factorWithAllSlotsVariableLinearizesCorrectly) {
         return factor.unwhitenedError(changed);
     }, inputs.timeOffsetSeconds);
     EXPECT_TRUE(gtsam::assert_equal(numericalTimeOffset, jacobians[4], 1e-3));
+}
+
+/**
+ * Asking for some of the Jacobians skips the work of the others, and must change neither the pixel nor the Jacobians asked for.
+ */
+TEST(ReprojectionFactorTest, selectedJacobiansEqualThoseOfTheFullPrediction) {
+    const FactorInputs inputs;
+    ReprojectionFactor::Jacobians allJacobians;
+    const Eigen::Vector2d pixel = ReprojectionFactor::predictPixel(inputs.fieldToKeyRobot, inputs.measurement, inputs.fieldToTag, inputs.robotToCamera,
+                                                                   inputs.intrinsics, inputs.timeOffsetSeconds, &allJacobians).value();
+    EXPECT_EQ(pixel, predict(inputs));
+
+    for (uint8_t mask = ReprojectionFactor::JACOBIAN_NONE; mask <= ReprojectionFactor::JACOBIAN_ALL; mask++) {
+        SCOPED_TRACE("mask " + std::to_string(mask));
+        ReprojectionFactor::Jacobians jacobians;
+        const std::optional<Eigen::Vector2d> maskedPixel = ReprojectionFactor::predictPixel(
+                inputs.fieldToKeyRobot, inputs.measurement, inputs.fieldToTag, inputs.robotToCamera, inputs.intrinsics, inputs.timeOffsetSeconds,
+                &jacobians, mask);
+
+        ASSERT_TRUE(maskedPixel.has_value());
+        EXPECT_EQ(pixel, maskedPixel.value());
+        if (mask & ReprojectionFactor::JACOBIAN_ROBOT_POSE)
+            EXPECT_EQ(allJacobians.robotPose, jacobians.robotPose);
+        if (mask & ReprojectionFactor::JACOBIAN_TAG_POSE)
+            EXPECT_EQ(allJacobians.tagPose, jacobians.tagPose);
+        if (mask & ReprojectionFactor::JACOBIAN_MOUNT)
+            EXPECT_EQ(allJacobians.robotToCamera, jacobians.robotToCamera);
+        if (mask & ReprojectionFactor::JACOBIAN_INTRINSICS)
+            EXPECT_EQ(allJacobians.intrinsics, jacobians.intrinsics);
+        if (mask & ReprojectionFactor::JACOBIAN_TIME_OFFSET)
+            EXPECT_EQ(allJacobians.timeOffset, jacobians.timeOffset);
+    }
+}
+
+/**
+ * A time offset of exactly zero takes a shorter path, with the same selection of Jacobians.
+ */
+TEST(ReprojectionFactorTest, selectedJacobiansEqualThoseOfTheFullPredictionWithZeroTimeOffset) {
+    FactorInputs inputs;
+    inputs.timeOffsetSeconds = 0;
+    ReprojectionFactor::Jacobians allJacobians;
+    const Eigen::Vector2d pixel = ReprojectionFactor::predictPixel(inputs.fieldToKeyRobot, inputs.measurement, inputs.fieldToTag, inputs.robotToCamera,
+                                                                   inputs.intrinsics, inputs.timeOffsetSeconds, &allJacobians).value();
+    const uint8_t gateMask = ReprojectionFactor::JACOBIAN_ROBOT_POSE;
+    ReprojectionFactor::Jacobians jacobians;
+
+    const std::optional<Eigen::Vector2d> maskedPixel = ReprojectionFactor::predictPixel(
+            inputs.fieldToKeyRobot, inputs.measurement, inputs.fieldToTag, inputs.robotToCamera, inputs.intrinsics, inputs.timeOffsetSeconds,
+            &jacobians, gateMask);
+
+    ASSERT_TRUE(maskedPixel.has_value());
+    EXPECT_EQ(pixel, maskedPixel.value());
+    EXPECT_EQ(allJacobians.robotPose, jacobians.robotPose);
+}
+
+TEST(ReprojectionFactorTest, cornerOutOfViewHasNoPixelWhateverJacobiansAreSelected) {
+    FactorInputs inputs;
+    inputs.fieldToKeyRobot = gtsam::Pose3(gtsam::Rot3::Yaw(PI / 2), gtsam::Point3(10.4, 6.6, 0));
+    inputs.robotToCamera = gtsam::Pose3();
+
+    for (uint8_t mask = ReprojectionFactor::JACOBIAN_NONE; mask <= ReprojectionFactor::JACOBIAN_ALL; mask++) {
+        ReprojectionFactor::Jacobians jacobians;
+        EXPECT_FALSE(ReprojectionFactor::predictPixel(inputs.fieldToKeyRobot, inputs.measurement, inputs.fieldToTag, inputs.robotToCamera,
+                                                      inputs.intrinsics, inputs.timeOffsetSeconds, &jacobians, mask).has_value());
+    }
 }
 
 TEST(ReprojectionFactorTest, cornerBehindTheCameraHasNoGradient) {

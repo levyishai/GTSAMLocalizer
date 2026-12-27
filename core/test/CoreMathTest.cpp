@@ -1,11 +1,10 @@
-#include "gtsamlocalizer/BatchedReprojectionFactor.h"
-#include "gtsamlocalizer/BayesTreeCovariance.h"
 #include "gtsamlocalizer/ChiSquare.h"
 #include "gtsamlocalizer/EstimatedQuantities.h"
 #include "gtsamlocalizer/FieldPlanarPriorFactor.h"
 #include "gtsamlocalizer/LocalizerCore.h"
 #include "gtsamlocalizer/OdometryChain.h"
 #include "gtsamlocalizer/PlanarFactor.h"
+#include "gtsamlocalizer/ReprojectionFactor.h"
 #include "gtsamlocalizer/ScaledOdometryFactor.h"
 
 #include <gtsam/base/numericalDerivative.h>
@@ -18,11 +17,9 @@
 
 #include <cmath>
 
-using gtsamlocalizer::BatchedReprojectionFactor;
 using gtsamlocalizer::CameraModel;
 using gtsamlocalizer::ChiSquare;
 using gtsamlocalizer::EstimatedQuantities;
-using gtsamlocalizer::FactorSlot;
 using gtsamlocalizer::FieldPlanarPriorFactor;
 using gtsamlocalizer::LocalizerConfig;
 using gtsamlocalizer::OdometryChain;
@@ -31,7 +28,6 @@ using gtsamlocalizer::PlanarFactor;
 using gtsamlocalizer::ReprojectionFactor;
 using gtsamlocalizer::ScaledOdometryFactor;
 using gtsamlocalizer::TagEstimationConfig;
-namespace BayesTreeCovariance = gtsamlocalizer::BayesTreeCovariance;
 
 namespace {
     OdometryStep createStep(double startSeconds, double endSeconds, const gtsam::Pose3 &motion, double standardDeviation) {
@@ -230,163 +226,52 @@ TEST(EstimatedQuantitiesTest, carryOverKeepsWhatIsKnownAboutTagsRelativeToEachOt
     EXPECT_NEAR(calculateRelativeStandardDeviation(smootherCovariance), relativeStandardDeviation, 1e-6);
 }
 
-TEST(BayesTreeCovarianceTest, matchesISAM2MarginalAndJointCovariance) {
-    using gtsam::symbol_shorthand::T;
-    using gtsam::symbol_shorthand::X;
-
-    gtsam::ISAM2Params params;
-    params.factorization = gtsam::ISAM2Params::QR;
-    gtsam::ISAM2 isam(params);
-
-    gtsam::NonlinearFactorGraph graph;
-    gtsam::Values values;
-    const auto priorNoise = gtsam::noiseModel::Diagonal::Sigmas((gtsam::Vector6() << 0.05, 0.05, 0.1, 0.2, 0.2, 0.05).finished());
-    const auto odomNoise = gtsam::noiseModel::Diagonal::Sigmas((gtsam::Vector6() << 0.005, 0.005, 0.01, 0.02, 0.02, 0.005).finished());
-    const auto measNoise = gtsam::noiseModel::Isotropic::Sigma(6, 0.03);
-
-    for (uint64_t i = 0; i < 6; i++) {
-        values.insert(X(i), gtsam::Pose3(gtsam::Rot3::Yaw(0.1 * static_cast<double>(i)), gtsam::Point3(static_cast<double>(i), 0.5, 0)));
-        if (i == 0)
-            graph.addPrior(X(0), values.at<gtsam::Pose3>(X(0)), priorNoise);
-        else
-            graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(i - 1), X(i), gtsam::Pose3(gtsam::Rot3::Yaw(0.1), gtsam::Point3(1, 0, 0)), odomNoise);
-    }
-    for (uint64_t t = 1; t <= 3; t++) {
-        values.insert(T(t), gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0 * static_cast<double>(t), 2.0, 1.0)));
-        graph.addPrior(T(t), values.at<gtsam::Pose3>(T(t)), priorNoise);
-    }
-    // Couple poses and tags (T(3) intentionally left unobserved to test disconnected root fast path).
-    graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(1), T(1), gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(1, 1.5, 1)), measNoise);
-    graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(3), T(1), gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(-1, 1.5, 1)), measNoise);
-    graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(3), T(2), gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(1, 1.5, 1)), measNoise);
-    graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(5), T(2), gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(-1, 1.5, 1)), measNoise);
-
-    isam.update(graph, values);
-
-    for (const gtsam::Key key : {X(0), X(3), X(5), T(1), T(2), T(3)}) {
-        const gtsam::Matrix expected = isam.marginalCovariance(key);
-        const std::optional<gtsam::Matrix> actual = BayesTreeCovariance::calculateSingleKeyCovariance(isam, key);
-        ASSERT_TRUE(actual.has_value());
-        EXPECT_TRUE(gtsam::assert_equal(expected, *actual, 1e-10));
-    }
-
-    const gtsam::KeyVector queryKeys = {T(1), T(2), T(3), X(5)};
-    const gtsam::Matrix expectedJoint = isam.jointMarginalCovariance(queryKeys).fullMatrix();
-    const std::optional<gtsam::Matrix> actualJoint = BayesTreeCovariance::calculateJointCovariance(isam, queryKeys);
-    ASSERT_TRUE(actualJoint.has_value());
-    EXPECT_TRUE(gtsam::assert_equal(expectedJoint, *actualJoint, 1e-10));
-
-    std::map<gtsam::Key, gtsam::Matrix> actualDiags;
-    ASSERT_TRUE(BayesTreeCovariance::calculateMarginalCovariances(isam, queryKeys, actualDiags));
-    for (const gtsam::Key key : queryKeys) {
-        EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualDiags.at(key), 1e-10));
-    }
-}
-
-TEST(BatchedReprojectionFactorTest, matchesIndividualReprojectionFactors) {
-    using gtsam::symbol_shorthand::C;
-    using gtsam::symbol_shorthand::T;
-    using gtsam::symbol_shorthand::X;
-
+/**
+ * A frame of one tag with only the robot pose uncertain is gated with fixed-size math. It must give the chi-square, and so the decision,
+ * that the innovation covariance every other frame is gated with gives.
+ */
+TEST(LocalizerCoreTest, singleTagGateMatchesInnovationCovariance) {
     const gtsam::Pose3 fieldToRobot(gtsam::Rot3::Yaw(0.12), gtsam::Point3(2.0, 1.5, 0.0));
     const gtsam::Pose3 fieldToTag(gtsam::Rot3::Yaw(3.14159265358979323846), gtsam::Point3(5.0, 1.8, 1.1));
     const gtsam::Pose3 robotToCamera(gtsam::Rot3::Pitch(-0.15), gtsam::Point3(0.25, -0.1, 0.45));
-    const gtsam::Pose3 keyToCapture(gtsam::Rot3::Yaw(0.01), gtsam::Point3(0.03, -0.01, 0.0));
-    const gtsam::Vector6 velocity = (gtsam::Vector6() << 0, 0, 0.3, 1.2, -0.2, 0).finished();
     CameraModel::Intrinsics intrinsics;
     intrinsics << 900, 905, 640, 400, -0.05, 0.02, 0.001, -0.001, 0.005, 0.01, -0.002, 0.0;
-    const double maxRadius = CameraModel::calculateMaximumNormalizedRadius(intrinsics);
-    const double sigma = 1.2;
-    const double huberK = 1.345;
     const double halfSize = 0.08255;
-    const std::array<Eigen::Vector3d, 4> cornersTag = {
-            Eigen::Vector3d(0, -halfSize, -halfSize),
-            Eigen::Vector3d(0, halfSize, -halfSize),
-            Eigen::Vector3d(0, halfSize, halfSize),
-            Eigen::Vector3d(0, -halfSize, halfSize)
-    };
-
-    // Perturb corner 2 by 25 px so Huber robust weighting is exercised on one corner while the others stay quadratic.
-    std::array<Eigen::Vector2d, 4> observedPixels;
-    for (int c = 0; c < 4; c++) {
-        ReprojectionFactor::Measurement m;
-        m.cornerInTagFrame = cornersTag[c];
-        m.keyToCapture = keyToCapture;
-        m.captureVelocity = velocity;
-        m.maximumNormalizedRadius = maxRadius;
-        const auto pred = ReprojectionFactor::predictPixel(fieldToRobot, m, fieldToTag, robotToCamera, intrinsics, 0.004);
-        ASSERT_TRUE(pred.has_value());
-        observedPixels[c] = *pred + Eigen::Vector2d(c == 2 ? 25.0 : 0.4, c == 2 ? -12.0 : -0.3);
+    const Eigen::Vector3d cornersInTagFrame[4] = {{0, -halfSize, -halfSize}, {0, halfSize, -halfSize}, {0, halfSize, halfSize}, {0, -halfSize, halfSize}};
+    Eigen::MatrixXd residualsByPose(8, 6);
+    for (int corner = 0; corner < 4; corner++) {
+        ReprojectionFactor::Measurement measurement;
+        measurement.cornerInTagFrame = cornersInTagFrame[corner];
+        ReprojectionFactor::Jacobians jacobians;
+        ASSERT_TRUE(ReprojectionFactor::predictPixel(fieldToRobot, measurement, fieldToTag, robotToCamera, intrinsics, 0, &jacobians,
+                                                     ReprojectionFactor::JACOBIAN_ROBOT_POSE).has_value());
+        residualsByPose.block<2, 6>(corner * 2, 0) = jacobians.robotPose;
     }
+    // A pose covariance with correlations between every pair of its coordinates, as the smoother's is.
+    gtsam::Matrix6 covarianceRoot;
+    covarianceRoot << 0.010, 0.002, -0.001, 0.003, 0.000, 0.001,
+            0.000, 0.012, 0.002, -0.002, 0.001, 0.000,
+            0.001, 0.000, 0.030, 0.004, -0.003, 0.002,
+            0.002, -0.001, 0.000, 0.050, 0.010, 0.000,
+            0.000, 0.003, 0.001, 0.000, 0.040, -0.002,
+            0.001, 0.000, 0.002, 0.001, 0.000, 0.008;
+    const gtsam::Matrix6 poseCovariance = covarianceRoot * covarianceRoot.transpose();
+    const double pixelStandardDeviation = 1.2;
+    const double chiSquareThreshold = ChiSquare::calculateQuantile(0.999, 8);
+    const Eigen::VectorXd residualPattern = (Eigen::VectorXd(8) << 0.4, -0.3, 1.0, -0.6, -0.2, 0.9, 0.7, 0.1).finished();
 
-    const auto cornerNoise = gtsam::noiseModel::Robust::Create(
-            gtsam::noiseModel::mEstimator::Huber::Create(huberK),
-            gtsam::noiseModel::Isotropic::Sigma(2, sigma));
+    int acceptedCount = 0, rejectedCount = 0;
+    for (const double pixels : {0.5, 2.0, 3.5, 4.5, 6.0, 40.0}) {
+        const Eigen::VectorXd residuals = residualPattern * pixels;
+        const double expectedChiSquare = residuals.dot(
+                gtsamlocalizer::LocalizerCore::calculatePoseInnovationCovariance(residualsByPose, poseCovariance, pixelStandardDeviation).ldlt().solve(residuals));
 
-    // Case 1: Fixed tag/mount/intrinsics/time (overdetermined 8x6 -> QR compressed 6x6).
-    {
-        gtsam::Values vals;
-        vals.insert(X(0), fieldToRobot);
-        gtsam::NonlinearFactorGraph refGraph;
-        std::vector<BatchedReprojectionFactor::Corner> batchedCorners;
-        for (int c = 0; c < 4; c++) {
-            ReprojectionFactor::Measurement m;
-            m.pixel = observedPixels[c];
-            m.cornerInTagFrame = cornersTag[c];
-            m.keyToCapture = keyToCapture;
-            m.captureVelocity = velocity;
-            m.maximumNormalizedRadius = maxRadius;
-            refGraph.emplace_shared<ReprojectionFactor>(
-                    X(0), m, FactorSlot<gtsam::Pose3>::constant(fieldToTag), FactorSlot<gtsam::Pose3>::constant(robotToCamera),
-                    FactorSlot<CameraModel::Intrinsics>::constant(intrinsics), FactorSlot<double>::constant(0.004), cornerNoise);
-            batchedCorners.push_back({fieldToTag.transformFrom(cornersTag[c]), observedPixels[c]});
-        }
-        BatchedReprojectionFactor batched(
-                X(0), keyToCapture, velocity, maxRadius, sigma, huberK,
-                FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), FactorSlot<gtsam::Pose3>::constant(robotToCamera),
-                FactorSlot<CameraModel::Intrinsics>::constant(intrinsics), FactorSlot<double>::constant(0.004), batchedCorners);
+        const double chiSquare = gtsamlocalizer::LocalizerCore::calculateSingleTagChiSquare(residuals, residualsByPose, poseCovariance, pixelStandardDeviation);
 
-        EXPECT_NEAR(refGraph.error(vals), batched.error(vals), 1e-10);
-        const auto [refH, refG] = refGraph.linearize(vals)->hessian(gtsam::Ordering({X(0)}));
-        gtsam::GaussianFactorGraph bGraph;
-        bGraph.push_back(batched.linearize(vals));
-        const auto [batH, batG] = bGraph.hessian(gtsam::Ordering({X(0)}));
-        EXPECT_TRUE(gtsam::assert_equal(refH, batH, 1e-8));
-        EXPECT_TRUE(gtsam::assert_equal(refG, batG, 1e-8));
+        EXPECT_NEAR(expectedChiSquare, chiSquare, 1e-11 * expectedChiSquare) << "residuals of " << pixels << " pixels";
+        EXPECT_EQ(expectedChiSquare <= chiSquareThreshold, chiSquare <= chiSquareThreshold) << "residuals of " << pixels << " pixels";
+        (chiSquare <= chiSquareThreshold ? acceptedCount : rejectedCount)++;
     }
-
-    // Case 2: Variable tag + variable mount (8x18 underdetermined).
-    {
-        gtsam::Values vals;
-        vals.insert(X(0), fieldToRobot);
-        vals.insert(T(1), fieldToTag);
-        vals.insert(C(0), robotToCamera);
-        gtsam::NonlinearFactorGraph refGraph;
-        std::vector<BatchedReprojectionFactor::Corner> batchedCorners;
-        for (int c = 0; c < 4; c++) {
-            ReprojectionFactor::Measurement m;
-            m.pixel = observedPixels[c];
-            m.cornerInTagFrame = cornersTag[c];
-            m.keyToCapture = keyToCapture;
-            m.captureVelocity = velocity;
-            m.maximumNormalizedRadius = maxRadius;
-            refGraph.emplace_shared<ReprojectionFactor>(
-                    X(0), m, FactorSlot<gtsam::Pose3>::variable(T(1)), FactorSlot<gtsam::Pose3>::variable(C(0)),
-                    FactorSlot<CameraModel::Intrinsics>::constant(intrinsics), FactorSlot<double>::constant(0.004), cornerNoise);
-            batchedCorners.push_back({cornersTag[c], observedPixels[c]});
-        }
-        BatchedReprojectionFactor batched(
-                X(0), keyToCapture, velocity, maxRadius, sigma, huberK,
-                FactorSlot<gtsam::Pose3>::variable(T(1)), FactorSlot<gtsam::Pose3>::variable(C(0)),
-                FactorSlot<CameraModel::Intrinsics>::constant(intrinsics), FactorSlot<double>::constant(0.004), batchedCorners);
-
-        EXPECT_NEAR(refGraph.error(vals), batched.error(vals), 1e-10);
-        const gtsam::Ordering ord({X(0), T(1), C(0)});
-        const auto [refH, refG] = refGraph.linearize(vals)->hessian(ord);
-        gtsam::GaussianFactorGraph bGraph;
-        bGraph.push_back(batched.linearize(vals));
-        const auto [batH, batG] = bGraph.hessian(ord);
-        EXPECT_TRUE(gtsam::assert_equal(refH, batH, 1e-8));
-        EXPECT_TRUE(gtsam::assert_equal(refG, batG, 1e-8));
-    }
+    EXPECT_GT(acceptedCount, 0);
+    EXPECT_GT(rejectedCount, 0);
 }
