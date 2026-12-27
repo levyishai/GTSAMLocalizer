@@ -16,6 +16,7 @@ The native library ships for these platforms:
 | Windows x64 | Robot simulation and log replay on a computer, and the [`gtsamcalibrator`](../calibration/gtsamcalibrator.md) tool. |
 | Linux x64 | The same, on a Linux computer (glibc 2.35 or newer, as on Ubuntu 22.04). |
 | macOS | The same, on a Mac with Apple silicon or Intel (macOS 13.3 or newer), as one universal library. |
+| Linux ARM64 | The [coprocessor program](../using/coprocessor.md), which solves for robot code on a Rubik Pi 3 or another ARM64 coprocessor. |
 
 ## Install the vendordep
 

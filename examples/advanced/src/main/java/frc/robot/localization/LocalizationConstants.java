@@ -55,6 +55,11 @@ public class LocalizationConstants {
      * into {@link #CAMERAS} and turn it off again.
      */
     static final boolean SHOULD_LEARN_CAMERA_MOUNTS = false;
+    /**
+     * Whether a coprocessor (a Rubik Pi 3 running gtsamlocalizer-coprocessor --team <your team>) solves instead of the robot, which frees
+     * the robot's CPU. To simulate with it, run the program on the computer too: gtsamlocalizer-coprocessor --server 127.0.0.1.
+     */
+    static final boolean SHOULD_USE_COPROCESSOR = false;
     /** The map the localizer starts from, when there is one: a map saved in practice, copied into src/main/deploy/gtsam/. */
     static final Path MAP_PATH = Filesystem.getDeployDirectory().toPath().resolve("gtsam").resolve("map.txt");
     /** Where the dashboard's save button writes the learned map. */

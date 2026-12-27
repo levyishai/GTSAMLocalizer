@@ -1,0 +1,17 @@
+[Unit]
+Description=GTSAMLocalizer coprocessor: runs the robot's localizer over NetworkTables
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# install.sh writes the team number and the localizer's name here.
+EnvironmentFile=/etc/gtsamlocalizer-coprocessor.conf
+ExecStart=/opt/gtsamlocalizer-coprocessor/gtsamlocalizer-coprocessor --team ${TEAM} --name ${NAME}
+Restart=always
+RestartSec=1
+# The solver gets the CPU first, ahead of other services.
+Nice=-5
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target

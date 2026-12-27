@@ -102,6 +102,7 @@ nav:
       - Health, uncertainty and fallback: using/health-and-fallback.md
       - Learning the field and the cameras: using/learning.md
       - Logging and replay: using/logging-and-replay.md
+      - Solving on a coprocessor: using/coprocessor.md
       - Configuration reference: using/configuration.md
       - Troubleshooting: using/troubleshooting.md
   - Calibration:

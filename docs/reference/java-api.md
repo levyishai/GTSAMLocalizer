@@ -10,6 +10,7 @@ uses.
 | --- | --- | --- |
 | `GTSAMLocalizerRunner` | `runner` | The interface robot code talks to: `start`, `submit`, `getStatus`, the map exports, `startWritingBatches`, `close`. |
 | `GTSAMAsyncRunner` | `runner` | Solves on a thread of its own; the robot loop never waits. |
+| `GTSAMCoprocessorRunner` | `runner` | Solves on a coprocessor, over NetworkTables ([solving on a coprocessor](../using/coprocessor.md)). |
 | `GTSAMInlineRunner` | `runner` | Solves on the calling thread: for robots whose solve fits the loop, and for replays. |
 | `RunnerStatus` | `runner` | The newest result and its bytes, solve times, stall, overload, queue depth, drops and faults. |
 | `GTSAMFallbackPolicy`, `FallbackDecision`, `FallbackReason` | `runner` | Whether to use the localizer or another pose source this loop. |

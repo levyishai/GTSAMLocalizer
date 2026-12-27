@@ -63,8 +63,12 @@ jobs:
             msvc-v4-
 
       # The JNI library is required, so a build folder from the cache can never leave an old one for the Java tests.
+      # WPILib's NetworkTables for the coprocessor program, which the Java tests run the coprocessor runner against.
+      - name: Fetch NetworkTables
+        run: python scripts/fetch-wpilib-native.py windowsx86-64 build/wpilib
+
       - name: Configure
-        run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON
+        run: cmake --preset msvc -DGTSAMLOCALIZER_REQUIRE_JNI=ON "-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=${{ github.workspace }}/build/wpilib"
 
       - name: Build
         id: build
@@ -83,7 +87,7 @@ jobs:
       # After the native tests, which write the simulator run the Java tests replay through JNI.
       - name: Test the Java side
         working-directory: java
-        run: ./gradlew.bat test --console=plain
+        run: ./gradlew.bat test --console=plain "-PcoprocessorProgram=../build/msvc/coprocessor/RelWithDebInfo/gtsamlocalizer-coprocessor.exe"
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4
@@ -179,9 +183,12 @@ jobs:
       - name: Install the build tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ninja-build curl ca-certificates
+          apt-get install -y --no-install-recommends ninja-build curl ca-certificates python3
           curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" | tar -xz -C /opt
           echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch NetworkTables
+        run: python3 scripts/fetch-wpilib-native.py linuxarm64 build/wpilib-arm64
 
       - name: Find the toolchain
         run: |
@@ -199,7 +206,7 @@ jobs:
             arm64-v3-
 
       - name: Configure
-        run: cmake --preset arm64 -DGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DGTSAMLOCALIZER_BUILD_JNI=OFF
+        run: cmake --preset arm64 -DGTSAMLOCALIZER_ENABLE_ASSERTIONS=ON -DGTSAMLOCALIZER_BUILD_JNI=OFF "-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=$GITHUB_WORKSPACE/build/wpilib-arm64"
 
       - name: Build
         id: build
@@ -211,6 +218,20 @@ jobs:
         with:
           path: build/arm64
           key: ${{ steps.restore.outputs.cache-primary-key }}
+
+      # What a coprocessor needs: the program, WPILib's libraries next to it, the service and its installer, and the licenses.
+      - name: Pack the coprocessor program
+        run: |
+          mkdir -p coprocessor-package
+          cp build/arm64/coprocessor/gtsamlocalizer-coprocessor build/arm64/coprocessor/*.so coprocessor/install/* coprocessor-package/
+          cp LICENSE THIRD-PARTY-NOTICES.md build/wpilib-arm64/*LICENSE.md build/wpilib-arm64/*ThirdPartyNotices.txt coprocessor-package/
+
+      - name: Keep the coprocessor program
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtsamlocalizer-coprocessor-linuxarm64
+          retention-days: 7
+          path: coprocessor-package
 
       - name: Keep the test programs
         uses: actions/upload-artifact@v4
@@ -243,6 +264,19 @@ jobs:
           chmod +x arm64-tests/core/test/gtsamlocalizer_core_tests arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
           arm64-tests/core/test/gtsamlocalizer_core_tests
           arm64-tests/simulator/test/gtsamlocalizer_simulator_tests
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gtsamlocalizer-coprocessor-linuxarm64
+          path: coprocessor-package
+
+      # The program starts on ARM64 Linux with the libraries beside it: without arguments it prints its help and exits with 2.
+      - name: Check the coprocessor program
+        run: |
+          chmod +x coprocessor-package/gtsamlocalizer-coprocessor
+          status=0
+          coprocessor-package/gtsamlocalizer-coprocessor || status=$?
+          test "$status" -eq 2
 
   # Desktop Linux (x86-64), for teams that simulate and replay on Linux: the JNI library and the calibrator, built on the oldest
   # supported Ubuntu (glibc 2.35), so they run on it and on newer ones. Its tests are the core's, the simulator's, the calibrator's quick
@@ -532,6 +566,11 @@ jobs:
           name: osxuniversal-jni
           path: build/macos/jni
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: gtsamlocalizer-coprocessor-linuxarm64
+          path: coprocessor
+
       # The calibrator for each platform goes into the GitHub release, each in a folder named after its artifact (their files share a name).
       - uses: actions/download-artifact@v4
         with:
@@ -616,6 +655,8 @@ jobs:
           cp calibrator/gtsamcalibrator-linuxx86-64/gtsamcalibrator "release/gtsamcalibrator-${VERSION}-linuxx86-64"
           cp calibrator/gtsamcalibrator-osxuniversal/gtsamcalibrator "release/gtsamcalibrator-${VERSION}-osxuniversal"
           chmod +x release/gtsamcalibrator-*
+          chmod +x coprocessor/gtsamlocalizer-coprocessor coprocessor/install.sh
+          tar -czf "release/gtsamlocalizer-coprocessor-${VERSION}-linuxarm64.tar.gz" -C coprocessor .
           # Each example as a zip, with this release's vendordep.
           python3 scripts/update-example-vendordeps.py java/build/vendordep/GTSAMLocalizer.json
           for example in examples/*/; do
