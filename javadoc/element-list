@@ -1,6 +1,9 @@
 com.levyishai.gtsamlocalizer
 com.levyishai.gtsamlocalizer.config
 com.levyishai.gtsamlocalizer.jni
+com.levyishai.gtsamlocalizer.proto
 com.levyishai.gtsamlocalizer.result
+com.levyishai.gtsamlocalizer.result.proto
 com.levyishai.gtsamlocalizer.runner
+com.levyishai.gtsamlocalizer.runner.proto
 com.levyishai.gtsamlocalizer.wireformat

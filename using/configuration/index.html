@@ -1950,6 +1950,11 @@ brackets where that reads better.</p>
 <td>12.57 (4π)</td>
 <td>Its top turn rate, for bridging gaps.</td>
 </tr>
+<tr>
+<td><code>swerveModuleLocations</code></td>
+<td>none</td>
+<td>The swerve modules' locations relative to the robot's center, in the order of the wheel positions. The localizer does not use them: a batch file carries them in its config, for the offline tools that calibrate the modules from the steps' <a href="../odometry/#the-raw-readings">raw readings</a>.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="input-limits">Input limits<a class="headerlink" href="#input-limits" title="Permanent link">&para;</a></h2>
@@ -2211,12 +2216,17 @@ cases; see <a href="../learning/">learning the field</a>.</p>
 <tr>
 <td><code>queueCapacity</code></td>
 <td>50</td>
-<td>From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload.</td>
+<td>From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload. A batch dropped here leaves its reset, reinitialization request and map freeze for the next batch the runner takes.</td>
 </tr>
 </tbody>
 </table>
+<p><code>GTSAMCoprocessorRunner</code>'s constructor takes <code>stallLimitSeconds</code> (0.5 by default: a stall once a batch has waited for its result longer
+than this) and <code>backlogLimit</code> (25 by default: an overload while more batches than this wait for their results; no frames are dropped
+there). See <a href="../coprocessor/#when-something-goes-wrong">solving on a coprocessor</a>. <code>GTSAMInlineRunner</code> has no limits: it solves each
+batch before <code>submit</code> returns.</p>
 <h2 id="odometry-step-builder">Odometry step builder<a class="headerlink" href="#odometry-step-builder" title="Permanent link">&para;</a></h2>
-<p><code>OdometryStepConfig</code> is the optional step builder's: its noise formula and its thresholds for gyro jumps and collisions. It is on the
+<p><code>OdometryStepConfig</code> is the optional step builder's: its noise formula, its thresholds for gyro jumps and collisions, and its options
+(the midpoint steering angle, the slip rejection, and whether the module readings are recorded). It is on the
 <a href="../odometry/#the-noise-formula">odometry</a> page.</p>
 
 

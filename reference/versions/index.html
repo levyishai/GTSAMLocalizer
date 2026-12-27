@@ -1544,10 +1544,32 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#releases" class="md-nav__link">
     <span class="md-ellipsis">
       
         Releases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#changes-since-2600-alpha-3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changes since 26.0.0-alpha-3
       
     </span>
   </a>
@@ -1658,10 +1680,32 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#releases" class="md-nav__link">
     <span class="md-ellipsis">
       
         Releases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#changes-since-2600-alpha-3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changes since 26.0.0-alpha-3
       
     </span>
   </a>
@@ -1716,6 +1760,11 @@ release is built for (<code>26</code> for 2026), as in <code>26.0.2</code>.</p>
 <td><code>-alpha-&lt;n&gt;</code>, <code>-beta-&lt;n&gt;</code> or <code>-rc-&lt;n&gt;</code> added</td>
 <td><code>26.0.0-alpha-1</code>, <code>27.0.0-beta-2</code></td>
 </tr>
+<tr>
+<td><a href="#development-builds">Development build</a></td>
+<td><code>-dev-&lt;commits&gt;-g&lt;commit&gt;</code> added to the version in the repository</td>
+<td><code>26.0.0-alpha-3-dev-12-g1a2b3c4</code></td>
+</tr>
 </tbody>
 </table>
 <p>Within a year, <code>minor</code> grows with new features and <code>patch</code> with fixes. A new season starts a new year, built for that season's WPILib.</p>
@@ -1732,7 +1781,7 @@ release is built for (<code>26</code> for 2026), as in <code>26.0.2</code>.</p>
 <tbody>
 <tr>
 <td><code>GTSAMLocalizer.json</code></td>
-<td>The newest full release</td>
+<td>The newest full release; until the first full release, the newest pre-release</td>
 <td>the install address</td>
 </tr>
 <tr>
@@ -1750,11 +1799,17 @@ release is built for (<code>26</code> for 2026), as in <code>26.0.2</code>.</p>
 <td>That version</td>
 <td></td>
 </tr>
+<tr>
+<td><code>vendordeps/GTSAMLocalizer-dev.json</code></td>
+<td>The newest <a href="#development-builds">development build</a></td>
+<td>development builds</td>
+</tr>
 </tbody>
 </table>
 <p>All under <code>https://levyishai.github.io/GTSAMLocalizer/</code>. A vendordep's <code>jsonUrl</code> names its channel, so WPILib's <strong>Check for updates
 (online)</strong> offers a team on a full release the next full release of its season, and a team on a beta the next beta and then the full
-release. No vendordep is offered another season's version.</p>
+release. No vendordep is offered another season's version, and no release is offered a development build.</p>
+<p>Once <code>GTSAMLocalizer.json</code> holds a full release, no pre-release replaces it, of a later season either.</p>
 <h2 id="what-a-release-holds">What a release holds<a class="headerlink" href="#what-a-release-holds" title="Permanent link">&para;</a></h2>
 <p>Each release is built and tested on every platform by CI, from a tag on the main branch:</p>
 <ul>
@@ -1769,6 +1824,26 @@ release. No vendordep is offered another season's version.</p>
 <li>the release notes: the pull requests merged since the previous version, with their authors, and a link to the full changelog.</li>
 </ul>
 <p>A published version never changes: CI refuses to publish a version twice, and release tags cannot be moved.</p>
+<h2 id="development-builds">Development builds<a class="headerlink" href="#development-builds" title="Permanent link">&para;</a></h2>
+<p>Each push to the main branch that passes CI is published as the development build, which replaces the one before it; of pushes that
+follow each other within one CI run's time, the ones in between may be skipped. It holds what a release holds, built the same way,
+and differs in three things:</p>
+<ul>
+<li><strong>It is tested by CI only.</strong> No release testing is done on it, and it may break or change with the next commit. For a robot at an
+  event, use a release.</li>
+<li><strong>Its version names its commit</strong>: the version in the repository's <code>version.txt</code> (the last release, or the next one once its number is
+  raised), then <code>-dev-</code>, the number of commits since the newest release, and <code>-g</code> with the commit's short hash, as in
+  <code>26.0.0-alpha-3-dev-12-g1a2b3c4</code>. It is never a release's version. <code>GTSAMLocalizerVersion.VERSION</code> and the native library report
+  it, so a log says which commit ran.</li>
+<li><strong>Only the newest one is kept.</strong> Its vendordep is always at <code>vendordeps/GTSAMLocalizer-dev.json</code>; its files are on the one GitHub
+  pre-release <a href="https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev">Development build</a>, under the tag <code>dev</code>, which moves with
+  each build; and the build before it is removed from the site's Maven repository. A project whose vendordep names a removed build
+  keeps building on a computer that already downloaded it, and fails to download it on any other: update the vendordep, which
+  <strong>Check for updates (online)</strong> does.</li>
+</ul>
+<p>The release's notes name the commit and list the pull requests merged since the newest release. The coprocessor program, the
+calibrator and the examples attached to it are that build's; the coprocessor program must be the same build as the vendordep, as with
+any version. To go back to releases, install a release's vendordep over the development build's.</p>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1807,6 +1882,32 @@ release. No vendordep is offered another season's version.</p>
 <li><code>gtsamcalibrator</code>'s new Linux and macOS downloads are <code>.tar.gz</code> archives; the Windows one is still an <code>.exe</code>.</li>
 <li>With <code>GTSAMCoprocessorRunner</code>, new in this release, the coprocessor program must be the vendordep's version, or the runner reports
   <code>NATIVE_LIBRARY_UNAVAILABLE</code>: update both together.</li>
+</ul>
+<h2 id="changes-since-2600-alpha-3">Changes since 26.0.0-alpha-3<a class="headerlink" href="#changes-since-2600-alpha-3" title="Permanent link">&para;</a></h2>
+<p>Not released yet. What is new:</p>
+<ul>
+<li>The runner status and the localizer's result are WPILib protobuf types, so the whole status is
+  <a href="../../using/logging-and-replay/#what-to-log">logged as one value</a>.</li>
+<li>Two options of <code>GTSAMOdometryStepBuilder</code>, both off by default: the
+  <a href="../../using/odometry/#the-midpoint-steering-angle">midpoint steering angle</a> and the
+  <a href="../../using/odometry/#the-slip-rejection">slip rejection</a>.</li>
+<li>Every step from the step builder carries <a href="../../using/odometry/#the-raw-readings">what the gyro and each module read</a>, and
+  <code>config.swerveModuleLocations</code> puts the module locations in the batch file. <code>shouldRecordModuleReadings = false</code> leaves the module
+  readings out.</li>
+<li><a href="../../calibration/calibrating-a-robot/#the-swerve-modules"><code>gtsamcalibrator swerve</code></a> measures each module's wheel radius and steering
+  offset against the others from such a file.</li>
+</ul>
+<p>Batch files written by 26.0.0-alpha-3 can still be read. What robot code written for 26.0.0-alpha-3 must change:</p>
+<ul>
+<li><code>RunnerStatus</code> is a WPILib protobuf type that holds its result, to log as one value (see
+  <a href="../../using/logging-and-replay/#what-to-log">logging and replay</a>). It is a class, no longer a record; its constructor no longer takes
+  the result's bytes, and takes <code>wasLatestBatchDropped</code> and <code>wasLatestVisionDropped</code> at its end; and <code>latestResultMessage()</code> is gone,
+  since <code>latestResult()</code> in a logged status replaces decoding the bytes.</li>
+<li><code>GTSAMLocalizerResult</code> is a WPILib protobuf type too, and still a record, so AdvantageKit's <code>Logger.recordOutput(key, result)</code> and
+  <code>LogTable.put(key, result)</code> no longer compile for it. Pass the type: <code>Logger.recordOutput(key, GTSAMLocalizerResult.proto, result)</code>.</li>
+<li><code>GTSAMAsyncRunner</code> gives the localizer the reset of a batch it dropped for a full queue, with the next batch it takes. Robot code
+  that gave such a reset again can stop.</li>
+<li>The AdvantageKit example logs the status as one input, so a log recorded with the earlier example does not replay with this one.</li>
 </ul>
 
 

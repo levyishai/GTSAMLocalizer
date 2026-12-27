@@ -1827,7 +1827,7 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 </tr>
 <tr>
 <td><code>OVERLOADED</code></td>
-<td>The runner's queue is full (50 batches for <code>GTSAMAsyncRunner</code>), and whole batches are being dropped.</td>
+<td>The runner's queue is full (50 batches for <code>GTSAMAsyncRunner</code>), and whole batches are being dropped. A reset in a batch dropped for a full queue is kept for the next batch the runner takes.</td>
 </tr>
 <tr>
 <td><code>NO_POSE</code></td>

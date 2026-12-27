@@ -1705,21 +1705,60 @@ the same build. With AdvantageKit, that makes a match replayable exactly, and le
 <ul>
 <li><strong>The inputs the batch is built from</strong>, as AdvantageKit inputs: the module positions and gyro samples, each camera's frames and
   calibration. Robot code rebuilds the batch from them, in a real run and in a replay alike.</li>
-<li><strong>The runner's status</strong>, as an input too, with the newest result's bytes (<code>status.latestResultMessage()</code>). Which result is ready in
-  a given loop depends on the solver's timing, so in a replay it is read from the log, not recomputed:</li>
+<li><strong>The runner's status</strong>, as an input too. Which result is ready in a given loop depends on the solver's timing, so in a replay it
+  is read from the log, not recomputed.</li>
 </ul>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">GTSAMLocalizerResult</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">WireFormat</span><span class="p">.</span><span class="na">decodeResult</span><span class="p">(</span><span class="n">loggedResultMessage</span><span class="p">);</span>
+<p><code>RunnerStatus</code> is a WPILib protobuf type that holds the newest result with everything in it, so the whole status is one field of the
+inputs:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nd">@AutoLog</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kd">public</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">class</span> <span class="nc">LocalizerIOInputs</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">RunnerStatus</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">RunnerStatus</span><span class="p">.</span><span class="na">EMPTY</span><span class="p">;</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="cm">/** The map the localizer started from. */</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">mapText</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">""</span><span class="p">;</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="p">}</span>
 </code></pre></div>
+<p>The real IO fills it with <code>inputs.status = runner.getStatus()</code>, and the code above the IO reads <code>inputs.status.latestResult()</code> and
+passes <code>inputs.status</code> to the fallback policy, in a real run and in a replay alike. Three things to know:</p>
+<ul>
+<li>The field starts as <code>RunnerStatus.EMPTY</code>, never as null: AdvantageKit finds the protobuf type from the field's value.</li>
+<li>AdvantageKit warns when a protobuf type is logged for the first time while the robot is enabled, because that first value takes
+  longer. Process the inputs from the first loop on, as an IO layer does, and the first status is logged while the robot is disabled.</li>
+<li>The map file is read from the disk when the localizer starts, so its text is an input of its own, as are the runner's warnings:
+  a replay then needs no file.</li>
+</ul>
+<p>The status also says whether the batch submitted last was dropped, or lost its tag frames (<code>wasLatestBatchDropped()</code> and
+<code>wasLatestVisionDropped()</code>), so the log holds what <code>submit</code> returned without another input. A whole batch is dropped in four cases:</p>
+<ul>
+<li><strong><code>GTSAMAsyncRunner</code>'s queue is full.</strong> The runner keeps the batch's reset, with its own time, and its reinitialization request
+  and map freeze, and adds them to the next batch it takes, so robot code resends nothing. A reset given later replaces the kept one,
+  as it would had no batch been dropped. The dropped odometry and frames are lost; the localizer bridges the gap in the odometry and
+  counts it.</li>
+<li><strong>The batch cannot be encoded.</strong> Nothing of it is kept, and the status reports a fault.</li>
+<li><strong><code>GTSAMCoprocessorRunner</code> has no session</strong>: before the first <code>start</code>, or after the session was lost, which the status reports as
+  a fault. No batch is taken until robot code starts the localizer again, with a reset of its own.</li>
+<li><strong>The runner is closed.</strong></li>
+</ul>
 <p><code>GTSAMFallbackPolicy</code> and <code>GTSAMSmartPoseProvider</code> decide only from the values they are given, so a replay that feeds them the logged
 status makes the same decisions and gives the same poses on the same loops.</p>
 <p>The usual shape is an AdvantageKit IO layer: the real IO submits the batch and reads the status, the replay IO submits nothing, and the
 code above it sees the logged status either way. The <a href="../../getting-started/examples/#advantagekit">AdvantageKit example</a> is a complete one.</p>
+<p>A status is about 0.7 kB in the log in a typical loop, and several kB in the loops whose result carries an estimation report; packing
+one takes about a microsecond on a desktop computer.</p>
+<p><code>GTSAMLocalizerResult</code> is a protobuf type as well. It is a record, which AdvantageKit logs in another way, so to log one on its own,
+pass the type: <code>Logger.recordOutput("Localizer/Result", GTSAMLocalizerResult.proto, result)</code>. Without AdvantageKit, WPILib's own
+protobuf log entries and NetworkTables publishers take <code>RunnerStatus.proto</code> and <code>GTSAMLocalizerResult.proto</code> the same way.</p>
 <h2 id="viewing-it-in-advantagescope">Viewing it in AdvantageScope<a class="headerlink" href="#viewing-it-in-advantagescope" title="Permanent link">&para;</a></h2>
+<p>AdvantageKit writes the status's protobuf schema into the log, and AdvantageScope reads the status with it, so the status opens in
+the sidebar into its fields: the result's pose, health and standard deviations, each frame report, the solve times and the faults.
+Where an enum shows as a number, <code>gtsamlocalizer.proto</code>, in the library's jar and repository, lists the numbers: the binary format's
+code plus one.</p>
 <p>Log the localizer's pose as an output, next to the pose of any other estimator the robot runs, and AdvantageScope's 3D field draws each
 as a ghost over the robot:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">Logger</span><span class="p">.</span><span class="na">recordOutput</span><span class="p">(</span><span class="s">"Localizer/Pose"</span><span class="p">,</span><span class="w"> </span><span class="n">result</span><span class="p">.</span><span class="na">fieldToRobot</span><span class="p">().</span><span class="na">toPose2d</span><span class="p">());</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">poseProvider</span><span class="p">.</span><span class="na">getNewestPose</span><span class="p">(</span><span class="n">result</span><span class="p">).</span><span class="na">ifPresent</span><span class="p">(</span><span class="n">pose</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="n">Logger</span><span class="p">.</span><span class="na">recordOutput</span><span class="p">(</span><span class="s">"Localizer/Pose"</span><span class="p">,</span><span class="w"> </span><span class="n">pose</span><span class="p">.</span><span class="na">toPose2d</span><span class="p">()));</span>
 </code></pre></div>
-<p>The learned map's tag poses, from the result's estimation report, can be logged as a <code>Pose3d[]</code> and drawn as axes or AprilTags.</p>
+<p>The learned map's tag poses, from the result's estimation report, can be logged as a <code>Pose3d[]</code> and drawn as axes or AprilTags; the
+AdvantageKit and advanced examples do. Log the pose that <code>GTSAMSmartPoseProvider</code> brings forward to the newest odometry, as above, not
+the result's own, which is a loop or more old and trails the other estimator's in every turn.</p>
 <figure>
 <video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
 <figcaption>AdvantageScope's 3D field replaying a 90-second run in PhotonVision's simulation, at three times real speed, with the
@@ -1730,16 +1769,45 @@ GTSAMLocalizer's pose stays on the robot; WPILib's estimator, fed with PhotonVis
 
 <h2 id="two-ways-to-replay">Two ways to replay<a class="headerlink" href="#two-ways-to-replay" title="Permanent link">&para;</a></h2>
 <p><strong>Replaying the logged results.</strong> The default: the logged status is used as it is, and the robot code around the localizer replays
-exactly as it ran. Use it to debug robot code. It is exact.</p>
+exactly as it ran. Use it to debug robot code. It is exact: a status read back from the log is the logged one bit for bit, the poses in
+its result included.</p>
 <p><strong>Solving again.</strong> In a replay, a <code>GTSAMInlineRunner</code> can solve the logged batches again, with the same or other settings, next to the
 logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
 calibration on a real match before deploying it. It is close, not identical: a computer's build of the library differs from the
 robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
-asynchronous runner on a loaded robot may have dropped frames from a late batch that a replay solves.</p>
+asynchronous runner on a loaded robot may have dropped a late batch, or its frames, that a replay solves.</p>
 <h2 id="batch-files">Batch files<a class="headerlink" href="#batch-files" title="Permanent link">&para;</a></h2>
 <p><code>runner.startWritingBatches(path)</code>, called right after <code>start</code>, writes every batch the localizer receives to a file, in order and before
 solving it, so a crash still leaves the file complete up to it. The file starts with the config and the map, so it holds everything the
 localizer saw.</p>
+<p>What a file holds:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>What is in it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The config</td>
+<td>Every setting the localizer was created with, including the swerve module locations when they are set.</td>
+</tr>
+<tr>
+<td>The map</td>
+<td>The saved map the localizer started from, if any.</td>
+</tr>
+<tr>
+<td>Each batch's odometry steps</td>
+<td>The motion and its standard deviations, which the localizer solves with, and what it does not use: the <a href="../odometry/#the-step-builder">quality signals</a> and the <a href="../odometry/#the-raw-readings">raw readings</a> of the gyro and of each module.</td>
+</tr>
+<tr>
+<td>Each batch's other inputs</td>
+<td>The tag frames with every corner, the pose candidates, the resets and the requests.</td>
+</tr>
+</tbody>
+</table>
+<p>A file written by an earlier release still reads: what it does not hold, such as the raw readings, is unknown.</p>
 <p>Batch files are what <a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a> reads. A runner on the robot can write them, but writing
 them from a replay that solves again is the better way: the robot program stays unchanged, and nothing writes to the robot's disk
 during a match. <code>gtsamcalibrator inspect</code> lists what a file holds. The C++ <code>BatchFile</code> reads them too.</p>

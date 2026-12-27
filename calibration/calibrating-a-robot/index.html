@@ -1212,6 +1212,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-swerve-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The swerve modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-odometry-noise" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1691,6 +1702,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-swerve-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The swerve modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-odometry-noise" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1824,11 +1846,34 @@ camera or tag. <code>robot</code> includes it; on its own:</p>
 <p>Spin as above, ideally on the carpet the robot drives on. The result is the odometry scale and the factor to multiply the wheel radius
 by. It is confirmed when the turns both ways agree. Its limits: the gyro's own scale error is in the result, and so is any error in the
 modules' locations, which turning in place cannot tell from the wheel radius.</p>
+<h2 id="the-swerve-modules">The swerve modules<a class="headerlink" href="#the-swerve-modules" title="Permanent link">&para;</a></h2>
+<p>Optional. <code>odometry</code> gives the scale all wheels share. <code>swerve</code> tells the modules apart: each module's wheel radius against the
+others', and the error of its steering offset, from any log that drives and turns.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>gtsamcalibrator swerve match.batches
+</code></pre></div>
+<ul>
+<li><strong>When to run it:</strong> when the step builder's kinematic residual stays high while the robot drives without slipping, after wheels or
+  treads were changed on some modules only, or when a steering encoder may have moved. A robot whose modules agree gets "not
+  confirmed: the logs show no module error to correct", and nothing needs changing. A log with much wheel slip gets the same line,
+  since its values do not hold from one part of it to the next.</li>
+<li><strong>The log:</strong> set <code>config.swerveModuleLocations</code> and build the steps with the step builder (see
+  <a href="../../using/odometry/#the-raw-readings">the raw readings</a>). Drive for a minute or more and turn both ways. A match log works; logs
+  with much wheel slip give uncertain values. Driving without turning, or turning in place only, is refused, and so are module
+  locations in another order than the modules or with y to the right, with the order that fits.</li>
+<li><strong>The result:</strong> per module, the factor to multiply its wheel radius by, and the change of its steering offset in degrees and
+  rotations, each with its standard deviation and whether it is confirmed. The values go into the drivetrain's own constants; the
+  report spells out the offset's sign. The library has nowhere to put them.</li>
+<li><strong>With <code>odometry</code>:</strong> the factors' mean is 1, so the two results do not overlap. Apply either first.</li>
+<li><strong>What to expect:</strong> modules that agree lower the kinematic residual, which the <a href="../../using/odometry/#the-noise-formula">noise formula</a>
+  and the <a href="../../using/odometry/#the-slip-rejection">slip rejection</a> read. A step's motion is fitted to all modules, which already
+  averages their differences, so the odometry's drift barely changes.</li>
+</ul>
+<p>Its limits are in the <a href="../gtsamcalibrator/#swerve">reference</a>.</p>
 <h2 id="the-odometry-noise">The odometry noise<a class="headerlink" href="#the-odometry-noise" title="Permanent link">&para;</a></h2>
 <p>The values of the <a href="../../using/odometry/#the-noise-formula">noise formula</a> decide how much the localizer trusts the wheels. <code>--fit-noise</code>
 fits them from logs: each accepted camera frame gives a fix (the robot's pose from that frame alone), and the odometry between fixes 0.5,
 1 and 2 s apart shows how wrong it really was.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>gtsamcalibrator robot home.batches --tag 8 --tag-height 0.55 --fit-noise
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>gtsamcalibrator robot home.batches --tag 8 --tag-height 0.55 --fit-noise
 </code></pre></div>
 <p>The logs need driving with tags in view, at different speeds, with the slips and bumps the robot meets in a match. The report gives each
 value with its standard deviation, says which quality signals helped and which to drop, compares the predicted error with the actual
@@ -1836,7 +1881,7 @@ one, and checks the values on each half of the logs. It ends with <code>Odometry
 keeps its old value, and the report says so.</p>
 <h2 id="on-a-field-the-tags">On a field: the tags<a class="headerlink" href="#on-a-field-the-tags" title="Permanent link">&para;</a></h2>
 <p>With the robot calibrated, a drive on a field learns its tag map:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>gtsamcalibrator tags field.batches --apply robot.json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>gtsamcalibrator tags field.batches --apply robot.json
 </code></pre></div>
 <p>Drive past every tag from several distances and angles, slowly, twice through. The map is pinned by the average of the layout's tags
 (<code>--gauge average</code>, the default), or by one tag whose pose you measured (<code>--gauge reference --tag 7</code>; see <a href="../../using/learning/#gauges">gauges</a>).
@@ -1844,13 +1889,16 @@ The result is <code>tags.json</code>, a <code>map.txt</code> the localizer loads
 PhotonVision load. Tags that moved clearly from the layout are flagged, to check with a tape measure.</p>
 <p><code>all</code> does everything at once on a field log with one measured tag: the wheels, the cameras against that tag, the tags, and then one
 joint solve of the cameras and the tags together:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
 </code></pre></div>
 <h2 id="what-confirmed-means">What confirmed means<a class="headerlink" href="#what-confirmed-means" title="Permanent link">&para;</a></h2>
 <p>Every result is checked on data it was not fitted on: with several logs, each is held out in turn; with one log, its two halves are.
 <strong>Confirmed</strong> means the estimates from the separate parts agree within their uncertainties, and the values fit the data they were not
-fitted on at least as well as the old values. <strong>Not confirmed</strong> comes with the reason, such as a camera that moved between logs or a half that
-saw too little. A check of this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.</p>
+fitted on at least as well as the old values. <code>swerve</code> differs in both. Its parts' values are reported, not compared with each
+other: their difference counts through each value's spread over the log, which has to leave the value certain enough. And its
+values, which may be nothing but noise, have to fit the data they were not fitted on better than the old values, in more windows
+than chance gives.
+<strong>Not confirmed</strong> comes with the reason, such as a camera that moved between logs or a half that saw too little. A check of this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.</p>
 <h2 id="results-into-robot-code">Results into robot code<a class="headerlink" href="#results-into-robot-code" title="Permanent link">&para;</a></h2>
 <p>Paste the printed Java lines into the robot code's constants, or chain results into the next command with <code>--apply</code>: a later command
 starts from the values in the result files, and the batch files themselves never change. See the

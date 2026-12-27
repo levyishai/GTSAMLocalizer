@@ -1885,9 +1885,15 @@ same as at its start): x forward, y left.</p>
 <h2 id="reprojection-through-the-lens-model">Reprojection through the lens model<a class="headerlink" href="#reprojection-through-the-lens-model" title="Permanent link">&para;</a></h2>
 <p>A corner <span class="arithmatex">\(p\)</span> of a tag, given in the tag's frame, is expressed in the camera's frame as</p>
 <div class="arithmatex">\[
-X = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p ,
+X_c = \left(T_{\text{field}\to\text{robot}} \, T_{\text{robot}\to\text{camera}}\right)^{-1} T_{\text{field}\to\text{tag}} \, p .
 \]</div>
-<p>in the optical convention (z forward, x right, y down). Its normalized coordinates <span class="arithmatex">\((x, y) = (X_x / X_z, X_y / X_z)\)</span> pass through
+<p>The mount <span class="arithmatex">\(T_{\text{robot}\to\text{camera}}\)</span> is in WPILib's camera frame (x forward, y left, z up), and so is <span class="arithmatex">\(X_c\)</span>. The lens model
+takes the optical frame (z forward, x right, y down), which is a fixed change of axes away:</p>
+<div class="arithmatex">\[
+X = R_{\text{optical}} \, X_c = (-X_{c,y},\; -X_{c,z},\; X_{c,x}), \qquad
+R_{\text{optical}} = \begin{pmatrix} 0 &amp; -1 &amp; 0 \\ 0 &amp; 0 &amp; -1 \\ 1 &amp; 0 &amp; 0 \end{pmatrix} .
+\]</div>
+<p>Its normalized coordinates <span class="arithmatex">\((x, y) = (X_x / X_z, X_y / X_z)\)</span> pass through
 OpenCV's rational distortion model, the 8-coefficient model PhotonVision calibrates, with <span class="arithmatex">\(\rho^2 = x^2 + y^2\)</span>:</p>
 <div class="arithmatex">\[
 \begin{aligned}
@@ -1966,6 +1972,15 @@ displacements, <span class="arithmatex">\(\delta\psi\)</span> the wheels' yaw ch
 term applied only to a step across a gyro reset, and <span class="arithmatex">\(\phi\)</span> the collision factor while a collision is flagged (1 otherwise). The
 floor terms grow with <span class="arithmatex">\(\sqrt{\Delta t}\)</span>, as for a random walk, so the variance accumulated over an interval does not depend on the
 odometry rate.</p>
+<p>A module's displacement in the fit is its drive distance change <span class="arithmatex">\(d\)</span> along its steering angle at the step's end, <span class="arithmatex">\(\theta_1\)</span>. With
+<code>isMidpointSteeringAngleEnabled</code> it is the chord of the arc a module drives while it steers at a steady rate from <span class="arithmatex">\(\theta_0\)</span> to
+<span class="arithmatex">\(\theta_1\)</span>: with <span class="arithmatex">\(\Delta\)</span> the steering change wrapped to <span class="arithmatex">\((-\pi, \pi]\)</span>, a length of <span class="arithmatex">\(d \, \sin(\Delta / 2) / (\Delta / 2)\)</span> along
+<span class="arithmatex">\(\theta_0 + \Delta / 2\)</span>. The end angle's direction is off by <span class="arithmatex">\(\Delta / 2\)</span>, an error of first order in the steering change, which the
+chord does not have. For <span class="arithmatex">\(|\Delta| &gt; \pi / 2\)</span> the end angle is used.</p>
+<p>With <code>moduleSlipRejectionSpeedMetersPerSecond</code> set to <span class="arithmatex">\(v\)</span>, the translation of a step whose rotation is the gyro's <span class="arithmatex">\(\Delta\theta\)</span> is
+not the fit's. Module <span class="arithmatex">\(i\)</span> at <span class="arithmatex">\((x_i, y_i)\)</span> with displacement <span class="arithmatex">\(m_i\)</span> implies the translation <span class="arithmatex">\(t_i = m_i + \Delta\theta \, (y_i, -x_i)\)</span>,
+and the step's translation <span class="arithmatex">\(t\)</span> is their weighted mean with Cauchy weights <span class="arithmatex">\(w_i = 1 / (1 + \lVert t_i - t \rVert^2 / (v \, \Delta t)^2)\)</span>,
+iterated six times from the median of each coordinate. <span class="arithmatex">\(e_k\)</span> and <span class="arithmatex">\(\delta\psi\)</span> stay those of the least-squares fit.</p>
 <table>
 <thead>
 <tr>

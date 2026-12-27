@@ -1499,6 +1499,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#protobuf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protobuf
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#wire-format" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1691,6 +1702,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#protobuf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protobuf
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#wire-format" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1774,12 +1796,12 @@ page is a map of the classes a robot program uses.</p>
 <tr>
 <td><code>RunnerStatus</code>, <code>FaultCode</code></td>
 <td><code>runner</code></td>
-<td>The newest result and its bytes, solve times, stall, overload, queue depth, drops and faults.</td>
+<td>The newest result, solve times, stall, overload, queue depth, drops, whether the latest batch was dropped, and faults. A WPILib protobuf type, to log as one value.</td>
 </tr>
 <tr>
 <td><code>SubmitReport</code></td>
 <td><code>runner</code></td>
-<td>What happened to a submitted batch: taken whole, without its frames, or dropped.</td>
+<td>What happened to a submitted batch: taken whole, without its frames, or dropped. The status reports the same of the latest batch. A batch that <code>GTSAMAsyncRunner</code> drops for a full queue still gets its reset, reinitialization request and map freeze to the localizer, with the next batch the runner takes; a batch dropped because the runner is closed, the batch cannot be encoded, or a coprocessor has no session leaves nothing.</td>
 </tr>
 <tr>
 <td><code>GTSAMFallbackPolicy</code>, <code>FallbackDecision</code>, <code>FallbackReason</code></td>
@@ -1819,7 +1841,11 @@ page is a map of the classes a robot program uses.</p>
 </tr>
 <tr>
 <td><code>OdometryStep</code></td>
-<td>The robot's motion between two times, with its standard deviations and optional quality signals.</td>
+<td>The robot's motion between two times, with its standard deviations and optional quality signals and raw readings.</td>
+</tr>
+<tr>
+<td><code>SwerveModuleReading</code></td>
+<td>What one swerve module read over a step: its drive distance change and its steering angle at the start and end.</td>
 </tr>
 <tr>
 <td><code>GTSAMOdometryStepBuilder</code></td>
@@ -1859,7 +1885,7 @@ page is a map of the classes a robot program uses.</p>
 <tbody>
 <tr>
 <td><code>GTSAMLocalizerResult</code></td>
-<td>One loop's result: the pose and its time, the covariance and standard deviations, the health, the frame reports, recovery events, the estimation report and the input problem counts.</td>
+<td>One loop's result: the pose and its time, the covariance and standard deviations, the health, the frame reports, recovery events, the estimation report and the input problem counts. A WPILib protobuf type.</td>
 </tr>
 <tr>
 <td><code>Health</code></td>
@@ -1883,9 +1909,17 @@ page is a map of the classes a robot program uses.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="protobuf">Protobuf<a class="headerlink" href="#protobuf" title="Permanent link">&para;</a></h2>
+<p><code>RunnerStatus</code> and <code>GTSAMLocalizerResult</code> implement WPILib's <code>ProtobufSerializable</code>: <code>RunnerStatus.proto</code> and
+<code>GTSAMLocalizerResult.proto</code> pack and unpack them, the result with everything it holds and the status with its result. AdvantageKit
+inputs, WPILib's data log and NetworkTables take them as one value each (<a href="../../using/logging-and-replay/">logging and replay</a>). The
+messages are defined in <code>gtsamlocalizer.proto</code>, which the jar carries, with WPILib's own protobuf poses; their generated classes are
+in the <code>proto</code> package, and the types that implement WPILib's <code>Protobuf</code> in <code>runner.proto</code> and <code>result.proto</code>. A value an older version
+of the library does not know, in a log of a newer one, reads as the value robot code trusts least: a <code>LOST</code> health, a rejected frame,
+an <code>UNEXPECTED_EXCEPTION</code> fault code.</p>
 <h2 id="wire-format">Wire format<a class="headerlink" href="#wire-format" title="Permanent link">&para;</a></h2>
-<p><code>wireformat.WireFormat</code> encodes and decodes configs, batches and results as bytes: what crosses JNI, what batch files hold, and what to log
-for AdvantageKit (<code>WireFormat.decodeResult</code>). <code>wireformat.BatchFileWriter</code> writes batch files.</p>
+<p><code>wireformat.WireFormat</code> encodes and decodes configs, batches and results as bytes: what crosses JNI and what batch files hold. Logs
+use the protobuf types instead. <code>wireformat.BatchFileWriter</code> writes batch files.</p>
 <h2 id="threads">Threads<a class="headerlink" href="#threads" title="Permanent link">&para;</a></h2>
 <p>Call all of a runner's methods from one thread, normally the robot's main loop. <code>GTSAMCoprocessorRunner</code> completes the futures of its
 exports inside <code>getStatus()</code>, so never wait for one on that thread. <code>GTSAMFallbackPolicy</code>, <code>GTSAMSmartPoseProvider</code> and

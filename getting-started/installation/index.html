@@ -1741,18 +1741,27 @@ run, through Rosetta. The RoboRIO library is tested under emulation.</p>
 <h2 id="install-the-vendordep">Install the vendordep<a class="headerlink" href="#install-the-vendordep" title="Permanent link">&para;</a></h2>
 <p>In VS Code, run <strong>WPILib: Manage Vendor Libraries</strong>, choose <strong>Install new library (online)</strong>, and enter the address of the version you
 want:</p>
-<p><strong>The newest full release:</strong></p>
+<p><strong>The newest release</strong> (the newest full release once there is one, until then the newest pre-release):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 </code></pre></div>
-<p><strong>A specific version, or a pre-release:</strong></p>
+<p>A pre-release installed from this address checks for updates as any pre-release does: it is offered the next pre-release, and then the
+full release.</p>
+<p><strong>A specific version:</strong></p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-&lt;version&gt;.json
 </code></pre></div>
 <p>For example <code>GTSAMLocalizer-26.0.0-alpha-3.json</code>. Every version is listed on the
 <a href="https://github.com/levyishai/GTSAMLocalizer/releases">releases page</a>, with its vendordep attached.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Until the first full release, only pre-releases exist: install one by its version's address. The releases page lists them.</p>
+<p><strong>The development build</strong> (the newest commit of the main branch):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A development build is tested by CI only, and may break or change with the next commit: use a release for a robot at an event. Only
+the newest development build can be downloaded, so update the vendordep (<strong>Check for updates (online)</strong>) when a newer one is out. See
+<a href="../../reference/versions/#development-builds">development builds</a>.</p>
 </div>
+<p>Its calibrator, coprocessor program and examples are attached to the
+<a href="https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev">Development build</a> pre-release.</p>
 <p>Then:</p>
 <ol>
 <li>Build the project once with an internet connection, so Gradle downloads the library.</li>
@@ -1766,7 +1775,8 @@ want:</p>
 <ul>
 <li>a full release is offered the newest full release of its season;</li>
 <li>a pre-release is offered the newest version of its season of any kind, so a team on a beta gets the next beta, and then the full
-  release.</li>
+  release;</li>
+<li>a development build is offered the newest development build, and never a release.</li>
 </ul>
 <p>No vendordep is ever offered another season's version, which needs that season's WPILib. See
 <a href="../../reference/versions/">Versions and releases</a> for the details and the changes in each release.</p>
