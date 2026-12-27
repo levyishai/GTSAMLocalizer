@@ -55,9 +55,10 @@ A sample is skipped, and the next step spans it, when:
 - a wheel position or the gyro's rotation is missing or not finite;
 - it does not hold one position per module.
 
-`getDroppedSampleCount()` counts the skipped samples. A skipped sample does not extend the collision hold either. Nothing else drops
-a sample: a gyro jump, a collision and the [slip rejection](#the-slip-rejection) change how a step is built, and every valid sample
-still ends one.
+`getDroppedSampleCount()` counts the skipped samples. A skipped sample does not extend the collision hold either. When the arrays
+of wheel positions, gyro rotations and timestamps differ in length, the samples beyond the shortest are not read, and not counted.
+Nothing else leaves a sample out: a gyro jump, a collision and the [slip rejection](#the-slip-rejection) change how a step is
+built, and every valid sample still ends one.
 
 Each step's rotation comes from the gyro, and its translation from the rigid motion that fits the module displacements best, like
 WPILib's swerve odometry. Each step also carries four **quality signals**, which the localizer does not use but `gtsamcalibrator` does:
@@ -88,10 +89,9 @@ What they cost, with four modules:
 | --- | --- |
 | Each step, in every batch message and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
 | The step builder, in the robot program | 248 bytes per step in 7 short-lived objects, of the 1.7 kB the builder allocates per step in all (measured on a desktop JVM, one sample per call). |
-| The localizer, where it reads the message (the robot program, or the coprocessor) | Two blocks of 96 bytes per step: one for the step as it is read, one for the copy that is checked. |
+| The localizer, where it reads the message (the robot program, or the coprocessor) | Nothing allocated: it checks the readings' bytes and reads past them. |
 
-The localizer reads the message's bytes and does nothing else with the readings. The step builder has no switch for them. A step
-made without it has no module readings and carries 12 bytes.
+The step builder has no switch for them. A step made without it has no module readings and carries 12 bytes.
 
 The same tools need the modules' locations, which a batch file carries once, in its config. Set them there and make the step builder
 from the same array, so the two cannot differ:

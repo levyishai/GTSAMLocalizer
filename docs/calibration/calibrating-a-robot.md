@@ -146,8 +146,10 @@ gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
 
 Every result is checked on data it was not fitted on: with several logs, each is held out in turn; with one log, its two halves are.
 **Confirmed** means the estimates from the separate parts agree within their uncertainties, and the values fit the data they were not
-fitted on at least as well as the old values. For `swerve`, whose values may be nothing but noise, they have to fit it better than the
-old values in more windows than chance gives, and each value has to be certain enough once its spread over the log is counted.
+fitted on at least as well as the old values. `swerve` differs in both. Its parts' values are reported, not compared with each
+other: their difference counts through each value's spread over the log, which has to leave the value certain enough. And its
+values, which may be nothing but noise, have to fit the data they were not fitted on better than the old values, in more windows
+than chance gives.
 **Not confirmed** comes with the reason, such as a camera that moved between logs or a half that saw too little. A check of this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.
 
 ## Results into robot code

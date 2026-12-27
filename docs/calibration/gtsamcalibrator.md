@@ -98,7 +98,8 @@ How it works:
 - The steps are summed into windows of 0.2 m of driving. The values are fitted with every module's displacement taken as measured,
   so the encoders' noise does not pull the factors down, and windows that fit badly (a wheel slipping) get less weight.
 - A value's standard deviation is the larger of two: what the residuals' variance gives, and the spread of the value when each eighth
-  of the logs is left out in turn, which also sees errors that last longer than a window.
+  of the logs is left out in turn, which also sees errors that last longer than a window. When the logs without one of their
+  eighths do not determine the values, the spread is unknown and no value is confirmed.
 - A value is confirmed when it is certain enough (0.005 for a factor, 0.5° for an offset) and the values of each of the logs' two
   parts (alternating eighths), solved alone, lower the kinematic residual in more of the other part's windows than chance gives.
   Values that are noise lower it in about half of the windows; the count has to be above half by three standard deviations of a
@@ -111,8 +112,11 @@ Refused, with the reason:
 - Logs that do not determine the values. Driving without turning leaves the steering offset all modules share open, and turning in
   place leaves the modules' differences open. With sensor noise both would still give values, so the command compares what each
   direction of the values leaves with what the solution leaves, which is noise, and refuses under twice that.
-- Module locations that fit the driving only in another order, or with y negated. Up to four modules every order is tried, and the
-  one that fits is named. Driving cannot tell a layout from the same layout turned by half a turn, so the named order may be that one.
+- Module locations that fit the driving only in another order, or with y negated. Such locations do not show in the values, so the
+  other layouts are solved too: every order for up to four modules, every swap of two locations for more, each mirrored as well.
+  The locations are refused when another layout leaves less than half their residual over all windows, with values a drivetrain
+  can have, and that layout is named. Driving cannot tell a layout from the same layout turned by half a turn, so the named order
+  may be that one.
 - Values no working drivetrain has: a factor more than 25% from 1, or an offset beyond 0.5 rad.
 - Module locations that are not numbers or all at one place, fewer than three modules, and too little driving.
 
