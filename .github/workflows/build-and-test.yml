@@ -32,6 +32,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Only the job that publishes may write.
+permissions:
+  contents: read
+
 env:
   CMAKE_VERSION: 3.31.6
   # The simulator tests that take under about a second each, for the RoboRIO run under qemu, which is 10 to 30 times slower, and the check
@@ -683,7 +687,10 @@ jobs:
       DEV_RELEASE_TITLE: Latest Development Build
       NO_MKDOCS_2_WARNING: 1
     steps:
+      # Without the token in its git configuration: only the site's checkout pushes.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # IS_DEV_BUILD: the development build's steps run, on a pull request as a dry run. PUBLISHES_DEV_BUILD: they publish, on a push to
       # main, unless the development build already published is of a newer commit, or of another line of commits. A run started again
@@ -703,6 +710,14 @@ jobs:
           if [ "$IS_RELEASE" = "true" ] && [ "$VERSION" != "$BASE_VERSION" ]; then
             echo "::error::A release was built as ${VERSION}, not as version.txt's ${BASE_VERSION}"
             exit 1
+          fi
+          if [ "$IS_RELEASE" = "true" ]; then
+            # What main has is what was reviewed and tested. The tag's commit must be main's newest or one before it.
+            relation=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)
+            if [ "$relation" != "identical" ] && [ "$relation" != "behind" ]; then
+              echo "::error::The commit ${GITHUB_SHA} of the tag ${GITHUB_REF_NAME} is not on main"
+              exit 1
+            fi
           fi
           is_dev_build=false
           publishes_dev_build=false
@@ -884,30 +899,18 @@ jobs:
             !site/.git
           if-no-files-found: error
 
-      # A release adds a commit. A push to main replaces the branch's newest commit when that is a push to main's too, so the Maven
-      # artifacts of a development build that was replaced do not stay in the branch's history, which every clone downloads. A
-      # release's commit is never replaced, and neither is a person's, nor one this checkout does not hold the parent of (see the
-      # script, which the tests run against a remote of their own).
-      - name: Push the site
-        if: env.IS_RELEASE == 'true' || env.PUBLISHES_DEV_BUILD == 'true'
-        run: |
-          if [ "$IS_RELEASE" = "true" ]; then
-            python3 scripts/push-site.py site release --message "Publish GTSAMLocalizer ${BASE_VERSION}"
-          else
-            python3 scripts/push-site.py site main --message "Development build ${VERSION} and its documentation"
-          fi
-
       # The files of a GitHub release: a version's, or the development build's, which carry its version in their names the same way.
       - name: Gather the release's files
         if: env.IS_RELEASE == 'true' || env.IS_DEV_BUILD == 'true'
         run: |
           mkdir release
-          cp java/build/vendordep/GTSAMLocalizer.json release/
+          cp java/build/vendordep/GTSAMLocalizer.json LICENSE THIRD-PARTY-NOTICES.md release/
           cp calibrator/gtsamcalibrator-windowsx86-64/gtsamcalibrator.exe "release/gtsamcalibrator-${VERSION}-windowsx86-64.exe"
           # Archives, because a bare file loses its executable bit, in the artifact and again in the download.
           for platform in linuxx86-64 osxuniversal; do
             chmod +x "calibrator/gtsamcalibrator-${platform}/gtsamcalibrator"
-            tar -czf "release/gtsamcalibrator-${VERSION}-${platform}.tar.gz" -C "calibrator/gtsamcalibrator-${platform}" gtsamcalibrator
+            tar -czf "release/gtsamcalibrator-${VERSION}-${platform}.tar.gz" -C "calibrator/gtsamcalibrator-${platform}" gtsamcalibrator \
+              -C "$GITHUB_WORKSPACE" LICENSE THIRD-PARTY-NOTICES.md
           done
           cp "coprocessor-archive/gtsamlocalizer-coprocessor-${VERSION}-linuxarm64.tar.gz" release/
           # Each example as a zip, with this release's vendordep.
@@ -987,6 +990,22 @@ jobs:
             java/build/libs/*.jar
             java/build/jni-zips/*.zip
             release/*
+
+      # After everything that can fail, since a version on the site cannot be published again: only the GitHub release comes later, which
+      # can also be made by hand.
+      #
+      # A release adds a commit. A push to main replaces the branch's newest commit when that is a push to main's too, so the Maven
+      # artifacts of a development build that was replaced do not stay in the branch's history, which every clone downloads. A
+      # release's commit is never replaced, and neither is a person's, nor one this checkout does not hold the parent of (see the
+      # script, which the tests run against a remote of their own).
+      - name: Push the site
+        if: env.IS_RELEASE == 'true' || env.PUBLISHES_DEV_BUILD == 'true'
+        run: |
+          if [ "$IS_RELEASE" = "true" ]; then
+            python3 scripts/push-site.py site release --message "Publish GTSAMLocalizer ${BASE_VERSION}"
+          else
+            python3 scripts/push-site.py site main --message "Development build ${VERSION} and its documentation"
+          fi
 
       - name: Make the GitHub release
         if: env.IS_RELEASE == 'true'
