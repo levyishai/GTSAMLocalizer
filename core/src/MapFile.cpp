@@ -27,10 +27,31 @@ namespace gtsamlocalizer {
             return std::isfinite(value) ? formatNumber(value) : "null";
         }
 
+#if !defined(__cpp_lib_to_chars)
+        /**
+         * Reads a whole token as a decimal number where the standard library has no std::from_chars for a double (Apple's): the
+         * classic locale's stream reads the same numbers, once the forms only it accepts (a leading plus sign, hexadecimal, names
+         * such as inf) are ruled out.
+         */
+        bool readDecimalNumber(const std::string &token, double &value) {
+            if (token.empty() || token.front() == '+' || token.find_first_not_of("0123456789+-.eE") != std::string::npos)
+                return false;
+            std::istringstream stream(token);
+            stream.imbue(std::locale::classic());
+            stream >> value;
+            return !stream.fail() && stream.peek() == std::char_traits<char>::eof();
+        }
+#endif
+
         std::optional<double> parseNumber(const std::string &token) {
             double value = 0;
+#if defined(__cpp_lib_to_chars)
             const std::from_chars_result result = std::from_chars(token.data(), token.data() + token.size(), value);
-            if (result.ec != std::errc() || result.ptr != token.data() + token.size() || !std::isfinite(value))
+            const bool isRead = result.ec == std::errc() && result.ptr == token.data() + token.size();
+#else
+            const bool isRead = readDecimalNumber(token, value);
+#endif
+            if (!isRead || !std::isfinite(value))
                 return std::nullopt;
             return value;
         }
