@@ -12,8 +12,10 @@ import static frc.robot.subsystems.vision.VisionConstants.*;
 import com.pathplanner.lib.auto.AutoBuilder;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.wpilibj.GenericHID;
 import edu.wpi.first.wpilibj.XboxController;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
@@ -27,6 +29,8 @@ import frc.robot.subsystems.drive.ModuleIO;
 import frc.robot.subsystems.drive.ModuleIOSim;
 import frc.robot.subsystems.drive.ModuleIOTalonFX;
 import frc.robot.subsystems.localizer.LocalizerConstants;
+import frc.robot.subsystems.localizer.LocalizerIO;
+import frc.robot.subsystems.localizer.LocalizerIOCoprocessor;
 import frc.robot.subsystems.localizer.LocalizerIOReal;
 import frc.robot.subsystems.localizer.LocalizerIOReplay;
 import frc.robot.subsystems.vision.Vision;
@@ -66,7 +70,7 @@ public class RobotContainer {
                 new ModuleIOTalonFX(TunerConstants.FrontRight),
                 new ModuleIOTalonFX(TunerConstants.BackLeft),
                 new ModuleIOTalonFX(TunerConstants.BackRight),
-                new LocalizerIOReal(LocalizerConstants.MAP_PATH));
+                createLocalizerIO());
         vision =
             new Vision(
                 drive::addVisionMeasurement,
@@ -102,7 +106,7 @@ public class RobotContainer {
                 new ModuleIOSim(TunerConstants.FrontRight),
                 new ModuleIOSim(TunerConstants.BackLeft),
                 new ModuleIOSim(TunerConstants.BackRight),
-                new LocalizerIOReal(LocalizerConstants.MAP_PATH));
+                createLocalizerIO());
         vision =
             new Vision(
                 drive::addVisionMeasurement,
@@ -153,8 +157,33 @@ public class RobotContainer {
     autoChooser.addOption(
         "Drive SysId (Dynamic Reverse)", drive.sysIdDynamic(SysIdRoutine.Direction.kReverse));
 
+    // GTSAMLocalizer: dashboard buttons that save the learned map and every estimated quantity,
+    // such as the learned camera mounts
+    SmartDashboard.putData(
+        "Localizer/Save Map", Commands.runOnce(drive::saveLocalizerMap).ignoringDisable(true));
+    SmartDashboard.putData(
+        "Localizer/Save Calibration",
+        Commands.runOnce(drive::saveLocalizerCalibration).ignoringDisable(true));
+
     // Configure the button bindings
     configureButtonBindings();
+  }
+
+  /**
+   * GTSAMLocalizer: the IO that solves, on a real and on a simulated robot: on a coprocessor with
+   * LocalizerConstants.SHOULD_USE_COPROCESSOR, otherwise on a thread of the robot's own.
+   */
+  private static LocalizerIO createLocalizerIO() {
+    return LocalizerConstants.SHOULD_USE_COPROCESSOR
+        ? new LocalizerIOCoprocessor(
+            NetworkTableInstance.getDefault(),
+            LocalizerConstants.MAP_PATH,
+            LocalizerConstants.SAVED_MAP_PATH,
+            LocalizerConstants.SAVED_CALIBRATION_PATH)
+        : new LocalizerIOReal(
+            LocalizerConstants.MAP_PATH,
+            LocalizerConstants.SAVED_MAP_PATH,
+            LocalizerConstants.SAVED_CALIBRATION_PATH);
   }
 
   /**

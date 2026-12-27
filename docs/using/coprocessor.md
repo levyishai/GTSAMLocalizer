@@ -64,6 +64,8 @@ GTSAMLocalizerRunner runner = new GTSAMCoprocessorRunner(NetworkTableInstance.ge
 
 The rest is as with any runner: `start` with the config and the map, `submit` one batch per loop, and read `getStatus` every loop. The
 [advanced example](../getting-started/examples.md#advanced) switches to it with `SHOULD_USE_COPROCESSOR` in `LocalizationConstants`.
+The [AdvantageKit example](../getting-started/examples.md#advantagekit) has it as an IO of its own, `LocalizerIOCoprocessor`, which
+`RobotContainer` creates instead of `LocalizerIOReal` with `SHOULD_USE_COPROCESSOR` in `LocalizerConstants`.
 
 Two things differ from the other runners:
 

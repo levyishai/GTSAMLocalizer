@@ -2,13 +2,14 @@
 
 Three complete robot projects, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. They are in the repository's
 [`examples/`](https://github.com/levyishai/GTSAMLocalizer/tree/main/examples) folder, and each release attaches them as zips with
-that release's vendordep. CI builds all three against every change to the library, and runs the advanced example's simulated drive.
+that release's vendordep. CI builds all three against every change to the library, and runs the advanced example's simulated drive and the AdvantageKit
+example's tests.
 
 | Example | Shows | Start here if |
 | --- | --- | --- |
 | [Basic](#basic) | The shortest correct use: odometry from the drivetrain, frames from the cameras, a reset, the pose. | You want to see the moving parts and nothing else. |
 | [Advanced](#advanced) | Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts, solving on a coprocessor. | You are building a competition robot. |
-| [AdvantageKit](#advantagekit) | The localizer behind an AdvantageKit IO layer, with both replay modes. | Your robot code uses AdvantageKit. |
+| [AdvantageKit](#advantagekit) | The advanced example's features behind an AdvantageKit IO layer, with an IO that solves on the robot, one that solves on a coprocessor, and both replay modes. | Your robot code uses AdvantageKit. |
 
 ## Opening an example
 
@@ -62,4 +63,18 @@ the template's files:
 - Its IO layer logs the runner's status, with the newest result's bytes, as an input. In a replay, the logged status is read back, so
   the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged results, and
   writes a batch file for `gtsamcalibrator`. See [logging and replay](../using/logging-and-replay.md).
-- `Drive.getPose()` is the localizer's pose while it is usable, and the template's estimator's otherwise.
+- `Drive.getPose()` is the localizer's pose while it is usable, brought forward to the newest odometry by `GTSAMSmartPoseProvider`,
+  and the template's estimator's otherwise.
+- **A coprocessor:** `RobotContainer` creates one localizer IO for a real or simulated robot: `LocalizerIOReal`, which solves on a
+  thread of the robot's own, or, with `SHOULD_USE_COPROCESSOR` in `LocalizerConstants`, `LocalizerIOCoprocessor`, which sends the
+  batches to the coprocessor program (see [solving on a coprocessor](../using/coprocessor.md)). Both log the same inputs, so both
+  replay modes read a log of either unchanged.
+- **Quality signals:** the gyro IO also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's odometry
+  thread with the yaw, and they go to the step builder with the odometry samples, so collisions and tipping are flagged in a replay
+  too. The simulated robot has no gyro IO, so it passes none.
+- **Maps and camera mounts:** as in the advanced example, with `SHOULD_LEARN_FIELD` and `SHOULD_LEARN_CAMERA_MOUNTS`, and dashboard
+  buttons that save the learned map and the calibration JSON. The files are read and written in the IO, and the map the localizer
+  started from is a logged input, so a replay touches no file.
+
+Its tests check, without a robot, that the gyro's signals reach the step builder, that the Pigeon's IO samples them with the yaw on
+Phoenix's simulated device, and that the coprocessor IO reports a stall while no coprocessor answers.
