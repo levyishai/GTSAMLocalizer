@@ -547,6 +547,16 @@ namespace gtsamlocalizer {
             return moduleReadings;
         }
 
+        /**
+         * Reads past a step's module readings, with the checks of reading them.
+         */
+        void skipModuleReadings(Reader &reader) {
+            const uint32_t count = reader.readCount(SWERVE_MODULE_READING_SIZE);
+            for (uint32_t i = 0; i < count; i++)
+                for (size_t value = 0; value < SWERVE_MODULE_READING_SIZE / sizeof(double); value++)
+                    reader.readDouble(0);
+        }
+
         void writePoseCandidate(Writer &writer, const PoseCandidate &candidate) {
             writer.writeRecord([&] {
                 writer.writeInt32(candidate.cameraID);
@@ -911,46 +921,63 @@ namespace gtsamlocalizer {
         return writer.takeBytes();
     }
 
+    namespace {
+        /**
+         * @param shouldKeepModuleReadings whether the odometry steps keep their module readings, which the localizer does not use
+         */
+        std::optional<CycleBatch> decodeBatchMessage(const uint8_t *data, size_t size, bool shouldKeepModuleReadings, std::string &errorMessage) {
+            return decodeMessage<CycleBatch>(data, size, WireFormat::MessageType::BATCH, errorMessage, [shouldKeepModuleReadings](Reader &reader) {
+                CycleBatch batch;
+                batch.cycleID = reader.readInt64(batch.cycleID);
+                batch.cycleTimeSeconds = reader.readDouble(batch.cycleTimeSeconds);
+                const uint32_t stepCount = reader.readCount(ODOMETRY_STEP_SIZE);
+                batch.odometry.reserve(stepCount);
+                for (uint32_t i = 0; i < stepCount; i++) {
+                    Reader stepReader = reader.readRecord(true);
+                    OdometryStep step;
+                    step.startTimeSeconds = stepReader.readDouble(step.startTimeSeconds);
+                    step.endTimeSeconds = stepReader.readDouble(step.endTimeSeconds);
+                    step.motion = readPose(stepReader);
+                    step.standardDeviations = readStandardDeviations(stepReader, step.standardDeviations);
+                    step.wheelYawChangeRadians = stepReader.readDouble(step.wheelYawChangeRadians);
+                    step.kinematicResidualMeters = stepReader.readDouble(step.kinematicResidualMeters);
+                    step.isCollisionDetected = stepReader.readBool(step.isCollisionDetected);
+                    step.isGyroJump = stepReader.readBool(step.isGyroJump);
+                    step.gyroYawChangeRadians = stepReader.readDouble(step.gyroYawChangeRadians);
+                    if (shouldKeepModuleReadings)
+                        step.moduleReadings = readModuleReadings(stepReader);
+                    else
+                        skipModuleReadings(stepReader);
+                    batch.odometry.push_back(std::move(step));
+                }
+                const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);
+                for (uint32_t i = 0; i < resetCount; i++) {
+                    Reader resetReader = reader.readRecord(true);
+                    PoseReset reset;
+                    reset.timeSeconds = resetReader.readDouble(reset.timeSeconds);
+                    reset.fieldToRobot = readPose(resetReader);
+                    reset.standardDeviations = readStandardDeviations(resetReader, reset.standardDeviations);
+                    batch.resets.push_back(reset);
+                }
+                const uint32_t frameCount = reader.readCount(TAG_FRAME_SIZE);
+                for (uint32_t i = 0; i < frameCount; i++)
+                    batch.tagFrames.push_back(readTagFrame(reader));
+                const uint32_t candidateCount = reader.readCount(POSE_CANDIDATE_SIZE);
+                for (uint32_t i = 0; i < candidateCount; i++)
+                    batch.poseCandidates.push_back(readPoseCandidate(reader));
+                batch.shouldReinit = reader.readBool(batch.shouldReinit);
+                batch.shouldFreezeMap = reader.readBool(batch.shouldFreezeMap);
+                return batch;
+            });
+        }
+    }
+
     std::optional<CycleBatch> WireFormat::decodeBatch(const uint8_t *data, size_t size, std::string &errorMessage) {
-        return decodeMessage<CycleBatch>(data, size, MessageType::BATCH, errorMessage, [](Reader &reader) {
-            CycleBatch batch;
-            batch.cycleID = reader.readInt64(batch.cycleID);
-            batch.cycleTimeSeconds = reader.readDouble(batch.cycleTimeSeconds);
-            const uint32_t stepCount = reader.readCount(ODOMETRY_STEP_SIZE);
-            for (uint32_t i = 0; i < stepCount; i++) {
-                Reader stepReader = reader.readRecord(true);
-                OdometryStep step;
-                step.startTimeSeconds = stepReader.readDouble(step.startTimeSeconds);
-                step.endTimeSeconds = stepReader.readDouble(step.endTimeSeconds);
-                step.motion = readPose(stepReader);
-                step.standardDeviations = readStandardDeviations(stepReader, step.standardDeviations);
-                step.wheelYawChangeRadians = stepReader.readDouble(step.wheelYawChangeRadians);
-                step.kinematicResidualMeters = stepReader.readDouble(step.kinematicResidualMeters);
-                step.isCollisionDetected = stepReader.readBool(step.isCollisionDetected);
-                step.isGyroJump = stepReader.readBool(step.isGyroJump);
-                step.gyroYawChangeRadians = stepReader.readDouble(step.gyroYawChangeRadians);
-                step.moduleReadings = readModuleReadings(stepReader);
-                batch.odometry.push_back(std::move(step));
-            }
-            const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);
-            for (uint32_t i = 0; i < resetCount; i++) {
-                Reader resetReader = reader.readRecord(true);
-                PoseReset reset;
-                reset.timeSeconds = resetReader.readDouble(reset.timeSeconds);
-                reset.fieldToRobot = readPose(resetReader);
-                reset.standardDeviations = readStandardDeviations(resetReader, reset.standardDeviations);
-                batch.resets.push_back(reset);
-            }
-            const uint32_t frameCount = reader.readCount(TAG_FRAME_SIZE);
-            for (uint32_t i = 0; i < frameCount; i++)
-                batch.tagFrames.push_back(readTagFrame(reader));
-            const uint32_t candidateCount = reader.readCount(POSE_CANDIDATE_SIZE);
-            for (uint32_t i = 0; i < candidateCount; i++)
-                batch.poseCandidates.push_back(readPoseCandidate(reader));
-            batch.shouldReinit = reader.readBool(batch.shouldReinit);
-            batch.shouldFreezeMap = reader.readBool(batch.shouldFreezeMap);
-            return batch;
-        });
+        return decodeBatchMessage(data, size, true, errorMessage);
+    }
+
+    std::optional<CycleBatch> WireFormat::decodeBatchWithoutModuleReadings(const uint8_t *data, size_t size, std::string &errorMessage) {
+        return decodeBatchMessage(data, size, false, errorMessage);
     }
 
     std::vector<uint8_t> WireFormat::encodeResult(const CycleResult &result) {
