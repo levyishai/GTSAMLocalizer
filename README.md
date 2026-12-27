@@ -129,21 +129,23 @@ resets, kidnapped starts), and the tests check that the localizer recovers each 
 ## Releasing
 
 Raise the version in `version.txt` (`<year>.<minor>.<patch>`, with `-alpha-<n>`, `-beta-<n>` or `-rc-<n>` for a pre-release; a new
-season starts a new year, with that year's WPILib in `java/build.gradle`), merge to `main`, and push the tag `v<version>` on that commit.
+season starts a new year, with that year's WPILib in `java/build.gradle`), merge to `main`, or to the branch named after the version's year
+while the next season is prepared there, and push the tag `v<version>` on that commit.
 Keep a pre-release's number under 10: WPILib's check for updates compares it as text, so it does not offer `alpha-10` after `alpha-9`.
 
 ```
-git tag v26.0.1
-git push origin v26.0.1
+git tag v2027.0.1
+git push origin v2027.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
 release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator for Windows, Linux and macOS, the
 coprocessor program, the example projects, the licenses, their SHA-256 sums and build attestations. Its notes list the pull requests
 merged since the previous version, with their authors. A published version never changes: a tag whose version is already published fails,
-and release tags cannot be moved or deleted. A tag on a commit that is not on `main` fails too.
+and release tags cannot be moved or deleted. A tag on a commit that is on neither `main` nor the year's branch fails too, and one on
+the year's branch leaves the published documentation as it is.
 
-After the release, raise `version.txt` to the next version (`2026.0.1` after `2026.0.0`) in the next pull request, with the examples' vendordeps
+After the release, raise `version.txt` to the next version (`2027.0.1` after `2027.0.0`) in the next pull request, with the examples' vendordeps
 on the release (`scripts/update-example-vendordeps.py`). The development builds count their commits from the newest release, so only
 under a new version do they come after those before it, for WPILib's check for updates.
 
@@ -157,6 +159,9 @@ push, which waits for it.
 Every pull request runs all of it as a dry run, of a release and of the development build, and publishes nothing: the site it would
 publish is the `site-preview` artifact, the development release's files and notes the `dev-release-preview` artifact, and the run's
 summary page lists them.
+
+Before a tag, rehearse the release: `gh workflow run build-and-test.yml --ref <branch>` runs every build and test with the release's own
+version, and keeps the release's files and notes as the `release-preview` artifact.
 
 ## License
 

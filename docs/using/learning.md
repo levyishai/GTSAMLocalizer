@@ -65,7 +65,7 @@ runner.exportMap().thenAccept(mapText -> {
     try {
         Files.writeString(Filesystem.getOperatingDirectory().toPath().resolve("learned-map.txt"), mapText);
     } catch (IOException exception) {
-        DriverStation.reportWarning("The map cannot be saved: " + exception, false);
+        DriverStationErrors.reportWarning("The map cannot be saved: " + exception, false);
     }
 });
 
