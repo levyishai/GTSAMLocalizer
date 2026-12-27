@@ -7,7 +7,7 @@ on a thread of its own, so a slow loop delays the result, not the robot loop (se
 ## On a computer
 
 Measured with [`gtsamcalibrator benchmark`](../calibration/gtsamcalibrator.md#benchmark) on one core of an Intel Core Ultra 7 155H laptop
-(Windows 11, release build), with the library as of 2026-12-27, after release 26.0.0-alpha-2. Each log is two minutes of the C++
+(Windows 11, release build), with release 26.0.0-alpha-3. Each log is two minutes of the C++
 simulator's default scenario (the 2026 field, four cameras, the robot driving and turning all over it), 6,000 loops at 50 Hz. Each
 number is the median of three runs:
 
