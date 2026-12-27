@@ -7,7 +7,21 @@ if(NOT GTSAMLOCALIZER_VERSION MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-(alpha|beta|
     message(FATAL_ERROR "version.txt must hold <year>.<minor>.<patch>, or that with -alpha-<n>, -beta-<n> or -rc-<n> (26.0.2, 27.0.0-beta-1), "
                         "not ${GTSAMLOCALIZER_VERSION}")
 endif()
-project(GTSAMLocalizer VERSION ${CMAKE_MATCH_1} LANGUAGES CXX)
+set(GTSAMLOCALIZER_NUMERIC_VERSION "${CMAKE_MATCH_1}")
+# A development build, which CI makes of each commit of the main branch, adds a suffix that names the commit: -dev-<commits since the
+# newest release>-g<the commit's short hash> (scripts/build-version.py), so it is never a release's version. CI passes the suffix in the
+# environment, to this build and to the Java side's alike; it is read at each configuration and never cached, so a build folder a
+# development build left behind builds a release again.
+set(GTSAMLOCALIZER_DEV_SUFFIX "$ENV{GTSAMLOCALIZER_DEV_SUFFIX}")
+if(NOT GTSAMLOCALIZER_DEV_SUFFIX STREQUAL "")
+    if(NOT GTSAMLOCALIZER_DEV_SUFFIX MATCHES "^dev-[0-9]+-g[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+$")
+        message(FATAL_ERROR "GTSAMLOCALIZER_DEV_SUFFIX must be dev-<commits>-g<a commit's hash, 7 digits or more> (dev-12-g1a2b3c4), "
+                            "not ${GTSAMLOCALIZER_DEV_SUFFIX}")
+    endif()
+    string(APPEND GTSAMLOCALIZER_VERSION "-${GTSAMLOCALIZER_DEV_SUFFIX}")
+endif()
+message(STATUS "GTSAMLocalizer ${GTSAMLOCALIZER_VERSION}")
+project(GTSAMLocalizer VERSION ${GTSAMLOCALIZER_NUMERIC_VERSION} LANGUAGES CXX)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
 
 set(CMAKE_CXX_STANDARD 17)

@@ -32,13 +32,15 @@ Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) sco
 
 ## Install
 
-In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of a version, such as:
+In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of the newest release:
 
 ```
-https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-3.json
+https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
 ```
 
-Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json` is always the newest one. See
+To pin a version, use its own address, such as
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-3.json`. The newest commit of `main` is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json`, as a development build that only CI has tested. See
 [installation](https://levyishai.github.io/GTSAMLocalizer/getting-started/installation/).
 
 ## Learn more
@@ -61,7 +63,7 @@ Once there is a full release, `https://levyishai.github.io/GTSAMLocalizer/GTSAML
 | `tools/` | `gtsamcalibrator`, the offline calibration tool, and the program that runs the documentation's simulated scenarios. |
 | `docs/` | The documentation site (MkDocs). |
 | `examples/` | Example robot projects. |
-| `scripts/` | Local publishing, the release's vendordep channels and notes, the examples' vendordep versions, the checks of the Linux binaries, and the download of WPILib's NetworkTables libraries for the coprocessor program. |
+| `scripts/` | Local publishing, a build's version, the release's vendordep channels and notes, the examples' vendordep versions, the checks of the Linux binaries, and the download of WPILib's NetworkTables libraries for the coprocessor program. |
 
 ## Building and testing
 
@@ -120,8 +122,17 @@ CI builds and tests every platform, publishes the Maven repository and the vendo
 release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator for Windows, Linux and macOS, the
 coprocessor program, the example projects, their SHA-256 sums and build attestations. Its notes list the pull requests merged since the
 previous version, with their authors. A published version never changes: a tag whose version is already published fails, and release
-tags cannot be moved or deleted. Every push to `main` also publishes the documentation, and every pull request runs all of it as a dry
-run, keeping the site it would publish as the `site-preview` artifact.
+tags cannot be moved or deleted.
+
+Every push to `main` publishes the documentation and the development build: the same files, built as version
+`<version.txt>-dev-<commits since the newest release>-g<commit>`, on one GitHub pre-release named "Development build", never the
+latest, under the tag `dev`, which moves to the commit, with notes that name the commit and list the pull requests merged since the
+newest release. Its vendordep is at `vendordeps/GTSAMLocalizer-dev.json` on the site, and its Maven artifacts replace those of the
+development build before it; releases are not touched. A run on `main` is not cancelled by a newer push, which waits for it.
+
+Every pull request runs all of it as a dry run, of a release and of the development build, and publishes nothing: the site it would
+publish is the `site-preview` artifact, the development release's files and notes the `dev-release-preview` artifact, and the run's
+summary page lists them.
 
 ## License
 
