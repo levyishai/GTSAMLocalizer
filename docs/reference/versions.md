@@ -13,13 +13,16 @@ release is built for (`26` for 2026), as in `26.0.2`.
 
 Within a year, `minor` grows with new features and `patch` with fixes. A new season starts a new year, built for that season's WPILib.
 
+Robot code written for a full release keeps compiling with the later full releases of its season, and their `gtsamcalibrator` reads its
+batch files. The one exception is code that constructs the library's result records itself, as a test may: a record can gain a field.
+
 ## Update channels
 
 Each release is on the library's site, at its own address, and in its season's channels:
 
 | File | Holds | Checked by |
 | --- | --- | --- |
-| `GTSAMLocalizer.json` | The newest full release; until the first full release, the newest pre-release | the install address |
+| `GTSAMLocalizer.json` | The newest full release | the install address |
 | `vendordeps/<year>/GTSAMLocalizer.json` | The season's newest full release | full releases of that season |
 | `vendordeps/<year>/GTSAMLocalizer-prerelease.json` | The season's newest version of any kind | pre-releases of that season |
 | `vendordeps/GTSAMLocalizer-<version>.json` | That version | |
@@ -73,10 +76,30 @@ any version. To go back to releases, install a release's vendordep over the deve
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| 26.0.0 | 2026-12-27 | The first full release. Learning the whole field takes about 60 MB less memory; `gtsamcalibrator` marks the values it could not confirm and measures a lag between the steering angles and the drive distances; the examples add a camera that connects late; four public names changed. The localizer is tested in simulation only, and the slip rejection also on recorded matches replayed offline. |
 | 26.0.0-alpha-4 | 2026-12-27 | The runner status and the result as WPILib protobuf types, to log as one value; midpoint steering angle and slip rejection in the step builder; the module readings in batch files, and `gtsamcalibrator swerve`, which calibrates the modules against each other; development builds of the main branch; the AdvantageKit example with the advanced example's features, a coprocessor IO and an untested Limelight IO. Tested in simulation only, and the slip rejection also on recorded matches replayed offline. |
 | 26.0.0-alpha-3 | 2026-12-27 | The core hardened, and its mean time per loop a third to four fifths lower; camera timing noise (`captureTimeStandardDeviationSeconds`) and the far-tag results explained; `gtsamcalibrator` in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with `GTSAMCoprocessorRunner`; release notes that list the merged pull requests. Tested in simulation only. |
 | 26.0.0-alpha-2 | 2026-12-25 | The documentation site, with its results and animations, and the basic, advanced and AdvantageKit example projects, each attached to the release as a zip. The library itself is unchanged apart from its Javadoc. Tested in simulation only. |
 | 26.0.0-alpha-1 | 2026-12-24 | The first public pre-release: the localizer, the Java API and its runners, the fallback policy, the step builder, live learning, batch files, and `gtsamcalibrator`. Tested in simulation only. |
+
+**From 26.0.0-alpha-4 to 26.0.0**, what robot code must change:
+
+- `EstimationMode.ESTIMATE` is `EstimationMode.ESTIMATED`.
+- `FallbackReason.STALL` is `FallbackReason.STALLED`. A dashboard or a script that reads the reason's name from a log needs it too.
+- `ReinitConfig.isRewindAndReplayEnabled` is `ReinitConfig.isEnabled`.
+- `GTSAMAsyncRunner.injectSolverDelay`, which was for the library's own tests, is no longer public.
+
+What behaves differently:
+
+- `expectedGyroJumpThresholdRadians` is 0.5° by default, not 3°: after [`expectGyroJump`](../using/odometry.md), a smaller jump was
+  taken as a real rotation.
+- A reset stamped more than 0.5 s ahead of the odometry is dropped and counted. Before, it was applied once the odometry got there.
+- Some config values that faulted or disabled the localizer later are now refused at the start, with a message that names them.
+- `GTSAMCoprocessorRunner` holds the requests made before the program has started the localizer, and sends them then.
+- `gtsamcalibrator` writes `// not confirmed` over the lines of a value its check did not confirm, and `--apply` leaves out an odometry
+  scale that is not confirmed.
+
+Batch files and saved maps from the pre-releases can still be read. The coprocessor program must be updated together with the vendordep.
 
 **From 26.0.0-alpha-3 to 26.0.0-alpha-4**, what is new:
 

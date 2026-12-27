@@ -10,7 +10,7 @@ validation](real-robot.md) is for that.
 - **Position error:** the distance between the estimated and the true position, on the floor. **RMS** is over every loop from a settle
   time on (each result names it), and **max** is the largest over the same loops.
 - **Heading error:** the largest difference between the estimated and the true heading, over the same loops.
-- The numbers from the C++ tests are what they print with release 26.0.0-alpha-3. The rows that name an animation's run, and the
+- The numbers from the C++ tests are what they print with release 26.0.0. The rows that name an animation's run, and the
   sections that name `tools/docs/DocsRuns.cpp`, come from that program instead. Anyone can run both again from this repository.
 - The PhotonVision runs come from a robot project outside this repository, so they cannot be run again from it. The series their
   animations draw are kept in `docs/media/runs/`, and each section says which of its numbers those series reproduce.

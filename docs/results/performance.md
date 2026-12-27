@@ -7,24 +7,24 @@ on a thread of its own, so a slow loop delays the result, not the robot loop (se
 ## On a computer
 
 Measured with [`gtsamcalibrator benchmark`](../calibration/gtsamcalibrator.md#benchmark) on one core of an Intel Core Ultra 7 155H laptop
-(Windows 11, release build), with release 26.0.0-alpha-3. Each log is two minutes of the C++
+(Windows 11, release build), with release 26.0.0. Each log is two minutes of the C++
 simulator's default scenario (the 2026 field, four cameras, the robot driving and turning all over it), 6,000 loops at 50 Hz. Each
 number is the median of three runs:
 
 | Setting | Frames with tags | Mean | 99th percentile | Max | Peak memory |
 | --- | --- | --- | --- | --- | --- |
-| Tags fixed (a match) | 75 a second | **0.10 ms** | 0.32 ms | 2.5 ms | 39 MB |
-| Tags fixed, cameras at twice the frame rate | 150 a second | **0.10 ms** | 0.27 ms | 0.6 ms | 49 MB |
-| One camera's mount and time offset estimated | 75 a second | **0.08 ms** | 0.43 ms | 1.2 ms | 41 MB |
-| The whole field learned (`createLearnFull()`, 32 tags) | 75 a second | **2.3 ms** | 14 ms | 20 ms | 150 MB |
+| Tags fixed (a match) | 75 a second | **0.10 ms** | 0.34 ms | 2.5 ms | 40 MB |
+| Tags fixed, cameras at twice the frame rate | 150 a second | **0.11 ms** | 0.30 ms | 0.6 ms | 50 MB |
+| One camera's mount and time offset estimated | 75 a second | **0.09 ms** | 0.53 ms | 1.0 ms | 41 MB |
+| The whole field learned (`createLearnFull()`, 32 tags) | 75 a second | **2.2 ms** | 14 ms | 19 ms | 89 MB |
 
-Peak memory is the whole calibrator process's. A robot controller is slower than a laptop; by how much has not been measured
+Peak memory is the whole calibrator process's, of which the loaded log is most in every row but the last. A robot controller is slower than a laptop; by how much has not been measured
 (see [below](#on-a-robot-controller)).
 
 ## What drives the cost
 
 - **Frames.** Each accepted frame adds its corners to the graph; twice the frames cost little more here: a mean of
-  0.102 ms against 0.096 ms.
+  0.110 ms against 0.102 ms.
 - **Estimated quantities.** A fixed map leaves the graph a chain of the last two seconds of poses, which each update touches only at its
   end. An estimated tag or camera is tied to every pose that saw it, so an update reaches much further back. The smoother is then
   updated at most every `estimationUpdateIntervalSeconds` (0.1 s) instead of every loop, which is why one estimated camera's mean is

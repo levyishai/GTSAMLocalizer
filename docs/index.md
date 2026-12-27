@@ -9,7 +9,7 @@ Windows, Linux and macOS. A separate program can do the [solving on an ARM64 cop
 controller.
 
 > [!WARNING]
-> **Status: alpha, not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
+> **Status: not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
 > errors, PhotonVision's simulation, and the RoboRIO build under emulation. The localizer has not run on a real robot yet; the
 > [real-robot validation](results/real-robot.md) page will report it. Only the odometry's
 > [slip rejection](using/odometry.md#the-slip-rejection) was also compared on real matches' logs.
