@@ -103,6 +103,8 @@ Not released yet. What is new:
   readings out.
 - [`gtsamcalibrator swerve`](../calibration/calibrating-a-robot.md#the-swerve-modules) measures each module's wheel radius and steering
   offset against the others from such a file.
+- The AdvantageKit example has an IO for a [Limelight](../using/cameras.md#limelight) that runs its own software, not tested with a
+  real one.
 
 Batch files written by 26.0.0-alpha-3 can still be read. What robot code written for 26.0.0-alpha-3 must change:
 

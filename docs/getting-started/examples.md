@@ -72,6 +72,8 @@ the template's files:
   thread of the robot's own, or, with `SHOULD_USE_COPROCESSOR` in `LocalizerConstants`, `LocalizerIOCoprocessor`, which sends the
   batches to the coprocessor program (see [solving on a coprocessor](../using/coprocessor.md)). Both log the same inputs, so both
   replay modes read a log of either unchanged.
+- **A Limelight:** `VisionIOLimelight` reads a Limelight that runs its own software. It is not tested with a real one; see
+  [cameras](../using/cameras.md#limelight).
 - **Quality signals:** the gyro IO also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's odometry
   thread with the yaw, and they go to the step builder with the odometry samples, so collisions and tipping are flagged in a replay
   too. The simulated robot has no gyro IO, so it passes none.
@@ -82,5 +84,5 @@ the template's files:
 - **Warnings:** the localizer's warnings, such as a map it cannot read, are a logged input, and are reported to the Driver Station.
 
 Its tests check, without a robot, that the gyro's signals reach the step builder, that the Pigeon's IO samples them with the yaw on
-Phoenix's simulated device, that the inputs pass through an AdvantageKit log unchanged, that the real IO warns about a map it cannot
+Phoenix's simulated device, that the Limelight's IO reads results in the form a Limelight publishes them, that the inputs pass through an AdvantageKit log unchanged, that the real IO warns about a map it cannot
 read, and that the coprocessor IO reports a stall while no coprocessor answers.

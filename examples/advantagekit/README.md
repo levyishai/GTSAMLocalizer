@@ -15,6 +15,10 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   `gtsamlocalizer-coprocessor` program solves instead of the robot. It logs the same inputs as `LocalizerIOReal`, so both replay modes
   read its logs unchanged. The documentation's [coprocessor page](https://levyishai.github.io/GTSAMLocalizer/using/coprocessor/) has
   the program's installation, and how to run it against the simulation.
+- **A Limelight**: `VisionIOLimelight` reads a Limelight that runs its own software, in place of a `VisionIOPhotonVision`. It has never
+  run with a real Limelight, and Limelight does not document everything it relies on: its Javadoc lists what to turn on in the web
+  interface, where the calibration file goes (`src/main/deploy/limelight/<name>.cal`), what is not certain, and how to check it. A
+  Limelight that runs PhotonVision uses `VisionIOPhotonVision` as any other camera.
 - **Quality signals**: `GyroIOPigeon2` also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's
   odometry thread with the yaw. They go to the step builder with the odometry samples, so collisions and tipping are flagged, in a
   replay too (`Localizer/WasCollisionDetected`). The simulated robot has no gyro IO, so it passes none.
@@ -42,6 +46,6 @@ In simulation (`Constants.simMode = SIM`), the cameras render from the wheels' o
 To replay a log, set `simMode` to `REPLAY`.
 
 `./gradlew test` checks the IO layer without a robot: the gyro's signals reach the step builder and flag a collision, the Pigeon's IO
-samples them with the yaw on Phoenix's simulated device, the inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal`
+samples them with the yaw on Phoenix's simulated device, the Limelight's IO reads results in the form a Limelight publishes them, the inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal`
 warns about a map it cannot read, and `LocalizerIOCoprocessor` reports a stall, which the fallback policy acts on, while no
 coprocessor answers.
