@@ -40,8 +40,8 @@ The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Olde
 ## 3. A frame meets the pose at its capture time
 
 A frame's capture time (plus the camera's time offset, when one is set or estimated) usually falls between two grid poses. The pose at
-that moment is the earlier grid pose moved by the odometry up to the capture time, so a frame is never applied at the wrong time, even
-when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s. When a camera's timestamps scatter,
+that moment is the earlier grid pose moved by the odometry up to the capture time (across the camera's time offset, by the robot's
+velocity), so a frame is never applied at the wrong time, even when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s. When a camera's timestamps scatter,
 [`captureTimeStandardDeviationSeconds`](../using/cameras.md#time) lets a frame count less along the direction a timing error would
 move its corners.
 
@@ -56,7 +56,7 @@ result.
 This is what stops a flipped detection, a misread tag ID or a reflection from moving the pose.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/rejecting-bad-detections.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/rejecting-bad-detections.mp4"></video>
 <figcaption>Simulated: one frame in ten is a mirrored detection and one in three has a corner 40 px off. The gate rejects the frames that
 disagree, the robust loss limits the rest, and the position error stays under a centimeter.</figcaption>
 </figure>
@@ -90,14 +90,15 @@ They are used only to recover, when the localizer is LOST or robot code asks for
 - A candidate must be believable on its own: a multi-tag solve, or a single tag's with a low ambiguity whose heading agrees with the
   gyro; its tags must be close enough (5 m), and its own frame's corners must fit it.
 - Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°.
-- Then the estimate is rebuilt from their time, and the last five seconds of inputs are replayed into it, so nothing since is lost.
+- Then the estimate is rebuilt from their time, and the inputs since then, which the localizer keeps for five seconds, are replayed into
+  it, so nothing since is lost.
 
 The gyro's heading is kept through a recovery unless the candidates consistently disagree with it by more than 15° for half a second, as
 after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once a camera sees two or more tags within
 5 m: single-tag solves cannot start it, since there is no heading yet to reject a flipped one.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>
 <figcaption>Simulated: a collision moves the robot 58 cm, which odometry cannot see. The frames now disagree with the pose, so the gate
 rejects them; five seconds later the health is LOST, and the candidates rebuild the estimate.</figcaption>
 </figure>

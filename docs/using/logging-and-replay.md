@@ -84,7 +84,7 @@ AdvantageKit and advanced examples do. Log the pose that `GTSAMSmartPoseProvider
 the result's own, which is a loop or more old and trails the other estimator's in every turn.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
 <figcaption>AdvantageScope's 3D field replaying a 90-second run in PhotonVision's simulation, at three times real speed, with the
 learned tag poses drawn as axes, on a field whose
 tags are off the official layout (the run in the <a href="../../results/simulation/#against-wpilibs-estimator">simulation results</a>).

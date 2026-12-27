@@ -53,18 +53,18 @@ on this field is itself about 2 cm off the real one: most of the difference betw
 [gauges](../using/learning.md#gauges)).
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/comparison-reference-tag.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/comparison-reference-tag.mp4"></video>
 <figcaption>One tag measured, at three times real speed. Each tag is a square where it really is, a cross where the official layout
 puts it, and a dot where the learned map puts it, at their true scale.</figcaption>
 </figure>
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/comparison-average-gauge.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/comparison-average-gauge.mp4"></video>
 <figcaption>No tag measured.</figcaption>
 </figure>
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
 <figcaption>One tag measured, replayed in AdvantageScope, with the learned tag poses drawn as axes.</figcaption>
 </figure>
 
@@ -113,12 +113,12 @@ The kept series (`photonvision-far-two-tags.npz` and `-repeat.npz`) reproduce ev
 prints them. The re-solved numbers, here and below, need each run's batch file, which is not kept.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/comparison-far-tags.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/comparison-far-tags.mp4"></video>
 <figcaption>The first run, at 1.5 times real speed.</figcaption>
 </figure>
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/advantagescope-far-tags.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/advantagescope-far-tags.mp4"></video>
 <figcaption>The same run in AdvantageScope, at 1.5 times real speed, with only the two tags drawn: GTSAMLocalizer's pose in green,
 WPILib's estimator's in red. Each line runs from the robot to the tag in that camera's pose solve for WPILib's estimator, when it has
 one; the table is each pose's error now and its RMS so far.</figcaption>
@@ -154,11 +154,11 @@ pose puts them, which the localizer, its heading held by the gyro, read as the r
 to 17 cm within one loop. Shifting each frame of one such run to its true time took its corners' error against the truth from 3.1 to
 0.44 px, and re-solving it so, its RMS from 4.3 to 2.1 cm and its largest change within one loop from 14.5 to 2.7 cm.
 
-Except for the earlier runs below, the runs on this page stamp each frame with the time of the pose it was rendered from, and the
+Except for the runs below, the runs on this page stamp each frame with the time of the pose it was rendered from, and the
 two-tag runs also run the simulated cameras at 1000 frames a second with no exposure time.
 
 <details markdown="1">
-<summary>Earlier runs, with PhotonVision's own stamps</summary>
+<summary>Nearer the tags, and with PhotonVision's own stamps</summary>
 
 These runs were stamped as PhotonVision's simulation stamps, so they show that artifact as well as the estimators. All are against the
 true pose logged once a loop. The first five rows come from the robot project's own report, from 3 s; the rest are from 5 s after the
@@ -175,7 +175,7 @@ localizer's first pose.
 | The two tags of the runs above, with the library's defaults (two runs) | 4.7 and 4.5 cm | 17.8 and 17.0 cm |
 | The same, with a corner standard deviation of 2 px and half the default gyro noise (two runs) | 3.8 and 4.4 cm | 17.4 and 15.9 cm |
 
-In the first runs, at the simulation's usual frame rates, the frames also lagged its own true pose in proportion to the robot's speed,
+In the first five, at the simulation's usual frame rates, the frames also lagged its own true pose in proportion to the robot's speed,
 and GTSAMLocalizer's gate rejected about a quarter of them. In the four runs nearest the tags, the two estimators were within about a
 centimeter of each other.
 
@@ -198,7 +198,7 @@ From `simulator/test/ScenarioTest.cpp`, on the default scenario:
 
 | Test or run | Setup | Result |
 | --- | --- | --- |
-| `reportedUncertaintyMatchesTheRealError` | 2 minutes, every noise reported exactly. | 71.1% of the position errors within one standard deviation, 96.5% within two (of 11,902; 68% and 95% expected). |
+| `reportedUncertaintyMatchesTheRealError` | 2 minutes, every noise reported exactly. | 71.1% of the position errors, per axis, within one standard deviation, 96.5% within two (of 11,902; 68% and 95% expected). |
 | The [uncertainty animation](../using/health-and-fallback.md#uncertainty)'s run | No frames for 8 s. | The error grew to 6.1 cm, and the truth stayed inside the 95% ellipse throughout. |
 | `recoversAfterABlackoutWithDrift` | No frames for 8 s, wheels 5% long. | 1.9 cm RMS and 5.3 cm max from 5 s after the frames return. |
 
@@ -281,12 +281,12 @@ configured mounts 2.2 cm and 1.9° off, and the mount estimated with the default
 The position's error at the end is twice its reported 1σ: in this run the reported uncertainty of the mount is optimistic.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
 <figcaption>The first 10 s, at half speed.</figcaption>
 </figure>
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/advantagescope-mount-learning.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/advantagescope-mount-learning.mp4"></video>
 <figcaption>The first 5 s in AdvantageScope, at a quarter speed, seen from beside camera 0: the camera where it really is (solid),
 where the learned mount puts it (green) and where the configured mount does (red), each with a line along where that mount says the
 camera looks.</figcaption>
@@ -324,7 +324,7 @@ An error in a mount's angle moves everything the camera sees by the angle times 
 tag. The last row places each tag from the camera's true view of it, without detection noise, so it shows the mount's error alone.
 
 <figure>
-<video autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
 <figcaption>Every frame in which camera 0 saw the trusted tag: the corners predicted with the configured mount (red) and with the
 calibrated one (green), against the detected corners (blue).</figcaption>
 </figure>

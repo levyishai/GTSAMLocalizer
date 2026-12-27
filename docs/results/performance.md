@@ -18,9 +18,6 @@ number is the median of three runs:
 | One camera's mount and time offset estimated | 75 a second | **0.08 ms** | 0.43 ms | 1.2 ms | 41 MB |
 | The whole field learned (`createLearnFull()`, 32 tags) | 75 a second | **2.3 ms** | 14 ms | 20 ms | 150 MB |
 
-Release 26.0.0-alpha-2, on the same logs and computer, run alongside: means of 0.15, 0.20, 0.44 and 4.3 ms, and while learning the
-whole field a 99th percentile of 49 ms, a max of 123 ms and 88 MB.
-
 Peak memory is the whole calibrator process's. A robot controller is slower than a laptop; by how much has not been measured
 (see [below](#on-a-robot-controller)).
 

@@ -47,7 +47,7 @@ sudo rm -r /opt/gtsamlocalizer-coprocessor /etc/gtsamlocalizer-coprocessor.conf 
 sudo systemctl daemon-reload
 ```
 
-The service runs the program with the first and the last of its options; the other two are for a [simulated robot](#simulate-with-it):
+The service runs the program with `--team` and `--name`; `--server` and `--port` are for a [simulated robot](#simulate-with-it):
 
 | Option | Meaning |
 | --- | --- |
@@ -55,6 +55,7 @@ The service runs the program with the first and the last of its options; the oth
 | `--server <address>` | Connects to the NetworkTables server at this address instead, such as `127.0.0.1`. |
 | `--port <port>` | The server's NetworkTables port, with `--server`. The default is NetworkTables' own, 5810. |
 | `--name <name>` | The localizer's name, as robot code gives it to the runner. The default is `localizer`. |
+| `--version` | Prints the program's version, which must be the library's in robot code. |
 
 ## Use it from robot code
 
@@ -70,10 +71,14 @@ The [AdvantageKit example](../getting-started/examples.md#advantagekit) has it a
 Two things differ from the other runners:
 
 - **The exports, the estimation report and the warnings are answered in `getStatus`.** Their futures complete during a later call to
-  it, so read a future once it is done and never wait for one on the robot loop. An answer that does not come within two seconds is
-  the empty one.
+  it, so read a future once it is done and never wait for one on the robot loop. A request made before the program has started the
+  localizer waits for that; an answer that does not come within two seconds after it is the empty one.
 - **Each message the runner sends flushes NetworkTables,** so a batch leaves in the loop it was submitted in instead of at
   NetworkTables' next periodic send.
+- **[Batch files](logging-and-replay.md#batch-files) are written on the robot loop,** in `submit`, so slow storage can hold the loop up.
+
+The batches and results are NetworkTables values, so a log of all of NetworkTables, which WPILib's `DataLogManager` makes unless
+`DataLogManager.logNetworkTables(false)` is called, holds them too: some kilobytes per loop.
 
 A robot with more than one localizer gives each a name, the same in robot code and on the coprocessor:
 `new GTSAMCoprocessorRunner(instance, "front", stallLimitSeconds, backlogLimit, System::nanoTime)` and

@@ -5,8 +5,8 @@ and the pose resets robot code already makes, and estimates where the robot is o
 also learn where a field's tags really are, and calibrate the cameras and the wheels.
 
 Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
-Windows, Linux and macOS.
-A separate program can do the [solving on an ARM64 coprocessor](using/coprocessor.md) instead of the robot controller.
+Windows, Linux and macOS. A separate program can do the [solving on an ARM64 coprocessor](using/coprocessor.md) instead of the robot
+controller.
 
 > [!WARNING]
 > **Status: alpha, not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
@@ -49,14 +49,14 @@ as it drives; WPILib's `SwerveDrivePoseEstimator`, fed with PhotonVision's pose 
 | No tag measured: the layout's average pins the learned map | **4.6 cm** | 17.6 cm |
 
 <figure>
-<video autoplay loop muted playsinline src="media/comparison-reference-tag.mp4"></video>
+<video controls autoplay loop muted playsinline src="media/comparison-reference-tag.mp4"></video>
 <figcaption>The first run, at three times real speed: the true pose in blue, GTSAMLocalizer's in green, WPILib's estimator's in red.</figcaption>
 </figure>
 
 Far from the tags, on a field built exactly to its layout, with every camera calibrated and the wheels slipping hard, the robot's two
 cameras see only two tags, 6 to 7 m away. With the library's defaults, over two 90-second runs, GTSAMLocalizer's position error was
-**2.1 and 1.9 cm** RMS, and that of WPILib's estimator, fed the far pose solves, 18.2 and 17.8 cm. In earlier runs nearer the tags,
-the two were within about a centimeter of each other ([every run, with its videos](results/simulation.md#far-from-the-tags)).
+**2.1 and 1.9 cm** RMS, and that of WPILib's estimator, fed the far pose solves, 18.2 and 17.8 cm. Nearer the tags, the two were within
+about a centimeter of each other ([every run, with its videos](results/simulation.md#far-from-the-tags)).
 
 Offline, from a 90-second drive and a minute of spinning, 31 tags of a 32-tag field (all but the measured one) are placed to 2.7 mm
 RMS, and camera mounts are calibrated to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not
@@ -67,3 +67,5 @@ model, is on the [simulation results](results/simulation.md) page.
 1. [Install](getting-started/installation.md) the vendordep.
 2. Follow the [quick start](getting-started/quick-start.md), or open one of the [examples](getting-started/examples.md).
 3. [Calibrate](calibration/calibrating-a-robot.md) your robot's cameras and wheels with `gtsamcalibrator`, from a log.
+
+Questions and bug reports go to the [repository's issues](https://github.com/levyishai/GTSAMLocalizer/issues).

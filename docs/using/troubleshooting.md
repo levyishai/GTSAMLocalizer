@@ -26,6 +26,10 @@ The localizer needs a first pose: a `PoseReset`, or pose candidates that agree (
 then every frame is `REJECTED_NOT_INITIALIZED` and the health is LOST. Submit a reset at the start of autonomous, or pass the cameras'
 multi-tag solves as candidates.
 
+A reset the localizer cannot use is dropped, and `result.inputProblemCounts().resets()` counts it: one with a standard deviation of zero
+(all six must be above zero, also those of z, roll and pitch), or with a time that is older than the odometry the localizer keeps or more
+than half a second ahead of it, such as a time that is not in FPGA seconds.
+
 ## Frames are rejected
 
 | Frame decision | Usual cause | Fix |
@@ -35,7 +39,7 @@ multi-tag solves as candidates.
 | `REJECTED_CHI_SQUARE`, mostly while the robot turns fast | The camera's timing. A constant time offset shifts the pose the same way in every turn of one direction; timestamps that scatter from frame to frame reject frames in turns both ways. | Measure the camera's time offset first, then set [`captureTimeStandardDeviationSeconds`](cameras.md#time) to the scatter. |
 | `REJECTED_TOO_NEW` | The frame's time is ahead of the odometry by more than 0.1 s: its timestamp is not in FPGA time. | Check PhotonVision's time sync; use `result.getTimestampSeconds()`. |
 | `REJECTED_TOO_OLD` | The frame was captured before the smoother's window (2 s), or before the odometry history. | Check the camera's timestamps and the robot's loop timing. |
-| `REJECTED_UNKNOWN_CAMERA` | The frame's camera ID is not in `config.cameras`. | Use the same ID in both. |
+| `REJECTED_UNKNOWN_CAMERA` | The frame's camera ID is not in `config.cameras`: another ID, or a camera that reported its calibration only after the localizer started. | Use the same ID in both; [start the localizer again](cameras.md) once a late camera reports its calibration. |
 | `REJECTED_NO_KNOWN_TAGS` | None of the frame's tags is in the layout. | Check the field layout and the tag family. |
 | `REJECTED_OUT_OF_VIEW` | The estimate puts a corner behind the camera or beyond what its lens model describes: usually a mount pointing the wrong way. | Check `robotToCamera`'s rotation. |
 | `REJECTED_INVALID` | Not reported: a frame with invalid values is dropped before the gate, without a report. | See [inputs are dropped](#inputs-are-dropped). |
@@ -67,3 +71,8 @@ cause: estimated tags make every update far more expensive. Keep the tags `FIXED
 and candidates that are not real poses, frames with invalid corners, tags not in the layout, odometry gaps it bridged, and clock jumps.
 A steady count points at the code that builds that input. A frame with a corner that is not a finite number, or one that repeats a
 tag, is dropped before the gate and has no frame report; `inputProblemCounts().tagFrames()` counts it.
+
+## Something else
+
+Ask, or report a bug, in the [repository's issues](https://github.com/levyishai/GTSAMLocalizer/issues). A batch file or a log in which it
+happens helps the most, with the library's version (`GTSAMLocalizerVersion.VERSION`).
