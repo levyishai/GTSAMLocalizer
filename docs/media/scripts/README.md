@@ -6,7 +6,7 @@ checked against its run.
 ## Requirements
 
 - Python 3.10 or newer, with `pip install matplotlib numpy` (and `robotpy-wpiutil` to read or write a WPILib data log:
-  `extract_run.py` and `calibration_wpilog.py`).
+  `extract_run.py` and `mount_learning_wpilog.py`).
 - ffmpeg, on the `PATH`.
 - For the C++ simulator's runs, the library built with its tests (see the repository's README), which builds
   `gtsamlocalizer_docs_runs`.
@@ -66,10 +66,12 @@ To extract a new run from a log, name the entries that hold each series (see `py
 the same robot project far from the tags, on a field built exactly to its layout, with the settings on the
 [simulation results](../../results/simulation.md#far-from-the-tags) page. They also hold the wheels' own pose, and their tags come from a
 layout file: `2026-rebuilt-welded.json`, from WPILib's apriltag library, and for the two-tag runs a copy of it with only tags 29 and 30
-kept (`two-tags.json`). Each entry is the robot project's:
+kept (`two-tags.json`). The two-tag runs (`-jitter` is the one with its stamps 8 ms off at random) keep the true pose at each odometry
+sample, which the robot project logs each loop with the samples' times; the trench runs keep the true pose logged once a loop. Each
+entry is the robot project's:
 
 ```
-python extract_run.py <log.wpilog> ../runs/photonvision-far-two-tags.npz --truth-key <true pose> --estimate-key <GTSAMLocalizer's pose> --other-key <WPILib's estimator's pose> --wheels-key <the wheels' pose> --tags-layout two-tags.json
+python extract_run.py <log.wpilog> ../runs/photonvision-far-two-tags.npz --truth-samples-key <true poses> --truth-sample-times-key <their times> --estimate-key <GTSAMLocalizer's pose> --other-key <WPILib's estimator's pose> --wheels-key <the wheels' pose> --tags-layout two-tags.json
 python extract_run.py <log.wpilog> ../runs/photonvision-far-tags.npz --truth-key <true pose> --estimate-key <GTSAMLocalizer's pose> --other-key <WPILib's estimator's pose> --wheels-key <the wheels' pose> --tags-layout 2026-rebuilt-welded.json
 python render_comparison.py ../runs/photonvision-far-two-tags.npz ../comparison-far-tags.mp4 --title "Two tags, 6 to 7 m away; everything calibrated; wheels that slip" --view -0.5 8.0 -0.4 4.4 --speed 1.5 --hide-wheels
 ```
@@ -83,21 +85,24 @@ recording by the moment the robot starts moving. `../advantagescope-far-tags.gif
 second and 800 px wide.
 
 `../advantagescope-comparison.mp4` is AdvantageScope 26 itself, replaying the one-tag-measured run's log: its 3D Field tab on the 2026
-field, with the true pose as the 2026 KitBot, GTSAMLocalizer's pose as a blue ghost, WPILib's estimator's as a red ghost, the real
+field, with the true pose as the 2026 KitBot, GTSAMLocalizer's pose as a green ghost, WPILib's estimator's as a red ghost, the real
 tags as AprilTags and the learned map (`/RealOutputs/GTSAMPoseEstimator/Map/TagPoses`) as axes, seen from a fixed camera at (3.4, 2.3, 2.9) m looking at (1.3, 5.0, 0.1) m in field coordinates. It was recorded at
 real speed, cropped to the 3D view and sped up three times, with the legend added by ffmpeg.
 
-`../advantagescope-calibration.mp4` is AdvantageScope 26 replaying the C++ simulator's calibration run, written as a WPILib data log:
+`../advantagescope-mount-learning.mp4` is AdvantageScope 26 replaying the C++ simulator's mount-learning run, written as a WPILib data
+log, its first 5 s slowed four times:
 
 ```
-python calibration_wpilog.py %RUNS%\calibration %RUNS%\calibration\calibration.wpilog
+python mount_learning_wpilog.py %RUNS%\mount-learning %RUNS%\mount-learning\mount-learning.wpilog --slower 4 --seconds 5
 ```
 
-Its 3D Field tab, on the Evergreen field, shows `/Calibration/TruePose` as the 2026 KitBot, `/Calibration/Tags` as AprilTags (with
-`/Calibration/TagIDs` as their IDs), and the two `/Calibration/Camera0/` entries as the robot's vision targets, red for the configured
-mount and blue for the calibrated one. It is seen from a fixed camera at (4.8, 3.3, 2.3) m looking at (0, 3.4, 0.6) m, with a 22°
-field of view, recorded at real speed, cut to the four parts of the log in which camera 0 sees tag 3 or tag 8 (2.0 to 4.6, 12.7 to 14.9,
-16.3 to 18.4 and 44.7 to 49.6 s), and cropped to the 3D view, with the legend added by ffmpeg.
+AdvantageScope shows a custom robot, a chassis with one camera on a post, whose camera is a separate component placed by a Pose3d[]
+entry, and a second robot model that is the camera alone, for the ghosts; `make_camera_robot.py <AdvantageScope's userAssets folder>`
+writes both. Its 3D Field tab, on the Evergreen field, shows
+`/MountLearning/TruePose` as that robot with `/MountLearning/TrueMount` as its camera; the same pose twice more as ghosts of the camera
+alone, green with `/MountLearning/LearnedMount` and red with `/MountLearning/ConfiguredMount`; the three `/MountLearning/*Ray` entries
+as bold trajectories in blue, green and red; and the tags. It is seen from the camera that orbits the robot, placed beside camera 0,
+recorded at real speed and cropped to the 3D view, with the legend and the mounts' errors (from `mount-estimates.csv`) added by ffmpeg.
 
 ## Files
 
@@ -106,4 +111,5 @@ field of view, recorded at real speed, cut to the four parts of the log in which
 | `style.py` | The shared look: colors, the figure, titles and legends, the encoder. |
 | `simulation.py` | Reads the docs-runs program's CSV files, and draws health, frame decisions and timelines. |
 | `wpilog.py` | Reads AdvantageKit logs, for `extract_run.py`. |
-| `calibration_wpilog.py` | Writes the calibration run as a WPILib data log for AdvantageScope. |
+| `mount_learning_wpilog.py` | Writes the mount-learning run as a WPILib data log for AdvantageScope. |
+| `make_camera_robot.py` | Writes the one-camera robot models that video shows, for AdvantageScope. |

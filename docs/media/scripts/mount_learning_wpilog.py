@@ -2,7 +2,7 @@
 configured and learned mounts (each as the camera component of a robot or a ghost), the ray each mount says the camera looks along,
 and the tags.
 
-python mount_learning_wpilog.py <mount-learning folder> <out.wpilog> [--ray-meters 3]
+python mount_learning_wpilog.py <mount-learning folder> <out.wpilog> [--ray-meters 3] [--slower 1] [--seconds <first seconds>]
 
 Every entry is a struct-encoded Pose3d or Pose3d[] under /MountLearning/.
 """
@@ -15,6 +15,9 @@ import wpiutil
 import wpiutil.log
 
 import simulation
+
+# How often the log holds a pose, in its own (possibly slowed) time.
+LOG_PERIOD_SECONDS = 0.01
 
 SCHEMAS = [
     ("struct:Translation3d", "double x;double y;double z"),
@@ -59,6 +62,8 @@ def main():
     parser.add_argument("run")
     parser.add_argument("output")
     parser.add_argument("--ray-meters", type=float, default=3.0)
+    parser.add_argument("--slower", type=float, default=1.0, help="how many times slower than the run the log plays")
+    parser.add_argument("--seconds", type=float, help="only the run's first seconds")
     arguments = parser.parse_args()
 
     folder = Path(arguments.run)
@@ -92,21 +97,29 @@ def main():
     learned = [np.concatenate([[estimates["x"][i], estimates["y"][i], estimates["z"][i]],
                                [estimates["qw"][i], estimates["qx"][i], estimates["qy"][i], estimates["qz"][i]]]) for i in range(len(learned_times))]
     start = cycles["time"][0]
+    end = start + arguments.seconds if arguments.seconds else cycles["time"][-1]
     ray_end = np.array([arguments.ray_meters, 0, 0, 1, 0, 0, 0])
-    for index, time in enumerate(cycles["time"]):
-        stamp = microseconds(time - start + 1e-6)
-        pose = np.concatenate([[cycles["true_x"][index], cycles["true_y"][index], 0], quaternion_from_rpy(0, 0, cycles["true_yaw"][index])])
+    # The run's poses interpolated to one every LOG_PERIOD_SECONDS of the log, so the robot moves smoothly when the log is slowed down.
+    times = np.arange(start, end, LOG_PERIOD_SECONDS / arguments.slower)
+    xs = np.interp(times, cycles["time"], cycles["true_x"])
+    ys = np.interp(times, cycles["time"], cycles["true_y"])
+    yaws = np.interp(times, cycles["time"], np.unwrap(cycles["true_yaw"]))
+    newest_shown = -1
+    for time, x, y, yaw in zip(times, xs, ys, yaws):
+        stamp = microseconds((time - start) * arguments.slower + 1e-6)
+        pose = np.concatenate([[x, y, 0], quaternion_from_rpy(0, 0, yaw)])
         robot.append(encode([pose]), stamp)
         newest = np.searchsorted(learned_times, time, side="right") - 1
         current = {"true": named["true"], "configured": named["configured"], "learned": learned[max(newest, 0)]}
-        if newest >= 0 and (index == 0 or learned_times[newest] > cycles["time"][index - 1]):
+        if newest > newest_shown:
             components["learned"].append(encode([current["learned"]]), stamp)
+            newest_shown = newest
         for name, mount in current.items():
             camera = compose(pose, mount)
             rays[name].append(encode([camera, compose(camera, ray_end)]), stamp)
     log.flush()
     log.stop()
-    print(f"wrote {arguments.output}: {len(cycles['time'])} poses, {len(learned_times)} estimates")
+    print(f"wrote {arguments.output}: {len(times)} poses, {newest_shown + 1} estimates, {(end - start) * arguments.slower:.1f} s long")
 
 
 if __name__ == "__main__":

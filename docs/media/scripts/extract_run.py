@@ -2,12 +2,16 @@
 pose, another estimator's pose, optionally the wheels' own pose, and where the field's tags really are; for a run that learns the
 field, also the official layout and the learned map over time. A log is many megabytes; the extract is what the runs/ folder keeps.
 
-python extract_run.py <log.wpilog> <out.npz> --truth-key K --estimate-key K --other-key K (--tags-key K | --tags-layout <layout.json>)
-                      [--wheels-key K] [--official-key K --map-key K --map-ids-key K]
+python extract_run.py <log.wpilog> <out.npz> (--truth-key K | --truth-samples-key K --truth-sample-times-key K) --estimate-key K
+                      --other-key K (--tags-key K | --tags-layout <layout.json>) [--wheels-key K] [--official-key K --map-key K --map-ids-key K]
 
 Poses are struct:Pose2d entries and tag poses struct:Pose3d[] entries; the tags' array is indexed by tag ID minus one, and the map IDs are
 an int64[] entry that gives the tag ID of each of the map's poses. On a field built exactly to its layout, --tags-layout reads the tags
 from a WPILib AprilTagFieldLayout JSON file instead (such as 2026-rebuilt-welded.json, from WPILib's apriltag library).
+
+A truth logged once a loop is the true pose at the loop's time. A robot project can instead log, each loop, the true poses at the times it
+simulated them: a struct:Pose2d[] entry and a double[] entry of their times (--truth-samples-key, --truth-sample-times-key), which the
+extract keeps at their own times.
 """
 import argparse
 import json
@@ -17,11 +21,28 @@ import numpy as np
 import wpilog
 
 
+def read_truth_samples(sample_records, time_records):
+    """Returns (times, poses) of the true poses a robot project logs each loop at the times it simulated them, in time order."""
+    times_by_record = dict(time_records)
+    samples = {}
+    for record_time, raw in sample_records:
+        poses = np.frombuffer(raw, dtype="<f8").reshape(-1, 3)
+        times = times_by_record.get(record_time)
+        if times is not None and len(times) == len(poses):
+            for time, pose in zip(times, poses):
+                samples[float(time)] = pose
+    ordered = sorted(samples)
+    return np.array(ordered), np.array([samples[time] for time in ordered])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("log")
     parser.add_argument("output")
-    parser.add_argument("--truth-key", required=True)
+    truth = parser.add_mutually_exclusive_group(required=True)
+    truth.add_argument("--truth-key")
+    truth.add_argument("--truth-samples-key")
+    parser.add_argument("--truth-sample-times-key")
     parser.add_argument("--estimate-key", required=True)
     parser.add_argument("--other-key", required=True)
     tags = parser.add_mutually_exclusive_group(required=True)
@@ -32,13 +53,19 @@ def main():
     parser.add_argument("--map-key")
     parser.add_argument("--map-ids-key")
     arguments = parser.parse_args()
+    if arguments.truth_samples_key and not arguments.truth_sample_times_key:
+        parser.error("--truth-samples-key needs --truth-sample-times-key")
 
-    keys = [arguments.truth_key, arguments.estimate_key, arguments.other_key]
-    keys += [key for key in (arguments.tags_key, arguments.wheels_key, arguments.official_key, arguments.map_key, arguments.map_ids_key)
-             if key]
+    keys = [arguments.truth_key or arguments.truth_samples_key, arguments.estimate_key, arguments.other_key]
+    keys += [key for key in (arguments.truth_sample_times_key, arguments.tags_key, arguments.wheels_key, arguments.official_key,
+                             arguments.map_key, arguments.map_ids_key) if key]
     records = wpilog.read_entries(arguments.log, keys)
     series = {}
-    poses = [("truth", arguments.truth_key), ("estimate", arguments.estimate_key), ("other", arguments.other_key)]
+    if arguments.truth_samples_key:
+        series["truth_times"], series["truth"] = read_truth_samples(records[arguments.truth_samples_key],
+                                                                    records[arguments.truth_sample_times_key])
+    poses = [("truth", arguments.truth_key)] if arguments.truth_key else []
+    poses += [("estimate", arguments.estimate_key), ("other", arguments.other_key)]
     if arguments.wheels_key:
         poses.append(("wheels", arguments.wheels_key))
     for name, key in poses:

@@ -35,14 +35,14 @@ their number, and solves with an ambiguity over 0.4, tags beyond 7 m, or an impl
 In PhotonVision's simulation, for 90 s, on a field whose every tag is moved from the official layout by 5.8 cm and 1.4° on average (6.5 cm
 RMS, up to 14 cm and 3.2°), with wheels that read 2% long and slip. Both estimators are given the official layout. GTSAMLocalizer learns
 the field as it drives (`createLearnFull()`); WPILib's estimator cannot, so the layout's error stays in every pose solve it gets. The two
-runs share the field, except that in the first the measured tag sits exactly at its layout's x, y and yaw. They were recorded during
-development, before the first release, with a robot project that is not in this repository; the series the animations draw are kept
-in `docs/media/runs/`.
+runs share the field, except that in the first the measured tag sits exactly at its layout's x, y and yaw. They were recorded with
+a robot project that is not in this repository, which stamps each frame with the time of the pose it was rendered from (see
+[timestamps](#timestamps)); the series the animations draw are kept in `docs/media/runs/`.
 
 | Gauge | GTSAMLocalizer, RMS (max) | WPILib's estimator, RMS (max) | Learned map, RMS |
 | --- | --- | --- | --- |
-| One tag measured (`REFERENCE_TAG`) | **0.91 cm** (3.7 cm) | 16.8 cm (45.3 cm) | 2.5 cm, from 7.0 cm (17 tags) |
-| No tag measured (`AVERAGE`) | **4.4 cm** (6.8 cm) | 17.8 cm (43.2 cm) | 3.2 cm, from 7.0 cm (18 tags) |
+| One tag measured (`REFERENCE_TAG`) | **0.94 cm** (4.7 cm) | 16.7 cm (43.0 cm) | 1.4 cm, from 6.7 cm (10 tags) |
+| No tag measured (`AVERAGE`) | **4.6 cm** (7.1 cm) | 17.6 cm (44.5 cm) | 3.9 cm, from 6.9 cm (10 tags) |
 
 RMS and max are after the first 5 s. With no tag measured, the learned map's place as a whole follows the official layout's average, which
 on this field is itself about 2 cm off the real one: most of the difference between the two runs is that (see
@@ -74,38 +74,58 @@ cannot be trusted.
 
 | | |
 | --- | --- |
-| Cameras | Two, 0.3 m forward, 0.15 m to each side and 0.5 m up, tilted 11.5° up and turned 12° outward; 1600×1200 with a 96.6° diagonal field of view. The simulated cameras run at 1000 frames a second with no exposure time, so that a frame's time stamp matches the pose it was rendered from; at its usual frame rates, PhotonVision's simulation stamps a frame up to one frame period off. |
+| Cameras | Two, 0.3 m forward, 0.15 m to each side and 0.5 m up, tilted 11.5° up and turned 12° outward; 1600×1200 with a 96.6° diagonal field of view. The simulated cameras run at 1000 frames a second with no exposure time, and the robot project stamps each frame with the time of the pose it was rendered from (see [timestamps](#timestamps)). |
 | Driving | 90 s: toward the tags and back, and across, at about 0.6 m/s each way, the heading swinging up to about 35° from square to the wall, each motion reversing at full speed every 2 to 4 s. |
 | Corner noise | 0.6 px on average (0.25 px in the other PhotonVision runs), with a standard deviation of 0.2 px: closer to what small, far tags show. |
 | Wheels | No radius error. A wheel slips whenever it accelerates or brakes harder than 2 m/s², each time by its own random amount, up to 40% extra travel and 20% on average, and every wheel step has 3% noise. |
 | Start | Both estimators are reset to the true pose before the robot moves. No pose solve here is within the 5 m the localizer requires to start on its own. |
-| GTSAMLocalizer | A corner standard deviation of 2 px (1 px by default) and half the default gyro noise (`rotationStandardDeviationFloorRadiansPerSquareRootSecond` 0.00075, `rotationStandardDeviationPerRadian` 0.005). |
+| GTSAMLocalizer | The library's defaults. |
 | WPILib's estimator | A robot template's vision settings, unchanged: at 6 m with both tags in a solve, it trusts the solve to about 0.19 m and 0.48 rad (0.02 d²/n² m and 0.05 d²/n² rad, for n tags at an average distance d), and it drops solves beyond 7 m, with an ambiguity over 0.4, or far from its current estimate. |
 
 | Run | GTSAMLocalizer, RMS (max) | WPILib's estimator, RMS (max) | The wheels alone, RMS (max; at the end) |
 | --- | --- | --- | --- |
-| First | **3.8 cm** (17.4 cm) | 17.4 cm (37.2 cm) | 24.9 cm (33.9 cm; 27.2 cm) |
-| Repeated | **4.4 cm** (17.2 cm) | 15.9 cm (33.3 cm) | 11.4 cm (20.6 cm; 7.3 cm) |
+| First | **2.1 cm** (6.4 cm) | 18.2 cm (44.1 cm) | 11.9 cm (20.6 cm; 10.0 cm) |
+| Repeated | **1.9 cm** (5.3 cm) | 17.8 cm (40.0 cm) | 10.2 cm (25.0 cm; 18.2 cm) |
 
-RMS and max are after the first 5 s. The simulation runs in real time, so the two runs, with the same settings, are not identical.
-
-GTSAMLocalizer's two settings were chosen after re-solving this scenario's own logs with eight variants of its noise settings. On the
-two logs recorded with the library's defaults, re-solved with these settings, its RMS went from 4.6 to 4.6 cm on one and from 4.6 to
-3.6 cm on the other; live runs differ from each other by as much. With the defaults, live, it scored 4.7 and 4.5 cm against 17.8 and
-17.0 cm for WPILib's estimator. WPILib's estimator was not tuned for this scenario; a differently tuned estimator could do better or
-worse here, and these runs do not measure that.
+RMS and max are after the first 5 s, against the true pose the robot project simulated at each odometry sample. The simulation runs
+in real time, so the two runs, with the same settings, are not identical. WPILib's estimator was not tuned for this scenario; a
+differently tuned estimator could do better or worse here, and these runs do not measure that.
 
 Both estimators get the same frames, each through its own filter: tags beyond 7 m are left out of both, and the robot reaches 7.3 m
-from these tags. Two tags 43 cm apart, 6 m away, make a weak pose solve: WPILib's estimator, fed the solves, was better than the wheels
-alone in one run (17.4 against 24.9 cm) and worse in the other (15.9 against 11.4 cm). GTSAMLocalizer fits the tags' corners against
-the last two seconds of motion. Its gate rejected under 1% of the frames (42 and 48 in the two runs).
+from these tags. Two tags 43 cm apart, 6 m away, make a weak pose solve: WPILib's estimator, fed the solves, was worse than the wheels
+alone in both runs. GTSAMLocalizer fits the tags' corners against the last two seconds of motion. Its gate rejected under 4% of the
+frames (175 in each run).
 
 Most of GTSAMLocalizer's error is sideways to the tags: these two tags show a robot 4 cm to the side almost as they show one turned
-0.4°, so how far the localizer trusts the gyro decides much of it. Its heading error was 0.25° and 0.33° RMS, against 0.65° and 0.62°
-for WPILib's estimator. Its pose also jumps more: its error changed by up to 17.2 and 14.6 cm within one 20 ms cycle (7 and 6 cm at the
-99th percentile), against 7.3 and 7.4 cm (4 cm) for WPILib's estimator. The jumps come at the full-speed reversals, where the four
-wheels slip by different amounts: the localizer then trusts them less, and for a few cycles the far frames carry the pose. Robot code
-that drives on the pose may want to smooth it.
+0.4°, so how far the localizer trusts the gyro decides much of it. Its heading error was 0.25° RMS in both runs, against 0.62° and 0.66°
+for WPILib's estimator. Its error changed by at most 5.0 cm within one 20 ms loop (3.4 cm at the 99th percentile), against 6.4 and
+6.5 cm (4.3 and 4.4 cm) for WPILib's estimator. Measured so, from the poses as logged, even the wheels' own pose changes by up to 3 cm
+in a loop, because a pose and the truth are logged at slightly different moments. Re-solving each run's batch file and comparing each
+pose with the truth at its own time, GTSAMLocalizer's largest change within one loop was 2.4 and 2.9 cm.
+
+### Timestamps
+
+PhotonVision's simulation renders a frame from the robot's pose at the frame's scheduled capture time, but stamps it with the time it
+finishes processing it, less its latency: in these runs, about 11 ms after the pose it shows, and anywhere from 0 to 20 ms. No real
+camera does that. During a turn, 6.5 m from the tags, it put the tags 20 to 30 px from where the stamp's pose puts them, which the
+localizer, its heading held by the gyro, read as the robot 16 to 21 cm to the side. The earlier runs below were made so, and their
+pose jumped by up to 17 cm within one loop. Shifting each frame of one of them to its true time took its corners' error against the
+truth from 3.1 to 0.44 px, and re-solving it so, its RMS from 4.3 to 2.1 cm and its largest change within one loop from 14.5 to
+2.7 cm. The robot project now stamps each frame with the time of the pose it was rendered from.
+
+A real camera's timestamps scatter too, by an amount no simulation here measures. A third run stamped each frame off at random, with a
+standard deviation of 8 ms, and its batch file was re-solved with each value of
+[`captureTimeStandardDeviationSeconds`](../using/cameras.md#time):
+
+| `captureTimeStandardDeviationSeconds` | RMS (max) | Largest change within one loop (99th percentile) | Changes over 5 cm |
+| --- | --- | --- | --- |
+| 0, the default | 6.2 cm (29.1 cm) | 27.8 cm (7.1 cm) | 82 |
+| 0.004 | 2.8 cm (10.4 cm) | 8.4 cm (4.0 cm) | 18 |
+| 0.008, the scatter | **2.4 cm** (9.5 cm) | 7.5 cm (2.8 cm) | 2 |
+| 0.012 | 2.5 cm (8.5 cm) | 5.1 cm (2.2 cm) | 2 |
+
+WPILib's estimator, live in the same run, was off by 18.6 cm RMS. With exact timestamps, the setting costs instead: re-solving the
+two runs above with 0.003, their RMS went from 2.05 to 2.06 cm and from 1.82 to 2.28 cm.
 
 All the PhotonVision runs far from the tags, in the order they were made:
 
@@ -118,13 +138,15 @@ All the PhotonVision runs far from the tags, in the order they were made:
 | Facing a side wall from the middle of the field, only the front camera seeing two trench tags 5.5 to 7.3 m away and 7 m apart, 0.6 px, the fixed 15% slip | 1.8 cm | 2.2 cm |
 | The same, with the wheels above (two runs) | 1.9 and 1.7 cm | 3.9 and 4.7 cm |
 | The two tags above, with the library's defaults (two runs) | 4.7 and 4.5 cm | 17.8 and 17.0 cm |
-| The two tags above, with the two settings above (two runs) | 3.8 and 4.4 cm | 17.4 and 15.9 cm |
+| The two tags above, with a corner standard deviation of 2 px and half the default gyro noise (two runs) | 3.8 and 4.4 cm | 17.4 and 15.9 cm |
+| The two tags above, each frame stamped with the time of its pose, the library's defaults (two runs) | **2.1 and 1.9 cm** | 18.2 and 17.8 cm |
+| The same, the stamps 8 ms off at random | 6.3 cm | 18.6 cm |
 
-The first five rows come from the robot project's own report, from 3 s; the rest from 5 s after the localizer's first pose. All use
-the library's defaults but the last row. Nearer the tags, or with good wheels, the two estimators are within about a centimeter of
-each other, and WPILib's estimator is slightly ahead in four of those runs. In the first runs the simulation's frames lagged its own
-true pose in proportion to the robot's speed, a known artifact of PhotonVision's simulation, and GTSAMLocalizer's gate rejected about a
-quarter of them.
+The first five rows come from the robot project's own report, from 3 s; the rest from 5 s after the localizer's first pose. The last
+two are against the true pose at each odometry sample, the others against the true pose logged once a loop. All but the last two
+were stamped as PhotonVision's simulation stamps; in the first runs, at the simulation's usual frame rates, the frames also lagged its
+own true pose in proportion to the robot's speed, and GTSAMLocalizer's gate rejected about a quarter of them. Nearer the tags, or with
+good wheels, the two estimators were within about a centimeter of each other.
 
 <figure>
 <video autoplay loop muted playsinline src="../../media/comparison-far-tags.mp4"></video>
@@ -230,6 +252,13 @@ configured mounts 2.2 cm and 1.9° off, and the mount estimated with the default
 <figcaption>The first 10 s, at half speed.</figcaption>
 </figure>
 
+<figure>
+<video autoplay loop muted playsinline src="../../media/advantagescope-mount-learning.mp4"></video>
+<figcaption>The first 5 s in AdvantageScope, at a quarter speed, seen from beside camera 0: the camera where it really is (solid),
+where the learned mount puts it (green) and where the configured mount does (red), each with a line along where that mount says the
+camera looks.</figcaption>
+</figure>
+
 ## Offline calibration
 
 `gtsamcalibrator`'s own code, from `tools/test/`. The home logs are 60 s in front of one trusted tag, with two more tags no layout places;
@@ -265,12 +294,6 @@ tag. The last row places each tag from the camera's true view of it, without det
 <video autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
 <figcaption>Every frame in which camera 0 saw the trusted tag: the corners predicted with the configured mount (red) and with the
 calibrated one (green), against the detected corners (blue).</figcaption>
-</figure>
-
-<figure>
-<video autoplay loop muted playsinline src="../../media/advantagescope-calibration.mp4"></video>
-<figcaption>The same log in AdvantageScope, at real speed, cut to the moments camera 0 sees the two tags on the wall. Each line runs
-from the robot to a tag the camera sees, placed through the configured mount (red) and through the calibrated one (blue).</figcaption>
 </figure>
 
 ## What simulation does not model

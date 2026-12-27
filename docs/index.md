@@ -40,13 +40,12 @@ Read on: [What is GTSAM?](understanding/what-is-gtsam.md) and [how the localizer
 
 A 90-second drive in PhotonVision's simulation, on a field whose tags are off the official layout by 5.8 cm and 1.4° on average (up to
 14 cm and 3.2°), with wheels that read 2% long and slip. Both estimators are given the official layout: GTSAMLocalizer learns the field
-as it drives; WPILib's `SwerveDrivePoseEstimator`, fed with PhotonVision's pose solves, cannot. The runs were recorded during
-development, before the first release.
+as it drives; WPILib's `SwerveDrivePoseEstimator`, fed with PhotonVision's pose solves, cannot.
 
 | | GTSAMLocalizer | WPILib's estimator |
 | --- | --- | --- |
-| One tag's pose measured, the others learned while driving | **0.9 cm** RMS position error | 16.8 cm |
-| No tag measured: the layout's average pins the learned map | **4.4 cm** | 17.8 cm |
+| One tag's pose measured, the others learned while driving | **0.9 cm** RMS position error | 16.7 cm |
+| No tag measured: the layout's average pins the learned map | **4.6 cm** | 17.6 cm |
 
 <figure>
 <video autoplay loop muted playsinline src="media/comparison-reference-tag.mp4"></video>
@@ -55,9 +54,8 @@ development, before the first release.
 
 Far from the tags, on a field built exactly to its layout, with every camera calibrated and the wheels slipping hard, the robot's two
 cameras see only two tags, 6 to 7 m away. With the library's defaults, over two 90-second runs, GTSAMLocalizer's position error was
-**4.7 and 4.5 cm** RMS, and that of WPILib's estimator, fed the far pose solves, 17.8 and 17.0 cm. The runs shown change two of
-GTSAMLocalizer's noise settings for this scenario: 3.8 and 4.4 cm, against 17.4 and 15.9 cm. Nearer the tags, or with good wheels,
-the two are within about a centimeter of each other ([every run](results/simulation.md#far-from-the-tags)).
+**2.1 and 1.9 cm** RMS, and that of WPILib's estimator, fed the far pose solves, 18.2 and 17.8 cm. Nearer the tags, or with good
+wheels, the two are within about a centimeter of each other ([every run](results/simulation.md#far-from-the-tags)).
 
 <figure>
 <video autoplay loop muted playsinline src="media/comparison-far-tags.mp4"></video>
