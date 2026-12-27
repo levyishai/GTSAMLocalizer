@@ -41,6 +41,14 @@ java {
     withSourcesJar()
 }
 
+// The Javadoc the documentation site publishes, linked to WPILib's for its types.
+tasks.named('javadoc') {
+    options.windowTitle = "GTSAMLocalizer ${project.version}"
+    options.docTitle = "GTSAMLocalizer ${project.version}"
+    if (!project.gradle.startParameter.offline)
+        options.links('https://github.wpilib.org/allwpilib/docs/release/java/')
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.release = 17
     options.encoding = 'UTF-8'

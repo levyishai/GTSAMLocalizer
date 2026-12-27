@@ -1,0 +1,124 @@
+# Calibrating a robot
+
+A robot's own numbers are rarely exact: camera mounts measured from CAD are a centimeter and a degree or two off, camera clocks run a few
+milliseconds late, and a wheel's real radius differs from its nominal one. `gtsamcalibrator` measures them from a log, with the same
+localizer the robot runs, and checks every result on data it was not fitted on. It changes nothing in robot code: it prints the values,
+ready to paste.
+
+## Before you start
+
+1. **Download `gtsamcalibrator`** (Windows) from the [releases page](https://github.com/levyishai/GTSAMLocalizer/releases). It is not
+   code-signed, so Windows may warn the first time; the release lists its SHA-256 sum, and
+   `gh attestation verify gtsamcalibrator-<version>-windowsx86-64.exe -R levyishai/GTSAMLocalizer` checks it was built by this
+   repository's CI.
+2. **Fill the odometry's quality signals.** The calibrations that use the odometry need them;
+   [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder) fills them.
+3. **Write a batch file from each log.** In a replay of the log, call `runner.startWritingBatches(path)` right after `runner.start(...)`
+   (see [logging and replay](../using/logging-and-replay.md#batch-files)). Check what a file holds with
+   `gtsamcalibrator inspect <file>`.
+
+The results go to `gtsamcalibrator-output` in the current folder (`--output` for another): a `.json` result and a `-report.txt`.
+
+## At home: the cameras and the wheels
+
+The usual calibration needs one AprilTag on a wall and an open floor in front of it.
+
+**The trusted tag.** Mount one tag firmly, upright, and measure the height of its center above the floor. Its x, y and yaw can be
+anything: they define where the home "field" is. Give its ID and height to the calibrator; give its roll and pitch too if it is not
+upright and square to the floor.
+
+**The log.** Record one log, of a few minutes:
+
+1. Spin in place, several full turns each way, three or more in all, at a steady speed of at least 1 rad/s.
+2. Drive slowly in front of the tag, near and far, from the side and straight on, so every camera sees it from many distances and angles.
+3. While a camera sees the tag, turn in place both ways: turning is what tells a camera's time offset from a yaw of its mount.
+4. Do it all twice through: the result is checked on each half of the log against the other.
+
+Other tags in view help: each is estimated as a free tag, so it adds information without needing a known pose.
+
+**Run it:**
+
+```
+gtsamcalibrator robot home.batches --tag 8 --tag-height 0.55
+```
+
+It calibrates the wheel scale from the spins, then each camera's mount and time offset against the tag (with `--refine-intrinsics`, the
+lens calibration too). The report gives, per camera, the values with their standard deviations, the coverage (frames, distances, view
+angles, how far it turned each way in view of the tag), and whether the camera is **calibrated** (enough frames, and the data pinned its
+mount down) and **confirmed** (each half of the log, calibrated alone, agrees with the other, and fits the tag at least as well with
+the other half's values as with the old ones). It ends with Java lines to paste, for example:
+
+```java
+    // camera 0
+    cameraConfig.robotToCamera = new Transform3d(new Translation3d(0.312480, 0.205113, 0.437902), new Rotation3d(0.001245, -0.349977, 0.785231));
+    cameraConfig.timeOffsetSeconds = 0.007412;
+```
+
+A camera that is not calibrated keeps its old values, and the report says why: usually too few frames of the tag.
+
+<figure>
+<video autoplay loop muted playsinline src="../../media/calibrating-a-camera.mp4"></video>
+<figcaption>A simulated home log, with one camera's configured mount 2.2 cm and 1.9° off. Every frame in which that camera saw the trusted
+tag: the corners predicted with the configured mount miss by 25 px RMS; with the calibrated mount, by 0.5 px, the detection noise.</figcaption>
+</figure>
+
+## The wheel scale
+
+Spinning in place turns the wheels along known circles, so the yaw the wheels report against the gyro's gives the wheel scale, with no
+camera or tag. `robot` includes it; on its own:
+
+```
+gtsamcalibrator odometry spins.batches
+```
+
+Spin as above, ideally on the carpet the robot drives on. The result is the odometry scale and the factor to multiply the wheel radius
+by. It is confirmed when the turns both ways agree. Its limits: the gyro's own scale error is in the result, and so is any error in the
+modules' locations, which turning in place cannot tell from the wheel radius.
+
+## The odometry noise
+
+The values of the [noise formula](../using/odometry.md#the-noise-formula) decide how much the localizer trusts the wheels. `--fit-noise`
+fits them from logs: each accepted camera frame gives a fix (the robot's pose from that frame alone), and the odometry between fixes 0.5,
+1 and 2 s apart shows how wrong it really was.
+
+```
+gtsamcalibrator robot home.batches --tag 8 --tag-height 0.55 --fit-noise
+```
+
+The logs need driving with tags in view, at different speeds, with the slips and bumps the robot meets in a match. The report gives each
+value with its standard deviation, says which quality signals helped and which to drop, compares the predicted error with the actual
+one, and checks the values on each half of the logs. It ends with `OdometryStepConfig` lines to paste. A value the logs cannot determine
+keeps its old value, and the report says so.
+
+## On a field: the tags
+
+With the robot calibrated, a drive on a field learns its tag map:
+
+```
+gtsamcalibrator tags field.batches --apply robot.json
+```
+
+Drive past every tag from several distances and angles, slowly, twice through. The map is pinned by the average of the layout's tags
+(`--gauge average`, the default), or by one tag whose pose you measured (`--gauge reference --tag 7`; see [gauges](../using/learning.md#gauges)).
+The result is `tags.json`, a `map.txt` the localizer loads (`runner.start(config, mapText)`) and a `layout.json` that robot code and
+PhotonVision load. Tags that moved clearly from the layout are flagged, to check with a tape measure.
+
+`all` does everything at once on a field log with one measured tag: the wheels, the cameras against that tag, the tags, and then one
+joint solve of the cameras and the tags together:
+
+```
+gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
+```
+
+## Reading "confirmed"
+
+Every result is checked on data it was not fitted on: with several logs, each is held out in turn; with one log, its two halves are.
+**Confirmed** means the estimates from the separate parts agree within their uncertainties, and the values fit the data they were not
+fitted on at least as well as the old values. **Not confirmed** comes with the reason, such as a camera that moved between logs or a half that
+saw too little. A check of this kind cannot see an error that every part shares, such as a wrong tag height given to the calibrator.
+
+## Results into robot code
+
+Paste the printed Java lines into the robot code's constants, or chain results into the next command with `--apply`: a later command
+starts from the values in the result files, and the batch files themselves never change. See the
+[gtsamcalibrator reference](gtsamcalibrator.md) for every command and option.

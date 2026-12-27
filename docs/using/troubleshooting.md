@@ -1,0 +1,60 @@
+# Troubleshooting
+
+Most problems show in two places: the runner's status (`runner.getStatus()`), and each result's frame reports, which say for every
+frame whether it was accepted and, if not, why. Log both.
+
+## The localizer does not start
+
+**The status has `NATIVE_LIBRARY_UNAVAILABLE`.** The native library is missing, cannot load on this platform, or has another version
+than the Java library; the fault message says which. A version mismatch means stale native files: run a clean build
+(`gradlew clean build`) and check that `vendordeps/GTSAMLocalizer.json` has the version you expect. The native library ships for
+the RoboRIO and for Windows x64 only.
+
+**The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration, or a standard deviation
+of zero for something estimated. The fault message names the problem. A restart with the same config cannot fix it.
+
+## No pose, or LOST at startup
+
+The localizer needs a first pose: a `PoseReset`, or pose candidates that agree (see [recovery](health-and-fallback.md#recovery)). Until
+then every frame is `REJECTED_NOT_INITIALIZED` and the health is LOST. Submit a reset at the start of autonomous, or pass the cameras'
+multi-tag solves as candidates.
+
+## Frames are rejected
+
+| Frame decision | Usual cause | Fix |
+| --- | --- | --- |
+| `REJECTED_CHI_SQUARE`, from one camera | Its mount or its calibration is wrong, or the calibration is for another resolution. | [Calibrate the mount](../calibration/calibrating-a-robot.md); recalibrate the lens at the resolution the camera runs. |
+| `REJECTED_CHI_SQUARE`, from every camera | The pose is wrong (a bad reset that claims too much), or the field's tags are far from the layout. | Give resets honest standard deviations; [learn the field](learning.md). |
+| `REJECTED_TOO_NEW` | The frame's time is ahead of the odometry by more than 0.1 s: its timestamp is not in FPGA time. | Check PhotonVision's time sync; use `result.getTimestampSeconds()`. |
+| `REJECTED_TOO_OLD` | The frame was captured before the smoother's window (2 s), or before the odometry history. | Check the camera's timestamps and the robot's loop timing. |
+| `REJECTED_UNKNOWN_CAMERA` | The frame's camera ID is not in `config.cameras`. | Use the same ID in both. |
+| `REJECTED_NO_KNOWN_TAGS` | None of the frame's tags is in the layout. | Check the field layout and the tag family. |
+| `REJECTED_OUT_OF_VIEW` | The estimate puts a corner behind the camera or beyond what its lens model describes: usually a mount pointing the wrong way. | Check `robotToCamera`'s rotation. |
+
+## The pose is off
+
+**It shifts when one camera sees a tag.** That camera's mount is slightly wrong: calibrate it.
+
+**It is off by a few centimeters everywhere on a real field, the same way.** The field's tags are not where the layout says. Learn the
+field; with the average gauge, the learned map follows the layout's average, so measure one tag and use it as the reference for the
+best result (see [gauges](learning.md#gauges)).
+
+**It drifts between frames, or lags in turns.** The odometry's standard deviations are too small, so the cameras cannot correct it, or
+the wheel scale is off. Calibrate the [wheel scale](../calibration/calibrating-a-robot.md#the-wheel-scale) and the
+[odometry noise](../calibration/calibrating-a-robot.md#the-odometry-noise).
+
+**It is late when the robot turns, from one camera.** That camera's clock is off: measure its time offset with the calibrator.
+
+## The runner falls behind
+
+**`OVERLOADED` or `STALL`.** The solver cannot keep up, so the runner drops whole batches or a batch waits too long. Learning is the usual
+cause: estimated tags make every update far more expensive. Keep the tags `FIXED` with a learned map in matches; while learning, a longer
+`estimationUpdateIntervalSeconds` updates less often. `status.meanSolveTimeSeconds()` and `p99SolveTimeSeconds()` show the cost, and
+[`gtsamcalibrator benchmark`](../calibration/gtsamcalibrator.md#benchmark) measures it on a log.
+
+## Inputs are dropped
+
+`result.inputProblemCounts()` counts every input the localizer dropped, by kind: odometry steps that overlap or go back in time, resets
+and candidates that are not real poses, frames with invalid corners, tags not in the layout, odometry gaps it bridged, and clock jumps.
+A steady count points at the code that builds that input. A frame with a corner that is not a finite number, or one that repeats a
+tag, is dropped before the gate and has no frame report; `inputProblemCounts().tagFrames()` counts it.
