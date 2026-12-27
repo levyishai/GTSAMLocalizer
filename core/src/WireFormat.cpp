@@ -930,7 +930,7 @@ namespace gtsamlocalizer {
                 step.isGyroJump = stepReader.readBool(step.isGyroJump);
                 step.gyroYawChangeRadians = stepReader.readDouble(step.gyroYawChangeRadians);
                 step.moduleReadings = readModuleReadings(stepReader);
-                batch.odometry.push_back(step);
+                batch.odometry.push_back(std::move(step));
             }
             const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);
             for (uint32_t i = 0; i < resetCount; i++) {
