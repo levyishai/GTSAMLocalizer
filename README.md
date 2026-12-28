@@ -165,5 +165,15 @@ version, and keeps the release's files and notes as the `release-preview` artifa
 
 ## License
 
-BSD 3-Clause, the license of WPILib and of GTSAM: see [LICENSE](LICENSE). The notices of everything the native library has compiled in
-are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which ships in the jar and in every native zip.
+GTSAMLocalizer is under the Mozilla Public License 2.0. This notice covers every file in this repository, except the example projects in
+`examples/` and the files that carry another project's notice:
+
+> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this
+> file, You can obtain one at <https://mozilla.org/MPL/2.0/>.
+
+The full text is in [LICENSE](LICENSE). Robot code that uses the library keeps its own license; whoever distributes a changed version of
+the library's files shares those files' source under the same license. The example projects are under the BSD 3-Clause License, so their
+code can be copied into any robot project. The [licenses page](https://levyishai.github.io/GTSAMLocalizer/reference/licenses/) explains both.
+
+The notices of everything the native library has compiled in are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which ships in the
+jar and in every native zip.
