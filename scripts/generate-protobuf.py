@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """Generates the Java protobuf classes (java/src/generated/main/java) from java/src/main/proto, with protoc and the QuickBuffers plugin,
 as WPILib generates its own. The classes are committed, so building the library needs neither tool: run this after changing a .proto
 file, and commit what it writes.

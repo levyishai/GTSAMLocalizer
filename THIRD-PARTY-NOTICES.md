@@ -1,6 +1,9 @@
 # Third-party notices
 
-GTSAMLocalizer itself is under the BSD 3-Clause License (see [LICENSE](LICENSE)). The native library it ships
+GTSAMLocalizer itself is under the Mozilla Public License 2.0 (see [LICENSE](LICENSE)). Its source code is at
+<https://github.com/levyishai/GTSAMLocalizer>, each release's at the tag of its version.
+
+The native library it ships
 (`gtsamlocalizerjni`, inside the vendordep) has the following libraries compiled into it. They are unmodified, except for one change to
 GTSAM: `JacobianFactor::splitConditional` keeps only the part of a matrix it uses, to save memory, as `cmake/PatchGTSAM.cmake` in this
 repository applies it. Their notices and licenses follow.

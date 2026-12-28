@@ -22,4 +22,5 @@ the release it was last updated to; `scripts/update-example-vendordeps.py` sets 
 - In `basic/` and `advanced/`, the Gradle build and `Main.java` follow WPILib's templates (BSD, see `WPILib-License.md`).
 - The Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`) is Gradle's, under the Apache License 2.0.
 
-Everything else is under this repository's license, which each example includes as `GTSAMLocalizer-License.md`.
+Everything else in the examples is under the BSD 3-Clause License, which each example includes as `GTSAMLocalizer-Example-License.md`, so
+it can be copied into any robot project. The library itself is under the Mozilla Public License 2.0.

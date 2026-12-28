@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """Writes the docs-runs program's mount-learning run as a WPILib data log for AdvantageScope: the robot's true pose, camera 0's true,
 configured and learned mounts (each as the camera component of a robot or a ghost), the ray each mount says the camera looks along,
 and the tags.

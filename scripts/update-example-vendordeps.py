@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """Sets every example's vendordeps/GTSAMLocalizer.json to a vendordep file, such as a release's or the one the build makes.
 
 python scripts/update-example-vendordeps.py <GTSAMLocalizer.json> [--maven-url <url> | --maven-directory <folder>]

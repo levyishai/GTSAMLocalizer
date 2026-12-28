@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Checks a Linux JNI library before it ships:
 # - it exports exactly the JNI functions its source defines, so its GTSAM and Eigen never clash with WPILib's, and no function is missing;
 # - it needs only the system libraries every target has;

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Checks that Linux programs and libraries need no newer glibc or libstdc++ than the systems they are released for have.
 # readelf reads an ELF file of any processor; set READELF to use another one.
 # Usage: check-linux-requirements.sh <newest glibc version allowed> <newest libstdc++ (GLIBCXX) version allowed> <file>...

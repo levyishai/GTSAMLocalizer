@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # The coprocessor program: the core and WPILib's NetworkTables (ntcore, with wpinet and wpiutil, as shared libraries). It is built only when
 # GTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY names a folder with those libraries' headers in include/ and the libraries in lib/, as
 # scripts/fetch-wpilib-native.py makes it; nothing else in the library needs them, and the vendordep never ships them.

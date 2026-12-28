@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """Reads the CSV files the docs-runs program writes (tools/docs/DocsRuns.cpp), and draws what its animations share: a run's
 health, its frame decisions, and the curtain that hides what has not happened yet.
 """

@@ -159,5 +159,9 @@ summary page lists them.
 
 ## License
 
-BSD 3-Clause, the license of WPILib and of GTSAM: see [LICENSE](LICENSE). The notices of everything the native library has compiled in
-are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which ships in the jar and in every native zip.
+Mozilla Public License 2.0: see [LICENSE](LICENSE). Robot code that uses the library keeps its own license; whoever distributes a
+changed version of the library's files shares those files' source under the same license. The example projects are under the BSD
+3-Clause License, so their code can be copied into any robot project. The
+[licenses page](https://levyishai.github.io/GTSAMLocalizer/reference/licenses/) explains both.
+
+The notices of everything the native library has compiled in are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which ships in the jar and in every native zip.

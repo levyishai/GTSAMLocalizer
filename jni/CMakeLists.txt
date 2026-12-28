@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # The JNI library: the core, a static GTSAM and the JNI glue in one shared library per platform, which the vendordep ships.
 # jni.h is the same for every platform, so any JDK's copy works. A Windows build uses the JDK's own platform header, and a Linux build
 # uses the one in include-linux, so the RoboRIO library can be cross-compiled with a Windows JDK. libjvm is never linked: the JVM that

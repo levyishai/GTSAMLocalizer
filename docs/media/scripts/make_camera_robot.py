@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """Writes a small AdvantageScope robot model with one camera: a chassis with bumpers (model.glb) and the camera as a separate component
 (model_0.glb), whose pose AdvantageScope takes from a Pose3d[] source, so a robot and its ghosts can each show a camera at their own
 mount. Both are authored in AdvantageScope's robot frame (x forward, y left, z up), so the config needs no rotations.

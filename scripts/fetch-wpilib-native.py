@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """Fetches WPILib's NetworkTables C++ libraries (ntcore, wpinet, wpiutil) for one platform into a folder: their headers in include/, the
 shared libraries in lib/, and their licenses, as the coprocessor program's build takes them (GTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY). It
 reads them from WPILib's local Maven repository when WPILib is installed, and otherwise downloads them from WPILib's Maven server.

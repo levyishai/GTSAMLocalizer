@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The Java side of the library: its API, the runners and the fallback policy, tested against the JNI library that CMake builds, and the
 // vendordep packaging. WPILib comes from the robot project that uses the library, so it is compile-only here. It is read from WPILib's
 // local Maven repository when WPILib is installed, so building needs no downloads.
@@ -225,7 +229,7 @@ def configurePom = { pom, String description ->
     pom.url = 'https://github.com/levyishai/GTSAMLocalizer'
     pom.licenses {
         license {
-            name = 'BSD-3-Clause'
+            name = 'MPL-2.0'
             url = 'https://github.com/levyishai/GTSAMLocalizer/blob/main/LICENSE'
         }
     }
