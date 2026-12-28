@@ -69,4 +69,6 @@ Localizer matchLocalizer(configWithTagsFixed, map);
 ## Threads and determinism
 
 The core has no threads of its own; a `Localizer` must be used from one thread at a time. It reads no clock, file or random number and
-uses ordered containers only, so the same inputs give the same outputs, bit for bit, on the same build.
+uses ordered containers only, so the same inputs give the same outputs, bit for bit, on the same build. For the same reason it sets the cache
+sizes Eigen splits large matrix products by (`Eigen::setCpuCacheSizes`) to Eigen's defaults as it loads, for the whole program: Eigen
+would otherwise ask the processor, and round differently on another one, or on another kind of core of the same one.
