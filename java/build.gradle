@@ -225,7 +225,7 @@ def configurePom = { pom, String description ->
     pom.url = 'https://github.com/levyishai/GTSAMLocalizer'
     pom.licenses {
         license {
-            name = 'BSD-3-Clause'
+            name = 'MPL-2.0'
             url = 'https://github.com/levyishai/GTSAMLocalizer/blob/main/LICENSE'
         }
     }

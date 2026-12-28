@@ -6,7 +6,7 @@ site_url: https://levyishai.github.io/GTSAMLocalizer/
 repo_url: https://github.com/levyishai/GTSAMLocalizer
 repo_name: levyishai/GTSAMLocalizer
 edit_uri: edit/main/docs/
-copyright: GTSAMLocalizer is under the BSD 3-Clause License.
+copyright: GTSAMLocalizer is under the Mozilla Public License 2.0.
 
 theme:
   name: material
