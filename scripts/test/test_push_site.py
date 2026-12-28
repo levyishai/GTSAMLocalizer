@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Tests scripts/push-site.py through its command line, against a bare repository in a temporary folder as the remote.
 
 python -m unittest discover -s scripts/test

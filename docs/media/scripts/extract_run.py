@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Extracts from an AdvantageKit log (.wpilog) the series an animation draws, into a small .npz file: the true pose, GTSAMLocalizer's
 pose, another estimator's pose, optionally the wheels' own pose, and where the field's tags really are; for a run that learns the
 field, also the official layout and the learned map over time. A log is many megabytes; the extract is what the runs/ folder keeps.

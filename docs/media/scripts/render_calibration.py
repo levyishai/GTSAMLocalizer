@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Animates the docs-runs program's calibration run: a camera whose configured mount is off, its detected tag corners against the corners the
 localizer predicts with the configured mount and with the mount gtsamcalibrator found, frame by frame.
 

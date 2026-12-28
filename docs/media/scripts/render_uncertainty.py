@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Animates the docs-runs program's uncertainty run: no camera delivers frames for a while, the pose rides on odometry and its uncertainty
 grows, and the first frames after it bring both back. A close-up follows the robot with the 95% ellipse of the position.
 

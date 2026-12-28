@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Animates the docs-runs program's recovery run: a robot that starts without a reset finds itself from the pose candidates; then a collision
 moves it, its frames disagree with the pose and are rejected, the health drops to LOST, and the candidates bring the estimate back.
 

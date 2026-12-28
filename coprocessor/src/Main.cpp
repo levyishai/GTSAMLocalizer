@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 // The coprocessor program: runs the localizer for robot code over NetworkTables, as a service on a coprocessor. Robot code's
 // GTSAMCoprocessorRunner sends each loop's batch; the program answers with its result. This file is the network and the command line;
 // what is done with each message is in CoprocessorProgram, which the library's tests run without a network.

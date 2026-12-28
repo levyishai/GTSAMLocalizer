@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Animates a simulated run from its extract (see extract_run.py): the true pose, GTSAMLocalizer's and another estimator's (and the
 wheels' own pose, when the extract has it) on the field, with their position errors over time. When the run learns the field, the learned
 tags move on the field too, at their true scale, beside the official layout's.

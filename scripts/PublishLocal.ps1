@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 <#
 .SYNOPSIS
 Builds the JNI library for Windows and the RoboRIO on this computer and publishes the library to the local Maven repository (~/.m2), where

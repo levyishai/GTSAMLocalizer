@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Animates the docs-runs program's robustness run: one frame in ten is a mirrored detection and one in three has a corner 40 px off, the
 frame gate rejects them, and the pose stays where the robot is.
 

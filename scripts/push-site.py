@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Commits what a CI run changed in its checkout of the GitHub Pages site and pushes it, for the publish job.
 
 python3 scripts/push-site.py <site folder> release|main --message <the commit's message> [--branch gh-pages]

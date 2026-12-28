@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 # One change to GTSAM's sources, for memory. When JacobianFactor::splitConditional eliminates a block, GTSAM gives the conditional a copy of
 # the whole working matrix, although it uses only the first rows, and the remaining factor keeps all of it too. The smoother holds one such
 # pair per clique, so learning the whole field took about three times the memory. Here each part keeps only the rows and columns it uses.

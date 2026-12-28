@@ -1,8 +1,4 @@
 #!/bin/sh
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 # Installs the coprocessor program as a service that starts with the coprocessor and restarts after a failure. Run again, it installs
 # another version over the one there, or changes the team number or the name, and restarts the service with them.
 # Run it from the unpacked release folder, as root: sudo ./install.sh <team number> [<name>]

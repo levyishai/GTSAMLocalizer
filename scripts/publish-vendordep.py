@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Puts a release's vendordep on the GitHub Pages site, into the files robot projects install from and check for updates.
 
 The site keeps, for each FRC year (a version's first number):

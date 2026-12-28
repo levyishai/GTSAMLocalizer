@@ -1,7 +1,3 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 """Animates the field being learned during a simulated run, from its extract (see extract_run.py): the field with the robot and its
 tags; close-ups, at their true scale, of the six tags the official layout puts farthest from where they are, each learned position
 moving from the official one toward the real one; and the learned map's error over time.
