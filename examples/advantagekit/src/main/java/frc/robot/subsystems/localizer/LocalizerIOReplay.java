@@ -19,6 +19,7 @@ public class LocalizerIOReplay implements LocalizerIO {
   private final Path batchFilePath;
   private GTSAMInlineRunner runner = null;
   private GTSAMLocalizerConfig config = null;
+  private boolean isConfigStarted = false;
   private LocalizerIOInputs loggedInputs = null;
 
   /**
@@ -33,10 +34,7 @@ public class LocalizerIOReplay implements LocalizerIO {
   @Override
   public void start(GTSAMLocalizerConfig config) {
     this.config = config;
-    if (runner != null) {
-      runner.close();
-      runner = null;
-    }
+    isConfigStarted = false;
   }
 
   @Override
@@ -44,13 +42,8 @@ public class LocalizerIOReplay implements LocalizerIO {
     if (!shouldResolve || config == null || loggedInputs == null) {
       return;
     }
-    if (runner == null) {
-      runner = new GTSAMInlineRunner();
-      // The map the robot ran with, from the log.
-      runner.start(config, loggedInputs.mapText);
-      if (batchFilePath != null) {
-        runner.startWritingBatches(batchFilePath);
-      }
+    if (!isConfigStarted) {
+      startRunner();
     }
     runner.submit(batch);
     logResult(runner.getStatus());
@@ -60,6 +53,22 @@ public class LocalizerIOReplay implements LocalizerIO {
   public void updateInputs(LocalizerIOInputs inputs) {
     // Nothing to read: AdvantageKit fills the inputs from the log right after this call.
     loggedInputs = inputs;
+  }
+
+  /**
+   * Starts a localizer with the newest config and the map the robot ran with, from the log. A
+   * restart keeps the runner, so the batch file goes on with the new config and map after the
+   * batches it already has.
+   */
+  private void startRunner() {
+    if (runner == null) {
+      runner = new GTSAMInlineRunner();
+      if (batchFilePath != null) {
+        runner.startWritingBatches(batchFilePath);
+      }
+    }
+    runner.start(config, loggedInputs.mapText);
+    isConfigStarted = true;
   }
 
   private void logResult(RunnerStatus status) {
