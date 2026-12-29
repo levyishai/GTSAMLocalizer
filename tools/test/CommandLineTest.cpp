@@ -1,8 +1,10 @@
 #include "CommandLine.h"
+#include "Commands.h"
 #include "TestOutput.h"
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -13,6 +15,16 @@ using namespace gtsamlocalizer::tools::test;
 namespace {
     std::optional<Options> parse(const std::vector<std::string> &arguments, std::string &errorMessage) {
         return parseCommandLine(arguments, errorMessage);
+    }
+
+    /** Makes a link that leads to itself, so asking what it is fails. */
+    void createEndlessLink(const std::filesystem::path &link) {
+#if defined(_WIN32)
+        // A junction, which needs no special rights, unlike a symbolic link.
+        ASSERT_EQ(0, std::system(("mklink /J \"" + link.string() + "\" \"" + link.string() + "\" > nul").c_str()));
+#else
+        std::filesystem::create_symlink(link, link);
+#endif
     }
 }
 
@@ -95,6 +107,39 @@ TEST(CommandLineTest, batchFilePatternsAreExpanded) {
     EXPECT_FALSE(parse({"inspect", (directory / "*.log").string()}, errorMessage).has_value());
     EXPECT_NE(std::string::npos, errorMessage.find("No file matches")) << errorMessage;
 }
+
+/**
+ * An entry that cannot be looked at is not a batch file, whether its name matches or not, and does not keep the others from being found.
+ */
+TEST(CommandLineTest, aPatternSkipsEntriesThatCannotBeLookedAt) {
+    const std::filesystem::path directory = getTestCaseOutputPath("links");
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory / "log.batches") << "x";
+    createEndlessLink(directory / "link.batches");
+    createEndlessLink(directory / "other");
+    std::string errorMessage;
+
+    const std::optional<Options> options = parse({"inspect", (directory / "*.batches").string()}, errorMessage);
+
+    ASSERT_TRUE(options.has_value()) << errorMessage;
+    EXPECT_EQ(std::vector<std::string>{(directory / "log.batches").string()}, options->batchFiles);
+}
+
+#if defined(_WIN32)
+/**
+ * What goes wrong while the arguments are read is an error message and an exit code, as what goes wrong in the command is. Here it is a
+ * file name that is not valid Unicode, which Windows allows and which no text can hold.
+ */
+TEST(CommandLineTest, aProblemWithTheArgumentsEndsWithAnError) {
+    const std::filesystem::path directory = getTestCaseOutputPath("names");
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory / L"\xD800.batches") << "x";
+    std::vector<std::string> writtenFiles;
+
+    EXPECT_EQ(3, runCommandLine({"inspect", (directory / "*.batches").string()}, writtenFiles));
+}
+#endif
 
 TEST(CommandLineTest, aCommandNeedsBatchFilesAndAKnownName) {
     std::string errorMessage;

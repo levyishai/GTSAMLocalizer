@@ -78,6 +78,14 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
+         * @return whether the entry is a file; one that cannot be looked at, such as a link that leads to itself, is not
+         */
+        bool isRegularFile(const std::filesystem::directory_entry &entry) {
+            std::error_code error;
+            return entry.is_regular_file(error);
+        }
+
+        /**
          * @return the files a batch file argument names: itself, or with * or ? in its name, every matching file of its folder, in order
          */
         std::optional<std::vector<std::string>> expandBatchFile(const std::string &argument, std::string &errorMessage) {
@@ -93,7 +101,7 @@ namespace gtsamlocalizer::tools {
             std::vector<std::string> files;
             std::error_code error;
             for (std::filesystem::directory_iterator entry(directory, error), end; !error && entry != end; entry.increment(error))
-                if (entry->is_regular_file() && matchesPattern(entry->path().filename().string(), pattern))
+                if (matchesPattern(entry->path().filename().string(), pattern) && isRegularFile(*entry))
                     files.push_back((path.has_parent_path() ? directory / entry->path().filename() : entry->path().filename()).string());
             if (files.empty()) {
                 errorMessage = "No file matches " + argument;
