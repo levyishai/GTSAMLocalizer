@@ -78,6 +78,31 @@ namespace gtsamlocalizer::tools {
             return text;
         }
 
+        /**
+         * @return the joint covariance of some of the quantities a map estimated, in the order given
+         */
+        gtsam::Matrix selectCovariance(const MapState &map, const std::vector<std::pair<QuantityKind, int>> &quantities) {
+            std::vector<Eigen::Index> indices;
+            for (const std::pair<QuantityKind, int> &quantity : quantities) {
+                Eigen::Index offset = 0;
+                for (const std::pair<QuantityKind, int> &estimated : map.estimatedQuantities) {
+                    const int dimension = MapState::getDimension(estimated.first);
+                    for (int i = 0; estimated == quantity && i < dimension; i++)
+                        indices.push_back(offset + i);
+                    offset += dimension;
+                }
+            }
+            return map.covariance(indices, indices);
+        }
+
+        gtsam::Matrix joinTagCovariances(const std::vector<gtsam::Matrix> &tagCovariances) {
+            const Eigen::Index dimension = static_cast<Eigen::Index>(tagCovariances.size()) * 6;
+            gtsam::Matrix covariance = gtsam::Matrix::Zero(dimension, dimension);
+            for (size_t i = 0; i < tagCovariances.size(); i++)
+                covariance.block<6, 6>(static_cast<Eigen::Index>(i) * 6, static_cast<Eigen::Index>(i) * 6) = tagCovariances[i];
+            return covariance;
+        }
+
         nlohmann::json toStandardDeviationsJson(const std::optional<gtsam::Matrix> &covariance) {
             if (!covariance.has_value())
                 return nullptr;
@@ -212,10 +237,10 @@ namespace gtsamlocalizer::tools {
             map.tags[tagID].fieldToTag = calibration.value;
             result.tags[tagID] = calibration;
         }
-        const Eigen::Index dimension = static_cast<Eigen::Index>(covarianceBlocks.size()) * 6;
-        map.covariance = gtsam::Matrix::Zero(dimension, dimension);
-        for (size_t i = 0; i < covarianceBlocks.size(); i++)
-            map.covariance.block<6, 6>(static_cast<Eigen::Index>(i) * 6, static_cast<Eigen::Index>(i) * 6) = covarianceBlocks[i];
+        // One segment's solve also knows the tags relative to each other, far better than where each one is. Several segments' estimates are
+        // combined tag by tag, which leaves only each tag's own covariance.
+        map.covariance = result.usedSegments.size() == 1 ? selectCovariance(baseMap, map.estimatedQuantities)
+                                                         : joinTagCovariances(covarianceBlocks);
         map.priorStandardDeviations = Eigen::Map<const gtsam::Vector>(priorStandardDeviations.data(),
                                                                        static_cast<Eigen::Index>(priorStandardDeviations.size()));
         map.tagEstimation = result.tagEstimation;

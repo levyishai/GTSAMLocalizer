@@ -198,6 +198,11 @@ A field's tag map, for a robot whose cameras are calibrated. Every tag's whole p
 Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
 (a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
 
+With several logs, each must cover the whole field: their results are combined one tag at a time, so what a log measured between its
+tags is lost, and logs of two halves of the field do not line up with each other. From one log, `map.txt` also holds the solve's joint
+covariance, so a localizer that [goes on learning](../using/learning.md) from the map knows the distances between tags better than each
+tag's place. With several, it holds each tag's own covariance only. A localizer with fixed tags, the default, reads neither.
+
 ## all
 
 The staged run on field logs with one tag whose height, roll and pitch are trusted: the odometry (when the logs turn in place), the
