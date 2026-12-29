@@ -230,3 +230,78 @@ TEST(OrderedFixedLagSmootherTest, expiresAPoseByItsNewestTimestamp) {
     EXPECT_TRUE(hasKey(P(0)));
     EXPECT_EQ(3u, smoother.getLinearizationPoint().size());
 }
+
+/**
+ * Re-adding a pose key after it was marginalized out (or expired without factors) must expire only by its new timestamp, never by
+ * any stale earlier entry.
+ */
+TEST(OrderedFixedLagSmootherTest, reAddedPoseExpiresOnlyByItsNewTimestamp) {
+    OrderedFixedLagSmoother smoother(1.0, createParameters());
+
+    // Add X(0) at t=0.0, X(1) at t=0.5, then advance past X(0)'s lag so X(0) expires and is marginalized.
+    {
+        gtsam::NonlinearFactorGraph factors;
+        gtsam::Values values;
+        values.insert(X(0), 0.0);
+        factors.addPrior(X(0), 0.0, NOISE);
+        smoother.update(factors, values, {{X(0), 0.0}});
+    }
+    {
+        gtsam::NonlinearFactorGraph factors;
+        gtsam::Values values;
+        values.insert(X(1), 1.0);
+        factors.emplace_shared<gtsam::BetweenFactor<double>>(X(0), X(1), 1.0, NOISE);
+        smoother.update(factors, values, {{X(1), 0.5}});
+    }
+    {
+        gtsam::NonlinearFactorGraph factors;
+        gtsam::Values values;
+        values.insert(X(2), 2.0);
+        factors.emplace_shared<gtsam::BetweenFactor<double>>(X(1), X(2), 1.0, NOISE);
+        smoother.update(factors, values, {{X(2), 1.5}});
+    }
+    ASSERT_FALSE(smoother.getLinearizationPoint().exists(X(0)));
+    ASSERT_EQ(0u, smoother.getTimestamps().count(X(0)));
+
+    // Re-add X(0) at a fresh timestamp t=2.0 (also give X(0) a timestamp update to t=2.4 before cutoff crosses 2.0).
+    {
+        gtsam::NonlinearFactorGraph factors;
+        gtsam::Values values;
+        values.insert(X(0), 3.0);
+        factors.emplace_shared<gtsam::BetweenFactor<double>>(X(2), X(0), 1.0, NOISE);
+        smoother.update(factors, values, {{X(0), 2.0}});
+    }
+    {
+        gtsam::NonlinearFactorGraph factors;
+        gtsam::Values values;
+        values.insert(X(3), 4.0);
+        factors.emplace_shared<gtsam::BetweenFactor<double>>(X(0), X(3), 1.0, NOISE);
+        smoother.update(factors, values, {{X(0), 2.4}, {X(3), 2.6}});
+    }
+    EXPECT_TRUE(smoother.getLinearizationPoint().exists(X(0)));
+    EXPECT_DOUBLE_EQ(2.4, smoother.getTimestamps().at(X(0)));
+
+    // Advance to t=3.2 (cutoff=2.2): X(0) at 2.4 must stay, while X(2) at 1.5 expires.
+    {
+        gtsam::NonlinearFactorGraph factors;
+        gtsam::Values values;
+        values.insert(X(4), 5.0);
+        factors.emplace_shared<gtsam::BetweenFactor<double>>(X(3), X(4), 1.0, NOISE);
+        smoother.update(factors, values, {{X(4), 3.2}});
+    }
+    EXPECT_TRUE(smoother.getLinearizationPoint().exists(X(0)));
+    EXPECT_FALSE(smoother.getLinearizationPoint().exists(X(2)));
+
+    // Advance to t=3.6 (cutoff=2.6): now X(0) at 2.4 expires.
+    {
+        gtsam::NonlinearFactorGraph factors;
+        gtsam::Values values;
+        values.insert(X(5), 6.0);
+        factors.emplace_shared<gtsam::BetweenFactor<double>>(X(4), X(5), 1.0, NOISE);
+        smoother.update(factors, values, {{X(5), 3.6}});
+    }
+    EXPECT_FALSE(smoother.getLinearizationPoint().exists(X(0)));
+    EXPECT_TRUE(smoother.getLinearizationPoint().exists(X(3)));
+    EXPECT_TRUE(smoother.getLinearizationPoint().exists(X(4)));
+    EXPECT_TRUE(smoother.getLinearizationPoint().exists(X(5)));
+}

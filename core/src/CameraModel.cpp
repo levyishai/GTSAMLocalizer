@@ -2,6 +2,8 @@
 
 #if defined(__aarch64__) || defined(_M_ARM64)
 #include <arm_neon.h>
+#elif defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+#include <emmintrin.h>
 #endif
 
 namespace gtsamlocalizer {
@@ -252,6 +254,185 @@ namespace gtsamlocalizer {
                 j.setZero();
                 const auto laneVal = [&](float64x2_t vec) -> double {
                     return lane == 0 ? vgetq_lane_f64(vec, 0) : vgetq_lane_f64(vec, 1);
+                };
+                j(0, FX) = laneVal(distX);
+                j(1, FY) = laneVal(distY);
+                j(0, CX) = 1.0;
+                j(1, CY) = 1.0;
+                j(0, K1) = laneVal(jk1_0);
+                j(0, K2) = laneVal(jk2_0);
+                j(0, K3) = laneVal(jk3_0);
+                j(0, K4) = laneVal(jk4_0);
+                j(0, K5) = laneVal(jk5_0);
+                j(0, K6) = laneVal(jk6_0);
+                j(1, K1) = laneVal(jk1_1);
+                j(1, K2) = laneVal(jk2_1);
+                j(1, K3) = laneVal(jk3_1);
+                j(1, K4) = laneVal(jk4_1);
+                j(1, K5) = laneVal(jk5_1);
+                j(1, K6) = laneVal(jk6_1);
+                j(0, P1) = laneVal(jp1_0);
+                j(0, P2) = laneVal(jp2_0);
+                j(1, P1) = laneVal(jp1_1);
+                j(1, P2) = laneVal(jp2_1);
+            };
+            writeIntr(jacobianWrtIntrinsics0, 0);
+            writeIntr(jacobianWrtIntrinsics1, 1);
+        }
+#elif defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+        // Baseline x86_64 SSE2 (no FMA): follows the exact scalar parenthesization and
+        // evaluation order of project(), producing bit-for-bit identical IEEE-754 results
+        // including NaN/Inf propagation.
+        const auto lane0 = [](__m128d v) -> double { return _mm_cvtsd_f64(v); };
+        const auto lane1 = [](__m128d v) -> double { return _mm_cvtsd_f64(_mm_unpackhi_pd(v, v)); };
+
+        const __m128d one = _mm_set1_pd(1.0);
+        const __m128d two = _mm_set1_pd(2.0);
+        const __m128d three = _mm_set1_pd(3.0);
+        const __m128d six = _mm_set1_pd(6.0);
+        const __m128d signMask = _mm_set1_pd(-0.0);
+
+        const __m128d px = _mm_set_pd(point1.x(), point0.x());
+        const __m128d py = _mm_set_pd(point1.y(), point0.y());
+        const __m128d pz = _mm_set_pd(point1.z(), point0.z());
+
+        const __m128d invZ = _mm_div_pd(one, pz);
+        const __m128d x = _mm_mul_pd(px, invZ);
+        const __m128d y = _mm_mul_pd(py, invZ);
+        const __m128d r2 = _mm_add_pd(_mm_mul_pd(x, x), _mm_mul_pd(y, y));
+        const __m128d r4 = _mm_mul_pd(r2, r2);
+        const __m128d r6 = _mm_mul_pd(r4, r2);
+
+        const __m128d fx = _mm_set1_pd(intrinsics[FX]);
+        const __m128d fy = _mm_set1_pd(intrinsics[FY]);
+        const __m128d cx = _mm_set1_pd(intrinsics[CX]);
+        const __m128d cy = _mm_set1_pd(intrinsics[CY]);
+        const __m128d k1 = _mm_set1_pd(intrinsics[K1]);
+        const __m128d k2 = _mm_set1_pd(intrinsics[K2]);
+        const __m128d k3 = _mm_set1_pd(intrinsics[K3]);
+        const __m128d k4 = _mm_set1_pd(intrinsics[K4]);
+        const __m128d k5 = _mm_set1_pd(intrinsics[K5]);
+        const __m128d k6 = _mm_set1_pd(intrinsics[K6]);
+        const __m128d p1 = _mm_set1_pd(intrinsics[P1]);
+        const __m128d p2 = _mm_set1_pd(intrinsics[P2]);
+
+        const __m128d radNum = _mm_add_pd(_mm_add_pd(_mm_add_pd(one, _mm_mul_pd(k1, r2)), _mm_mul_pd(k2, r4)), _mm_mul_pd(k3, r6));
+        const __m128d radDen = _mm_add_pd(_mm_add_pd(_mm_add_pd(one, _mm_mul_pd(k4, r2)), _mm_mul_pd(k5, r4)), _mm_mul_pd(k6, r6));
+        const __m128d invDen = _mm_div_pd(one, radDen);
+        const __m128d radial = _mm_mul_pd(radNum, invDen);
+
+        const __m128d twoX = _mm_mul_pd(two, x);
+        const __m128d twoY = _mm_mul_pd(two, y);
+        const __m128d twoX2 = _mm_mul_pd(twoX, x);
+        const __m128d twoY2 = _mm_mul_pd(twoY, y);
+        const __m128d r2Plus2x2 = _mm_add_pd(r2, twoX2);
+        const __m128d r2Plus2y2 = _mm_add_pd(r2, twoY2);
+        const __m128d twoP1 = _mm_mul_pd(two, p1);
+        const __m128d twoP2 = _mm_mul_pd(two, p2);
+
+        const __m128d distX = _mm_add_pd(
+                _mm_add_pd(_mm_mul_pd(x, radial), _mm_mul_pd(_mm_mul_pd(twoP1, x), y)),
+                _mm_mul_pd(p2, r2Plus2x2));
+        const __m128d distY = _mm_add_pd(
+                _mm_add_pd(_mm_mul_pd(y, radial), _mm_mul_pd(p1, r2Plus2y2)),
+                _mm_mul_pd(_mm_mul_pd(twoP2, x), y));
+
+        const __m128d u = _mm_add_pd(_mm_mul_pd(fx, distX), cx);
+        const __m128d v = _mm_add_pd(_mm_mul_pd(fy, distY), cy);
+        pixel0 = Eigen::Vector2d(lane0(u), lane0(v));
+        pixel1 = Eigen::Vector2d(lane1(u), lane1(v));
+
+        if (jacobianWrtPoint0 != nullptr || jacobianWrtPoint1 != nullptr) {
+            const __m128d radNumDeriv = _mm_add_pd(
+                    _mm_add_pd(k1, _mm_mul_pd(_mm_mul_pd(two, k2), r2)),
+                    _mm_mul_pd(_mm_mul_pd(three, k3), r4));
+            const __m128d radDenDeriv = _mm_add_pd(
+                    _mm_add_pd(k4, _mm_mul_pd(_mm_mul_pd(two, k5), r2)),
+                    _mm_mul_pd(_mm_mul_pd(three, k6), r4));
+            const __m128d radDerivByR2 = _mm_mul_pd(_mm_sub_pd(radNumDeriv, _mm_mul_pd(radial, radDenDeriv)), invDen);
+
+            const __m128d sixP1 = _mm_mul_pd(six, p1);
+            const __m128d sixP2 = _mm_mul_pd(six, p2);
+
+            const __m128d dxd_dx = _mm_add_pd(
+                    _mm_add_pd(_mm_add_pd(radial, _mm_mul_pd(twoX2, radDerivByR2)), _mm_mul_pd(twoP1, y)),
+                    _mm_mul_pd(sixP2, x));
+            const __m128d dxd_dy = _mm_add_pd(
+                    _mm_add_pd(_mm_mul_pd(_mm_mul_pd(twoX, y), radDerivByR2), _mm_mul_pd(twoP1, x)),
+                    _mm_mul_pd(twoP2, y));
+            const __m128d dyd_dy = _mm_add_pd(
+                    _mm_add_pd(_mm_add_pd(radial, _mm_mul_pd(twoY2, radDerivByR2)), _mm_mul_pd(sixP1, y)),
+                    _mm_mul_pd(twoP2, x));
+
+            const __m128d fxInvZ = _mm_mul_pd(fx, invZ);
+            const __m128d fyInvZ = _mm_mul_pd(fy, invZ);
+            const __m128d negFxInvZ = _mm_xor_pd(fxInvZ, signMask);
+            const __m128d negFyInvZ = _mm_xor_pd(fyInvZ, signMask);
+
+            const __m128d j00 = _mm_mul_pd(fxInvZ, dxd_dx);
+            const __m128d j01 = _mm_mul_pd(fxInvZ, dxd_dy);
+            const __m128d j02 = _mm_mul_pd(negFxInvZ, _mm_add_pd(_mm_mul_pd(dxd_dx, x), _mm_mul_pd(dxd_dy, y)));
+            const __m128d j10 = _mm_mul_pd(fyInvZ, dxd_dy);
+            const __m128d j11 = _mm_mul_pd(fyInvZ, dyd_dy);
+            const __m128d j12 = _mm_mul_pd(negFyInvZ, _mm_add_pd(_mm_mul_pd(dxd_dy, x), _mm_mul_pd(dyd_dy, y)));
+
+            if (jacobianWrtPoint0 != nullptr) {
+                PointJacobian &j = *jacobianWrtPoint0;
+                j(0, 0) = lane0(j00);
+                j(0, 1) = lane0(j01);
+                j(0, 2) = lane0(j02);
+                j(1, 0) = lane0(j10);
+                j(1, 1) = lane0(j11);
+                j(1, 2) = lane0(j12);
+            }
+            if (jacobianWrtPoint1 != nullptr) {
+                PointJacobian &j = *jacobianWrtPoint1;
+                j(0, 0) = lane1(j00);
+                j(0, 1) = lane1(j01);
+                j(0, 2) = lane1(j02);
+                j(1, 0) = lane1(j10);
+                j(1, 1) = lane1(j11);
+                j(1, 2) = lane1(j12);
+            }
+        }
+
+        if (jacobianWrtIntrinsics0 != nullptr || jacobianWrtIntrinsics1 != nullptr) {
+            const __m128d denomTermFactor = _mm_mul_pd(_mm_xor_pd(radial, signMask), invDen);
+            const __m128d radByK1 = _mm_mul_pd(r2, invDen);
+            const __m128d radByK2 = _mm_mul_pd(r4, invDen);
+            const __m128d radByK3 = _mm_mul_pd(r6, invDen);
+            const __m128d radByK4 = _mm_mul_pd(r2, denomTermFactor);
+            const __m128d radByK5 = _mm_mul_pd(r4, denomTermFactor);
+            const __m128d radByK6 = _mm_mul_pd(r6, denomTermFactor);
+
+            const __m128d fxX = _mm_mul_pd(fx, x);
+            const __m128d fyY = _mm_mul_pd(fy, y);
+
+            const __m128d jk1_0 = _mm_mul_pd(fxX, radByK1);
+            const __m128d jk2_0 = _mm_mul_pd(fxX, radByK2);
+            const __m128d jk3_0 = _mm_mul_pd(fxX, radByK3);
+            const __m128d jk4_0 = _mm_mul_pd(fxX, radByK4);
+            const __m128d jk5_0 = _mm_mul_pd(fxX, radByK5);
+            const __m128d jk6_0 = _mm_mul_pd(fxX, radByK6);
+
+            const __m128d jk1_1 = _mm_mul_pd(fyY, radByK1);
+            const __m128d jk2_1 = _mm_mul_pd(fyY, radByK2);
+            const __m128d jk3_1 = _mm_mul_pd(fyY, radByK3);
+            const __m128d jk4_1 = _mm_mul_pd(fyY, radByK4);
+            const __m128d jk5_1 = _mm_mul_pd(fyY, radByK5);
+            const __m128d jk6_1 = _mm_mul_pd(fyY, radByK6);
+
+            const __m128d jp1_0 = _mm_mul_pd(_mm_mul_pd(_mm_mul_pd(fx, two), x), y);
+            const __m128d jp2_0 = _mm_mul_pd(fx, r2Plus2x2);
+            const __m128d jp1_1 = _mm_mul_pd(fy, r2Plus2y2);
+            const __m128d jp2_1 = _mm_mul_pd(_mm_mul_pd(_mm_mul_pd(fy, two), x), y);
+
+            auto writeIntr = [&](IntrinsicsJacobian *out, int lane) {
+                if (out == nullptr) return;
+                IntrinsicsJacobian &j = *out;
+                j.setZero();
+                const auto laneVal = [&](__m128d vec) -> double {
+                    return lane == 0 ? lane0(vec) : lane1(vec);
                 };
                 j(0, FX) = laneVal(distX);
                 j(1, FY) = laneVal(distY);

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 
 using gtsamlocalizer::CameraModel;
 
@@ -163,4 +164,63 @@ TEST(CameraModelTest, viewLimitIsWhereTheDistortionFoldsBack) {
 
     intrinsics.tail<8>().setZero();
     EXPECT_DOUBLE_EQ(std::tan(80 * PI / 180), CameraModel::calculateMaximumNormalizedRadius(intrinsics));
+}
+
+TEST(CameraModelTest, project2MatchesScalarAndPreservesNaN) {
+    const CameraModel cameraModel(createDistortedIntrinsics());
+    const std::array<std::pair<Eigen::Vector3d, Eigen::Vector3d>, 4> pointPairs = {{
+            {Eigen::Vector3d(0.375, -0.25, 2.0), Eigen::Vector3d(-0.75, 0.5, 1.5)},
+            {Eigen::Vector3d(1.25, 0.875, 1.75), Eigen::Vector3d(-1.125, -0.8125, 1.25)},
+            {Eigen::Vector3d(0.0625, 0.03125, 4.0), Eigen::Vector3d(0.0, 0.0, 1.0)},
+            {Eigen::Vector3d(0.41, -0.27, 1.9), Eigen::Vector3d(-0.53, 0.62, 2.7)}
+    }};
+
+    for (const auto &[p0, p1] : pointPairs) {
+        CameraModel::PointJacobian sJp0, sJp1, vJp0, vJp1;
+        CameraModel::IntrinsicsJacobian sJi0, sJi1, vJi0, vJi1;
+        const Eigen::Vector2d sPix0 = cameraModel.project(p0, &sJp0, &sJi0);
+        const Eigen::Vector2d sPix1 = cameraModel.project(p1, &sJp1, &sJi1);
+        Eigen::Vector2d vPix0, vPix1;
+        cameraModel.project2(p0, p1, vPix0, vPix1, &vJp0, &vJp1, &vJi0, &vJi1);
+
+#if (defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)) && !defined(__aarch64__) && !defined(_M_ARM64)
+        // Baseline SSE2 (no FMA) must match scalar bit-for-bit (0 ULP).
+        EXPECT_EQ(sPix0, vPix0);
+        EXPECT_EQ(sPix1, vPix1);
+        EXPECT_EQ(sJp0, vJp0);
+        EXPECT_EQ(sJp1, vJp1);
+        EXPECT_EQ(sJi0, vJi0);
+        EXPECT_EQ(sJi1, vJi1);
+#else
+        EXPECT_TRUE(sPix0.isApprox(vPix0, 1e-12));
+        EXPECT_TRUE(sPix1.isApprox(vPix1, 1e-12));
+        EXPECT_TRUE(sJp0.isApprox(vJp0, 1e-12));
+        EXPECT_TRUE(sJp1.isApprox(vJp1, 1e-12));
+        EXPECT_TRUE(sJi0.isApprox(vJi0, 1e-12));
+        EXPECT_TRUE(sJi1.isApprox(vJi1, 1e-12));
+#endif
+    }
+
+    // NaN in one lane must propagate as NaN without contaminating the valid lane.
+    const Eigen::Vector3d validPoint(0.41, -0.27, 1.9);
+    const Eigen::Vector3d nanPoint(std::numeric_limits<double>::quiet_NaN(), 0.2, 1.5);
+    CameraModel::PointJacobian sJp, vJpValid, vJpNan;
+    CameraModel::IntrinsicsJacobian sJi, vJiValid, vJiNan;
+    const Eigen::Vector2d sPix = cameraModel.project(validPoint, &sJp, &sJi);
+    Eigen::Vector2d vPixValid, vPixNan;
+    cameraModel.project2(validPoint, nanPoint, vPixValid, vPixNan, &vJpValid, &vJpNan, &vJiValid, &vJiNan);
+
+    EXPECT_TRUE(std::isnan(vPixNan.x()));
+    EXPECT_TRUE(std::isnan(vPixNan.y()));
+    EXPECT_FALSE(vJpNan.allFinite());
+    EXPECT_FALSE(vJiNan.allFinite());
+#if (defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)) && !defined(__aarch64__) && !defined(_M_ARM64)
+    EXPECT_EQ(sPix, vPixValid);
+    EXPECT_EQ(sJp, vJpValid);
+    EXPECT_EQ(sJi, vJiValid);
+#else
+    EXPECT_TRUE(sPix.isApprox(vPixValid, 1e-12));
+    EXPECT_TRUE(sJp.isApprox(vJpValid, 1e-12));
+    EXPECT_TRUE(sJi.isApprox(vJiValid, 1e-12));
+#endif
 }

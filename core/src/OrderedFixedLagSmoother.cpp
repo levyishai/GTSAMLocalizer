@@ -69,10 +69,10 @@ namespace gtsamlocalizer {
         ExpiredPoses expiredPoses;
         const double cutoffTimestamp = currentTimestamp - smootherLagSeconds;
         while (!poseQueue.empty() && poseQueue.front().first < cutoffTimestamp) {
-            const gtsam::Key key = poseQueue.front().second;
+            const auto [entryTimestamp, key] = poseQueue.front();
             poseQueue.pop_front();
             const auto timestampEntry = keyTimestamps.find(key);
-            if (timestampEntry == keyTimestamps.end())
+            if (timestampEntry == keyTimestamps.end() || timestampEntry->second != entryTimestamp)
                 continue;
             if (isInGraph(key, newFactorKeys))
                 expiredPoses.marginalizableKeys.push_back(key);
@@ -228,9 +228,14 @@ namespace gtsamlocalizer {
         if (!isamResult.unusedKeys.empty()) {
             for (const gtsam::Key key : isamResult.unusedKeys) {
                 keyTimestamps.erase(key);
-                // A persistent key that is added again later is then listed once, not twice.
-                if (!isPose(key))
+                if (isPose(key)) {
+                    poseQueue.erase(std::remove_if(poseQueue.begin(), poseQueue.end(),
+                                                   [key](const auto &entry) { return entry.second == key; }),
+                                    poseQueue.end());
+                } else {
+                    // A persistent key that is added again later is then listed once, not twice.
                     persistentKeys.erase(std::remove(persistentKeys.begin(), persistentKeys.end(), key), persistentKeys.end());
+                }
             }
             marginalizableKeys.erase(std::remove_if(marginalizableKeys.begin(), marginalizableKeys.end(),
                                                     [&](gtsam::Key key) { return isamResult.unusedKeys.exists(key); }),

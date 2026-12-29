@@ -213,26 +213,32 @@ namespace gtsamlocalizer::BayesTreeCovariance {
                 if (cond->R().rows() != frontalDim)
                     return std::nullopt;
 
-                rhsFrontal.setZero(frontalDim, 6);
-                bool hasNonZero = false;
+                Eigen::Index firstRow = frontalDim;
                 Eigen::Index rowOffset = 0;
+                std::vector<std::pair<Eigen::Index, FlatRhs6>> matched;
                 for (auto it = cond->beginFrontals(); it != cond->endFrontals(); ++it) {
                     const Eigen::Index dim = static_cast<Eigen::Index>(cond->getDim(it));
                     const size_t idx = findActive(*it);
                     if (idx < active.size()) {
-                        rhsFrontal.middleRows(rowOffset, dim) = active[idx].mat;
+                        if (rowOffset < firstRow)
+                            firstRow = rowOffset;
+                        matched.emplace_back(rowOffset, std::move(active[idx]));
                         // Swap-erase from flat vector in O(1).
                         if (idx + 1 < active.size())
                             active[idx] = std::move(active.back());
                         active.pop_back();
-                        hasNonZero = true;
                     }
                     rowOffset += dim;
                 }
-                if (!hasNonZero)
+                if (matched.empty())
                     continue;
 
-                cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
+                const Eigen::Index activeRows = frontalDim - firstRow;
+                rhsFrontal.setZero(activeRows, 6);
+                for (const auto &[rOff, entry] : matched)
+                    rhsFrontal.middleRows(rOff - firstRow, entry.rows) = entry.mat;
+
+                cond->R().bottomRightCorner(activeRows, activeRows).transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
 
                 for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
                     const gtsam::Key pKey = *it;
@@ -244,10 +250,10 @@ namespace gtsamlocalizer::BayesTreeCovariance {
                             entry.key = pKey;
                             entry.rows = pDim;
                             entry.mat.resize(pDim, 6);
-                            entry.mat.noalias() = -(cond->S(it).transpose() * rhsFrontal);
+                            entry.mat.noalias() = -(cond->S(it).bottomRows(activeRows).transpose() * rhsFrontal);
                             active.push_back(std::move(entry));
                         } else {
-                            active[idx].mat.noalias() -= cond->S(it).transpose() * rhsFrontal;
+                            active[idx].mat.noalias() -= cond->S(it).bottomRows(activeRows).transpose() * rhsFrontal;
                         }
                     } else {
                         // Fall back to general path if any variable dimension exceeds 12.
@@ -257,7 +263,7 @@ namespace gtsamlocalizer::BayesTreeCovariance {
 
                 const auto &model = cond->get_model();
                 if (model && !model->isUnit()) {
-                    scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
+                    scaledZ.noalias() = model->sigmasRef().tail(activeRows).asDiagonal() * rhsFrontal;
                     covariance.noalias() += scaledZ.transpose() * scaledZ;
                 } else {
                     covariance.noalias() += rhsFrontal.transpose() * rhsFrontal;
@@ -284,36 +290,40 @@ namespace gtsamlocalizer::BayesTreeCovariance {
             if (cond->R().rows() != frontalDim)
                 return std::nullopt;
 
-            rhsFrontal.setZero(frontalDim, keyDim);
-            bool hasNonZero = false;
+            std::vector<std::pair<Eigen::Index, gtsam::Matrix>> matched;
             Eigen::Index rowOffset = 0;
             for (auto it = cond->beginFrontals(); it != cond->endFrontals(); ++it) {
                 const Eigen::Index dim = static_cast<Eigen::Index>(cond->getDim(it));
                 const auto rhsIt = rhsByKey.find(*it);
                 if (rhsIt != rhsByKey.end()) {
-                    rhsFrontal.middleRows(rowOffset, dim) = rhsIt->second;
+                    matched.emplace_back(rowOffset, std::move(rhsIt->second));
                     rhsByKey.erase(rhsIt);
-                    hasNonZero = true;
                 }
                 rowOffset += dim;
             }
-            if (!hasNonZero)
+            if (matched.empty())
                 continue;
 
-            cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
+            const Eigen::Index firstRow = matched.front().first;
+            const Eigen::Index activeRows = frontalDim - firstRow;
+            rhsFrontal.setZero(activeRows, keyDim);
+            for (const auto &[rOff, mat] : matched)
+                rhsFrontal.middleRows(rOff - firstRow, mat.rows()) = mat;
+
+            cond->R().bottomRightCorner(activeRows, activeRows).transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
 
             for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
                 auto [entry, inserted] = rhsByKey.try_emplace(*it);
                 if (inserted) {
-                    entry->second.noalias() = -(cond->S(it).transpose() * rhsFrontal);
+                    entry->second.noalias() = -(cond->S(it).bottomRows(activeRows).transpose() * rhsFrontal);
                 } else {
-                    entry->second.noalias() -= cond->S(it).transpose() * rhsFrontal;
+                    entry->second.noalias() -= cond->S(it).bottomRows(activeRows).transpose() * rhsFrontal;
                 }
             }
 
             const auto &model = cond->get_model();
             if (model && !model->isUnit()) {
-                scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
+                scaledZ.noalias() = model->sigmasRef().tail(activeRows).asDiagonal() * rhsFrontal;
                 covariance.noalias() += scaledZ.transpose() * scaledZ;
             } else {
                 covariance.noalias() += rhsFrontal.transpose() * rhsFrontal;
@@ -395,29 +405,31 @@ namespace gtsamlocalizer::BayesTreeCovariance {
                 activeCols += dims[cliqueQueries[i]];
             }
 
-            rhsFrontal.setZero(frontalDim, activeCols);
+            const Eigen::Index firstRow = frontalEntries.front().first;
+            const Eigen::Index activeRows = frontalDim - firstRow;
+            rhsFrontal.setZero(activeRows, activeCols);
             for (const auto &[rOff, entry] : frontalEntries) {
                 size_t m = 0;
                 for (size_t a = 0; a < entry.activeQueries.size(); a++) {
                     const uint32_t q = entry.activeQueries[a];
                     while (cliqueQueries[m] < q) m++;
                     const Eigen::Index d = dims[q];
-                    rhsFrontal.block(rOff, cliqueOffsets[m], entry.data.rows(), d) =
+                    rhsFrontal.block(rOff - firstRow, cliqueOffsets[m], entry.data.rows(), d) =
                             entry.data.middleCols(entry.localOffsets[a], d);
                 }
             }
 
-            cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
+            cond->R().bottomRightCorner(activeRows, activeRows).transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
 
             for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
-                parentContrib.noalias() = -(cond->S(it).transpose() * rhsFrontal);
+                parentContrib.noalias() = -(cond->S(it).bottomRows(activeRows).transpose() * rhsFrontal);
                 accumulateSparseRhs(rhsByKey[*it], cliqueQueries, cliqueOffsets, dims, parentContrib);
             }
 
             const auto &model = cond->get_model();
             const gtsam::Matrix *zPtr = &rhsFrontal;
             if (model && !model->isUnit()) {
-                scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
+                scaledZ.noalias() = model->sigmasRef().tail(activeRows).asDiagonal() * rhsFrontal;
                 zPtr = &scaledZ;
             }
 
@@ -511,29 +523,105 @@ namespace gtsamlocalizer::BayesTreeCovariance {
                 activeCols += dims[cliqueQueries[i]];
             }
 
-            rhsFrontal.setZero(frontalDim, activeCols);
+            // In a root clique (no parents), each query q has zeros above its first active frontal row r0.
+            // Because R^T is lower-triangular, solving only the trailing (frontalDim - r0) x (frontalDim - r0)
+            // block per distinct starting row r0 is bit-exact and cuts root-clique FLOPs ~3x when many keys
+            // live in the root (e.g., 32 estimated tags in learn-full).
+            const auto &model = cond->get_model();
+            const bool hasNonUnitModel = model && !model->isUnit();
+            if (cond->nrParents() == 0 && frontalEntries.size() > 1) {
+                std::vector<Eigen::Index> queryFirstRow(cliqueQueries.size(), frontalDim);
+                for (const auto &[rOff, entry] : frontalEntries) {
+                    size_t m = 0;
+                    for (uint32_t q : entry.activeQueries) {
+                        while (cliqueQueries[m] < q) m++;
+                        if (rOff < queryFirstRow[m])
+                            queryFirstRow[m] = rOff;
+                    }
+                }
+                std::vector<size_t> order(cliqueQueries.size());
+                for (size_t i = 0; i < order.size(); i++)
+                    order[i] = i;
+                std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+                    if (queryFirstRow[a] != queryFirstRow[b])
+                        return queryFirstRow[a] < queryFirstRow[b];
+                    return cliqueQueries[a] < cliqueQueries[b];
+                });
+
+                std::vector<Eigen::Index> localColByQuery(cliqueQueries.size(), -1);
+                size_t groupBegin = 0;
+                while (groupBegin < order.size()) {
+                    const Eigen::Index r0 = queryFirstRow[order[groupBegin]];
+                    size_t groupEnd = groupBegin;
+                    Eigen::Index groupCols = 0;
+                    while (groupEnd < order.size() && queryFirstRow[order[groupEnd]] == r0) {
+                        const size_t qIdx = order[groupEnd];
+                        localColByQuery[qIdx] = groupCols;
+                        groupCols += dims[cliqueQueries[qIdx]];
+                        groupEnd++;
+                    }
+
+                    const Eigen::Index activeRows = frontalDim - r0;
+                    rhsFrontal.setZero(activeRows, groupCols);
+                    for (const auto &[rOff, entry] : frontalEntries) {
+                        if (rOff < r0)
+                            continue;
+                        size_t m = 0;
+                        for (size_t a = 0; a < entry.activeQueries.size(); a++) {
+                            const uint32_t q = entry.activeQueries[a];
+                            while (cliqueQueries[m] < q) m++;
+                            const Eigen::Index localCol = localColByQuery[m];
+                            if (localCol >= 0) {
+                                const Eigen::Index d = dims[q];
+                                rhsFrontal.block(rOff - r0, localCol, entry.data.rows(), d) =
+                                        entry.data.middleCols(entry.localOffsets[a], d);
+                            }
+                        }
+                    }
+
+                    cond->R().bottomRightCorner(activeRows, activeRows).transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
+
+                    const gtsam::Matrix *zPtr = &rhsFrontal;
+                    if (hasNonUnitModel) {
+                        scaledZ.noalias() = model->sigmasRef().tail(activeRows).asDiagonal() * rhsFrontal;
+                        zPtr = &scaledZ;
+                    }
+                    for (size_t g = groupBegin; g < groupEnd; g++) {
+                        const size_t qIdx = order[g];
+                        const uint32_t qi = cliqueQueries[qIdx];
+                        const auto slice = zPtr->middleCols(localColByQuery[qIdx], dims[qi]);
+                        diagCovs[qi].noalias() += slice.transpose() * slice;
+                        localColByQuery[qIdx] = -1;
+                    }
+                    groupBegin = groupEnd;
+                }
+                continue;
+            }
+
+            const Eigen::Index firstRow = frontalEntries.front().first;
+            const Eigen::Index activeRows = frontalDim - firstRow;
+            rhsFrontal.setZero(activeRows, activeCols);
             for (const auto &[rOff, entry] : frontalEntries) {
                 size_t m = 0;
                 for (size_t a = 0; a < entry.activeQueries.size(); a++) {
                     const uint32_t q = entry.activeQueries[a];
                     while (cliqueQueries[m] < q) m++;
                     const Eigen::Index d = dims[q];
-                    rhsFrontal.block(rOff, cliqueOffsets[m], entry.data.rows(), d) =
+                    rhsFrontal.block(rOff - firstRow, cliqueOffsets[m], entry.data.rows(), d) =
                             entry.data.middleCols(entry.localOffsets[a], d);
                 }
             }
 
-            cond->R().transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
+            cond->R().bottomRightCorner(activeRows, activeRows).transpose().triangularView<Eigen::Lower>().solveInPlace(rhsFrontal);
 
             for (auto it = cond->beginParents(); it != cond->endParents(); ++it) {
-                parentContrib.noalias() = -(cond->S(it).transpose() * rhsFrontal);
+                parentContrib.noalias() = -(cond->S(it).bottomRows(activeRows).transpose() * rhsFrontal);
                 accumulateSparseRhs(rhsByKey[*it], cliqueQueries, cliqueOffsets, dims, parentContrib);
             }
 
-            const auto &model = cond->get_model();
             const gtsam::Matrix *zPtr = &rhsFrontal;
-            if (model && !model->isUnit()) {
-                scaledZ.noalias() = model->sigmasRef().asDiagonal() * rhsFrontal;
+            if (hasNonUnitModel) {
+                scaledZ.noalias() = model->sigmasRef().tail(activeRows).asDiagonal() * rhsFrontal;
                 zPtr = &scaledZ;
             }
             for (size_t i = 0; i < cliqueQueries.size(); i++) {

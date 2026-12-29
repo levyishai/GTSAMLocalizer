@@ -354,3 +354,56 @@ TEST(BayesTreeCovarianceTest, matchesISAM2MarginalAndJointCovariance) {
         EXPECT_TRUE(gtsam::assert_equal(isam.marginalCovariance(key), actualMixedDiags.at(key), 1e-10));
     }
 }
+
+/**
+ * Many coupled landmarks forced into a single large root clique (like learn-full's 32 estimated tags): exercises the block-triangular
+ * root-clique solve across distinct non-zero starting row offsets alongside queries arriving from child cliques.
+ */
+TEST(BayesTreeCovarianceTest, blockTriangularRootCliqueMatchesGTSAM) {
+    using gtsam::symbol_shorthand::T;
+    using gtsam::symbol_shorthand::X;
+
+    gtsam::ISAM2Params params;
+    params.factorization = gtsam::ISAM2Params::QR;
+    gtsam::ISAM2 isam(params);
+
+    const auto priorNoise = gtsam::noiseModel::Diagonal::Sigmas((gtsam::Vector6() << 0.05, 0.05, 0.1, 0.2, 0.2, 0.05).finished());
+    const auto odomNoise = gtsam::noiseModel::Diagonal::Sigmas((gtsam::Vector6() << 0.01, 0.01, 0.02, 0.03, 0.03, 0.01).finished());
+    const auto measNoise = gtsam::noiseModel::Isotropic::Sigma(6, 0.04);
+
+    gtsam::NonlinearFactorGraph graph;
+    gtsam::Values values;
+    gtsam::FastMap<gtsam::Key, int> groups;
+
+    constexpr uint64_t NUM_POSES = 6;
+    constexpr uint64_t NUM_TAGS = 10;
+    for (uint64_t i = 0; i < NUM_POSES; i++) {
+        values.insert(X(i), gtsam::Pose3(gtsam::Rot3::Yaw(0.1 * static_cast<double>(i)), gtsam::Point3(static_cast<double>(i), 0.2, 0.0)));
+        groups[X(i)] = static_cast<int>(i);
+        if (i == 0)
+            graph.addPrior(X(0), values.at<gtsam::Pose3>(X(0)), priorNoise);
+        else
+            graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(i - 1), X(i), gtsam::Pose3(gtsam::Rot3::Yaw(0.1), gtsam::Point3(1, 0, 0)), odomNoise);
+    }
+    for (uint64_t t = 0; t < NUM_TAGS; t++) {
+        values.insert(T(t), gtsam::Pose3(gtsam::Rot3::Yaw(0.05 * static_cast<double>(t)), gtsam::Point3(static_cast<double>(t), 2.5, 1.0)));
+        groups[T(t)] = static_cast<int>(NUM_POSES);
+        graph.addPrior(T(t), values.at<gtsam::Pose3>(T(t)), priorNoise);
+        // Couple every tag to multiple poses so all tags fill into one large root clique.
+        graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X(t % NUM_POSES), T(t), gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(0.5, 2.0, 1.0)), measNoise);
+        graph.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(X((t + 1) % NUM_POSES), T(t), gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(-0.5, 2.0, 1.0)), measNoise);
+    }
+
+    gtsam::ISAM2UpdateParams updateParams;
+    updateParams.constrainedKeys = groups;
+    isam.update(graph, values, updateParams);
+
+    ASSERT_EQ(1u, isam.roots().size());
+    EXPECT_GE(isam.roots().front()->conditional()->nrFrontals(), NUM_TAGS);
+
+    gtsam::KeyVector queryKeys;
+    queryKeys.push_back(X(NUM_POSES - 1));
+    for (uint64_t t = 0; t < NUM_TAGS; t++)
+        queryKeys.push_back(T(t));
+    expectSameCovariancesAsGTSAM(isam, queryKeys);
+}
