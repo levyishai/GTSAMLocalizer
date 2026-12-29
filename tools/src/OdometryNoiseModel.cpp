@@ -3,29 +3,49 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <map>
 #include <set>
 #include <utility>
 
 namespace gtsamlocalizer::tools {
     namespace {
         constexpr double PI = 3.14159265358979323846;
+        /** The shortest duration a residual or a mismatch is divided by, as in OdometryStepConfig. */
+        constexpr double MINIMUM_SLIP_DURATION_SECONDS = 0.001;
 
         double wrapAngle(double radians) {
             return std::remainder(radians, 2 * PI);
+        }
+
+        double square(double value) {
+            return value * value;
         }
 
         /** The formula's fields, by OdometryStepConfig's names. */
         const std::pair<const char *, double OdometryNoiseModel::*> FIELDS[] = {
                 {"translationStandardDeviationFloorMetersPerSquareRootSecond",
                  &OdometryNoiseModel::translationStandardDeviationFloorMetersPerSquareRootSecond},
-                {"translationStandardDeviationPerMeter", &OdometryNoiseModel::translationStandardDeviationPerMeter},
-                {"kinematicResidualGain", &OdometryNoiseModel::kinematicResidualGain},
-                {"yawMismatchGainMetersPerRadian", &OdometryNoiseModel::yawMismatchGainMetersPerRadian},
+                {"translationStandardDeviationMetersPerSquareRootMeter",
+                 &OdometryNoiseModel::translationStandardDeviationMetersPerSquareRootMeter},
+                {"kinematicResidualSpeedGainSquareRootSeconds", &OdometryNoiseModel::kinematicResidualSpeedGainSquareRootSeconds},
+                {"yawMismatchSpeedGainMeterSquareRootSecondsPerRadian",
+                 &OdometryNoiseModel::yawMismatchSpeedGainMeterSquareRootSecondsPerRadian},
                 {"rotationStandardDeviationFloorRadiansPerSquareRootSecond",
                  &OdometryNoiseModel::rotationStandardDeviationFloorRadiansPerSquareRootSecond},
-                {"rotationStandardDeviationPerRadian", &OdometryNoiseModel::rotationStandardDeviationPerRadian},
+                {"rotationStandardDeviationRadiansPerSquareRootRadian",
+                 &OdometryNoiseModel::rotationStandardDeviationRadiansPerSquareRootRadian},
                 {"gyroJumpRotationStandardDeviationRadians", &OdometryNoiseModel::gyroJumpRotationStandardDeviationRadians},
                 {"collisionStandardDeviationFactor", &OdometryNoiseModel::collisionStandardDeviationFactor}
+        };
+        /**
+         * The fields of the earlier noise formula, whose meaning depended on the odometry rate, each with the field that took its place. A
+         * value of one is not a value of the other, so a file that has them is refused.
+         */
+        const std::map<std::string, std::string> REPLACED_FIELDS = {
+                {"translationStandardDeviationPerMeter", "translationStandardDeviationMetersPerSquareRootMeter"},
+                {"kinematicResidualGain", "kinematicResidualSpeedGainSquareRootSeconds"},
+                {"yawMismatchGainMetersPerRadian", "yawMismatchSpeedGainMeterSquareRootSecondsPerRadian"},
+                {"rotationStandardDeviationPerRadian", "rotationStandardDeviationRadiansPerSquareRootRadian"}
         };
         /**
          * The step builder's settings that are not part of the noise formula: its thresholds and its options. A file the robot code's
@@ -41,19 +61,22 @@ namespace gtsamlocalizer::tools {
     double OdometryNoiseModel::calculateTranslationStandardDeviationMeters(double durationSeconds, double lengthMeters,
                                                                          double kinematicResidualMeters, double yawMismatchRadians,
                                                                          bool isCollision) const {
-        return (isCollision ? collisionStandardDeviationFactor : 1) * (
-                translationStandardDeviationFloorMetersPerSquareRootSecond * std::sqrt(std::max(0.0, durationSeconds)) +
-                translationStandardDeviationPerMeter * lengthMeters +
-                kinematicResidualGain * kinematicResidualMeters +
-                yawMismatchGainMetersPerRadian * yawMismatchRadians);
+        const auto [duration, length, residual, mismatch] = calculateTranslationVarianceInputs(durationSeconds, lengthMeters,
+                                                                                              kinematicResidualMeters, yawMismatchRadians);
+        const double variance = square(translationStandardDeviationFloorMetersPerSquareRootSecond) * duration +
+                                square(translationStandardDeviationMetersPerSquareRootMeter) * length +
+                                square(kinematicResidualSpeedGainSquareRootSeconds) * residual +
+                                square(yawMismatchSpeedGainMeterSquareRootSecondsPerRadian) * mismatch;
+        return (isCollision ? collisionStandardDeviationFactor : 1) * std::sqrt(variance);
     }
 
     double OdometryNoiseModel::calculateRotationStandardDeviationRadians(double durationSeconds, double rotationRadians, bool isGyroJump,
                                                                        bool isCollision) const {
-        return (isCollision ? collisionStandardDeviationFactor : 1) * (
-                rotationStandardDeviationFloorRadiansPerSquareRootSecond * std::sqrt(std::max(0.0, durationSeconds)) +
-                rotationStandardDeviationPerRadian * std::abs(rotationRadians) +
-                (isGyroJump ? gyroJumpRotationStandardDeviationRadians : 0));
+        const auto [duration, rotation, gyroJump] = calculateRotationVarianceInputs(durationSeconds, rotationRadians, isGyroJump);
+        const double variance = square(rotationStandardDeviationFloorRadiansPerSquareRootSecond) * duration +
+                                square(rotationStandardDeviationRadiansPerSquareRootRadian) * rotation +
+                                square(gyroJumpRotationStandardDeviationRadians) * gyroJump;
+        return (isCollision ? collisionStandardDeviationFactor : 1) * std::sqrt(variance);
     }
 
     /**
@@ -103,6 +126,12 @@ namespace gtsamlocalizer::tools {
             const auto field = std::find_if(std::begin(FIELDS), std::end(FIELDS), [&](const auto &entry) {
                 return name == entry.first;
             });
+            if (const auto replaced = REPLACED_FIELDS.find(name); replaced != REPLACED_FIELDS.end()) {
+                errorMessage = "The odometry noise field " + name + " is of an earlier noise formula, whose values depended on the odometry "
+                               "rate. " + replaced->second + " took its place, with other values: fit the noise again (--fit-noise), or "
+                               "convert the value as the odometry page of the documentation says";
+                return false;
+            }
             if (field == std::end(FIELDS)) {
                 errorMessage = "OdometryStepConfig has no field " + name;
                 return false;
@@ -126,6 +155,17 @@ namespace gtsamlocalizer::tools {
         }
         *this = read;
         return true;
+    }
+
+    std::array<double, 4> calculateTranslationVarianceInputs(double durationSeconds, double lengthMeters, double kinematicResidualMeters,
+                                                             double yawMismatchRadians) {
+        const double slipDurationSeconds = std::max(durationSeconds, MINIMUM_SLIP_DURATION_SECONDS);
+        return {std::max(0.0, durationSeconds), lengthMeters, square(kinematicResidualMeters) / slipDurationSeconds,
+                square(yawMismatchRadians) / slipDurationSeconds};
+    }
+
+    std::array<double, 3> calculateRotationVarianceInputs(double durationSeconds, double rotationRadians, bool isGyroJump) {
+        return {std::max(0.0, durationSeconds), std::abs(rotationRadians), isGyroJump ? 1.0 : 0.0};
     }
 
     double getYawRadians(const OdometryStep &step) {

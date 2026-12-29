@@ -50,6 +50,48 @@ TEST(OdometryNoiseModelTest, formulaMatchesTheTableTheJavaLibraryShares) {
 }
 
 /**
+ * The same second of driving, slipping at a steady speed, gets the same uncertainty at every odometry rate: the steps' variances add up to
+ * the same sum.
+ */
+TEST(OdometryNoiseModelTest, theSameDriveHasTheSameNoiseAtEveryOdometryRate) {
+    const OdometryNoiseModel model;
+    const auto calculateDriveVariances = [&](int rateHertz, bool isCollision) {
+        const double durationSeconds = 1.0 / rateHertz;
+        double translationVariance = 0, rotationVariance = 0;
+        for (int step = 0; step < rateHertz; step++) {
+            const double translationMeters = model.calculateTranslationStandardDeviationMeters(
+                    durationSeconds, 2.5 * durationSeconds, 0.3 * durationSeconds, 0.8 * durationSeconds, isCollision);
+            const double rotationRadians = model.calculateRotationStandardDeviationRadians(durationSeconds, 3 * durationSeconds, false, isCollision);
+            translationVariance += translationMeters * translationMeters;
+            rotationVariance += rotationRadians * rotationRadians;
+        }
+        return std::make_pair(translationVariance, rotationVariance);
+    };
+
+    for (const bool isCollision : {false, true}) {
+        const auto [translationVariance, rotationVariance] = calculateDriveVariances(50, isCollision);
+        for (const int rateHertz : {100, 250, 1000}) {
+            const auto [otherTranslationVariance, otherRotationVariance] = calculateDriveVariances(rateHertz, isCollision);
+            EXPECT_NEAR(translationVariance, otherTranslationVariance, 1e-9 * translationVariance) << rateHertz << " Hz";
+            EXPECT_NEAR(rotationVariance, otherRotationVariance, 1e-9 * rotationVariance) << rateHertz << " Hz";
+        }
+    }
+}
+
+/**
+ * Two samples with almost the same time do not turn the sensors' ordinary noise into a very fast slip, and a step without a duration still
+ * has a finite value.
+ */
+TEST(OdometryNoiseModelTest, aStepOfAlmostNoDurationIsNotAFastSlip) {
+    const OdometryNoiseModel model;
+    const double millisecondStep = model.calculateTranslationStandardDeviationMeters(0.001, 0, 0.0005, 0.001, false);
+
+    for (const double durationSeconds : {1e-5, 0.0})
+        EXPECT_NEAR(model.calculateTranslationStandardDeviationMeters(durationSeconds, 0, 0.0005, 0.001, false), millisecondStep,
+                    0.01 * millisecondStep) << durationSeconds;
+}
+
+/**
  * A step's standard deviations come back from its signals as the step builder made them: the mismatch is the wheels' yaw minus the step's.
  */
 TEST(OdometryNoiseModelTest, stepStandardDeviationsComeFromItsSignals) {
@@ -78,20 +120,42 @@ TEST(OdometryNoiseModelTest, stepStandardDeviationsComeFromItsSignals) {
 
 TEST(OdometryNoiseModelTest, jsonUsesTheJavaConfigsNames) {
     OdometryNoiseModel model;
-    model.kinematicResidualGain = 2.5;
+    model.kinematicResidualSpeedGainSquareRootSeconds = 0.25;
     std::string errorMessage;
 
     OdometryNoiseModel read;
     ASSERT_TRUE(read.readJson(model.toJson(), errorMessage)) << errorMessage;
     EXPECT_EQ(model.toJson(), read.toJson());
-    EXPECT_DOUBLE_EQ(2.5, model.toJson().at("kinematicResidualGain").get<double>());
+    EXPECT_DOUBLE_EQ(0.25, model.toJson().at("kinematicResidualSpeedGainSquareRootSeconds").get<double>());
 
-    ASSERT_TRUE(read.readJson(nlohmann::json{{"collisionHoldSeconds", 1}, {"yawMismatchGainMetersPerRadian", 0.3}}, errorMessage)) << errorMessage;
-    EXPECT_DOUBLE_EQ(0.3, read.yawMismatchGainMetersPerRadian) << "the step builder's thresholds are skipped, the formula's fields read";
+    ASSERT_TRUE(read.readJson(nlohmann::json{{"collisionHoldSeconds", 1}, {"yawMismatchSpeedGainMeterSquareRootSecondsPerRadian", 0.3}}, errorMessage)) << errorMessage;
+    EXPECT_DOUBLE_EQ(0.3, read.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian) << "the step builder's thresholds are skipped, the formula's fields read";
 
-    EXPECT_FALSE(read.readJson(nlohmann::json{{"yawMismatchGainMetersPerRadian", 9}, {"kinematicGain", 1}}, errorMessage));
+    EXPECT_FALSE(read.readJson(nlohmann::json{{"yawMismatchSpeedGainMeterSquareRootSecondsPerRadian", 9}, {"kinematicGain", 1}}, errorMessage));
     EXPECT_NE(std::string::npos, errorMessage.find("kinematicGain"));
-    EXPECT_DOUBLE_EQ(0.3, read.yawMismatchGainMetersPerRadian) << "a refused JSON changes nothing";
+    EXPECT_DOUBLE_EQ(0.3, read.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian) << "a refused JSON changes nothing";
+}
+
+/**
+ * A file with values of the earlier formula is refused with the field's new name, since the value would mean something else in it.
+ */
+TEST(OdometryNoiseModelTest, jsonWithTheEarlierFormulasFieldsIsRefusedWithTheirNewNames) {
+    const std::pair<const char *, const char *> replacedFields[] = {
+            {"translationStandardDeviationPerMeter", "translationStandardDeviationMetersPerSquareRootMeter"},
+            {"kinematicResidualGain", "kinematicResidualSpeedGainSquareRootSeconds"},
+            {"yawMismatchGainMetersPerRadian", "yawMismatchSpeedGainMeterSquareRootSecondsPerRadian"},
+            {"rotationStandardDeviationPerRadian", "rotationStandardDeviationRadiansPerSquareRootRadian"}
+    };
+    for (const auto &[earlierName, name] : replacedFields) {
+        OdometryNoiseModel read;
+        std::string errorMessage;
+
+        EXPECT_FALSE(read.readJson(nlohmann::json{{earlierName, 0.02}}, errorMessage)) << earlierName;
+
+        EXPECT_NE(std::string::npos, errorMessage.find(earlierName)) << errorMessage;
+        EXPECT_NE(std::string::npos, errorMessage.find(std::string(name) + " took its place")) << errorMessage;
+        EXPECT_EQ(OdometryNoiseModel().toJson(), read.toJson()) << "a refused JSON changes nothing";
+    }
 }
 
 /**
@@ -110,6 +174,6 @@ TEST(OdometryNoiseModelTest, jsonWithEveryFieldOfTheJavaConfigIsRead) {
 
     ASSERT_TRUE(read.readJson(json, errorMessage)) << errorMessage;
 
-    EXPECT_DOUBLE_EQ(0.5, read.kinematicResidualGain);
+    EXPECT_DOUBLE_EQ(0.5, read.kinematicResidualSpeedGainSquareRootSeconds);
     EXPECT_DOUBLE_EQ(0.5, read.collisionStandardDeviationFactor);
 }

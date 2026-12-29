@@ -167,28 +167,43 @@ It is off by default (`0`), so the steps stay exactly as they were.
 
 ### The noise formula
 
-Each step's standard deviations are
+Errors that are random from one moment to the next partly cancel each other. After 4 m the odometry is typically off by twice as much
+as after 1 m, not by four times as much. What adds up in a straight line is the square of the standard deviation, the *variance*, so the
+formula adds variances:
 
-- translation: `factor × (floor × √duration + perMeter × length + residualGain × kinematicResidual + mismatchGain × yawMismatch)`
-- rotation: `factor × (rotationFloor × √duration + perRadian × |rotation| + gyroJump)`
+- translation variance: `floor² × duration + perSquareRootMeter² × length + residualGain² × residualSpeed² × duration +
+  mismatchGain² × mismatchSpeed² × duration`
+- rotation variance: `rotationFloor² × duration + perSquareRootRadian² × |rotation| + gyroJump²`
 
-where `gyroJump` applies only on a gyro jump, and `factor` is the collision factor during a collision and 1 otherwise. The
-[floors](../understanding/math.md#the-odometry-noise-model) grow with the square root of the duration, so they add up the same at any
-odometry rate. The other terms are per step, and the noise of steps adds up as the root of the sum of their squares: over the same meter,
-five times as many steps give 0.45 times the noise. So values that fit a 250 Hz odometry thread are too large for a 50 Hz loop, and the
-other way around: fit them again when the odometry rate changes.
+and each standard deviation is `factor × √variance`. `factor` is the collision factor during a collision and 1 otherwise, and `gyroJump`
+applies only on a gyro jump. Each term covers one way in which wheels go wrong:
+
+- **The floors:** a little uncertainty for every second, also at rest.
+- **The length and the rotation:** scrub and small bumps, for every meter driven and every radian turned.
+- **The residual speed:** the kinematic residual divided by the step's duration, in meters per second: how fast the wheels disagree with
+  each other. A slip twice as fast gives twice the standard deviation, and one that lasts four times as long gives twice as well.
+- **The mismatch speed:** the same for the wheel versus gyro yaw mismatch, in radians per second.
+
+For example, with the defaults, one second at 2 m/s without a slip gives `√(0.003² × 1 + 0.005² × 2)`, 7.7 mm. With the wheels
+disagreeing at 0.3 m/s for that second, `0.12² × 0.3² × 1` is added to the variance: 37 mm.
+
+**The odometry rate does not matter.** A second of driving cut into 50 steps or into 250 gives the same sum, so one set of values holds
+for a 50 Hz loop and for a 250 Hz odometry thread. Only the signals themselves differ a little between rates, since the residual and
+the mismatch of a short step hold more of the sensors' own noise. On the logs of 32 matches of two swerve robots (not public), thinned
+from 250 Hz to 100 and 50 Hz, values fitted at 250 Hz gave a standard deviation up to 20% smaller at 50 Hz. A step shorter than 1 ms
+counts as 1 ms in the two speeds, so two samples with almost the same time are not taken for a very fast slip.
 
 `OdometryStepConfig` holds the formula's values, the builder's thresholds and its options:
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `translationStandardDeviationFloorMetersPerSquareRootSecond` | 0.003 | The translation noise of a step that does not move. |
-| `translationStandardDeviationPerMeter` | 0.02 | The translation noise of a step, per meter it moves. |
-| `kinematicResidualGain` | 1 | How much of the kinematic residual is added. |
-| `yawMismatchGainMetersPerRadian` | 0.1 | How much the wheel versus gyro mismatch adds. |
-| `rotationStandardDeviationFloorRadiansPerSquareRootSecond` | 0.0015 | The rotation noise of a step that does not turn. |
-| `rotationStandardDeviationPerRadian` | 0.01 | The rotation noise of a step, per radian it turns. |
-| `gyroJumpRotationStandardDeviationRadians` | 0.035 (2°) | Added to a gyro jump's step, which takes its rotation from the wheels. |
+| `translationStandardDeviationFloorMetersPerSquareRootSecond` | 0.003 | The translation noise after one second at rest. |
+| `translationStandardDeviationMetersPerSquareRootMeter` | 0.005 | The translation noise after driving one meter. |
+| `kinematicResidualSpeedGainSquareRootSeconds` | 0.12 | The translation noise, in meters, after one second of wheels disagreeing at 1 m/s. |
+| `yawMismatchSpeedGainMeterSquareRootSecondsPerRadian` | 0.015 | The translation noise, in meters, after one second of wheels and gyro disagreeing at 1 rad/s. |
+| `rotationStandardDeviationFloorRadiansPerSquareRootSecond` | 0.0015 | The rotation noise after one second without turning. |
+| `rotationStandardDeviationRadiansPerSquareRootRadian` | 0.002 | The rotation noise after turning one radian. |
+| `gyroJumpRotationStandardDeviationRadians` | 0.035 (2°) | The rotation noise of a gyro jump's step, which takes its rotation from the wheels. |
 | `collisionStandardDeviationFactor` | 10 | What the standard deviations are multiplied by during a collision. |
 | `unexpectedGyroJumpThresholdRadians` | 0.5 | A wheel versus gyro mismatch beyond this is a gyro jump at any time. |
 | `expectedGyroJumpThresholdRadians` | 0.0087 (0.5°) | Within the window after `expectGyroJump`, a mismatch beyond this is a gyro jump. |
@@ -205,6 +220,27 @@ more. A floor of zero would give a robot at rest a standard deviation of zero.
 
 The defaults are starting values for a typical swerve drive. `gtsamcalibrator odometry --fit-noise` fits the formula to your robot from
 logs and prints the values as Java lines to paste; see [calibrating a robot](../calibration/calibrating-a-robot.md#the-odometry-noise).
+
+#### Values of the earlier formula
+
+Up to 2026.0.0-alpha-4 the formula added standard deviations instead of variances, so its values held for one odometry rate only. The
+four values whose meaning changed have new names: robot code that sets the old ones does not compile, and `gtsamcalibrator` refuses a
+result file that has them. The best conversion is to [fit the noise again](../calibration/calibrating-a-robot.md#the-odometry-noise),
+for which the old logs still work. By hand, with `T` the duration of a step in seconds at the odometry rate the old value was used at
+(0.004 at 250 Hz, 0.02 at 50 Hz):
+
+| Old field | New field | New value |
+| --- | --- | --- |
+| `translationStandardDeviationPerMeter` | `translationStandardDeviationMetersPerSquareRootMeter` | old × √(typical speed in m/s × `T`) |
+| `kinematicResidualGain` | `kinematicResidualSpeedGainSquareRootSeconds` | old × √`T` |
+| `yawMismatchGainMetersPerRadian` | `yawMismatchSpeedGainMeterSquareRootSecondsPerRadian` | old × √`T` |
+| `rotationStandardDeviationPerRadian` | `rotationStandardDeviationRadiansPerSquareRootRadian` | old × √(typical turning speed in rad/s × `T`) |
+
+Each row gives the same noise as before for its term alone. The old formula's sum was larger than the root of the sum of the squares, so
+multiply the converted values by 1.1 to 1.2 to keep the total. The other fields keep their names and values.
+
+The defaults were converted at 100 Hz. On the recorded matches above, a robot that used the old defaults gets about the same translation
+noise from the new ones at 100 Hz, 1.5 times as much at 250 Hz, and 0.7 times as much at 50 Hz.
 
 ## The wheel scale
 
