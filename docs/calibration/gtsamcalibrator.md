@@ -28,7 +28,8 @@ Without arguments it prints its help. Opened from Windows' File Explorer, which 
 ## In the browser
 
 `gtsamcalibrator gui` serves a page and opens it in the browser: the same commands as a form. Pick a command, add the batch files
-(Browse… opens a file picker; a pattern such as `logs/*.batches` also works), set the options it needs, and Run. The page shows:
+(Browse… opens a file picker; a pattern such as `logs/*.batches` also works), set the options it needs, and Run. On Windows the picker
+lists the other drives, such as a USB stick, in a drive's top folder (`C:\`). The page shows:
 
 - the exact command line it runs, so the same run can be repeated from a terminal or a script;
 - the report, as it is written;
