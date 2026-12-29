@@ -79,7 +79,7 @@ WPILib's **Check for updates (online)** looks at the address in the vendordep's 
 - a development build is offered the newest development build, and never a release.
 
 No vendordep is ever offered another season's version, which needs that season's WPILib. See
-[Versions and releases](../reference/versions.md) for the details and the changes in each release.
+[Versions and releases](../reference/versions.md) for the details.
 
 ## A version you built yourself
 
