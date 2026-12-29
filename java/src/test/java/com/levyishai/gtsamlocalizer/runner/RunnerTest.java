@@ -173,11 +173,12 @@ class RunnerTest {
     }
 
     /**
-     * A new localizer does not get what was kept of the batches dropped before it started.
+     * A new localizer does not get what was kept of the batches dropped before it started. Its first batch here has no reset of its own,
+     * which would replace a kept one, so with the kept reset it would have a pose, and without it, it has none.
      */
     @Test
-    void aStartForgetsADroppedBatchsReset() throws InterruptedException {
-        final PoseReset reset = new PoseReset(0.1, new Pose3d(6, 1, 0, new Rotation3d()),
+    void aStartForgetsADroppedBatchsReset() throws Exception {
+        final PoseReset reset = new PoseReset(0.03, new Pose3d(6, 1, 0, new Rotation3d()),
                 new PoseStandardDeviations(0.02, 0.02, 0.001, 0.001, 0.001, 0.02));
         try (GTSAMAsyncRunner runner = new GTSAMAsyncRunner(10, 100, 1, System::nanoTime); GTSAMInlineRunner expected = new GTSAMInlineRunner()) {
             runner.start(new GTSAMLocalizerConfig(), "");
@@ -189,12 +190,15 @@ class RunnerTest {
 
             runner.start(new GTSAMLocalizerConfig(), "");
             expected.start(new GTSAMLocalizerConfig(), "");
-            runner.submit(TestBatches.createDrivingBatch(1, 1));
-            expected.submit(TestBatches.createDrivingBatch(1, 1));
-            waitForCycle(runner, 1);
+            // The first batch, when the solver already has it, fills the queue of one until it is solved.
+            waitUntil(() -> runner.getStatus().queueDepth() == 0);
+            assertFalse(runner.submit(TestBatches.createDrivingBatch(2, 1)).wasBatchDropped());
+            expected.submit(TestBatches.createDrivingBatch(2, 1));
+            // The export runs after the batch, so the result read next is the new localizer's, not the replaced one's.
+            runner.exportMap().get();
 
             assertEquals(expected.getStatus().latestResult(), runner.getStatus().latestResult());
-            assertEquals(TestBatches.START_Y_METERS, runner.getStatus().latestResult().fieldToRobot().getY(), 1e-3);
+            assertFalse(runner.getStatus().latestResult().hasPose());
         }
     }
 
