@@ -1,6 +1,7 @@
 #include "gtsamlocalizer/ChiSquare.h"
 #include "gtsamlocalizer/EstimatedQuantities.h"
 #include "gtsamlocalizer/FieldPlanarPriorFactor.h"
+#include "gtsamlocalizer/Localizer.h"
 #include "gtsamlocalizer/LocalizerCore.h"
 #include "gtsamlocalizer/OdometryChain.h"
 #include "gtsamlocalizer/PlanarFactor.h"
@@ -348,4 +349,246 @@ TEST(CameraModelProject2Test, matchesScalarProjectAndPreservesNaN) {
     model.project2(nanPt, points[0], nanPix0, nanPix1);
     EXPECT_TRUE(std::isnan(nanPix0.x()));
     EXPECT_TRUE(std::isfinite(nanPix1.x()) && std::isfinite(nanPix1.y()));
+}
+
+TEST(ChiSquareTest, woodburyStatisticPropagatesNaNAndClampsTinyNegativeRounding) {
+    const Eigen::Matrix<double, 6, 6> pdCov = Eigen::Matrix<double, 6, 6>::Identity() * 0.01;
+    Eigen::Matrix<double, 6, 6> planarCov = pdCov;
+    planarCov(0, 0) = planarCov(1, 1) = planarCov(5, 5) = 0.0;
+    const Eigen::Matrix<double, 6, 6> GtG = Eigen::Matrix<double, 6, 6>::Identity() * 100.0;
+    const Eigen::Matrix<double, 6, 1> Gtr = Eigen::Matrix<double, 6, 1>::Ones();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    for (const auto &cov : {pdCov, planarCov}) {
+        EXPECT_TRUE(std::isnan(ChiSquare::calculateWoodburyStatistic<6>(GtG, Gtr, nan, cov, 1.0)));
+        Eigen::Matrix<double, 6, 1> nanGtr = Gtr;
+        nanGtr(2) = nan;
+        EXPECT_TRUE(std::isnan(ChiSquare::calculateWoodburyStatistic<6>(GtG, nanGtr, 10.0, cov, 1.0)));
+        // Tiny negative rounding from cancellation is clamped to 0.0.
+        EXPECT_DOUBLE_EQ(0.0, ChiSquare::calculateWoodburyStatistic<6>(Eigen::Matrix<double, 6, 6>::Zero(),
+                                                                       Eigen::Matrix<double, 6, 1>::Zero(), -1e-12, cov, 1.0));
+    }
+}
+
+/**
+ * Joint priors combine quantities whose variances span many orders of magnitude (e.g. a tightly held reference tag or camera time
+ * offset at 1e-8 alongside camera focal-length intrinsics at 25.0). Jacobi-equilibrated direct Cholesky must recover Sigma^-1
+ * accurately across the full scale range, including when fallback jitter is triggered on a slightly non-PD covariance.
+ */
+TEST(EstimatedQuantitiesTest, jointPriorPreservesMultiScaleVariancesWithAndWithoutJitter) {
+    LocalizerConfig config;
+    config.tags[1].fieldToTag = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(5, 2, 1));
+    gtsamlocalizer::CameraConfig camera;
+    camera.intrinsics << 910, 910, 640, 400, 0, 0, 0, 0, 0, 0, 0, 0;
+    camera.intrinsicsMode = gtsamlocalizer::EstimationMode::ESTIMATED;
+    camera.timeOffsetMode = gtsamlocalizer::EstimationMode::ESTIMATED;
+    config.cameras[0] = camera;
+
+    // 13 variables total: 12 intrinsics (variances up to 25.0) + 1 time offset (variance 1e-8).
+    gtsam::Vector variances(13);
+    variances << 25.0, 25.0, 16.0, 16.0, 1e-4, 1e-4, 1e-6, 1e-6, 1e-4, 1e-4, 1e-4, 1e-4, 1e-8;
+    gtsam::Matrix correlation = gtsam::Matrix::Identity(13, 13);
+    correlation(0, 1) = correlation(1, 0) = 0.6;
+    correlation(0, 12) = correlation(12, 0) = 0.35;
+    correlation(2, 12) = correlation(12, 2) = -0.25;
+    const gtsam::Vector stdDevs = variances.cwiseSqrt();
+    const gtsam::Matrix wellConditionedCov = stdDevs.asDiagonal() * correlation * stdDevs.asDiagonal();
+
+    const auto buildMap = [&](const gtsam::Matrix &cov) {
+        gtsamlocalizer::MapState map;
+        map.tags = config.tags;
+        map.cameras[0] = {camera.robotToCamera, camera.intrinsics, camera.timeOffsetSeconds};
+        map.estimatedQuantities = {{gtsamlocalizer::QuantityKind::CAMERA_INTRINSICS, 0},
+                                   {gtsamlocalizer::QuantityKind::CAMERA_TIME_OFFSET, 0}};
+        map.priorStandardDeviations = stdDevs;
+        map.covariance = cov;
+        return map;
+    };
+
+    // Case 1: Well-conditioned multi-scale PD covariance -> exact R^T R = Sigma^-1.
+    {
+        const EstimatedQuantities quantities(config, buildMap(wellConditionedCov));
+        const gtsam::Matrix recoveredCov = quantities.createMapState(nullptr, 0.0).covariance;
+        const gtsam::Matrix expectedInfo = wellConditionedCov.inverse();
+        const EstimatedQuantities::CarryOver carry = quantities.createCarryOver(nullptr);
+        const gtsam::Matrix actualInfo = carry.prior.factors.linearize(carry.prior.values)->hessian(gtsam::Ordering(quantities.getKeys())).first;
+
+        EXPECT_NEAR(25.0, recoveredCov(0, 0), 1e-7);
+        EXPECT_NEAR(1e-8, recoveredCov(12, 12), 1e-14);
+        EXPECT_NEAR(wellConditionedCov(0, 12), recoveredCov(0, 12), 1e-10);
+        EXPECT_LT((actualInfo - expectedInfo).norm(), 1e-8 * expectedInfo.norm());
+    }
+
+    // Case 2: Slightly non-PD covariance (correlation 1 + 1e-10 between focal lengths) forces fallback jitter.
+    // Scale-invariant Jacobi jitter must keep the 1e-8 time-offset variance accurate instead of swamping it with jitter * 25.0.
+    {
+        gtsam::Matrix nearSingularCorr = correlation;
+        nearSingularCorr(0, 1) = nearSingularCorr(1, 0) = 1.0 + 1e-10;
+        nearSingularCorr(0, 12) = nearSingularCorr(12, 0) = 0.0;
+        const gtsam::Matrix nearSingularCov = stdDevs.asDiagonal() * nearSingularCorr * stdDevs.asDiagonal();
+        ASSERT_NE(Eigen::Success, Eigen::LLT<gtsam::Matrix>(nearSingularCov).info());
+
+        const EstimatedQuantities quantities(config, buildMap(nearSingularCov));
+        const gtsam::Matrix recoveredCov = quantities.createMapState(nullptr, 0.0).covariance;
+        EXPECT_NEAR(1e-8, recoveredCov(12, 12), 1e-12);
+        EXPECT_NEAR(25.0, recoveredCov(0, 0), 1e-4);
+    }
+}
+
+namespace {
+    gtsamlocalizer::TagObservation projectTag(const LocalizerConfig &config, const gtsam::Pose3 &fieldToRobot, int tagID,
+                                              double corner0DeltaX = 0.0, double corner0DeltaY = 0.0) {
+        const double halfSize = config.tags.at(tagID).sizeMeters / 2.0;
+        const Eigen::Vector3d corners[4] = {{0, -halfSize, -halfSize}, {0, halfSize, -halfSize},
+                                            {0, halfSize, halfSize}, {0, -halfSize, halfSize}};
+        gtsamlocalizer::TagObservation obs;
+        obs.tagID = tagID;
+        for (int c = 0; c < 4; c++) {
+            ReprojectionFactor::Measurement m;
+            m.cornerInTagFrame = corners[c];
+            const Eigen::Vector2d px = ReprojectionFactor::predictPixel(
+                    fieldToRobot, m, config.tags.at(tagID).fieldToTag,
+                    config.cameras.at(0).robotToCamera, config.cameras.at(0).intrinsics, 0).value();
+            obs.cornersPixels[c * 2] = px.x() + (c == 0 ? corner0DeltaX : 0.0);
+            obs.cornersPixels[c * 2 + 1] = px.y() + (c == 0 ? corner0DeltaY : 0.0);
+        }
+        return obs;
+    }
+
+    LocalizerConfig createMultiTagIsolationConfig(gtsamlocalizer::EstimationMode mountMode = gtsamlocalizer::EstimationMode::FIXED,
+                                                  double captureTimeStdSeconds = 0.0) {
+        LocalizerConfig config;
+        constexpr double PI = 3.14159265358979323846;
+        // Three tags facing the robot (-x direction, yaw = pi) at x = 6 m, spread across y.
+        config.tags[1].fieldToTag = gtsam::Pose3(gtsam::Rot3::Yaw(PI), gtsam::Point3(6.0, 2.2, 1.0));
+        config.tags[2].fieldToTag = gtsam::Pose3(gtsam::Rot3::Yaw(PI), gtsam::Point3(6.0, 3.0, 1.0));
+        config.tags[3].fieldToTag = gtsam::Pose3(gtsam::Rot3::Yaw(PI), gtsam::Point3(6.0, 3.8, 1.0));
+        // Tag 9 is behind the robot (at x = 0 m).
+        config.tags[9].fieldToTag = gtsam::Pose3(gtsam::Rot3::Yaw(0.0), gtsam::Point3(0.0, 3.0, 1.0));
+        gtsamlocalizer::CameraConfig camera;
+        camera.robotToCamera = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(0.2, 0.0, 0.5));
+        camera.intrinsics << 910, 910, 640, 400, 0, 0, 0, 0, 0, 0, 0, 0;
+        camera.pixelStandardDeviation = 1.0;
+        camera.captureTimeStandardDeviationSeconds = captureTimeStdSeconds;
+        camera.mountMode = mountMode;
+        camera.mountPriorStandardDeviations = {1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4};
+        config.cameras[0] = camera;
+        return config;
+    }
+
+    gtsamlocalizer::FrameReport runSingleFrameTest(const LocalizerConfig &config, const gtsam::Pose3 &resetPose,
+                                                   const gtsamlocalizer::PoseStandardDeviations &resetStd,
+                                                   const std::vector<gtsamlocalizer::TagObservation> &tags) {
+        gtsamlocalizer::Localizer localizer(config);
+        gtsamlocalizer::CycleBatch batch1;
+        batch1.cycleID = 1;
+        batch1.cycleTimeSeconds = 0.02;
+        batch1.odometry.push_back(createStep(0.0, 0.02, gtsam::Pose3(), 1e-4));
+        gtsamlocalizer::PoseReset reset;
+        reset.timeSeconds = 0.0;
+        reset.fieldToRobot = resetPose;
+        reset.standardDeviations = resetStd;
+        batch1.resets.push_back(reset);
+        localizer.process(batch1);
+
+        gtsamlocalizer::CycleBatch batch2;
+        batch2.cycleID = 2;
+        batch2.cycleTimeSeconds = 0.04;
+        batch2.odometry.push_back(createStep(0.02, 0.04, gtsam::Pose3(), 1e-4));
+        gtsamlocalizer::TagFrame frame;
+        frame.cameraID = 0;
+        frame.captureTimeSeconds = 0.03;
+        frame.tags = tags;
+        batch2.tagFrames.push_back(frame);
+        const gtsamlocalizer::CycleResult result = localizer.process(batch2);
+        EXPECT_FALSE(result.isFaulted) << result.faultMessage;
+        EXPECT_EQ(1u, result.frameReports.size());
+        return result.frameReports.empty() ? gtsamlocalizer::FrameReport() : result.frameReports.front();
+    }
+}
+
+TEST(LocalizerCoreTest, perTagOutOfViewIsolationDropsOnlyBehindCameraTag) {
+    const LocalizerConfig config = createMultiTagIsolationConfig();
+    const gtsam::Pose3 robotPose(gtsam::Rot3(), gtsam::Point3(2.0, 3.0, 0.0));
+    const gtsamlocalizer::PoseStandardDeviations tightStd{0.01, 0.01, 0.001, 0.001, 0.001, 0.01};
+
+    const gtsamlocalizer::TagObservation cleanTag1 = projectTag(config, robotPose, 1);
+    const gtsamlocalizer::TagObservation behindCameraTag9{9, {600, 380, 680, 380, 680, 300, 600, 300}};
+
+    // Mixed frame: in-view tag 1 + behind-camera tag 9 -> drops tag 9, accepts tag 1.
+    const gtsamlocalizer::FrameReport mixed = runSingleFrameTest(config, robotPose, tightStd, {behindCameraTag9, cleanTag1});
+    EXPECT_EQ(gtsamlocalizer::FrameDecision::ACCEPTED, mixed.decision);
+    EXPECT_EQ(std::vector<int>({1}), mixed.tagIDs);
+    EXPECT_LT(mixed.rmsPixelError, 1e-3);
+
+    // Only behind-camera tag 9 -> still REJECTED_OUT_OF_VIEW.
+    const gtsamlocalizer::FrameReport onlyOutOfView = runSingleFrameTest(config, robotPose, tightStd, {behindCameraTag9});
+    EXPECT_EQ(gtsamlocalizer::FrameDecision::REJECTED_OUT_OF_VIEW, onlyOutOfView.decision);
+}
+
+TEST(LocalizerCoreTest, perTagChiSquareIsolationWorksForWoodbury6Woodbury7AndDensePaths) {
+    const gtsam::Pose3 robotPose(gtsam::Rot3(), gtsam::Point3(2.0, 3.0, 0.0));
+    const gtsamlocalizer::PoseStandardDeviations tightStd{0.01, 0.01, 0.001, 0.001, 0.001, 0.01};
+
+    struct ModeCase {
+        const char *name;
+        gtsamlocalizer::EstimationMode mountMode;
+        double captureTimeStd;
+    };
+    for (const ModeCase &mc : {ModeCase{"Woodbury6", gtsamlocalizer::EstimationMode::FIXED, 0.0},
+                               ModeCase{"Woodbury7", gtsamlocalizer::EstimationMode::FIXED, 0.005},
+                               ModeCase{"Dense", gtsamlocalizer::EstimationMode::ESTIMATED, 0.0}}) {
+        const LocalizerConfig config = createMultiTagIsolationConfig(mc.mountMode, mc.captureTimeStd);
+        const gtsamlocalizer::TagObservation clean1 = projectTag(config, robotPose, 1);
+        const gtsamlocalizer::TagObservation clean2 = projectTag(config, robotPose, 2);
+        const gtsamlocalizer::TagObservation bad3 = projectTag(config, robotPose, 3, 45.0, -30.0);
+
+        // 3 tags with 1 corrupted -> isolates {1, 2}.
+        const gtsamlocalizer::FrameReport threeTags = runSingleFrameTest(config, robotPose, tightStd, {clean1, bad3, clean2});
+        EXPECT_EQ(gtsamlocalizer::FrameDecision::ACCEPTED, threeTags.decision) << mc.name;
+        EXPECT_EQ(std::vector<int>({1, 2}), threeTags.tagIDs) << mc.name;
+        EXPECT_LT(threeTags.rmsPixelError, 1e-3) << mc.name;
+        EXPECT_NEAR(ChiSquare::calculateQuantile(config.frameGateProbability, 16), threeTags.chiSquareThreshold, 1e-9) << mc.name;
+
+        // 2 tags with 1 corrupted -> isolates {1}.
+        const gtsamlocalizer::FrameReport twoTags = runSingleFrameTest(config, robotPose, tightStd, {clean1, bad3});
+        EXPECT_EQ(gtsamlocalizer::FrameDecision::ACCEPTED, twoTags.decision) << mc.name;
+        EXPECT_EQ(std::vector<int>({1}), twoTags.tagIDs) << mc.name;
+        EXPECT_LT(twoTags.rmsPixelError, 1e-3) << mc.name;
+        EXPECT_NEAR(ChiSquare::calculateQuantile(config.frameGateProbability, 8), twoTags.chiSquareThreshold, 1e-9) << mc.name;
+
+        // Both tags corrupted -> REJECTED_CHI_SQUARE.
+        const gtsamlocalizer::TagObservation bad1 = projectTag(config, robotPose, 1, 45.0, -30.0);
+        const gtsamlocalizer::FrameReport allBad = runSingleFrameTest(config, robotPose, tightStd, {bad1, bad3});
+        EXPECT_EQ(gtsamlocalizer::FrameDecision::REJECTED_CHI_SQUARE, allBad.decision) << mc.name;
+    }
+}
+
+/**
+ * When pose uncertainty is large (e.g. right after an uncertain reset) and two tags mutually contradict each other, EACH tag
+ * individually fits the uncertain pose. Per-tag isolation must NOT arbitrarily pick one over the other: the ambiguity guard
+ * must reject the entire frame on both the Woodbury and dense paths.
+ */
+TEST(LocalizerCoreTest, ambiguityGuardRejectsMutuallyContradictoryTagsUnderUncertainPose) {
+    const gtsam::Pose3 poseA(gtsam::Rot3(), gtsam::Point3(2.0, 2.85, 0.0));
+    const gtsam::Pose3 poseB(gtsam::Rot3(), gtsam::Point3(2.0, 3.15, 0.0));
+    const gtsam::Pose3 midpointPose(gtsam::Rot3(), gtsam::Point3(2.0, 3.0, 0.0));
+    const gtsamlocalizer::PoseStandardDeviations uncertainStd{0.7, 0.7, 0.001, 0.001, 0.001, 0.3};
+
+    for (const auto mountMode : {gtsamlocalizer::EstimationMode::FIXED, gtsamlocalizer::EstimationMode::ESTIMATED}) {
+        const LocalizerConfig config = createMultiTagIsolationConfig(mountMode, 0.0);
+        // Tag 1 was observed from poseA, tag 3 was observed from poseB (30 cm apart -> mutually contradictory!).
+        const gtsamlocalizer::TagObservation tag1FromA = projectTag(config, poseA, 1);
+        const gtsamlocalizer::TagObservation tag3FromB = projectTag(config, poseB, 3);
+
+        // Premise: each tag alone passes the gate under the uncertain midpoint pose.
+        ASSERT_EQ(gtsamlocalizer::FrameDecision::ACCEPTED,
+                  runSingleFrameTest(config, midpointPose, uncertainStd, {tag1FromA}).decision);
+        ASSERT_EQ(gtsamlocalizer::FrameDecision::ACCEPTED,
+                  runSingleFrameTest(config, midpointPose, uncertainStd, {tag3FromB}).decision);
+
+        // Together: mutually contradictory -> MUST be rejected, never arbitrarily accepting one tag.
+        const gtsamlocalizer::FrameReport ambiguous = runSingleFrameTest(config, midpointPose, uncertainStd, {tag1FromA, tag3FromB});
+        EXPECT_EQ(gtsamlocalizer::FrameDecision::REJECTED_CHI_SQUARE, ambiguous.decision);
+    }
 }

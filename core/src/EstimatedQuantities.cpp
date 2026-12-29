@@ -356,26 +356,32 @@ namespace gtsamlocalizer {
      */
     gtsam::NonlinearFactor::shared_ptr EstimatedQuantities::createJointPrior(const gtsam::KeyVector &priorKeys, const gtsam::Values &values,
                                                                              const gtsam::Matrix &covariance) {
-        const gtsam::Matrix identity = gtsam::Matrix::Identity(covariance.rows(), covariance.cols());
         gtsam::Matrix symmetricCovariance = (covariance + covariance.transpose()) / 2;
-        const double scale = symmetricCovariance.diagonal().cwiseAbs().maxCoeff();
+        const gtsam::Vector diagonal = symmetricCovariance.diagonal();
+        if (covariance.rows() > 0 && (!diagonal.allFinite() || !(diagonal.minCoeff() > 0.0)))
+            throw std::runtime_error("The covariance of the estimated quantities has a variance that is not positive");
+
+        const gtsam::Vector inverseStandardDeviations = diagonal.cwiseSqrt().cwiseInverse();
+        gtsam::Matrix correlation = inverseStandardDeviations.asDiagonal() * symmetricCovariance * inverseStandardDeviations.asDiagonal();
+        correlation = (correlation + correlation.transpose()) / 2;
+        correlation.diagonal().setOnes();
+
         std::optional<gtsam::Matrix> squareRootInformation;
         for (const double jitter : {0.0, 1e-12, 1e-9, 1e-6}) {
-            gtsam::Matrix jitteredCovariance = symmetricCovariance;
-            jitteredCovariance.diagonal().array() += jitter * scale;
-            gtsam::Matrix information = jitteredCovariance.ldlt().solve(identity);
-            information = (information + information.transpose()) / 2;
-            const Eigen::LLT<gtsam::Matrix> cholesky(information);
-            if (cholesky.info() == Eigen::Success && information.allFinite()) {
-                squareRootInformation = cholesky.matrixU();
-                break;
+            gtsam::Matrix jitteredCorrelation = correlation;
+            jitteredCorrelation.diagonal().array() += jitter;
+            const Eigen::LLT<gtsam::Matrix> cholesky(jitteredCorrelation);
+            if (cholesky.info() == Eigen::Success) {
+                gtsam::Matrix root = inverseStandardDeviations.asDiagonal();
+                cholesky.matrixL().solveInPlace(root);
+                if (root.allFinite()) {
+                    squareRootInformation = std::move(root);
+                    break;
+                }
             }
         }
-        if (!squareRootInformation.has_value()) {
-            if (!(symmetricCovariance.diagonal().minCoeff() > 0))
-                throw std::runtime_error("The covariance of the estimated quantities has a variance that is not positive");
-            squareRootInformation = gtsam::Matrix(symmetricCovariance.diagonal().cwiseSqrt().cwiseInverse().asDiagonal());
-        }
+        if (!squareRootInformation.has_value())
+            squareRootInformation = gtsam::Matrix(inverseStandardDeviations.asDiagonal());
 
         std::vector<std::pair<gtsam::Key, gtsam::Matrix>> terms;
         size_t offset = 0;
