@@ -3,7 +3,9 @@
 #include "gtsamlocalizer/Localizer.h"
 #include "gtsamlocalizer/ReprojectionFactor.h"
 
+#include <gtsam/base/numericalDerivative.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/nonlinear/Values.h>
 #include <Eigen/Eigenvalues>
@@ -12,6 +14,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 using namespace gtsamlocalizer;
@@ -28,6 +31,10 @@ namespace {
         return intrinsics;
     }
 
+    double huberLoss(double d, double k) {
+        return d <= k ? 0.5 * d * d : k * (d - 0.5 * k);
+    }
+
     /**
      * A frame seen while the robot turns at 2.5 rad/s and drives at 1.5 m/s: tags 4 to 6 m ahead, their corners rendered 3 ms after the
      * reported capture time, with a fraction of a pixel of noise.
@@ -39,9 +46,10 @@ namespace {
         gtsam::Pose3 fieldToKeyRobot = gtsam::Pose3(gtsam::Rot3::Yaw(0.2), gtsam::Point3(2, 1, 0));
         std::vector<BatchedReprojectionFactor::Corner> corners;
 
-        explicit TurningFrame(size_t cornerCount) {
+        explicit TurningFrame(size_t cornerCount, double timingShiftSeconds = 0.003) {
             const CameraModel cameraModel(createIntrinsics());
-            const gtsam::Pose3 fieldToCamera = fieldToKeyRobot * keyToCapture * gtsam::Pose3::Expmap(captureVelocity * 0.003) * robotToCamera;
+            const gtsam::Pose3 fieldToCamera =
+                    fieldToKeyRobot * keyToCapture * gtsam::Pose3::Expmap(captureVelocity * timingShiftSeconds) * robotToCamera;
             for (size_t corner = 0; corner < cornerCount; corner++) {
                 const double tagIndex = static_cast<double>(corner / 4);
                 const double side = (corner % 4 == 0 || corner % 4 == 3) ? -0.0826 : 0.0826;
@@ -73,12 +81,13 @@ namespace {
     /**
      * @return the information of the pose and the right-hand side, [A^T A, A^T b], of a linearized factor whose keys start with the pose
      */
-    Eigen::MatrixXd getPoseInformation(const gtsam::GaussianFactor &factor, bool hasTimeKey) {
+    Eigen::MatrixXd getPoseInformation(const gtsam::GaussianFactor &factor, bool hasTimeKey,
+                                       double captureTimeStd = CAPTURE_TIME_STANDARD_DEVIATION_SECONDS) {
         const Eigen::MatrixXd information = factor.augmentedInformation();
         if (!hasTimeKey)
             return information.topLeftCorner(6, 7);
         // Eliminates the time variable with its prior: the Schur complement of its row and column, after adding sigma_t^-2 to it.
-        const double timeInformation = information(6, 6) + 1.0 / (CAPTURE_TIME_STANDARD_DEVIATION_SECONDS * CAPTURE_TIME_STANDARD_DEVIATION_SECONDS);
+        const double timeInformation = information(6, 6) + 1.0 / (captureTimeStd * captureTimeStd);
         Eigen::MatrixXd poseAndRightSide(6, 7);
         poseAndRightSide << information.topLeftCorner(6, 6), information.block(0, 7, 6, 1);
         Eigen::VectorXd poseByTime = information.block(0, 6, 6, 1);
@@ -86,18 +95,37 @@ namespace {
         timeByPoseAndRightSide << information.block(6, 0, 1, 6), information(6, 7);
         return poseAndRightSide - poseByTime * timeByPoseAndRightSide / timeInformation;
     }
+
+    template<typename Fn>
+    std::pair<double, double> goldenSectionMinimize(Fn &&fn, double low, double high, int iterations = 120) {
+        const double ratio = (std::sqrt(5.0) - 1.0) / 2.0;
+        for (int i = 0; i < iterations; i++) {
+            const double left = high - ratio * (high - low);
+            const double right = low + ratio * (high - low);
+            if (fn(left) < fn(right))
+                high = right;
+            else
+                low = left;
+        }
+        const double best = 0.5 * (low + high);
+        return {best, fn(best)};
+    }
 }
 
 /**
- * The factor's whitening must equal the frame's timing error as a variable of its own, with its prior, eliminated: the information on the
- * pose and its right-hand side are then the same. Three, eight and twenty corners cover the factor's three ways of storing its rows.
+ * For Gaussian corners (and for clean inlier corners after post-timing Huber), the factor's whitening must equal the frame's timing error
+ * as a variable of its own, with its prior, eliminated: the information on the pose and its right-hand side are then the same. Three,
+ * eight and twenty corners cover the factor's three ways of storing its rows.
  */
 TEST(CaptureTimeNoiseTest, whiteningEqualsEliminatingTheFramesTimingError) {
+    const double gaussianHuberThreshold = 1e6;
     for (const size_t cornerCount : {3, 8, 20}) {
         const TurningFrame frame(cornerCount);
         const gtsam::Values values = frame.createValues(0);
-        const auto whitened = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0)).linearize(values);
-        const auto withTimeVariable = frame.createFactor(0, FactorSlot<double>::variable(TIME_KEY)).linearize(values);
+        const auto whitened = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0),
+                                                 gaussianHuberThreshold).linearize(values);
+        const auto withTimeVariable = frame.createFactor(0, FactorSlot<double>::variable(TIME_KEY),
+                                                         gaussianHuberThreshold).linearize(values);
 
         const Eigen::MatrixXd expected = getPoseInformation(*withTimeVariable, true);
         const Eigen::MatrixXd actual = getPoseInformation(*whitened, false);
@@ -113,10 +141,12 @@ TEST(CaptureTimeNoiseTest, whiteningEqualsEliminatingTheFramesTimingError) {
  */
 TEST(CaptureTimeNoiseTest, timingNoiseLowersTheFramesInformation) {
     const TurningFrame frame(8);
+    const double gaussianHuberThreshold = 1e6;
     const gtsam::Values values = frame.createValues(0);
-    const Eigen::MatrixXd exact = frame.createFactor(0, FactorSlot<double>::constant(0)).linearize(values)->information();
-    const Eigen::MatrixXd uncertain = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0))
+    const Eigen::MatrixXd exact = frame.createFactor(0, FactorSlot<double>::constant(0), gaussianHuberThreshold)
             .linearize(values)->information();
+    const Eigen::MatrixXd uncertain = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0),
+                                                         gaussianHuberThreshold).linearize(values)->information();
 
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> lost(exact - uncertain);
     // With the rotation known, as the gyro knows the heading, the position is what the frame tells: its covariance is the inverse of the
@@ -132,62 +162,56 @@ TEST(CaptureTimeNoiseTest, timingNoiseLowersTheFramesInformation) {
 }
 
 /**
- * error() must be the frame's error with its timing error eliminated, as linearize() eliminates it: for Gaussian corners, the least error
- * over every timing error, each with its prior. The two differ by the image's curvature over a few milliseconds.
+ * error() must be the exact 1D profile minimum over the timing error, with its prior: both for Gaussian corners and with real Huber
+ * (k = 1.345) when corners are shifted by timing jitter AND one corner is a large outlier.
  */
 TEST(CaptureTimeNoiseTest, errorIsTheLeastErrorOverTheTimingError) {
-    const TurningFrame frame(8);
-    const double gaussianHuberThreshold = 1e6;
-    const BatchedReprojectionFactor uncertain = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0),
-                                                                   gaussianHuberThreshold);
-    const BatchedReprojectionFactor withTimeVariable = frame.createFactor(0, FactorSlot<double>::variable(TIME_KEY), gaussianHuberThreshold);
-    const auto errorAt = [&](double timeSeconds) {
-        return withTimeVariable.error(frame.createValues(timeSeconds)) +
-               0.5 * timeSeconds * timeSeconds / (CAPTURE_TIME_STANDARD_DEVIATION_SECONDS * CAPTURE_TIME_STANDARD_DEVIATION_SECONDS);
-    };
-    // A golden-section search for the least error over the timing error.
-    double low = -0.03, high = 0.03;
-    const double ratio = (std::sqrt(5.0) - 1) / 2;
-    for (int i = 0; i < 100; i++) {
-        const double left = high - ratio * (high - low);
-        const double right = low + ratio * (high - low);
-        if (errorAt(left) < errorAt(right))
-            high = right;
-        else
-            low = left;
+    for (const double huberThreshold : {1e6, 1.345}) {
+        TurningFrame frame(8, 0.005);
+        if (huberThreshold < 10.0)
+            frame.corners[2].pixel += Eigen::Vector2d(18.0, -11.0);
+        const BatchedReprojectionFactor uncertain = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0),
+                                                                       huberThreshold);
+        const BatchedReprojectionFactor withTimeVariable = frame.createFactor(0, FactorSlot<double>::variable(TIME_KEY), huberThreshold);
+        const auto nonlinearErrorAt = [&](double timeSeconds) {
+            return withTimeVariable.error(frame.createValues(timeSeconds)) +
+                   0.5 * timeSeconds * timeSeconds / (CAPTURE_TIME_STANDARD_DEVIATION_SECONDS * CAPTURE_TIME_STANDARD_DEVIATION_SECONDS);
+        };
+        const auto [bestNonlinearEps, leastNonlinearError] = goldenSectionMinimize(nonlinearErrorAt, -0.03, 0.03);
+
+        // Also check the exact linearized 1D profile objective E(x) = min_eps [sum rho_k(||r_i + u_i eps||) + eps^2 / (2 var_t)] to 1e-11.
+        const gtsam::Values values = frame.createValues(0);
+        const CameraModel cameraModel(createIntrinsics());
+        const gtsam::Pose3 fieldToCamera = values.at<gtsam::Pose3>(POSE_KEY) * frame.keyToCapture * frame.robotToCamera;
+        const gtsam::Pose3 cameraToField = fieldToCamera.inverse();
+        const gtsam::Vector6 cameraVelocity = frame.robotToCamera.inverse().AdjointMap() * frame.captureVelocity;
+        std::vector<Eigen::Vector2d> rVec, uVec;
+        for (const auto &corner : frame.corners) {
+            const Eigen::Vector3d pCam = cameraToField.transformFrom(corner.point);
+            const Eigen::Vector3d opt(-pCam.y(), -pCam.z(), pCam.x());
+            CameraModel::PointJacobian jPt;
+            const Eigen::Vector2d pred = cameraModel.project(opt, &jPt);
+            rVec.push_back(pred - corner.pixel);
+            uVec.push_back(ReprojectionFactor::calculatePixelByTimeOffset(
+                    ReprojectionFactor::multiplyByCameraToOpticalRotation(jPt), pCam, cameraVelocity.head<3>(), cameraVelocity.tail<3>()));
+        }
+        const auto profileAt = [&](double eps) {
+            double loss = 0.5 * eps * eps / (CAPTURE_TIME_STANDARD_DEVIATION_SECONDS * CAPTURE_TIME_STANDARD_DEVIATION_SECONDS);
+            for (size_t i = 0; i < rVec.size(); i++)
+                loss += huberLoss((rVec[i] + uVec[i] * eps).norm(), huberThreshold);
+            return loss;
+        };
+        const auto [bestProfileEps, exactProfileMin] = goldenSectionMinimize(profileAt, -0.03, 0.03);
+
+        const double error = uncertain.error(values);
+        const double exactTimestampError = withTimeVariable.error(values);
+
+        EXPECT_LT(error, exactTimestampError) << "huber=" << huberThreshold;
+        EXPECT_NEAR(exactProfileMin, error, 1e-11 * std::max(1.0, exactProfileMin)) << "huber=" << huberThreshold;
+        EXPECT_NEAR(leastNonlinearError, error, 2e-3 * (exactTimestampError - leastNonlinearError)) << "huber=" << huberThreshold;
+        EXPECT_GT(bestNonlinearEps, 0.002);
+        EXPECT_GT(bestProfileEps, 0.002);
     }
-    const double leastError = errorAt((low + high) / 2);
-
-    const double error = uncertain.error(frame.createValues(0));
-    const double exactTimestampError = withTimeVariable.error(frame.createValues(0));
-
-    EXPECT_LT(error, exactTimestampError);
-    EXPECT_NEAR(leastError, error, 1e-3 * (exactTimestampError - leastError));
-}
-
-/**
- * With a corner past the Huber threshold, error() and linearize() must still eliminate the timing error alike: both hold the corners'
- * weights at the current residuals, so the timing noise lowers error() by what it lowers the linearized factor's own error, |b|^2 / 2.
- * Three corners give six rows for the pose's six columns, which linearize() does not compress, so |b|^2 is the rows' own.
- */
-TEST(CaptureTimeNoiseTest, errorWithAnOutlierDropsAsTheLinearizedFactorsDoes) {
-    TurningFrame frame(3);
-    frame.corners[1].pixel += Eigen::Vector2d(9, -6);
-    const gtsam::Values values = frame.createValues(0);
-    const BatchedReprojectionFactor exact = frame.createFactor(0, FactorSlot<double>::constant(0));
-    const BatchedReprojectionFactor uncertain = frame.createFactor(CAPTURE_TIME_STANDARD_DEVIATION_SECONDS, FactorSlot<double>::constant(0));
-    const auto calculateLinearizedError = [&](const BatchedReprojectionFactor &factor) {
-        const auto linearized = std::dynamic_pointer_cast<gtsam::JacobianFactor>(factor.linearize(values));
-        return 0.5 * linearized->getb().squaredNorm();
-    };
-
-    const double errorDrop = exact.error(values) - uncertain.error(values);
-    const double linearizedErrorDrop = calculateLinearizedError(exact) - calculateLinearizedError(uncertain);
-
-    EXPECT_GT(exact.error(values), calculateLinearizedError(exact)) << "no corner is past the Huber threshold";
-    EXPECT_GT(errorDrop, 0);
-    EXPECT_GT(uncertain.error(values), 0);
-    EXPECT_NEAR(linearizedErrorDrop, errorDrop, 1e-9 * linearizedErrorDrop);
 }
 
 namespace {
@@ -336,7 +360,7 @@ TEST(CaptureTimeNoiseTest, bothGateFormsGiveTheSameChiSquare) {
 }
 
 TEST(CaptureTimeNoiseTest, negativeOrNonFiniteTimingNoiseIsAConfigFault) {
-    for (const double value : {-0.001, std::nan(""), std::numeric_limits<double>::infinity()}) {
+    for (const double value : {-0.001, std::nan(""), std::numeric_limits<double>::infinity(), 1e200}) {
         Localizer localizer(createTurningConfig(value, EstimationMode::FIXED));
         const CycleResult result = localizer.process(createTurningBatch(1));
 
