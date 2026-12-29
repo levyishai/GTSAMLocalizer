@@ -213,6 +213,9 @@ A wheel whose real radius differs from the configured one makes every distance a
 constants. `gtsamcalibrator odometry` measures the scale from turning in place; see
 [calibrating a robot](../calibration/calibrating-a-robot.md#the-wheel-scale).
 
+With `config.odometryScale` set, create [`GTSAMSmartPoseProvider`](health-and-fallback.md#the-pose-now) with the same scale, so it brings
+the pose forward as the localizer does.
+
 Corrections of a single module, its wheel radius or its steering encoder's offset, belong in the drivetrain's constants, where they
 also correct how the robot drives; the library has no setting for them. `gtsamcalibrator swerve` measures them from the
 [raw readings](#the-raw-readings); see [calibrating a robot](../calibration/calibrating-a-robot.md#the-swerve-modules).

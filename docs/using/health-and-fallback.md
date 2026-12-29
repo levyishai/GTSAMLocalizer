@@ -90,7 +90,8 @@ Optional<Pose3d> poseAtCapture = poseProvider.getPoseAt(status.latestResult(), c
 
 `getNewestPose` gives the pose at the newest odometry; `getPoseAt` at any recent time, such as when a game piece camera captured a frame.
 After a reset, until a result that includes it arrives, poses start from the reset. The provider uses only the values it is given, so it
-works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread.
+works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread. If the config has an
+[`odometryScale`](odometry.md#the-wheel-scale), give it to the provider too: `new GTSAMSmartPoseProvider(1.0, config.odometryScale)`.
 
 ## Resets
 
