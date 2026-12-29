@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -49,177 +50,210 @@ namespace gtsamlocalizer {
         /** The columns of a standard single-tag [A | b]: pose, tag, mount, intrinsics, time offset, and b. */
         constexpr Eigen::Index MAXIMUM_STACK_PROJECTION_COLUMNS = 3 * 6 + CameraModel::INTRINSICS_DIMENSION + 1 + 1;
 
-        constexpr int MAXIMUM_VARPRO_ITERATIONS = 32;
+        /** The most steps the search for a frame's timing error takes: see solveCaptureTimeError for what it returns at the limit. */
+        constexpr int MAXIMUM_CAPTURE_TIME_ITERATIONS = 100;
+        /** The first steps of that search, in which a Newton step between the bounds is taken as it is, however slowly it shrinks. */
+        constexpr int NEWTON_ONLY_CAPTURE_TIME_ITERATIONS = 8;
 
+        /** How a corner's point gets into the camera's frame, from its tag's frame or from the field's. */
         struct PointTransform {
-            gtsam::Matrix3 rot;
-            Eigen::Vector3d trans;
+            gtsam::Matrix3 rotation;
+            Eigen::Vector3d translation;
         };
 
+        /** The timing error that fits a frame's corners best, and the corners' loss with it, its own prior included. */
         struct CaptureTimeSolution {
-            double epsilon;
-            double inViewLoss;
+            double timingErrorSeconds;
+            double loss;
         };
 
         /**
-         * Minimizes the strictly convex 1D profile objective
-         * L(eps) = sum_i rho_k(||r_i + u_i * eps||_2) + eps^2 / (2 * sigma_t^2)
-         * over eps in R. Out-of-view corners are passed as r_i = 0, u_i = 0 so they contribute zero.
+         * The frame's timing error: the one that minimizes the corners' loss with its prior,
+         * L(epsilon) = sum_i huber(|r_i + u_i epsilon|) + epsilon^2 / (2 sigma_t^2),
+         * where r_i is a corner's whitened residual and u_i its derivative by the capture time. A corner out of view is given as
+         * r_i = u_i = 0 and adds nothing. The prior makes L strictly convex, so it has one minimum.
          * <p>
-         * Fast path: if every corner is inside the Huber quadratic region at the closed-form Gaussian minimizer eps0, eps0 is already
-         * exact with zero iterations. Otherwise, deterministic guarded 1D Newton with exact MM/IRLS fallback converges in 3-8 iterations.
+         * With every corner within the Huber threshold at the least-squares minimizer, that minimizer is exact and nothing iterates:
+         * the usual frame. Otherwise the minimum is where L's derivative, which only rises, crosses zero, and it is searched by Newton
+         * steps between two bounds: a timing error where L falls and one where it rises, which every step moves closer. Beyond its
+         * threshold the Huber loss is straight, so Newton's curvature can be far too small or too large for the way to the minimum;
+         * a step that would leave the bounds is replaced by the middle of the bounds, and after the first few steps, which are all a
+         * usual frame needs, so is one that is not at most half the step before it.
+         * The search so always closes in on the minimum, and ends when a step moves no corner by a noticeable part of its noise.
+         * <p>
+         * At its iteration limit, which halving the bounds that many times puts beyond any precision a double has, the search returns
+         * the timing error of the lowest loss it visited. error() and linearize() use the same result, so they agree there too.
          */
         CaptureTimeSolution solveCaptureTimeError(size_t cornerCount,
                                                   const Eigen::Vector2d *residuals,
-                                                  const Eigen::Vector2d *velocities,
-                                                  double uDotR,
-                                                  double uSquaredNorm,
+                                                  const Eigen::Vector2d *timeDerivatives,
+                                                  double timeDerivativeDotResidual,
+                                                  double squaredTimeDerivativeNorm,
                                                   double huberThreshold,
-                                                  double captureTimeStd,
+                                                  double captureTimeStandardDeviation,
                                                   double captureTimeVariance) {
-            const double kSq = huberThreshold * huberThreshold;
+            const double squaredHuberThreshold = huberThreshold * huberThreshold;
 
-            struct State {
+            /** L at one timing error, with what a Newton step needs there. */
+            struct ProfilePoint {
                 double loss = 0.0;
-                double weightedUDotE = 0.0;
-                double newtonCurvature = 0.0;
-                double mmUDotR = 0.0;
-                double mmUSq = 0.0;
-                bool hasNonFinite = false;
+                /** The corners' part of L's derivative: sum_i w_i u_i . (r_i + u_i epsilon), with w_i the Huber weight. */
+                double cornersGradient = 0.0;
+                /** The corners' part of L's second derivative. */
+                double cornersCurvature = 0.0;
+                /** sum_i w_i |u_i|^2: how far the corners move, in their noise, for a change of the timing error. */
+                double weightedSquaredTimeDerivativeNorm = 0.0;
+                bool isFinite = true;
             };
 
-            const auto evaluateState = [&](double eps) -> State {
-                State state;
+            const auto evaluateAt = [&](double timingError) -> ProfilePoint {
+                ProfilePoint point;
                 for (size_t i = 0; i < cornerCount; i++) {
-                    const Eigen::Vector2d &r = residuals[i];
-                    const Eigen::Vector2d &u = velocities[i];
-                    const Eigen::Vector2d e = r + u * eps;
-                    const double dSq = e.squaredNorm();
-                    if (dSq <= kSq) {
-                        state.loss += 0.5 * dSq;
-                        const double uSqI = u.squaredNorm();
-                        if (uSqI > 0.0) {
-                            state.weightedUDotE += u.dot(e);
-                            state.newtonCurvature += uSqI;
-                            state.mmUDotR += u.dot(r);
-                            state.mmUSq += uSqI;
+                    const Eigen::Vector2d &residual = residuals[i];
+                    const Eigen::Vector2d &timeDerivative = timeDerivatives[i];
+                    const Eigen::Vector2d shiftedResidual = residual + timeDerivative * timingError;
+                    const double squaredDistance = shiftedResidual.squaredNorm();
+                    if (squaredDistance <= squaredHuberThreshold) {
+                        point.loss += 0.5 * squaredDistance;
+                        const double squaredTimeDerivative = timeDerivative.squaredNorm();
+                        if (squaredTimeDerivative > 0.0) {
+                            point.cornersGradient += timeDerivative.dot(shiftedResidual);
+                            point.cornersCurvature += squaredTimeDerivative;
+                            point.weightedSquaredTimeDerivativeNorm += squaredTimeDerivative;
                         }
-                    } else if (dSq > kSq) {
-                        const double d = std::sqrt(dSq);
-                        state.loss += huberThreshold * (d - 0.5 * huberThreshold);
-                        const double uSqI = u.squaredNorm();
-                        if (uSqI > 0.0) {
-                            const double w = huberThreshold / d;
-                            const double crossOverD = (u.x() * e.y() - u.y() * e.x()) / d;
-                            state.weightedUDotE += w * u.dot(e);
-                            state.newtonCurvature += w * crossOverD * crossOverD;
-                            state.mmUDotR += w * u.dot(r);
-                            state.mmUSq += w * uSqI;
+                    } else if (squaredDistance > squaredHuberThreshold) {
+                        const double distance = std::sqrt(squaredDistance);
+                        point.loss += huberThreshold * (distance - 0.5 * huberThreshold);
+                        const double squaredTimeDerivative = timeDerivative.squaredNorm();
+                        if (squaredTimeDerivative > 0.0) {
+                            const double weight = huberThreshold / distance;
+                            // Beyond the threshold the loss grows with the distance alone, so it curves only across the residual.
+                            const double timeDerivativeAcrossResidual =
+                                    (timeDerivative.x() * shiftedResidual.y() - timeDerivative.y() * shiftedResidual.x()) / distance;
+                            point.cornersGradient += weight * timeDerivative.dot(shiftedResidual);
+                            point.cornersCurvature += weight * timeDerivativeAcrossResidual * timeDerivativeAcrossResidual;
+                            point.weightedSquaredTimeDerivativeNorm += weight * squaredTimeDerivative;
                         }
                     } else {
-                        state.loss += dSq;
-                        state.hasNonFinite = true;
-                        return state;
+                        // Neither comparison holds for a NaN, which the loss then carries on to the caller.
+                        point.loss += squaredDistance;
+                        point.isFinite = false;
+                        return point;
                     }
                 }
-                const double scaledEps = eps / captureTimeStd;
-                state.loss += 0.5 * scaledEps * scaledEps;
-                if (!std::isfinite(state.loss))
-                    state.hasNonFinite = true;
-                return state;
+                const double timingErrorInStandardDeviations = timingError / captureTimeStandardDeviation;
+                point.loss += 0.5 * timingErrorInStandardDeviations * timingErrorInStandardDeviations;
+                if (!std::isfinite(point.loss))
+                    point.isFinite = false;
+                return point;
             };
 
-            if (!(uSquaredNorm > 0.0) || !std::isfinite(uDotR))
-                return {0.0, evaluateState(0.0).loss};
+            if (!(squaredTimeDerivativeNorm > 0.0) || !std::isfinite(timeDerivativeDotResidual))
+                return {0.0, evaluateAt(0.0).loss};
 
-            double eps0 = 0.0;
-            const double scaledUSq = captureTimeVariance * uSquaredNorm;
-            const double scaledUDotR = captureTimeVariance * uDotR;
-            if (std::isfinite(scaledUSq) && std::isfinite(scaledUDotR)) {
-                eps0 = -scaledUDotR / (1.0 + scaledUSq);
-            } else if (std::isfinite(uSquaredNorm) && std::isfinite(uDotR)) {
-                eps0 = -uDotR / uSquaredNorm;
+            // The minimizer with every corner's loss a square. The products with the variance are tried first, and the form without
+            // them when they overflow, which is the limit of a timing noise without bound.
+            double leastSquaresTimingError = 0.0;
+            const double varianceTimesSquaredNorm = captureTimeVariance * squaredTimeDerivativeNorm;
+            const double varianceTimesDotProduct = captureTimeVariance * timeDerivativeDotResidual;
+            if (std::isfinite(varianceTimesSquaredNorm) && std::isfinite(varianceTimesDotProduct)) {
+                leastSquaresTimingError = -varianceTimesDotProduct / (1.0 + varianceTimesSquaredNorm);
+            } else if (std::isfinite(squaredTimeDerivativeNorm) && std::isfinite(timeDerivativeDotResidual)) {
+                leastSquaresTimingError = -timeDerivativeDotResidual / squaredTimeDerivativeNorm;
             }
 
-            if (std::isfinite(eps0)) {
-                bool allQuadratic = true;
-                double quadLoss = 0.0;
+            if (std::isfinite(leastSquaresTimingError)) {
+                bool isEveryCornerWithinThreshold = true;
+                double squaresLoss = 0.0;
                 for (size_t i = 0; i < cornerCount; i++) {
-                    const Eigen::Vector2d e = residuals[i] + velocities[i] * eps0;
-                    const double dSq = e.squaredNorm();
-                    if (!(dSq <= kSq)) {
-                        allQuadratic = false;
+                    const double squaredDistance = (residuals[i] + timeDerivatives[i] * leastSquaresTimingError).squaredNorm();
+                    if (!(squaredDistance <= squaredHuberThreshold)) {
+                        isEveryCornerWithinThreshold = false;
                         break;
                     }
-                    quadLoss += 0.5 * dSq;
+                    squaresLoss += 0.5 * squaredDistance;
                 }
-                if (allQuadratic) {
-                    const double scaledEps = eps0 / captureTimeStd;
-                    return {eps0, quadLoss + 0.5 * scaledEps * scaledEps};
+                if (isEveryCornerWithinThreshold) {
+                    const double timingErrorInStandardDeviations = leastSquaresTimingError / captureTimeStandardDeviation;
+                    return {leastSquaresTimingError, squaresLoss + 0.5 * timingErrorInStandardDeviations * timingErrorInStandardDeviations};
                 }
             }
 
-            double eps = 0.0;
-            State current = evaluateState(0.0);
-            if (std::isfinite(eps0)) {
-                const State atEps0 = evaluateState(eps0);
-                if (atEps0.loss < current.loss) {
-                    eps = eps0;
-                    current = atEps0;
+            // The search starts from the better of no timing error and the least-squares one.
+            double timingError = 0.0;
+            ProfilePoint current = evaluateAt(0.0);
+            if (std::isfinite(leastSquaresTimingError)) {
+                const ProfilePoint atLeastSquares = evaluateAt(leastSquaresTimingError);
+                if (atLeastSquares.loss < current.loss) {
+                    timingError = leastSquaresTimingError;
+                    current = atLeastSquares;
                 }
             }
-            if (current.hasNonFinite)
-                return {eps, current.loss};
+            if (!current.isFinite)
+                return {timingError, current.loss};
 
-            for (int iter = 0; iter < MAXIMUM_VARPRO_ITERATIONS; iter++) {
-                const double scaledGrad = eps + captureTimeVariance * current.weightedUDotE;
-                const double scaledHess = 1.0 + captureTimeVariance * current.newtonCurvature;
-                double newtonStep = 0.0;
-                if (std::isfinite(scaledGrad) && std::isfinite(scaledHess)) {
-                    newtonStep = -scaledGrad / scaledHess;
-                } else if (std::isfinite(current.weightedUDotE) && std::isfinite(current.newtonCurvature) && current.newtonCurvature > 0.0) {
-                    newtonStep = -current.weightedUDotE / current.newtonCurvature;
-                } else {
+            // The minimum is between the bounds: L falls at the lower one and rises at the upper one.
+            double lowerBound = -std::numeric_limits<double>::infinity();
+            double upperBound = std::numeric_limits<double>::infinity();
+            double bestTimingError = timingError;
+            double bestLoss = current.loss;
+            double previousStep = std::numeric_limits<double>::infinity();
+            for (int iteration = 0; iteration < MAXIMUM_CAPTURE_TIME_ITERATIONS; iteration++) {
+                // L's derivatives times the variance, which stay finite where the derivatives themselves would not. Where these
+                // overflow instead, the prior no longer counts and the corners' own derivatives are used.
+                const double varianceTimesGradient = timingError + captureTimeVariance * current.cornersGradient;
+                const double varianceTimesCurvature = 1.0 + captureTimeVariance * current.cornersCurvature;
+                const bool hasPrior = std::isfinite(varianceTimesGradient) && std::isfinite(varianceTimesCurvature);
+                const double slope = hasPrior ? varianceTimesGradient : current.cornersGradient;
+                const double curvature = hasPrior ? varianceTimesCurvature : current.cornersCurvature;
+                if (!std::isfinite(slope) || slope == 0.0 || !std::isfinite(curvature) || !(curvature > 0.0))
                     break;
+
+                // The corners' part of the derivative only rises with the timing error, so past -sigma_t^2 times its value here
+                // the whole derivative has changed its sign: the first bound on the other side.
+                const double farBound = -captureTimeVariance * current.cornersGradient;
+                if (slope < 0.0) {
+                    lowerBound = timingError;
+                    if (!std::isfinite(upperBound) && std::isfinite(farBound))
+                        upperBound = farBound;
+                } else {
+                    upperBound = timingError;
+                    if (!std::isfinite(lowerBound) && std::isfinite(farBound))
+                        lowerBound = farBound;
                 }
 
-                const bool isConverged = (std::abs(newtonStep) <= 1e-12 * captureTimeStd && newtonStep * newtonStep * current.mmUSq <= 1e-24) ||
-                                         std::abs(newtonStep) <= 1e-14 * std::abs(eps);
-                const double newtonEps = eps + newtonStep;
-                if (std::isfinite(newtonEps)) {
-                    const State newtonState = evaluateState(newtonEps);
-                    if (newtonState.loss < current.loss) {
-                        eps = newtonEps;
-                        current = newtonState;
-                        if (isConverged)
-                            break;
-                        continue;
-                    }
+                double step = -slope / curvature;
+                double nextTimingError = timingError + step;
+                const bool isBetweenBounds = nextTimingError > lowerBound && nextTimingError < upperBound;
+                const bool isSlow = iteration >= NEWTON_ONLY_CAPTURE_TIME_ITERATIONS && std::abs(step) > 0.5 * std::abs(previousStep);
+                if (!isBetweenBounds || isSlow) {
+                    if (std::isfinite(lowerBound) && std::isfinite(upperBound))
+                        nextTimingError = lowerBound + 0.5 * (upperBound - lowerBound);
+                    else if (!isBetweenBounds)
+                        break;
+                    step = nextTimingError - timingError;
+                }
+                if (nextTimingError == timingError)
+                    break;
+
+                // Converged: the step is far below the timing noise and moves no corner by a noticeable part of a pixel's noise, or
+                // it is at the limit of the timing error's own precision.
+                const bool isConverged = (std::abs(step) <= 1e-12 * captureTimeStandardDeviation &&
+                                          step * step * current.weightedSquaredTimeDerivativeNorm <= 1e-24) ||
+                                         std::abs(step) <= 1e-14 * std::abs(timingError);
+                timingError = nextTimingError;
+                previousStep = step;
+                current = evaluateAt(timingError);
+                if (!current.isFinite)
+                    break;
+                if (current.loss < bestLoss) {
+                    bestTimingError = timingError;
+                    bestLoss = current.loss;
                 }
                 if (isConverged)
                     break;
-
-                // Newton overshot (e.g. flat linear Huber tail): fall back to the exact MM/IRLS minimizer, which strictly decreases L.
-                double mmEps = eps;
-                const double scaledMmUSq = captureTimeVariance * current.mmUSq;
-                if (std::isfinite(scaledGrad) && std::isfinite(scaledMmUSq)) {
-                    mmEps = eps - scaledGrad / (1.0 + scaledMmUSq);
-                } else if (std::isfinite(current.mmUDotR) && std::isfinite(current.mmUSq) && current.mmUSq > 0.0) {
-                    mmEps = -current.mmUDotR / current.mmUSq;
-                } else {
-                    break;
-                }
-                if (!std::isfinite(mmEps))
-                    break;
-                const State mmState = evaluateState(mmEps);
-                if (mmState.loss < current.loss) {
-                    eps = mmEps;
-                    current = mmState;
-                } else {
-                    break;
-                }
             }
-            return {eps, current.loss};
+            return {bestTimingError, bestLoss};
         }
 
         struct LinearizeContext {
@@ -258,8 +292,51 @@ namespace gtsamlocalizer {
         inline Eigen::Vector3d transformCornerToCamera(const LinearizeContext &ctx, const BatchedReprojectionFactor::Corner &corner) {
             if (!ctx.usesMultipleTagTransforms)
                 return ctx.pointRot * corner.point + ctx.pointTrans;
-            const PointTransform &tf = corner.tagSlotIndex < 0 ? ctx.fieldTransform : ctx.tagTransforms[corner.tagSlotIndex];
-            return tf.rot * corner.point + tf.trans;
+            const PointTransform &transform = corner.tagSlotIndex < 0 ? ctx.fieldTransform : ctx.tagTransforms[corner.tagSlotIndex];
+            return transform.rotation * corner.point + transform.translation;
+        }
+
+        /**
+         * Projects every corner, two at a time where both are in view (the camera model projects a pair faster than two alone), and
+         * hands each one on: a corner in view with its point in the camera's frame, its predicted pixel and the pixel's derivative by
+         * the point in the optical frame; a corner out of view with its index alone.
+         */
+        template<typename ToCamera, typename InViewHandler, typename OutOfViewHandler>
+        void projectCorners(size_t cornerCount, const CameraModel &cameraModel, double maximumNormalizedRadius, const ToCamera &toCamera,
+                            const InViewHandler &handleInView, const OutOfViewHandler &handleOutOfView) {
+            const auto projectAlone = [&](size_t index, const Eigen::Vector3d &pCam, const Eigen::Vector3d &opt, bool isInView) {
+                if (!isInView) {
+                    handleOutOfView(index);
+                    return;
+                }
+                CameraModel::PointJacobian jPt;
+                const Eigen::Vector2d pix = cameraModel.project(opt, &jPt);
+                handleInView(index, pCam, pix, jPt);
+            };
+            size_t c = 0;
+            for (; c + 1 < cornerCount; c += 2) {
+                const Eigen::Vector3d pCam0 = toCamera(c);
+                const Eigen::Vector3d pCam1 = toCamera(c + 1);
+                const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
+                const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
+                const bool ok0 = CameraModel::canProject(opt0, maximumNormalizedRadius);
+                const bool ok1 = CameraModel::canProject(opt1, maximumNormalizedRadius);
+                if (ok0 && ok1) {
+                    Eigen::Vector2d pix0, pix1;
+                    CameraModel::PointJacobian jPt0, jPt1;
+                    cameraModel.project2(opt0, opt1, pix0, pix1, &jPt0, &jPt1);
+                    handleInView(c, pCam0, pix0, jPt0);
+                    handleInView(c + 1, pCam1, pix1, jPt1);
+                } else {
+                    projectAlone(c, pCam0, opt0, ok0);
+                    projectAlone(c + 1, pCam1, opt1, ok1);
+                }
+            }
+            if (c < cornerCount) {
+                const Eigen::Vector3d pCam = toCamera(c);
+                const Eigen::Vector3d opt(-pCam.y(), -pCam.z(), pCam.x());
+                projectAlone(c, pCam, opt, CameraModel::canProject(opt, maximumNormalizedRadius));
+            }
         }
 
         template<typename MatrixType>
@@ -275,7 +352,8 @@ namespace gtsamlocalizer {
                 const double d = residual.norm() * ctx.invPixelSigma;
                 scale = huberSqrtWeight(d, ctx.huberK) * ctx.invPixelSigma;
             } else {
-                // With capture-time noise, Huber weights are evaluated at the post-timing residuals after solving epsilon_hat.
+                // With timing noise the Huber weights are those of the residuals with the frame's timing error taken out, so they
+                // are applied once that error is solved, and the row is only whitened here.
                 scale = ctx.invPixelSigma;
                 ctx.inViewFlags[idx] = 1;
             }
@@ -292,7 +370,7 @@ namespace gtsamlocalizer {
                 const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * ctx.pointRot;
                 Ab.template block<2, 6>(row, ctx.firstTagCol) = ReprojectionFactor::calculatePixelByObjectPose(pixelByTag, corner.point);
             } else if (ctx.usesMultipleTagTransforms && corner.tagSlotIndex >= 0) {
-                const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * ctx.tagTransforms[corner.tagSlotIndex].rot;
+                const Eigen::Matrix<double, 2, 3> pixelByTag = pixelByCam * ctx.tagTransforms[corner.tagSlotIndex].rotation;
                 const Eigen::Index tagCol = ctx.firstTagCol + static_cast<Eigen::Index>(corner.tagSlotIndex) * 6;
                 Ab.template block<2, 6>(row, tagCol) = ReprojectionFactor::calculatePixelByObjectPose(pixelByTag, corner.point);
             }
@@ -394,98 +472,100 @@ namespace gtsamlocalizer {
         }
 
         /**
-         * Eliminates the frame's capture-time error from [A | b]: whitens the rows by W = (I + sigma_t^2 u u^T)^(-1/2) =
-         * I - alpha u u^T, with alpha = sigma_t^2 / (root * (1 + root)) and root = sqrt(1 + sigma_t^2 u^T u), which avoids both
-         * catastrophic cancellation for small sigma_t^2 u^T u and division by u^T u. If sigma_t^2 u^T u overflows, falls back to
-         * normalizing u by stableNorm() so W stays finite and exact.
+         * Eliminates the frame's timing error from [A | b], given the rows' derivatives by the capture time, u: whitens the rows by
+         * W = (I + sigma_t^2 u u^T)^(-1/2) = I - alpha u u^T, with alpha = sigma_t^2 / (root * (1 + root)) and
+         * root = sqrt(1 + sigma_t^2 u^T u). This form neither subtracts two nearly equal numbers when sigma_t^2 u^T u is small nor
+         * divides by u^T u. Where sigma_t^2 u^T u overflows, u is first scaled to unit length with a norm that cannot overflow, which
+         * gives the same W.
          */
         template<typename MatrixType>
-        void eliminateCaptureTimeError(MatrixType &Ab, const double *timeDerivatives, double captureTimeStd, double captureTimeVariance) {
+        void eliminateCaptureTimeError(MatrixType &Ab, const double *timeDerivatives, double captureTimeStandardDeviation,
+                                       double captureTimeVariance) {
             const Eigen::Map<const Eigen::VectorXd> u(timeDerivatives, Ab.rows());
             const double uSquaredNorm = u.squaredNorm();
             if (!(uSquaredNorm > 0.0))
                 return;
-            const double varianceTimesNorm = captureTimeVariance * uSquaredNorm;
-            const double root = std::sqrt(1.0 + varianceTimesNorm);
-            const double denom = root * (1.0 + root);
-            if (std::isfinite(denom)) {
-                applyRankOneWhitening(Ab, u, captureTimeVariance / denom);
+            const double root = std::sqrt(1.0 + captureTimeVariance * uSquaredNorm);
+            const double rootTimesOnePlusRoot = root * (1.0 + root);
+            if (std::isfinite(rootTimesOnePlusRoot)) {
+                applyRankOneWhitening(Ab, u, captureTimeVariance / rootTimesOnePlusRoot);
                 return;
             }
             const double uNorm = u.stableNorm();
             if (!(uNorm > 0.0) || !std::isfinite(uNorm))
                 return;
-            const Eigen::VectorXd uHat = u / uNorm;
-            const double sigmaU = captureTimeStd * uNorm;
-            double c = 1.0;
-            if (std::isfinite(sigmaU)) {
-                const double r = std::hypot(1.0, sigmaU);
-                c = (sigmaU / r) * (sigmaU / (1.0 + r));
+            const Eigen::VectorXd unitU = u / uNorm;
+            // alpha u^T u, from sigma_t |u| alone; it is 1, the row's whole part along u, when that product overflows too.
+            const double standardDeviationTimesNorm = captureTimeStandardDeviation * uNorm;
+            double alphaTimesSquaredNorm = 1.0;
+            if (std::isfinite(standardDeviationTimesNorm)) {
+                const double stableRoot = std::hypot(1.0, standardDeviationTimesNorm);
+                alphaTimesSquaredNorm = (standardDeviationTimesNorm / stableRoot) * (standardDeviationTimesNorm / (1.0 + stableRoot));
             }
-            applyRankOneWhitening(Ab, uHat, c);
+            applyRankOneWhitening(Ab, unitU, alphaTimesSquaredNorm);
         }
 
         /**
-         * Solves epsilon_hat for the 1D Huber profile objective, applies the post-timing Huber weights sqrt(w_i) to every in-view row of
-         * [A | b] and timeDerivatives, and eliminates the capture-time error via exact rank-1 whitening.
+         * Finishes the rows of a frame with timing noise: solves the frame's timing error from the whitened rows, scales each row in
+         * view (and its derivative by the capture time) by the square root of its corner's Huber weight at the residual with that
+         * error taken out, and eliminates the timing error. Weights taken before would treat a frame that is only late, with every
+         * corner shifted the same way, as a frame of outliers, and discount also what it says across the shift.
          */
         template<typename MatrixType>
-        void applyPostTimingHuberAndEliminateCaptureTimeError(MatrixType &Ab, double *timeDerivatives, const uint8_t *inViewFlags,
-                                                              size_t cornerCount, Eigen::Index totalCols, double huberThreshold,
-                                                              double captureTimeStd, double captureTimeVariance) {
+        void applyHuberWeightsAndEliminateCaptureTimeError(MatrixType &Ab, double *timeDerivatives, const uint8_t *inViewFlags,
+                                                           size_t cornerCount, Eigen::Index totalCols, double huberThreshold,
+                                                           double captureTimeStandardDeviation, double captureTimeVariance) {
             if (cornerCount == 0)
                 return;
             std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackResiduals;
-            std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackVelocities;
+            std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackTimeDerivatives;
             std::vector<Eigen::Vector2d> heapResiduals;
-            std::vector<Eigen::Vector2d> heapVelocities;
+            std::vector<Eigen::Vector2d> heapTimeDerivatives;
             Eigen::Vector2d *residuals = stackResiduals.data();
-            Eigen::Vector2d *velocities = stackVelocities.data();
+            Eigen::Vector2d *cornerTimeDerivatives = stackTimeDerivatives.data();
             if (cornerCount > MAXIMUM_FIXED_SIZE_CORNERS) {
                 heapResiduals.resize(cornerCount);
-                heapVelocities.resize(cornerCount);
+                heapTimeDerivatives.resize(cornerCount);
                 residuals = heapResiduals.data();
-                velocities = heapVelocities.data();
-            } else {
-                stackResiduals.fill(Eigen::Vector2d::Zero());
-                stackVelocities.fill(Eigen::Vector2d::Zero());
+                cornerTimeDerivatives = heapTimeDerivatives.data();
             }
 
-            double uDotR = 0.0;
-            double uSquaredNorm = 0.0;
+            double timeDerivativeDotResidual = 0.0;
+            double squaredTimeDerivativeNorm = 0.0;
             for (size_t i = 0; i < cornerCount; i++) {
                 if (inViewFlags[i] != 0) {
                     const Eigen::Index row = static_cast<Eigen::Index>(i * 2);
-                    const Eigen::Vector2d r(-Ab(row, totalCols), -Ab(row + 1, totalCols));
-                    const Eigen::Vector2d u(timeDerivatives[row], timeDerivatives[row + 1]);
-                    residuals[i] = r;
-                    velocities[i] = u;
-                    uDotR += u.dot(r);
-                    uSquaredNorm += u.squaredNorm();
+                    const Eigen::Vector2d residual(-Ab(row, totalCols), -Ab(row + 1, totalCols));
+                    const Eigen::Vector2d timeDerivative(timeDerivatives[row], timeDerivatives[row + 1]);
+                    residuals[i] = residual;
+                    cornerTimeDerivatives[i] = timeDerivative;
+                    timeDerivativeDotResidual += timeDerivative.dot(residual);
+                    squaredTimeDerivativeNorm += timeDerivative.squaredNorm();
                 } else {
                     residuals[i] = Eigen::Vector2d::Zero();
-                    velocities[i] = Eigen::Vector2d::Zero();
+                    cornerTimeDerivatives[i] = Eigen::Vector2d::Zero();
                 }
             }
 
-            const double epsHat = solveCaptureTimeError(
-                    cornerCount, residuals, velocities, uDotR, uSquaredNorm, huberThreshold, captureTimeStd, captureTimeVariance).epsilon;
+            const double timingError = solveCaptureTimeError(
+                    cornerCount, residuals, cornerTimeDerivatives, timeDerivativeDotResidual, squaredTimeDerivativeNorm, huberThreshold,
+                    captureTimeStandardDeviation, captureTimeVariance).timingErrorSeconds;
 
             for (size_t i = 0; i < cornerCount; i++) {
                 if (inViewFlags[i] == 0)
                     continue;
-                const double d = (residuals[i] + velocities[i] * epsHat).norm();
-                if (d > huberThreshold) {
-                    const double sqrtW = std::sqrt(huberThreshold / d);
+                const double distance = (residuals[i] + cornerTimeDerivatives[i] * timingError).norm();
+                if (distance > huberThreshold) {
+                    const double weightSquareRoot = std::sqrt(huberThreshold / distance);
                     const Eigen::Index row = static_cast<Eigen::Index>(i * 2);
-                    Ab.row(row) *= sqrtW;
-                    Ab.row(row + 1) *= sqrtW;
-                    timeDerivatives[row] *= sqrtW;
-                    timeDerivatives[row + 1] *= sqrtW;
+                    Ab.row(row) *= weightSquareRoot;
+                    Ab.row(row + 1) *= weightSquareRoot;
+                    timeDerivatives[row] *= weightSquareRoot;
+                    timeDerivatives[row + 1] *= weightSquareRoot;
                 }
             }
 
-            eliminateCaptureTimeError(Ab, timeDerivatives, captureTimeStd, captureTimeVariance);
+            eliminateCaptureTimeError(Ab, timeDerivatives, captureTimeStandardDeviation, captureTimeVariance);
         }
 
         // The column sizes are given as a std::array as long as the number of keys, as GTSAM's own JacobianFactor constructors
@@ -661,157 +741,123 @@ namespace gtsamlocalizer {
             }
         } else {
             if (hasFixedTagCorners) {
-                fieldTransform.rot = fieldToCamera.rotation().matrix().transpose();
-                fieldTransform.trans = -(fieldTransform.rot * fieldToCamera.translation());
+                fieldTransform.rotation = fieldToCamera.rotation().matrix().transpose();
+                fieldTransform.translation = -(fieldTransform.rotation * fieldToCamera.translation());
             }
             if (variableTagPoseKeys.size() > MAXIMUM_FIXED_SIZE_VARIABLE_TAGS) {
                 heapTagTransforms.resize(variableTagPoseKeys.size());
                 tagTransforms = heapTagTransforms.data();
             }
-            for (size_t t = 0; t < variableTagPoseKeys.size(); t++) {
-                const gtsam::Pose3 camToTag = fieldToCamera.between(values.at<gtsam::Pose3>(variableTagPoseKeys[t]));
-                tagTransforms[t].rot = camToTag.rotation().matrix();
-                tagTransforms[t].trans = camToTag.translation();
+            for (size_t tagSlot = 0; tagSlot < variableTagPoseKeys.size(); tagSlot++) {
+                const gtsam::Pose3 camToTag = fieldToCamera.between(values.at<gtsam::Pose3>(variableTagPoseKeys[tagSlot]));
+                tagTransforms[tagSlot].rotation = camToTag.rotation().matrix();
+                tagTransforms[tagSlot].translation = camToTag.translation();
             }
         }
 
-        const auto toCamera = [&](const Corner &corner) -> Eigen::Vector3d {
+        const auto toCamera = [&](size_t cornerIndex) -> Eigen::Vector3d {
+            const Corner &corner = corners[cornerIndex];
             if (!usesMultipleTagTransforms)
                 return pointRot * corner.point + pointTrans;
-            const PointTransform &tf = corner.tagSlotIndex < 0 ? fieldTransform : tagTransforms[corner.tagSlotIndex];
-            return tf.rot * corner.point + tf.trans;
+            const PointTransform &transform = corner.tagSlotIndex < 0 ? fieldTransform : tagTransforms[corner.tagSlotIndex];
+            return transform.rotation * corner.point + transform.translation;
         };
 
         const size_t n = corners.size();
-        if (captureTimeVariance == 0.0) {
-            double totalLoss = 0.0;
-            size_t c = 0;
-            for (; c + 1 < n; c += 2) {
-                const Eigen::Vector3d pCam0 = toCamera(corners[c]);
-                const Eigen::Vector3d pCam1 = toCamera(corners[c + 1]);
-                const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
-                const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
-                const bool ok0 = CameraModel::canProject(opt0, maximumNormalizedRadius);
-                const bool ok1 = CameraModel::canProject(opt1, maximumNormalizedRadius);
-                if (ok0 && ok1) {
-                    Eigen::Vector2d pix0, pix1;
-                    cameraModel.project2(opt0, opt1, pix0, pix1);
-                    const double d0 = (pix0 - corners[c].pixel).norm() * inversePixelStandardDeviation;
-                    const double d1 = (pix1 - corners[c + 1].pixel).norm() * inversePixelStandardDeviation;
-                    totalLoss += huberLoss(d0, huberThreshold) + huberLoss(d1, huberThreshold);
-                } else {
-                    const Eigen::Vector2d res0 = ok0 ? Eigen::Vector2d(cameraModel.project(opt0) - corners[c].pixel)
-                                                     : ReprojectionFactor::createOutOfViewResidual(fx);
-                    const Eigen::Vector2d res1 = ok1 ? Eigen::Vector2d(cameraModel.project(opt1) - corners[c + 1].pixel)
-                                                     : ReprojectionFactor::createOutOfViewResidual(fx);
-                    totalLoss += huberLoss(res0.norm() * inversePixelStandardDeviation, huberThreshold)
-                               + huberLoss(res1.norm() * inversePixelStandardDeviation, huberThreshold);
-                }
-            }
-            if (c < n) {
-                const Eigen::Vector3d pCam = toCamera(corners[c]);
-                const Eigen::Vector3d opt(-pCam.y(), -pCam.z(), pCam.x());
-                const Eigen::Vector2d res = CameraModel::canProject(opt, maximumNormalizedRadius)
-                                            ? Eigen::Vector2d(cameraModel.project(opt) - corners[c].pixel)
-                                            : ReprojectionFactor::createOutOfViewResidual(fx);
-                totalLoss += huberLoss(res.norm() * inversePixelStandardDeviation, huberThreshold);
-            }
-            return totalLoss;
-        }
+        if (captureTimeVariance > 0.0)
+            return calculateErrorWithCaptureTimeNoise(cameraModel, fx, getSlotValue(robotToCamera, values), toCamera);
 
-        // Single-pass exact 1D Variable Projection (VarPro) error when captureTimeVariance > 0.
-        const gtsam::Vector6 cameraVelocity = getSlotValue(robotToCamera, values).inverse().AdjointMap() * captureVelocity;
-        const Eigen::Vector3d camOmega = cameraVelocity.head<3>();
-        const Eigen::Vector3d camVel = cameraVelocity.tail<3>();
-
-        if (n == 0)
-            return 0.0;
-        std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackResiduals;
-        std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackVelocities;
-        std::vector<Eigen::Vector2d> heapResiduals;
-        std::vector<Eigen::Vector2d> heapVelocities;
-        Eigen::Vector2d *whitenedResiduals = stackResiduals.data();
-        Eigen::Vector2d *whitenedVelocities = stackVelocities.data();
-        if (n > MAXIMUM_FIXED_SIZE_CORNERS) {
-            heapResiduals.resize(n);
-            heapVelocities.resize(n);
-            whitenedResiduals = heapResiduals.data();
-            whitenedVelocities = heapVelocities.data();
-        } else {
-            stackResiduals.fill(Eigen::Vector2d::Zero());
-            stackVelocities.fill(Eigen::Vector2d::Zero());
-        }
-
-        double uDotR = 0.0;
-        double uSquaredNorm = 0.0;
-        double outOfViewLoss = 0.0;
-
-        const auto recordInView = [&](size_t idx, const Eigen::Vector3d &pCam, const Eigen::Vector2d &predPixel,
-                                      const CameraModel::PointJacobian &jPt) {
-            const Eigen::Vector2d r = (predPixel - corners[idx].pixel) * inversePixelStandardDeviation;
-            const Eigen::Matrix<double, 2, 3> pixelByCam =
-                    inversePixelStandardDeviation * ReprojectionFactor::multiplyByCameraToOpticalRotation(jPt);
-            const Eigen::Vector2d u = ReprojectionFactor::calculatePixelByTimeOffset(pixelByCam, pCam, camOmega, camVel);
-            whitenedResiduals[idx] = r;
-            whitenedVelocities[idx] = u;
-            uDotR += u.dot(r);
-            uSquaredNorm += u.squaredNorm();
-        };
-
-        const auto recordOutOfView = [&](size_t idx) {
-            const double d = ReprojectionFactor::createOutOfViewResidual(fx).norm() * inversePixelStandardDeviation;
-            outOfViewLoss += huberLoss(d, huberThreshold);
-            whitenedResiduals[idx] = Eigen::Vector2d::Zero();
-            whitenedVelocities[idx] = Eigen::Vector2d::Zero();
-        };
-
+        double totalLoss = 0.0;
         size_t c = 0;
         for (; c + 1 < n; c += 2) {
-            const Eigen::Vector3d pCam0 = toCamera(corners[c]);
-            const Eigen::Vector3d pCam1 = toCamera(corners[c + 1]);
+            const Eigen::Vector3d pCam0 = toCamera(c);
+            const Eigen::Vector3d pCam1 = toCamera(c + 1);
             const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
             const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
             const bool ok0 = CameraModel::canProject(opt0, maximumNormalizedRadius);
             const bool ok1 = CameraModel::canProject(opt1, maximumNormalizedRadius);
             if (ok0 && ok1) {
                 Eigen::Vector2d pix0, pix1;
-                CameraModel::PointJacobian jPt0, jPt1;
-                cameraModel.project2(opt0, opt1, pix0, pix1, &jPt0, &jPt1);
-                recordInView(c, pCam0, pix0, jPt0);
-                recordInView(c + 1, pCam1, pix1, jPt1);
+                cameraModel.project2(opt0, opt1, pix0, pix1);
+                const double d0 = (pix0 - corners[c].pixel).norm() * inversePixelStandardDeviation;
+                const double d1 = (pix1 - corners[c + 1].pixel).norm() * inversePixelStandardDeviation;
+                totalLoss += huberLoss(d0, huberThreshold) + huberLoss(d1, huberThreshold);
             } else {
-                if (ok0) {
-                    CameraModel::PointJacobian jPt;
-                    const Eigen::Vector2d pix = cameraModel.project(opt0, &jPt);
-                    recordInView(c, pCam0, pix, jPt);
-                } else {
-                    recordOutOfView(c);
-                }
-                if (ok1) {
-                    CameraModel::PointJacobian jPt;
-                    const Eigen::Vector2d pix = cameraModel.project(opt1, &jPt);
-                    recordInView(c + 1, pCam1, pix, jPt);
-                } else {
-                    recordOutOfView(c + 1);
-                }
+                const Eigen::Vector2d res0 = ok0 ? Eigen::Vector2d(cameraModel.project(opt0) - corners[c].pixel)
+                                                 : ReprojectionFactor::createOutOfViewResidual(fx);
+                const Eigen::Vector2d res1 = ok1 ? Eigen::Vector2d(cameraModel.project(opt1) - corners[c + 1].pixel)
+                                                 : ReprojectionFactor::createOutOfViewResidual(fx);
+                totalLoss += huberLoss(res0.norm() * inversePixelStandardDeviation, huberThreshold)
+                           + huberLoss(res1.norm() * inversePixelStandardDeviation, huberThreshold);
             }
         }
         if (c < n) {
-            const Eigen::Vector3d pCam = toCamera(corners[c]);
+            const Eigen::Vector3d pCam = toCamera(c);
             const Eigen::Vector3d opt(-pCam.y(), -pCam.z(), pCam.x());
-            if (CameraModel::canProject(opt, maximumNormalizedRadius)) {
-                CameraModel::PointJacobian jPt;
-                const Eigen::Vector2d pix = cameraModel.project(opt, &jPt);
-                recordInView(c, pCam, pix, jPt);
-            } else {
-                recordOutOfView(c);
-            }
+            const Eigen::Vector2d res = CameraModel::canProject(opt, maximumNormalizedRadius)
+                                        ? Eigen::Vector2d(cameraModel.project(opt) - corners[c].pixel)
+                                        : ReprojectionFactor::createOutOfViewResidual(fx);
+            totalLoss += huberLoss(res.norm() * inversePixelStandardDeviation, huberThreshold);
+        }
+        return totalLoss;
+    }
+
+    /**
+     * The frame's error with timing noise: the least, over the frame's timing error, of its corners' Huber loss with the timing error's
+     * prior, which is what linearize() eliminates. Each corner in view gives its whitened residual and that residual's derivative by
+     * the capture time; a corner out of view keeps its fixed loss, which no timing error changes.
+     */
+    template<typename ToCamera>
+    double BatchedReprojectionFactor::calculateErrorWithCaptureTimeNoise(const CameraModel &cameraModel, double fx,
+                                                                         const gtsam::Pose3 &robotToCameraValue,
+                                                                         const ToCamera &toCamera) const {
+        const size_t cornerCount = corners.size();
+        if (cornerCount == 0)
+            return 0.0;
+        const gtsam::Vector6 cameraVelocity = robotToCameraValue.inverse().AdjointMap() * captureVelocity;
+        const Eigen::Vector3d cameraAngularVelocity = cameraVelocity.head<3>();
+        const Eigen::Vector3d cameraLinearVelocity = cameraVelocity.tail<3>();
+
+        std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackResiduals;
+        std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackTimeDerivatives;
+        std::vector<Eigen::Vector2d> heapResiduals;
+        std::vector<Eigen::Vector2d> heapTimeDerivatives;
+        Eigen::Vector2d *residuals = stackResiduals.data();
+        Eigen::Vector2d *timeDerivatives = stackTimeDerivatives.data();
+        if (cornerCount > MAXIMUM_FIXED_SIZE_CORNERS) {
+            heapResiduals.resize(cornerCount);
+            heapTimeDerivatives.resize(cornerCount);
+            residuals = heapResiduals.data();
+            timeDerivatives = heapTimeDerivatives.data();
         }
 
-        const CaptureTimeSolution solution = solveCaptureTimeError(
-                n, whitenedResiduals, whitenedVelocities, uDotR, uSquaredNorm, huberThreshold,
-                captureTimeStandardDeviation, captureTimeVariance);
-        return outOfViewLoss + solution.inViewLoss;
+        double timeDerivativeDotResidual = 0.0;
+        double squaredTimeDerivativeNorm = 0.0;
+        double outOfViewLoss = 0.0;
+        projectCorners(
+                cornerCount, cameraModel, maximumNormalizedRadius, toCamera,
+                [&](size_t index, const Eigen::Vector3d &pCam, const Eigen::Vector2d &predictedPixel,
+                    const CameraModel::PointJacobian &pixelByOptical) {
+                    const Eigen::Vector2d residual = (predictedPixel - corners[index].pixel) * inversePixelStandardDeviation;
+                    const Eigen::Matrix<double, 2, 3> pixelByCam =
+                            inversePixelStandardDeviation * ReprojectionFactor::multiplyByCameraToOpticalRotation(pixelByOptical);
+                    const Eigen::Vector2d timeDerivative = ReprojectionFactor::calculatePixelByTimeOffset(
+                            pixelByCam, pCam, cameraAngularVelocity, cameraLinearVelocity);
+                    residuals[index] = residual;
+                    timeDerivatives[index] = timeDerivative;
+                    timeDerivativeDotResidual += timeDerivative.dot(residual);
+                    squaredTimeDerivativeNorm += timeDerivative.squaredNorm();
+                },
+                [&](size_t index) {
+                    const double distance = ReprojectionFactor::createOutOfViewResidual(fx).norm() * inversePixelStandardDeviation;
+                    outOfViewLoss += huberLoss(distance, huberThreshold);
+                    residuals[index] = Eigen::Vector2d::Zero();
+                    timeDerivatives[index] = Eigen::Vector2d::Zero();
+                });
+
+        return outOfViewLoss + solveCaptureTimeError(cornerCount, residuals, timeDerivatives, timeDerivativeDotResidual,
+                                                     squaredTimeDerivativeNorm, huberThreshold, captureTimeStandardDeviation,
+                                                     captureTimeVariance).loss;
     }
 
     gtsam::GaussianFactor::shared_ptr BatchedReprojectionFactor::linearize(const gtsam::Values &values) const {
@@ -879,7 +925,7 @@ namespace gtsamlocalizer {
         };
         ctx.poseCol = addCol(6);
         ctx.firstTagCol = variableTagPoseKeys.empty() ? -1 : totalCols;
-        for (size_t t = 0; t < variableTagPoseKeys.size(); t++)
+        for (size_t tagSlot = 0; tagSlot < variableTagPoseKeys.size(); tagSlot++)
             addCol(6);
         ctx.mountCol = ctx.isMountVar ? addCol(6) : -1;
         ctx.intrCol = ctx.isIntrVar ? addCol(CameraModel::INTRINSICS_DIMENSION) : -1;
@@ -914,31 +960,33 @@ namespace gtsamlocalizer {
             }
         } else {
             if (hasFixedTagCorners) {
-                ctx.fieldTransform.rot = fieldToCamera.rotation().matrix().transpose();
-                ctx.fieldTransform.trans = -(ctx.fieldTransform.rot * fieldToCamera.translation());
+                ctx.fieldTransform.rotation = fieldToCamera.rotation().matrix().transpose();
+                ctx.fieldTransform.translation = -(ctx.fieldTransform.rotation * fieldToCamera.translation());
             }
             PointTransform *tagTransforms = stackTagTransforms.data();
             if (variableTagPoseKeys.size() > MAXIMUM_FIXED_SIZE_VARIABLE_TAGS) {
                 heapTagTransforms.resize(variableTagPoseKeys.size());
                 tagTransforms = heapTagTransforms.data();
             }
-            for (size_t t = 0; t < variableTagPoseKeys.size(); t++) {
-                const gtsam::Pose3 camToTag = fieldToCamera.between(values.at<gtsam::Pose3>(variableTagPoseKeys[t]));
-                tagTransforms[t].rot = camToTag.rotation().matrix();
-                tagTransforms[t].trans = camToTag.translation();
+            for (size_t tagSlot = 0; tagSlot < variableTagPoseKeys.size(); tagSlot++) {
+                const gtsam::Pose3 camToTag = fieldToCamera.between(values.at<gtsam::Pose3>(variableTagPoseKeys[tagSlot]));
+                tagTransforms[tagSlot].rotation = camToTag.rotation().matrix();
+                tagTransforms[tagSlot].translation = camToTag.translation();
             }
             ctx.tagTransforms = tagTransforms;
         }
 
-        const bool willCompress = totalRows > totalCols;
+        // A frame of several estimated tags has eight rows and six columns for each of them, so compressing it would cost a QR of the
+        // whole frame to drop a few rows: it is compressed only where that at least halves its rows, as with many fixed tags beside.
+        const bool willCompress = totalRows > totalCols && (variableTagPoseKeys.size() <= 1 || totalRows >= 2 * totalCols);
 
-        // Not more rows than columns: nothing to compress, so the rows are written straight into the factor's matrix.
+        // Nothing worth compressing: the rows are written straight into the factor's matrix.
         if (!willCompress) {
             gtsam::VerticalBlockMatrix vbm = makeVerticalBlockMatrix(stackColDims, heapColDims, numKeys, totalRows);
             vbm.matrix().setZero();
             fillAugmentedMatrix(vbm.matrix(), ctx);
             if (ctx.timeDerivatives != nullptr)
-                applyPostTimingHuberAndEliminateCaptureTimeError(
+                applyHuberWeightsAndEliminateCaptureTimeError(
                         vbm.matrix(), ctx.timeDerivatives, ctx.inViewFlags, cornerCount, totalCols, huberThreshold,
                         captureTimeStandardDeviation, captureTimeVariance);
             return std::make_shared<gtsam::JacobianFactor>(keys(), std::move(vbm), gtsam::SharedDiagonal());
@@ -951,7 +999,7 @@ namespace gtsamlocalizer {
             StackAb Ab = StackAb::Zero(totalRows, totalCols + 1);
             fillAugmentedMatrix(Ab, ctx);
             if (ctx.timeDerivatives != nullptr)
-                applyPostTimingHuberAndEliminateCaptureTimeError(
+                applyHuberWeightsAndEliminateCaptureTimeError(
                         Ab, ctx.timeDerivatives, ctx.inViewFlags, cornerCount, totalCols, huberThreshold,
                         captureTimeStandardDeviation, captureTimeVariance);
 
@@ -969,7 +1017,7 @@ namespace gtsamlocalizer {
         Eigen::MatrixXd Ab = Eigen::MatrixXd::Zero(totalRows, totalCols + 1);
         fillAugmentedMatrix(Ab, ctx);
         if (ctx.timeDerivatives != nullptr)
-            applyPostTimingHuberAndEliminateCaptureTimeError(
+            applyHuberWeightsAndEliminateCaptureTimeError(
                     Ab, ctx.timeDerivatives, ctx.inViewFlags, cornerCount, totalCols, huberThreshold,
                     captureTimeStandardDeviation, captureTimeVariance);
         Eigen::VectorXd hCoeffs(totalCols + 1);

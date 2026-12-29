@@ -10,33 +10,34 @@
 
 namespace gtsamlocalizer {
     /**
-     * Batches multiple tag-corner reprojection observations into one NonlinearFactor with exact per-corner 2D Huber robust loss and
-     * IRLS linearization.
+     * Batches the tag-corner reprojection observations of a frame into one NonlinearFactor with exact per-corner 2D Huber robust loss
+     * and IRLS linearization.
      * <p>
      * - When no tag of the frame is estimated, all known tags of the frame share the exact same keys
      *   (poseKey, [mountKey], [intrinsicsKey], [timeOffsetKey]), so one factor covers the entire frame with corner positions
      *   pre-transformed into the field frame.
-     * - When tags are estimated and capture timestamps are exact, one factor covers the 4 corners of each estimated tag
+     * - When a tag is estimated and the capture time is exact, one factor covers all 4 corners of that tag's observation
      *   (poseKey, tagKey, [mountKey], [intrinsicsKey], [timeOffsetKey]).
-     * - When capture timestamps are uncertain and tags are estimated, all tags of the frame (estimated and fixed) can share one factor
-     *   with multiple variable tag keys so every corner of the frame shares the same shutter-time error.
+     * - When tags are estimated and the capture time is uncertain, one factor covers the entire frame again, with a key for each
+     *   estimated tag (poseKey, tagKeys..., [mountKey], [intrinsicsKey], [timeOffsetKey]): the frame's one timing error can only be
+     *   eliminated from all of its corners together.
      * <p>
      * When the linearized whitened Jacobian has more rows than total variable columns, linearize() applies an exact
      * deterministic Householder QR compression to [A | b] so GTSAM's smoother operates on a compact square factor.
      * <p>
      * A frame's capture time can be uncertain by Noise::captureTimeStandardDeviationSeconds. Every corner of the frame shares that one
-     * timing error epsilon, so it is a nuisance variable of the frame. The factor minimizes the strictly convex 1D profile objective
-     * E(x) = min_epsilon [ sum_i rho_k(||r_i(x) + u_i(x) * epsilon||_2) + epsilon^2 / (2 * sigma_t^2) ] over epsilon, evaluates Huber
-     * weights at the post-timing residuals r_i + u_i * epsilon_hat, and eliminates epsilon in linearize() by whitening the weighted rows
-     * with (I + sigma_t^2 u_w u_w^T)^(-1/2). A camera moving fast thus trusts its frames less along the direction a timing error moves
-     * the corners, and keeps full precision and Huber robustness across it.
+     * timing error, epsilon, so it is a nuisance variable of the frame, which the factor eliminates. Its error is the least over epsilon
+     * of sum_i huber(|r_i + u_i epsilon|) + epsilon^2 / (2 sigma_t^2), where r_i is a corner's whitened residual and u_i its derivative
+     * by the capture time. linearize() takes each corner's Huber weight at its residual with that epsilon taken out, and whitens the
+     * weighted rows by (I + sigma_t^2 u u^T)^(-1/2). A camera moving fast thus trusts its frames less along the direction a timing error
+     * moves the corners, and as much as before across it; and a frame that is only late is not taken for a frame of outliers.
      */
     class BatchedReprojectionFactor : public gtsam::NonlinearFactor {
     public:
         struct Corner {
-            Eigen::Vector3d point; ///< Corner in its tag's frame if tagSlotIndex >= 0, or pre-transformed in the field frame if tagSlotIndex < 0.
+            Eigen::Vector3d point; ///< Corner in its tag's frame if its tag is estimated, or pre-transformed in the field frame if not.
             Eigen::Vector2d pixel;
-            int tagSlotIndex = -1; ///< Index into variableTagPoseKeys, or -1 for a corner already in the field frame.
+            int tagSlotIndex = -1; ///< Which of the factor's estimated tags the corner is on, or -1 for a corner in the field frame.
         };
 
         /** How the detected corners are uncertain. */
@@ -61,8 +62,8 @@ namespace gtsamlocalizer {
                                   std::vector<Corner> corners);
 
         /**
-         * Builds a factor that can cover multiple variable tags (and fixed tags with corner.tagSlotIndex < 0) in one frame, sharing a
-         * single capture-time error across all corners.
+         * A factor of a whole frame with several estimated tags, for a frame whose capture time is uncertain. Each corner says through
+         * its tagSlotIndex which of the tag keys it is on, or that it is on a fixed tag and already in the field frame.
          */
         BatchedReprojectionFactor(gtsam::Key robotPoseKey,
                                   const gtsam::Pose3 &keyToCapture,
@@ -98,6 +99,14 @@ namespace gtsamlocalizer {
          * @return the robot's motion from the pose key's time to the capture time corrected by the camera's time offset
          */
         gtsam::Pose3 calculateKeyToCorrectedCapture(double timeOffsetSeconds) const;
+
+        /**
+         * @param toCamera gives a corner's point in the camera's frame, by the corner's index
+         * @return the error of a frame whose capture time is uncertain, at the camera the caller has already placed
+         */
+        template<typename ToCamera>
+        double calculateErrorWithCaptureTimeNoise(const CameraModel &cameraModel, double fx, const gtsam::Pose3 &robotToCameraValue,
+                                                  const ToCamera &toCamera) const;
 
         gtsam::Pose3 keyToCapture;
         gtsam::Pose3 precomputedKeyToCamera;

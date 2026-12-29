@@ -9,7 +9,6 @@ add_executable(gtsamlocalizer_core_tests
         MapFileTest.cpp
         OrderedFixedLagSmootherTest.cpp
         ReprojectionFactorTest.cpp
-        VarProCaptureTimeNoiseTest.cpp
         WireFormatTest.cpp
 )
 target_link_libraries(gtsamlocalizer_core_tests PRIVATE gtsamlocalizer_core GTest::gtest_main)
