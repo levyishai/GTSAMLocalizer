@@ -4,11 +4,6 @@
 #include <Eigen/Core>
 #include <Eigen/LU>
 
-#include <algorithm>
-#include <cstddef>
-#include <optional>
-#include <vector>
-
 namespace gtsamlocalizer {
     /**
      * The frame gate's chi-square arithmetic: the quantile that is its threshold, and its statistic by the Woodbury identity.
@@ -70,42 +65,5 @@ namespace gtsamlocalizer {
             const double statistic = invPixelVariance * (squaredResidualSum - invPixelVariance * Gtr.dot(y));
             return statistic < 0.0 ? 0.0 : statistic;
         }
-
-        /** Result of isolating an inlier tag subset from a multi-tag frame that failed the whole-frame gate. */
-        struct IsolatedTagSubset {
-            std::vector<size_t> keptIndices;
-            double chiSquare = 0.0;
-            double chiSquareThreshold = 0.0;
-            double totalSquaredError = 0.0;
-        };
-
-        /** Per-tag sufficient statistics for the Woodbury chi-square gate. */
-        template<int N>
-        struct WoodburyTagStats {
-            Eigen::Matrix<double, N, N> GtG = Eigen::Matrix<double, N, N>::Zero();
-            Eigen::Matrix<double, N, 1> Gtr = Eigen::Matrix<double, N, 1>::Zero();
-            double squaredError = 0.0;
-        };
-
-        /**
-         * Isolates an inlier tag subset when a multi-tag frame fails the whole-frame Woodbury gate (N = 6 or 7).
-         * Returns nullopt if no unambiguous inlier subset passes all guards.
-         */
-        template<int N>
-        static std::optional<IsolatedTagSubset> isolateWoodburyInliers(const std::vector<WoodburyTagStats<N>> &tagStats,
-                                                                       const Eigen::Matrix<double, N, N> &covariance,
-                                                                       double pixelStandardDeviation, double frameGateProbability,
-                                                                       double wholeFrameChiSquare);
-
-        /**
-         * Isolates an inlier tag subset on the general (estimated-quantities) dense innovation covariance gate
-         * using the exact block Schur complement d^2(A) - d^2(A \ {j}) = y_j^T W_{jj}^{-1} y_j.
-         * Returns nullopt if no unambiguous inlier subset passes all guards.
-         */
-        static std::optional<IsolatedTagSubset> isolateDenseInliers(const Eigen::MatrixXd &innovationCovariance,
-                                                                    const Eigen::VectorXd &residuals,
-                                                                    const double *tagSquaredErrors, size_t tagCount,
-                                                                    double frameGateProbability, double wholeFrameChiSquare,
-                                                                    const Eigen::LDLT<Eigen::MatrixXd> &wholeFrameLdlt);
     };
 }

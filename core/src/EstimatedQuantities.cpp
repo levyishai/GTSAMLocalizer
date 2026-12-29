@@ -351,37 +351,43 @@ namespace gtsamlocalizer {
      * A Gaussian prior on all the keys together, from their joint covariance: a linear factor R * delta = 0 with R^T R the information
      * matrix, held at the given values (GTSAM's LinearContainerFactor, which is what the fixed-lag smoother uses for its own marginals).
      * <p>
-     * A covariance that rounding left slightly short of positive definite gets a tiny diagonal added, a bit more each try. As a last resort
-     * the correlations are dropped, which keeps each quantity's own uncertainty, so a rebuild never faults the localizer over it.
+     * The quantities' variances differ by many orders of magnitude (a time offset's 1e-8 s^2 beside a focal length's 25 px^2), so the
+     * covariance is factored as a correlation matrix: C = D Sigma D with D the inverse standard deviations, C = L L^T, and R = L^-1 D.
+     * The information matrix is never formed, which would square the condition number.
+     * <p>
+     * A covariance that rounding left slightly short of positive definite gets a tiny diagonal added to its correlations, a bit more
+     * each try, so every quantity's variance grows by the same fraction and a small one is not swamped by a large one's. A variance that
+     * is zero or below is raised to that fraction of the largest variance first. As a last resort the correlations are dropped, which
+     * keeps each quantity's own uncertainty, so a rebuild faults the localizer only over a variance that is still not positive then.
      */
     gtsam::NonlinearFactor::shared_ptr EstimatedQuantities::createJointPrior(const gtsam::KeyVector &priorKeys, const gtsam::Values &values,
                                                                              const gtsam::Matrix &covariance) {
-        gtsam::Matrix symmetricCovariance = (covariance + covariance.transpose()) / 2;
-        const gtsam::Vector diagonal = symmetricCovariance.diagonal();
-        if (covariance.rows() > 0 && (!diagonal.allFinite() || !(diagonal.minCoeff() > 0.0)))
-            throw std::runtime_error("The covariance of the estimated quantities has a variance that is not positive");
-
-        const gtsam::Vector inverseStandardDeviations = diagonal.cwiseSqrt().cwiseInverse();
-        gtsam::Matrix correlation = inverseStandardDeviations.asDiagonal() * symmetricCovariance * inverseStandardDeviations.asDiagonal();
-        correlation = (correlation + correlation.transpose()) / 2;
-        correlation.diagonal().setOnes();
-
+        const gtsam::Matrix symmetricCovariance = (covariance + covariance.transpose()) / 2;
+        const double largestVariance = covariance.rows() > 0 ? symmetricCovariance.diagonal().cwiseAbs().maxCoeff() : 0.0;
         std::optional<gtsam::Matrix> squareRootInformation;
         for (const double jitter : {0.0, 1e-12, 1e-9, 1e-6}) {
-            gtsam::Matrix jitteredCorrelation = correlation;
-            jitteredCorrelation.diagonal().array() += jitter;
-            const Eigen::LLT<gtsam::Matrix> cholesky(jitteredCorrelation);
-            if (cholesky.info() == Eigen::Success) {
-                gtsam::Matrix root = inverseStandardDeviations.asDiagonal();
-                cholesky.matrixL().solveInPlace(root);
-                if (root.allFinite()) {
-                    squareRootInformation = std::move(root);
-                    break;
-                }
+            const gtsam::Vector variances = (symmetricCovariance.diagonal().array() > 0)
+                    .select(symmetricCovariance.diagonal(), jitter * largestVariance);
+            if (!variances.allFinite() || !(variances.minCoeff() > 0))
+                continue;
+            const gtsam::Vector inverseStandardDeviations = variances.cwiseSqrt().cwiseInverse();
+            gtsam::Matrix correlation = inverseStandardDeviations.asDiagonal() * symmetricCovariance * inverseStandardDeviations.asDiagonal();
+            correlation.diagonal().setConstant(1.0 + jitter);
+            const Eigen::LLT<gtsam::Matrix> cholesky(correlation);
+            if (cholesky.info() != Eigen::Success)
+                continue;
+            gtsam::Matrix root = inverseStandardDeviations.asDiagonal();
+            cholesky.matrixL().solveInPlace(root);
+            if (root.allFinite()) {
+                squareRootInformation = std::move(root);
+                break;
             }
         }
-        if (!squareRootInformation.has_value())
-            squareRootInformation = gtsam::Matrix(inverseStandardDeviations.asDiagonal());
+        if (!squareRootInformation.has_value()) {
+            if (covariance.rows() > 0 && !(symmetricCovariance.diagonal().minCoeff() > 0))
+                throw std::runtime_error("The covariance of the estimated quantities has a variance that is not positive");
+            squareRootInformation = gtsam::Matrix(symmetricCovariance.diagonal().cwiseSqrt().cwiseInverse().asDiagonal());
+        }
 
         std::vector<std::pair<gtsam::Key, gtsam::Matrix>> terms;
         size_t offset = 0;

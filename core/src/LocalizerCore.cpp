@@ -538,7 +538,7 @@ namespace gtsamlocalizer {
         const CameraModel cameraModel(intrinsics);
         const double maxRadius = measurementTemplate.maximumNormalizedRadius;
 
-        int pixelValueCount = static_cast<int>(knownTags.size()) * 8;
+        const int pixelValueCount = static_cast<int>(knownTags.size()) * 8;
         std::array<double, 16> stackTagSqErrors{};
         std::vector<double> heapTagSqErrors;
         double *tagSqErrors = stackTagSqErrors.data();
@@ -572,7 +572,6 @@ namespace gtsamlocalizer {
         Eigen::MatrixXd residualsByTime(needsPixelVelocity ? rowCount : 0, 1);
 
         int row = 0;
-        size_t inViewCount = 0;
         for (size_t tagIndex = 0; tagIndex < knownTags.size(); tagIndex++) {
             const TagObservation *tag = knownTags[tagIndex];
             const gtsam::Pose3 fieldToTag = quantities.getTagPose(tag->tagID);
@@ -582,26 +581,20 @@ namespace gtsamlocalizer {
             const Eigen::Vector3d tct = camToTag.translation();
             const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
 
-            std::array<Eigen::Vector3d, 4> pCams;
-            std::array<Eigen::Vector3d, 4> opts;
-            bool isTagInView = true;
-            for (int c = 0; c < 4; c++) {
-                pCams[c] = Rct * cornersInTag[c] + tct;
-                opts[c] = Eigen::Vector3d(-pCams[c].y(), -pCams[c].z(), pCams[c].x());
-                if (!CameraModel::canProject(opts[c], maxRadius)) {
-                    isTagInView = false;
-                    break;
-                }
-            }
-            if (!isTagInView)
-                continue;
-
             double tagSqErr = 0.0;
             for (int pair = 0; pair < 4; pair += 2) {
+                const Eigen::Vector3d pCam0 = Rct * cornersInTag[pair] + tct;
+                const Eigen::Vector3d pCam1 = Rct * cornersInTag[pair + 1] + tct;
+                const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
+                const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
+                if (!CameraModel::canProject(opt0, maxRadius) || !CameraModel::canProject(opt1, maxRadius)) {
+                    report.decision = FrameDecision::REJECTED_OUT_OF_VIEW;
+                    return report;
+                }
                 Eigen::Vector2d pix0, pix1;
                 CameraModel::PointJacobian jPt0, jPt1;
                 CameraModel::IntrinsicsJacobian jIntr0, jIntr1;
-                cameraModel.project2(opts[pair], opts[pair + 1], pix0, pix1, &jPt0, &jPt1,
+                cameraModel.project2(opt0, opt1, pix0, pix1, &jPt0, &jPt1,
                                      isIntrVar ? &jIntr0 : nullptr, isIntrVar ? &jIntr1 : nullptr);
 
                 auto addCorner = [&](int cIdx, const Eigen::Vector3d &pCam, const Eigen::Vector2d &pred,
@@ -643,151 +636,40 @@ namespace gtsamlocalizer {
                         residualsByTime.block<2, 1>(row, 0) = pixelByTime;
                     row += 2;
                 };
-                addCorner(pair, pCams[pair], pix0, jPt0, isIntrVar ? &jIntr0 : nullptr);
-                addCorner(pair + 1, pCams[pair + 1], pix1, jPt1, isIntrVar ? &jIntr1 : nullptr);
+                addCorner(pair, pCam0, pix0, jPt0, isIntrVar ? &jIntr0 : nullptr);
+                addCorner(pair + 1, pCam1, pix1, jPt1, isIntrVar ? &jIntr1 : nullptr);
             }
-            knownTags[inViewCount] = tag;
-            tagSqErrors[inViewCount] = tagSqErr;
+            tagSqErrors[tagIndex] = tagSqErr;
             totalSqError += tagSqErr;
-            inViewCount++;
         }
 
-        if (inViewCount == 0) {
-            report.decision = FrameDecision::REJECTED_OUT_OF_VIEW;
-            return report;
-        }
-        if (inViewCount < knownTags.size()) {
-            knownTags.resize(inViewCount);
-            report.tagIDs.clear();
-            report.tagIDs.reserve(inViewCount);
-            for (const TagObservation *tag : knownTags)
-                report.tagIDs.push_back(tag->tagID);
-            pixelValueCount = static_cast<int>(inViewCount) * 8;
-            if (!isOnlyPoseUncertain) {
-                residuals.conservativeResize(row);
-                residualsByPose.conservativeResize(row, Eigen::NoChange);
-                if (hasVariableTag)
-                    residualsByTag.conservativeResize(row, Eigen::NoChange);
-                if (isMountVar)
-                    residualsByMount.conservativeResize(row, Eigen::NoChange);
-                if (isIntrVar)
-                    residualsByIntrinsics.conservativeResize(row, Eigen::NoChange);
-                if (needsPixelVelocity)
-                    residualsByTime.conservativeResize(row, Eigen::NoChange);
-            }
-        }
-
-        gtsam::Matrix6 poseCovariance = gtsam::Matrix6::Zero();
-        Eigen::Matrix<double, 7, 7> augmentedCovariance = Eigen::Matrix<double, 7, 7>::Zero();
-        Eigen::MatrixXd innovationCovariance;
-        Eigen::LDLT<Eigen::MatrixXd> innovationLdlt;
         if (isOnlyPoseUncertain) {
-            poseCovariance = getGatePoseCovariance(getKeyTimeSeconds(keyIndex));
+            const gtsam::Matrix6 poseCovariance = getGatePoseCovariance(getKeyTimeSeconds(keyIndex));
             if (hasCaptureTimeNoise) {
-                augmentedCovariance.topLeftCorner<6, 6>() = poseCovariance;
-                augmentedCovariance(6, 6) = captureTimeVariance;
+                Eigen::Matrix<double, 7, 7> covariance = Eigen::Matrix<double, 7, 7>::Zero();
+                covariance.topLeftCorner<6, 6>() = poseCovariance;
+                covariance(6, 6) = captureTimeVariance;
                 Eigen::Matrix<double, 7, 7> GtG;
                 GtG << HtH, Htu, Htu.transpose(), utu;
                 Eigen::Matrix<double, 7, 1> Gtr;
                 Gtr << Htr, utr;
-                report.chiSquare = ChiSquare::calculateWoodburyStatistic<7>(GtG, Gtr, totalSqError, augmentedCovariance,
+                report.chiSquare = ChiSquare::calculateWoodburyStatistic<7>(GtG, Gtr, totalSqError, covariance,
                                                                             camera.pixelStandardDeviation);
             } else {
                 report.chiSquare = ChiSquare::calculateWoodburyStatistic<6>(HtH, Htr, totalSqError, poseCovariance,
                                                                             camera.pixelStandardDeviation);
             }
         } else {
-            innovationCovariance = calculateInnovationCovariance(
+            const Eigen::MatrixXd innovationCovariance = calculateInnovationCovariance(
                     frame.cameraID, getKeyTimeSeconds(keyIndex), knownTags, residualsByPose, residualsByTag, hasVariableTag,
                     mountSlot, residualsByMount, intrinsicsSlot, residualsByIntrinsics, timeOffsetSlot, residualsByTime);
-            innovationLdlt.compute(innovationCovariance);
-            report.chiSquare = residuals.dot(innovationLdlt.solve(residuals));
+            report.chiSquare = residuals.dot(innovationCovariance.ldlt().solve(residuals));
         }
         report.rmsPixelError = std::sqrt(totalSqError / pixelValueCount);
         report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
         if (!(report.chiSquare <= report.chiSquareThreshold)) {
-            std::optional<ChiSquare::IsolatedTagSubset> isolated;
-            if (knownTags.size() >= 2 && std::isfinite(report.chiSquare)) {
-                if (isOnlyPoseUncertain) {
-                    std::vector<ChiSquare::WoodburyTagStats<6>> stats6;
-                    std::vector<ChiSquare::WoodburyTagStats<7>> stats7;
-                    if (hasCaptureTimeNoise)
-                        stats7.resize(knownTags.size());
-                    else
-                        stats6.resize(knownTags.size());
-                    for (size_t tIdx = 0; tIdx < knownTags.size(); tIdx++) {
-                        const TagObservation *tag = knownTags[tIdx];
-                        const gtsam::Pose3 camToTag = fieldToCamera.between(quantities.getTagPose(tag->tagID));
-                        const gtsam::Matrix3 Rct = camToTag.rotation().matrix();
-                        const Eigen::Vector3d tct = camToTag.translation();
-                        const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
-                        if (hasCaptureTimeNoise)
-                            stats7[tIdx].squaredError = tagSqErrors[tIdx];
-                        else
-                            stats6[tIdx].squaredError = tagSqErrors[tIdx];
-                        for (int pair = 0; pair < 4; pair += 2) {
-                            const Eigen::Vector3d pCam0 = Rct * cornersInTag[pair] + tct;
-                            const Eigen::Vector3d pCam1 = Rct * cornersInTag[pair + 1] + tct;
-                            const Eigen::Vector3d opt0(-pCam0.y(), -pCam0.z(), pCam0.x());
-                            const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
-                            Eigen::Vector2d pix0, pix1;
-                            CameraModel::PointJacobian jPt0, jPt1;
-                            cameraModel.project2(opt0, opt1, pix0, pix1, &jPt0, &jPt1, nullptr, nullptr);
-                            for (int k = 0; k < 2; k++) {
-                                const int cIdx = pair + k;
-                                const Eigen::Vector3d &pCam = k == 0 ? pCam0 : pCam1;
-                                const Eigen::Vector2d &pred = k == 0 ? pix0 : pix1;
-                                const CameraModel::PointJacobian &jPt = k == 0 ? jPt0 : jPt1;
-                                const Eigen::Vector2d res(pred.x() - tag->cornersPixels[cIdx * 2],
-                                                          pred.y() - tag->cornersPixels[cIdx * 2 + 1]);
-                                const Eigen::Matrix<double, 2, 3> pixelByCam = ReprojectionFactor::multiplyByCameraToOpticalRotation(jPt);
-                                const Eigen::Matrix<double, 2, 3> pixelByKey = pixelByCam * keyToCamRotT;
-                                const Eigen::Vector3d pKey = keyToCamRot * pCam + keyToCamTrans;
-                                const Eigen::Matrix<double, 2, 6> H = ReprojectionFactor::calculatePixelByObserverPose(pixelByKey, pKey);
-                                if (hasCaptureTimeNoise) {
-                                    const Eigen::Vector2d pixelByTime = ReprojectionFactor::calculatePixelByTimeOffset(
-                                            pixelByCam, pCam, cameraVelocity.head<3>(), cameraVelocity.tail<3>());
-                                    Eigen::Matrix<double, 2, 7> G;
-                                    G.leftCols<6>() = H;
-                                    G.col(6) = pixelByTime;
-                                    stats7[tIdx].GtG.noalias() += G.transpose() * G;
-                                    stats7[tIdx].Gtr.noalias() += G.transpose() * res;
-                                } else {
-                                    stats6[tIdx].GtG.noalias() += H.transpose() * H;
-                                    stats6[tIdx].Gtr.noalias() += H.transpose() * res;
-                                }
-                            }
-                        }
-                    }
-                    if (hasCaptureTimeNoise) {
-                        isolated = ChiSquare::isolateWoodburyInliers<7>(stats7, augmentedCovariance, camera.pixelStandardDeviation,
-                                                                        config.frameGateProbability, report.chiSquare);
-                    } else {
-                        isolated = ChiSquare::isolateWoodburyInliers<6>(stats6, poseCovariance, camera.pixelStandardDeviation,
-                                                                        config.frameGateProbability, report.chiSquare);
-                    }
-                } else {
-                    isolated = ChiSquare::isolateDenseInliers(innovationCovariance, residuals, tagSqErrors, knownTags.size(),
-                                                              config.frameGateProbability, report.chiSquare, innovationLdlt);
-                }
-            }
-            if (!isolated.has_value()) {
-                report.decision = FrameDecision::REJECTED_CHI_SQUARE;
-                return report;
-            }
-            const std::vector<size_t> &keptIndices = isolated->keptIndices;
-            report.tagIDs.clear();
-            report.tagIDs.reserve(keptIndices.size());
-            for (size_t i = 0; i < keptIndices.size(); i++) {
-                const size_t src = keptIndices[i];
-                knownTags[i] = knownTags[src];
-                tagSqErrors[i] = tagSqErrors[src];
-                report.tagIDs.push_back(knownTags[i]->tagID);
-            }
-            knownTags.resize(keptIndices.size());
-            report.chiSquare = isolated->chiSquare;
-            report.chiSquareThreshold = isolated->chiSquareThreshold;
-            report.rmsPixelError = std::sqrt(isolated->totalSquaredError / static_cast<double>(keptIndices.size() * 8));
+            report.decision = FrameDecision::REJECTED_CHI_SQUARE;
+            return report;
         }
 
         const BatchedReprojectionFactor::Noise noise{camera.pixelStandardDeviation, config.huberThreshold,
