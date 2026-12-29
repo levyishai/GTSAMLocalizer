@@ -200,8 +200,8 @@ other way around: fit them again when the odometry rate changes.
 | `moduleSlipRejectionSpeedMetersPerSecond` | 0 (off) | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
 | `shouldRecordModuleReadings` | `true` | Whether every step carries [what each module read](#the-raw-readings), for `gtsamcalibrator swerve`. The motion is the same either way. |
 
-The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
-more. A floor of zero would give a robot at rest a standard deviation of zero.
+The builder checks the config when it is created: the floors, the collision factor and the four thresholds must be above zero, and the
+other values zero or more. A floor of zero would give a robot at rest a standard deviation of zero.
 
 The defaults are starting values for a typical swerve drive. `gtsamcalibrator odometry --fit-noise` fits the formula to your robot from
 logs and prints the values as Java lines to paste; see [calibrating a robot](../calibration/calibrating-a-robot.md#the-odometry-noise).
