@@ -2,8 +2,8 @@ package com.levyishai.gtsamlocalizer.config;
 
 /**
  * When and how the localizer reinitializes: it rebuilds its estimate from pose candidates that agree with each other. This recovers a lost
- * localizer, and gives a first pose to one that starts without a reset. It runs only while the localizer is LOST, or when a batch requests
- * it.
+ * localizer, and gives a first pose to one that starts without a reset. It runs only while the localizer is LOST, while the frames keep
+ * contradicting its pose ({@link #contradictionSeconds}), or when a batch requests it.
  */
 public class ReinitConfig {
     /** Whether reinitialization is on. It rewinds the buffered batches and replays them from the agreeing candidates' pose. */
@@ -41,6 +41,13 @@ public class ReinitConfig {
     public double headingCorrectionMinimumSpanSeconds = 0.5;
     /** The shortest time between two reinitializations, in seconds. */
     public double cooldownSeconds = 2.0;
+    /**
+     * A localizer that has a pose also reinitializes before it is LOST, once it accepted no frame for this long, in seconds, while the
+     * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see. The agreeing candidates must
+     * then come from at least two different tags, so one tag that was moved cannot pull the robot with it. A value of
+     * {@link GTSAMLocalizerConfig#lostAfterSeconds} or more turns it off.
+     */
+    public double contradictionSeconds = 0.5;
     /** The standard deviation, in meters, of the prior a reinitialization puts on the new pose's position. */
     public double positionStandardDeviationMeters = 0.05;
     /** The standard deviation, in radians, of the prior a reinitialization puts on the new pose's heading. */

@@ -166,9 +166,9 @@ namespace gtsamlocalizer {
 
         const gtsam::Matrix3 rotation = result.fieldToRobot.rotation().matrix();
         const gtsam::Matrix3 fieldTranslationCovariance = rotation * result.covariance.block<3, 3>(3, 3) * rotation.transpose();
-        result.fieldXStandardDeviationMeters = std::sqrt(std::max(0.0, fieldTranslationCovariance(0, 0)));
-        result.fieldYStandardDeviationMeters = std::sqrt(std::max(0.0, fieldTranslationCovariance(1, 1)));
-        result.headingStandardDeviationRadians = std::sqrt(std::max(0.0, result.covariance(2, 2)));
+        result.fieldXStandardDeviationMeters = std::sqrt(std::max(fieldTranslationCovariance(0, 0), 0.0));
+        result.fieldYStandardDeviationMeters = std::sqrt(std::max(fieldTranslationCovariance(1, 1), 0.0));
+        result.headingStandardDeviationRadians = std::sqrt(std::max(result.covariance(2, 2), 0.0));
 
         result.variableCount = smoother->getLinearizationPoint().size();
         result.factorCount = smoother->getFactors().nrFactors();
@@ -207,6 +207,16 @@ namespace gtsamlocalizer {
         if (secondsSinceLastAcceptedFrame < config.lostAfterSeconds)
             return Health::DEGRADED;
         return Health::LOST;
+    }
+
+    double LocalizerCore::getSecondsSinceLastAcceptedFrame() const {
+        if (!isCoreInitialized)
+            return 0;
+        return std::max(0.0, getCurrentTimeSeconds() - lastAcceptedFrameTimeSeconds);
+    }
+
+    int LocalizerCore::getContradictingFrameCount() const {
+        return contradictingFrameCount;
     }
 
     const OdometryChain &LocalizerCore::getOdometryChain() const {
@@ -348,6 +358,7 @@ namespace gtsamlocalizer {
         hasKeyCovariance = false;
         isKeyCovarianceStale = false;
         lastAcceptedFrameTimeSeconds = timeSeconds;
+        contradictingFrameCount = 0;
         isCoreInitialized = true;
     }
 
@@ -364,6 +375,7 @@ namespace gtsamlocalizer {
             const double lastKeyTimeSeconds = previous.getKeyTimeSeconds(previous.lastKeyIndex);
             initialize(lastKeyTimeSeconds, previous.lastKeyEstimate, previous.getPoseCovarianceAt(lastKeyTimeSeconds));
             lastAcceptedFrameTimeSeconds = previous.lastAcceptedFrameTimeSeconds;
+            contradictingFrameCount = previous.contradictingFrameCount;
             updateSmoother();
         }
         framesWaitingForOdometry = previous.framesWaitingForOdometry;
@@ -669,43 +681,77 @@ namespace gtsamlocalizer {
         report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
         if (!(report.chiSquare <= report.chiSquareThreshold)) {
             report.decision = FrameDecision::REJECTED_CHI_SQUARE;
+            contradictingFrameCount++;
             return report;
         }
 
         const BatchedReprojectionFactor::Noise noise{camera.pixelStandardDeviation, config.huberThreshold,
                                                      camera.captureTimeStandardDeviationSeconds};
-        std::vector<BatchedReprojectionFactor::Corner> fixedTagCorners;
-        if (!hasVariableTag)
-            fixedTagCorners.reserve(knownTags.size() * 4);
-
-        for (const TagObservation *tag : knownTags) {
-            const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tag->tagID);
-            const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
-            if (tagSlot.isVariable()) {
-                std::vector<BatchedReprojectionFactor::Corner> tagCorners;
-                tagCorners.reserve(4);
-                for (int corner = 0; corner < 4; corner++) {
-                    tagCorners.push_back({cornersInTag[corner], Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
-                }
-                newFactors.emplace_shared<BatchedReprojectionFactor>(
-                        getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
-                        measurementTemplate.maximumNormalizedRadius, noise, tagSlot, mountSlot, intrinsicsSlot, timeOffsetSlot,
-                        std::move(tagCorners));
-            } else {
-                const gtsam::Pose3 &fieldToTag = tagSlot.constantValue;
-                for (int corner = 0; corner < 4; corner++) {
-                    fixedTagCorners.push_back({
-                            fieldToTag.transformFrom(cornersInTag[corner]),
-                            Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+        if (hasCaptureTimeNoise && hasVariableTag) {
+            // Every tag in the frame shares the same shutter instant, so when timestamps are uncertain all known tags (estimated and
+            // fixed) go into one factor to eliminate that single capture-time error jointly.
+            std::vector<gtsam::Key> variableTagKeys;
+            variableTagKeys.reserve(knownTags.size());
+            std::vector<BatchedReprojectionFactor::Corner> frameCorners;
+            frameCorners.reserve(knownTags.size() * 4);
+            for (const TagObservation *tag : knownTags) {
+                const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tag->tagID);
+                const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
+                if (tagSlot.isVariable()) {
+                    const int tagSlotIndex = static_cast<int>(variableTagKeys.size());
+                    variableTagKeys.push_back(tagSlot.key.value());
+                    for (int corner = 0; corner < 4; corner++) {
+                        frameCorners.push_back({cornersInTag[corner],
+                                                Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1]),
+                                                tagSlotIndex});
+                    }
+                } else {
+                    const gtsam::Pose3 &fieldToTag = tagSlot.constantValue;
+                    for (int corner = 0; corner < 4; corner++) {
+                        frameCorners.push_back({fieldToTag.transformFrom(cornersInTag[corner]),
+                                                Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1]),
+                                                -1});
+                    }
                 }
             }
-        }
-        if (!fixedTagCorners.empty()) {
             newFactors.emplace_shared<BatchedReprojectionFactor>(
                     getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
-                    measurementTemplate.maximumNormalizedRadius, noise, FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), mountSlot,
-                    intrinsicsSlot, timeOffsetSlot,
-                    std::move(fixedTagCorners));
+                    measurementTemplate.maximumNormalizedRadius, noise, std::move(variableTagKeys), mountSlot, intrinsicsSlot,
+                    timeOffsetSlot, std::move(frameCorners));
+        } else {
+            std::vector<BatchedReprojectionFactor::Corner> fixedTagCorners;
+            if (!hasVariableTag)
+                fixedTagCorners.reserve(knownTags.size() * 4);
+
+            for (const TagObservation *tag : knownTags) {
+                const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tag->tagID);
+                const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
+                if (tagSlot.isVariable()) {
+                    std::vector<BatchedReprojectionFactor::Corner> tagCorners;
+                    tagCorners.reserve(4);
+                    for (int corner = 0; corner < 4; corner++) {
+                        tagCorners.push_back({cornersInTag[corner], Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+                    }
+                    newFactors.emplace_shared<BatchedReprojectionFactor>(
+                            getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
+                            measurementTemplate.maximumNormalizedRadius, noise, tagSlot, mountSlot, intrinsicsSlot, timeOffsetSlot,
+                            std::move(tagCorners));
+                } else {
+                    const gtsam::Pose3 &fieldToTag = tagSlot.constantValue;
+                    for (int corner = 0; corner < 4; corner++) {
+                        fixedTagCorners.push_back({
+                                fieldToTag.transformFrom(cornersInTag[corner]),
+                                Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+                    }
+                }
+            }
+            if (!fixedTagCorners.empty()) {
+                newFactors.emplace_shared<BatchedReprojectionFactor>(
+                        getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
+                        measurementTemplate.maximumNormalizedRadius, noise, FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), mountSlot,
+                        intrinsicsSlot, timeOffsetSlot,
+                        std::move(fixedTagCorners));
+            }
         }
 
         // The tags' statistics describe the frame at the capture time the camera reported, so they use the camera's pose at that time,
@@ -715,6 +761,7 @@ namespace gtsamlocalizer {
                                                    : (keyPose * measurementTemplate.keyToCapture * robotToCamera);
         recordTagObservations(knownTags, tagSqErrors, observationCameraPose, captureTimeSeconds);
         lastAcceptedFrameTimeSeconds = std::max(lastAcceptedFrameTimeSeconds, captureTimeSeconds);
+        contradictingFrameCount = 0;
         report.decision = FrameDecision::ACCEPTED;
         return report;
     }
@@ -852,11 +899,5 @@ namespace gtsamlocalizer {
 
     int64_t LocalizerCore::getKeyIndexAtOrBefore(double timeSeconds) const {
         return static_cast<int64_t>(std::floor(timeSeconds / keyPeriodSeconds + GRID_ROUNDING_TOLERANCE));
-    }
-
-    double LocalizerCore::getSecondsSinceLastAcceptedFrame() const {
-        if (!isCoreInitialized)
-            return 0;
-        return std::max(0.0, getCurrentTimeSeconds() - lastAcceptedFrameTimeSeconds);
     }
 }

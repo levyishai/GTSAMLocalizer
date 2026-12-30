@@ -119,6 +119,33 @@ class VisionIOLimelightTest {
   }
 
   @Test
+  void aPoseOfZerosIsNotUsed() throws IOException {
+    VisionIOLimelight io = createIO(CALIBRATION);
+    publisher.set(
+        createResults(tag(7, "[]"), 10, 20).replace("[5.6,6,0,0,0,91]", "[0,0,0,0,0,0]"),
+        2_000_000);
+    VisionIOInputs inputs = new VisionIOInputs();
+
+    io.updateInputs(inputs);
+
+    assertEquals(1, inputs.poseObservations.length);
+    assertEquals(PoseObservationType.MEGATAG_1, inputs.poseObservations[0].type());
+  }
+
+  @Test
+  void aMissingAmbiguityIsNotPerfectConfidence() throws IOException {
+    assertEquals(1, readAmbiguity("{\"fID\":7,\"pts\":[]}"));
+    assertEquals(1, readAmbiguity(tag(7, "[]") + ",{\"fID\":8,\"pts\":[]}"));
+    assertEquals(1, readAmbiguity(""));
+  }
+
+  @Test
+  void theAmbiguityIsTheLargestOfTheListedTags() throws IOException {
+    assertEquals(0.12, readAmbiguity(tag(7, "[]")));
+    assertEquals(0.9, readAmbiguity(tag(99, "[]") + ",{\"ambig\":0.9,\"fID\":7,\"pts\":[]}"));
+  }
+
+  @Test
   void theCalibrationIsReadWithAndWithoutItsWrapper() throws IOException {
     for (String text : new String[] {CALIBRATION, "{\"CALIBRATION_RESULT\":" + CALIBRATION + "}"}) {
       VisionIOInputs inputs = new VisionIOInputs();
@@ -144,6 +171,17 @@ class VisionIOLimelightTest {
         .updateInputs(inputs);
     assertEquals(0, inputs.cameraMatrix.length);
     assertEquals(0, inputs.distortionCoefficients.length);
+  }
+
+  /** Returns the ambiguity of the MegaTag 1 pose of a result with these tags. */
+  private double readAmbiguity(String tags) throws IOException {
+    VisionIOLimelight io = createIO(CALIBRATION);
+    VisionIOInputs inputs = new VisionIOInputs();
+    // A result published before is read first
+    io.updateInputs(inputs);
+    publisher.set(createResults(tags, 10, 20));
+    io.updateInputs(inputs);
+    return inputs.poseObservations[0].ambiguity();
   }
 
   private VisionIOLimelight createIO(String calibration) throws IOException {

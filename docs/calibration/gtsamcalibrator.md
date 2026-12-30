@@ -28,7 +28,8 @@ Without arguments it prints its help. Opened from Windows' File Explorer, which 
 ## In the browser
 
 `gtsamcalibrator gui` serves a page and opens it in the browser: the same commands as a form. Pick a command, add the batch files
-(Browse… opens a file picker; a pattern such as `logs/*.batches` also works), set the options it needs, and Run. The page shows:
+(Browse… opens a file picker; a pattern such as `logs/*.batches` also works), set the options it needs, and Run. On Windows the picker
+lists the other drives, such as a USB stick, in a drive's top folder (`C:\`). The page shows:
 
 - the exact command line it runs, so the same run can be repeated from a terminal or a script;
 - the report, as it is written;
@@ -196,6 +197,11 @@ A field's tag map, for a robot whose cameras are calibrated. Every tag's whole p
 
 Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
 (a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
+
+With several logs, each must cover the whole field: their results are combined one tag at a time, so what a log measured between its
+tags is lost, and logs of two halves of the field do not line up with each other. From one log, `map.txt` also holds the solve's joint
+covariance, so a localizer that [goes on learning](../using/learning.md) from the map knows the distances between tags better than each
+tag's place. With several, it holds each tag's own covariance only. A localizer with fixed tags, the default, reads neither.
 
 ## all
 

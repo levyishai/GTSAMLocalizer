@@ -43,7 +43,7 @@ TEST(ResultFilesTest, aResultsValuesAreApplied) {
             {"odometryScale", {{"value", 0.98}}},
             {"tags", {{{"id", 8}, {"value", toJson(gtsam::Pose3(gtsam::Rot3::Yaw(0.5), gtsam::Point3(1.1, 2.2, 0.55)))}}}},
             {"otherTags", {{{"id", 8}, {"value", toJson(gtsam::Pose3())}}}},
-            {"odometryNoise", {{"kinematicResidualGain", 3.5}}},
+            {"odometryNoise", {{"kinematicResidualSpeedGainSquareRootSeconds", 3.5}}},
             {"createdBy", {{"tool", "gtsamcalibrator"}}}
     };
     std::optional<OdometryNoiseModel> odometryNoise;
@@ -61,10 +61,10 @@ TEST(ResultFilesTest, aResultsValuesAreApplied) {
     EXPECT_DOUBLE_EQ(0.98, config.odometryScale);
     EXPECT_NEAR(1.1, config.tags.at(8).fieldToTag.x(), 1e-12) << "the tags, not the other tags";
     ASSERT_TRUE(odometryNoise.has_value());
-    EXPECT_DOUBLE_EQ(3.5, odometryNoise->kinematicResidualGain);
+    EXPECT_DOUBLE_EQ(3.5, odometryNoise->kinematicResidualSpeedGainSquareRootSeconds);
     // What was skipped is said, not passed over.
     EXPECT_TRUE(hasNote(notes, "camera 7 is not in the batch file's config")) << ::testing::PrintToString(notes);
-    EXPECT_TRUE(hasNote(notes, "odometryNoise has no translationStandardDeviationPerMeter, so it stays")) << ::testing::PrintToString(notes);
+    EXPECT_TRUE(hasNote(notes, "odometryNoise has no translationStandardDeviationMetersPerSquareRootMeter, so it stays")) << ::testing::PrintToString(notes);
     EXPECT_FALSE(hasNote(notes, "not written by gtsamcalibrator")) << ::testing::PrintToString(notes);
 }
 
@@ -118,7 +118,7 @@ TEST(ResultFilesTest, somethingElseIsRefusedAndChangesNothing) {
             {nlohmann::json{{"tags", {{{"id", 8}, {"valeu", toJson(gtsam::Pose3())}}}}}, "a field valeu"},
             {nlohmann::json{{"odometryScale", {{"value", -1}}}}, "odometryScale.value must be above zero"},
             {nlohmann::json{{"odometryNoise", {{"translationStandardDeviationFloorMetersPerSquareRootSecond", 0}}}}, "must be above zero"},
-            {nlohmann::json{{"odometryNoise", {{"kinematicResidualGain", -2}}}}, "must be zero or more"},
+            {nlohmann::json{{"odometryNoise", {{"kinematicResidualSpeedGainSquareRootSeconds", -2}}}}, "must be zero or more"},
             {nlohmann::json{{"cameras", {{{"id", 1}, {"intrinsics", {{"value", {{"cameraMatrix", {0, 0, 641, 0, 905, 401, 0, 0, 1}},
                                                                                  {"distortionCoefficients", {0, 0, 0, 0, 0, 0, 0, 0}}}}}}}}}},
              "positive focal lengths"}

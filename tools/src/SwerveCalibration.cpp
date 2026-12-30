@@ -203,7 +203,8 @@ namespace gtsamlocalizer::tools {
             std::vector<double> squaredResiduals;
             squaredResiduals.reserve(forms.size());
             for (const Eigen::MatrixXd &form : forms)
-                squaredResiduals.push_back(corrections.dot(form * corrections));
+                // Rounding can leave a window that fits exactly slightly below zero, which would have no square root.
+                squaredResiduals.push_back(std::max(0.0, corrections.dot(form * corrections)));
             return squaredResiduals;
         }
 

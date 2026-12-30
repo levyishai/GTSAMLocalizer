@@ -58,9 +58,9 @@ TEST(RobotCalibrationTest, theNoiseFitLeavesTheCamerasWhereTheyWere) {
     simulator::ScenarioConfig::NoiseFormula &formula = scenario.odometryNoiseFormula;
     formula.isEnabled = true;
     formula.translationFloorMetersPerSquareRootSecond = 0.004;
-    formula.translationPerMeter = 0.05;
-    formula.kinematicResidualGain = 1;
-    formula.yawMismatchGainMetersPerRadian = 0.1;
+    formula.translationMetersPerSquareRootMeter = 0.007;
+    formula.kinematicResidualSpeedGainSquareRootSeconds = 0.08;
+    formula.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.01;
     LocalizerConfig config = createHomeRobotConfig(scenario);
     for (auto &[cameraID, camera] : config.cameras)
         camera.robotToCamera = camera.robotToCamera * gtsam::Pose3(gtsam::Rot3::Ypr((cameraID % 2 == 0 ? 1.5 : -1.5) * DEGREES, -DEGREES, 0),

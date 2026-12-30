@@ -21,9 +21,9 @@ namespace gtsamlocalizer::tools::test {
             simulator::ScenarioConfig::NoiseFormula &formula = scenario.odometryNoiseFormula;
             formula.isEnabled = true;
             formula.translationFloorMetersPerSquareRootSecond = 0.006;
-            formula.translationPerMeter = 0.08;
-            formula.kinematicResidualGain = 2;
-            formula.yawMismatchGainMetersPerRadian = 0;
+            formula.translationMetersPerSquareRootMeter = 0.01;
+            formula.kinematicResidualSpeedGainSquareRootSeconds = 0.15;
+            formula.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0;
             formula.collisionFactor = 4;
             formula.slipsPerSecond = 0.4;
             formula.slipKinematicResidualMetersPerSecond = 0.3;
@@ -35,11 +35,11 @@ namespace gtsamlocalizer::tools::test {
         OdometryNoiseModel getTrueModel(const simulator::ScenarioConfig::NoiseFormula &formula) {
             OdometryNoiseModel model;
             model.translationStandardDeviationFloorMetersPerSquareRootSecond = formula.translationFloorMetersPerSquareRootSecond;
-            model.translationStandardDeviationPerMeter = formula.translationPerMeter;
-            model.kinematicResidualGain = formula.kinematicResidualGain;
-            model.yawMismatchGainMetersPerRadian = formula.yawMismatchGainMetersPerRadian;
+            model.translationStandardDeviationMetersPerSquareRootMeter = formula.translationMetersPerSquareRootMeter;
+            model.kinematicResidualSpeedGainSquareRootSeconds = formula.kinematicResidualSpeedGainSquareRootSeconds;
+            model.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = formula.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian;
             model.rotationStandardDeviationFloorRadiansPerSquareRootSecond = formula.rotationFloorRadiansPerSquareRootSecond;
-            model.rotationStandardDeviationPerRadian = formula.rotationPerRadian;
+            model.rotationStandardDeviationRadiansPerSquareRootRadian = formula.rotationRadiansPerSquareRootRadian;
             model.gyroJumpRotationStandardDeviationRadians = 0;
             model.collisionStandardDeviationFactor = formula.collisionFactor;
             return model;
@@ -68,8 +68,39 @@ namespace gtsamlocalizer::tools::test {
                                                                                 : name == "gyroJumpRotationStandardDeviationRadians"
                                                                                   ? OdometryNoiseModel().gyroJumpRotationStandardDeviationRadians
                                                                                   : 1.5 * trueValues.at(name).get<double>();
-            EXPECT_NEAR(value.get<double>(), expected, 1e-12 + 1e-6 * std::abs(expected)) << name;
+            // The values are recovered as their squares, so a value of zero comes out as the square root of a rounding error.
+            EXPECT_NEAR(value.get<double>(), expected, 1e-6 * std::max(1.0, std::abs(expected))) << name;
         }
+    }
+
+    /**
+     * Steps whose standard deviations robot code made with a formula of its own (here one that adds up standard deviations) are fitted too:
+     * the fit is compared with the logged standard deviations, and says that the values behind them are unknown.
+     */
+    TEST(OdometryNoiseFitTest, aLogWithStandardDeviationsOfAnotherFormulaIsFitted) {
+        const simulator::ScenarioConfig scenario = createNoiseScenario(60);
+        const LocalizerConfig config = simulator::Simulation::createLocalizerConfig(scenario);
+        LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "another formula");
+        for (CycleBatch &batch : segment.batches) {
+            for (OdometryStep &step : batch.odometry) {
+                const double squareRootDuration = std::sqrt(step.endTimeSeconds - step.startTimeSeconds);
+                const double yawMismatchRadians = std::abs(step.wheelYawChangeRadians - getYawRadians(step));
+                step.standardDeviations.x = step.standardDeviations.y =
+                        0.003 * squareRootDuration + 0.02 * std::hypot(step.motion.x(), step.motion.y()) + step.kinematicResidualMeters +
+                        0.1 * yawMismatchRadians;
+                step.standardDeviations.yaw = 0.0015 * squareRootDuration + 0.01 * std::abs(getYawRadians(step));
+            }
+        }
+        std::string errorMessage;
+
+        const std::optional<NoiseFitResult> result = fitOdometryNoise({segment}, {config}, CalibrationSettings(), std::cout, errorMessage);
+
+        ASSERT_TRUE(result.has_value()) << errorMessage;
+        EXPECT_TRUE(result->isStartFromSteps);
+        EXPECT_EQ(result->startModel.toJson(), OdometryNoiseModel().toJson());
+        EXPECT_TRUE(std::any_of(result->warnings.begin(), result->warnings.end(), [](const std::string &warning) {
+            return warning.find("do not follow the noise formula") != std::string::npos;
+        }));
     }
 
     TEST(OdometryNoiseFitTest, theFormulaIsRecoveredAndAUselessSignalIsDropped) {
@@ -81,9 +112,9 @@ namespace gtsamlocalizer::tools::test {
         CalibrationSettings settings;
         OdometryNoiseModel start = trueModel;
         start.translationStandardDeviationFloorMetersPerSquareRootSecond *= 1.5;
-        start.translationStandardDeviationPerMeter *= 1.5;
-        start.kinematicResidualGain *= 1.5;
-        start.yawMismatchGainMetersPerRadian = 3;
+        start.translationStandardDeviationMetersPerSquareRootMeter *= 1.5;
+        start.kinematicResidualSpeedGainSquareRootSeconds *= 1.5;
+        start.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.2;
         settings.odometryNoise = start;
         std::string errorMessage;
         const std::optional<NoiseFitResult> result = fitOdometryNoise({createSegment(run, config, "noise")}, {config}, settings, std::cout,
@@ -99,11 +130,11 @@ namespace gtsamlocalizer::tools::test {
             if (coefficient.decision == NoiseCoefficient::Decision::FITTED && !coefficient.isUncertain)
                 EXPECT_LT(std::abs(coefficient.fittedValue - trueValue), 3 * coefficient.standardDeviation) << coefficient.name;
         }
-        for (const char *name : {"translationStandardDeviationPerMeter", "kinematicResidualGain", "collisionStandardDeviationFactor"}) {
+        for (const char *name : {"translationStandardDeviationMetersPerSquareRootMeter", "kinematicResidualSpeedGainSquareRootSeconds", "collisionStandardDeviationFactor"}) {
             EXPECT_EQ(findCoefficient(result.value(), name).decision, NoiseCoefficient::Decision::FITTED) << name;
             EXPECT_FALSE(findCoefficient(result.value(), name).isUncertain) << name;
         }
-        const NoiseCoefficient &mismatch = findCoefficient(result.value(), "yawMismatchGainMetersPerRadian");
+        const NoiseCoefficient &mismatch = findCoefficient(result.value(), "yawMismatchSpeedGainMeterSquareRootSecondsPerRadian");
         EXPECT_EQ(mismatch.decision, NoiseCoefficient::Decision::DROPPED);
         EXPECT_EQ(mismatch.value, 0);
         // No step had a gyro jump.
@@ -116,9 +147,35 @@ namespace gtsamlocalizer::tools::test {
         EXPECT_TRUE(result->isConfirmed) << result->confirmation;
         // Every value, for the robot code: the kept ones as they started.
         const nlohmann::json values = toNoiseValuesJson(result.value());
-        EXPECT_NEAR(values.at("kinematicResidualGain").get<double>(), findCoefficient(result.value(), "kinematicResidualGain").value, 1e-12);
-        EXPECT_EQ(values.at("yawMismatchGainMetersPerRadian").get<double>(), 0);
+        EXPECT_NEAR(values.at("kinematicResidualSpeedGainSquareRootSeconds").get<double>(), findCoefficient(result.value(), "kinematicResidualSpeedGainSquareRootSeconds").value, 1e-12);
+        EXPECT_EQ(values.at("yawMismatchSpeedGainMeterSquareRootSecondsPerRadian").get<double>(), 0);
         EXPECT_EQ(values.at("gyroJumpRotationStandardDeviationRadians").get<double>(), start.gyroJumpRotationStandardDeviationRadians);
+    }
+
+    /**
+     * Values fitted on a log of a 250 Hz odometry thread describe a 50 Hz loop's odometry too: they predict its errors as large as they are.
+     */
+    TEST(OdometryNoiseFitTest, valuesFittedAtOneOdometryRateDescribeAnother) {
+        const auto fitAtRate = [](double odometryRateHertz, const std::optional<OdometryNoiseModel> &start) {
+            simulator::ScenarioConfig scenario = createNoiseScenario(180);
+            scenario.odometryRateHertz = odometryRateHertz;
+            const LocalizerConfig config = simulator::Simulation::createLocalizerConfig(scenario);
+            CalibrationSettings settings;
+            settings.odometryNoise = start;
+            std::string errorMessage;
+            return fitOdometryNoise({createSegment(simulator::Simulation::run(scenario, config), config, "noise")}, {config}, settings, std::cout,
+                                    errorMessage);
+        };
+
+        const std::optional<NoiseFitResult> fast = fitAtRate(250, std::nullopt);
+        ASSERT_TRUE(fast.has_value());
+        const std::optional<NoiseFitResult> slow = fitAtRate(50, fast->model);
+        ASSERT_TRUE(slow.has_value());
+
+        for (const NoiseFitRow &row : slow->translationByLength) {
+            std::cout << "[noise fit] 50 Hz, " << row.label << ": ratio " << row.startNormalizedSquaredError << " with the values fitted at 250 Hz\n";
+            EXPECT_NEAR(row.startNormalizedSquaredError, 1, 0.4) << row.label;
+        }
     }
 
     /**
@@ -128,7 +185,7 @@ namespace gtsamlocalizer::tools::test {
     TEST(OdometryNoiseFitTest, withoutASlipTheSlipGainsAreKept) {
         simulator::ScenarioConfig scenario = createNoiseScenario(180);
         simulator::ScenarioConfig::NoiseFormula &formula = scenario.odometryNoiseFormula;
-        formula.kinematicResidualGain = 0;
+        formula.kinematicResidualSpeedGainSquareRootSeconds = 0;
         formula.collisionsPerSecond = 0;
         formula.slipsPerSecond = 2;
         formula.slipKinematicResidualMetersPerSecond = 0.05;
@@ -137,8 +194,8 @@ namespace gtsamlocalizer::tools::test {
         const simulator::SimulationResult run = simulator::Simulation::run(scenario, config);
         CalibrationSettings settings;
         OdometryNoiseModel start = getTrueModel(formula);
-        start.kinematicResidualGain = 5;
-        start.yawMismatchGainMetersPerRadian = 3;
+        start.kinematicResidualSpeedGainSquareRootSeconds = 0.3;
+        start.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.2;
         settings.odometryNoise = start;
         std::string errorMessage;
 
@@ -148,7 +205,7 @@ namespace gtsamlocalizer::tools::test {
         ASSERT_TRUE(result.has_value()) << errorMessage;
         const std::string report = formatNoiseFitReport(result.value());
         std::cout << report;
-        for (const char *name : {"kinematicResidualGain", "yawMismatchGainMetersPerRadian"}) {
+        for (const char *name : {"kinematicResidualSpeedGainSquareRootSeconds", "yawMismatchSpeedGainMeterSquareRootSecondsPerRadian"}) {
             const NoiseCoefficient &coefficient = findCoefficient(result.value(), name);
             EXPECT_EQ(coefficient.decision, NoiseCoefficient::Decision::KEPT_NOT_FITTED) << name;
             EXPECT_EQ(coefficient.value, coefficient.startValue) << name;

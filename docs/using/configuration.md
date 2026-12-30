@@ -96,8 +96,8 @@ cases; see [learning the field](learning.md).
 
 ## Recovery
 
-`ReinitConfig`, in `config.reinit`. Recovery runs only while the localizer is LOST, or when a batch requests it
-(`batch.requestReinit()`); see [recovery](health-and-fallback.md#recovery).
+`ReinitConfig`, in `config.reinit`. Recovery runs only while the localizer is LOST, while the frames keep contradicting its pose, or when
+a batch requests it (`batch.requestReinit()`); see [recovery](health-and-fallback.md#recovery).
 
 | Field | Default | What it does |
 | --- | --- | --- |
@@ -113,6 +113,7 @@ cases; see [learning the field](learning.md).
 | `headingCorrectionMinimumAngleRadians` | 0.262 (15°) | A recovery takes the candidates' heading instead of the gyro's only when they disagree with the gyro by more than this. |
 | `headingCorrectionMinimumSpanSeconds` | 0.5 | How long the candidates must disagree with the gyro by that angle before a recovery takes their heading. |
 | `cooldownSeconds` | 2.0 | The shortest time between two recoveries. |
+| `contradictionSeconds` | 0.5 | How long the frames must contradict the pose for a recovery that does not wait for LOST: no frame accepted for this long, at least five rejected as not fitting the pose, and agreeing candidates from at least two different tags. A value of `lostAfterSeconds` or more turns it off. |
 | `positionStandardDeviationMeters`, `headingStandardDeviationRadians` | 0.05, 0.05 | The uncertainty a recovery gives the new pose. |
 
 ## Runner limits
@@ -126,9 +127,10 @@ cases; see [learning the field](learning.md).
 | `queueCapacity` | 50 | From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload. A batch dropped here leaves its reset, reinitialization request and map freeze for the next batch the runner takes. |
 
 `GTSAMCoprocessorRunner`'s constructor takes `stallLimitSeconds` (0.5 by default: a stall once a batch has waited for its result longer
-than this) and `backlogLimit` (25 by default: an overload while more batches than this wait for their results; no frames are dropped
-there). See [solving on a coprocessor](coprocessor.md#when-something-goes-wrong). `GTSAMInlineRunner` has no limits: it solves each
-batch before `submit` returns.
+than this) and `backlogLimit` (25 by default: from this many batches waiting for their results on, a submitted batch loses its tag frames
+and pose candidates, and while more wait, the status reports an overload). See
+[solving on a coprocessor](coprocessor.md#when-something-goes-wrong). `GTSAMInlineRunner` has no limits: it solves each batch before
+`submit` returns.
 
 ## Odometry step builder
 

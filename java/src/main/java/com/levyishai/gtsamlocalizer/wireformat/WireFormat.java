@@ -136,6 +136,21 @@ public final class WireFormat {
      * @return the batch message
      */
     public static byte[] encodeBatch(GTSAMCycleBatch batch) {
+        return encodeBatch(batch, true);
+    }
+
+    /**
+     * Encodes a batch for the native solver alone, which does not use the swerve modules' readings: each step's list of them is empty. The
+     * message is shorter and gives the same result. A batch file needs the readings, which the calibrator fits the wheels from.
+     *
+     * @param batch the batch to encode
+     * @return the batch message, without the modules' readings
+     */
+    public static byte[] encodeBatchWithoutModuleReadings(GTSAMCycleBatch batch) {
+        return encodeBatch(batch, false);
+    }
+
+    private static byte[] encodeBatch(GTSAMCycleBatch batch, boolean shouldWriteModuleReadings) {
         final WireFormatWriter writer = new WireFormatWriter(BATCH_MESSAGE);
         writer.writeRecord(() -> {
             writer.writeInt64(batch.getCycleID());
@@ -152,8 +167,9 @@ public final class WireFormat {
                     writer.writeBool(step.isCollisionDetected());
                     writer.writeBool(step.isGyroJump());
                     writer.writeDouble(step.gyroYawChangeRadians());
-                    writer.writeCount(step.moduleReadings().size());
-                    for (SwerveModuleReading reading : step.moduleReadings()) {
+                    final List<SwerveModuleReading> moduleReadings = shouldWriteModuleReadings ? step.moduleReadings() : List.of();
+                    writer.writeCount(moduleReadings.size());
+                    for (SwerveModuleReading reading : moduleReadings) {
                         writer.writeDouble(reading.driveDistanceChangeMeters());
                         writer.writeDouble(reading.startSteeringAngleRadians());
                         writer.writeDouble(reading.endSteeringAngleRadians());
@@ -234,7 +250,7 @@ public final class WireFormat {
             writer.writeDoubles(new double[]{reinit.maximumSingleTagAmbiguity, reinit.singleTagHeadingToleranceRadians,
                     reinit.maximumCandidateTagDistanceMeters, reinit.maximumCandidateReprojectionErrorPixels,
                     reinit.headingCorrectionMinimumAngleRadians, reinit.headingCorrectionMinimumSpanSeconds, reinit.cooldownSeconds,
-                    reinit.positionStandardDeviationMeters, reinit.headingStandardDeviationRadians});
+                    reinit.positionStandardDeviationMeters, reinit.headingStandardDeviationRadians, reinit.contradictionSeconds});
         });
     }
 
