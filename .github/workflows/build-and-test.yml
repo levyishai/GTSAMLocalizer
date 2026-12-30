@@ -142,6 +142,10 @@ jobs:
           retention-days: 7
           path: build/msvc/jni/RelWithDebInfo/gtsamlocalizerjni.dll
 
+      # The program itself, which no test runs: the tests link its code.
+      - name: Start the calibrator
+        run: ./build/msvc/tools/RelWithDebInfo/gtsamcalibrator.exe --help
+
       - name: Keep the calibrator
         uses: actions/upload-artifact@v4
         with:
@@ -371,8 +375,8 @@ jobs:
       # The release's archive, unpacked as a team unpacks it: it holds the program's folder and nothing of the source, the program
       # starts on ARM64 Linux with the libraries beside it and keeps running while it waits for a robot, and neither it nor WPILib's
       # libraries need a newer glibc or libstdc++ than Debian 12 has (glibc 2.36, GCC 12), which is what the documentation states. It
-      # reports the version this run builds. In a Debian 12 without libatomic1 the installer refuses and names it, and with it the program
-      # starts.
+      # reports the version this run builds. The installer refuses the team numbers the program refuses. In a Debian 12 without libatomic1
+      # it refuses and names it, and with it the program starts.
       - name: Check the coprocessor program
         run: |
           version="$VERSION"
@@ -391,6 +395,16 @@ jobs:
           cat serving.txt
           test "$status" -eq 124
           grep -F "gtsamlocalizer-coprocessor ${version}: serving" serving.txt
+          for team in 0 25600; do
+            status=0
+            "$program" --team "$team" || status=$?
+            test "$status" -eq 2
+            status=0
+            "$folder/install.sh" "$team" 2> refusal.txt || status=$?
+            cat refusal.txt
+            test "$status" -eq 2
+            grep -F "from 1 to 25599" refusal.txt
+          done
           bash scripts/check-linux-requirements.sh 2.36 3.4.30 "$program" "$folder"/*.so
           docker run --rm -v "$PWD/$folder:/program:ro" debian:bookworm-slim sh -euc '
             if /program/install.sh 1 2> refusal.txt; then exit 1; fi
@@ -470,6 +484,12 @@ jobs:
           retention-days: 7
           path: build/linux/jni/libgtsamlocalizerjni.so
 
+      # The program itself, which no test runs, and that it needs no newer system than the JNI library does.
+      - name: Check the calibrator
+        run: |
+          build/linux/tools/gtsamcalibrator --help
+          bash scripts/check-linux-requirements.sh 2.35 3.4.30 build/linux/tools/gtsamcalibrator
+
       - name: Keep the calibrator
         uses: actions/upload-artifact@v4
         with:
@@ -546,6 +566,12 @@ jobs:
           arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
           arch -x86_64 build/macos/core/test/gtsamlocalizer_core_tests
           arch -x86_64 build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
+
+      # The program itself, which no test runs, on both kinds of Mac.
+      - name: Start the calibrator
+        run: |
+          build/macos/tools/gtsamcalibrator --help
+          arch -x86_64 build/macos/tools/gtsamcalibrator --help
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4

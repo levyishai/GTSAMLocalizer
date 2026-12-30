@@ -20,6 +20,10 @@
 #include <mutex>
 #include <stdexcept>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
 using namespace gtsamlocalizer::tools::test;
@@ -265,6 +269,34 @@ TEST(CalibratorPageTest, onlyTheFilesTheLastCommandWroteAreShownAndRevealed) {
     EXPECT_EQ(400, getStatus(page, createRequest("POST", "/api/reveal", "{}")));
 }
 
+TEST(CalibratorPageTest, aFileThatCannotBeOpenedIsAnErrorAndNotAnEmptyFile) {
+    const std::filesystem::path report = createEmptyFolder("page-locked-file") / "report.txt";
+    CalibratorPage page([&](const std::vector<std::string> &, std::vector<std::string> &writtenFiles) {
+        std::ofstream(report) << "the report";
+        writtenFiles = {report.string()};
+        return 0;
+    }, TOKEN);
+    ASSERT_EQ(200, page.handle(createRequest("POST", "/api/run", R"({"arguments": ["inspect", "a.batches"]})")).status);
+    page.waitForCommand();
+#if defined(_WIN32)
+    // Open in another program that shares it with none.
+    const HANDLE file = CreateFileW(report.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, file);
+#else
+    std::filesystem::permissions(report, std::filesystem::perms::none);
+    if (std::ifstream(report))
+        GTEST_SKIP() << "this user may read every file";
+#endif
+
+    EXPECT_EQ(500, getStatus(page, createRequest("GET", "/api/file", "", {{"path", report.string()}})));
+
+#if defined(_WIN32)
+    CloseHandle(file);
+#else
+    std::filesystem::permissions(report, std::filesystem::perms::owner_all);
+#endif
+}
+
 TEST(CalibratorPageTest, aSecondCommandIsRefusedWhileTheFirstRuns) {
     std::mutex gate;
     gate.lock();
@@ -309,6 +341,55 @@ TEST(CalibratorPageTest, theBrowserListsFoldersFirstThenFiles) {
     EXPECT_TRUE(std::filesystem::equivalent(folder.parent_path(), std::filesystem::u8path(listing.at("parent").get<std::string>())));
     EXPECT_EQ(404, getStatus(page, createRequest("GET", "/api/browse", "", {{"path", (folder / "missing").string()}})));
 }
+
+#if defined(_WIN32)
+/** A folder as the root of a drive of its own, while it lives. */
+class SubstitutedDrive {
+public:
+    explicit SubstitutedDrive(const std::filesystem::path &folder) : folder(folder) {
+        for (wchar_t letter = L'Z'; letter > L'C' && name.empty(); letter--)
+            if ((GetLogicalDrives() >> (letter - L'A') & 1) == 0 && DefineDosDeviceW(0, std::wstring{letter, L':'}.c_str(), folder.c_str()))
+                name = {letter, L':'};
+    }
+
+    ~SubstitutedDrive() {
+        DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, name.c_str(), folder.c_str());
+    }
+
+    std::string getRoot() const {
+        return std::filesystem::path(name + L"\\").string();
+    }
+
+private:
+    std::filesystem::path folder;
+    std::wstring name;
+};
+
+/** A drive's root has no folder above it, so it lists the other drives: Up alone would never reach a USB stick. */
+TEST(CalibratorPageTest, theRootOfADriveListsTheOtherDrives) {
+    const std::filesystem::path folder = createEmptyFolder("page-drive").make_preferred();
+    const SubstitutedDrive drive(folder);
+    const std::string driveRoot = drive.getRoot(), root = folder.root_path().string();
+    ASSERT_EQ(3u, driveRoot.size()) << "premise: a drive letter is free";
+    CalibratorPage page(runNothing, TOKEN);
+    const auto listPaths = [&](const std::string &path) {
+        const nlohmann::json listing = parse(page.handle(createRequest("GET", "/api/browse", "", {{"path", path}})));
+        std::vector<std::string> paths;
+        for (const nlohmann::json &entry : listing.at("entries"))
+            if (entry.at("isDirectory").get<bool>())
+                paths.push_back(entry.at("path").get<std::string>());
+        return paths;
+    };
+    const auto contains = [](const std::vector<std::string> &paths, const std::string &path) {
+        return std::find(paths.begin(), paths.end(), path) != paths.end();
+    };
+
+    EXPECT_TRUE(contains(listPaths(root), driveRoot));
+    EXPECT_FALSE(contains(listPaths(root), root)) << "the drive that is open is not another one";
+    EXPECT_TRUE(contains(listPaths(driveRoot), root));
+    EXPECT_FALSE(contains(listPaths(folder.string()), driveRoot)) << "a folder lists what it holds only";
+}
+#endif
 
 TEST(CalibratorPageTest, thePageIsUsedOverASocket) {
     CalibratorPage page(runNothing, TOKEN);

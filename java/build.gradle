@@ -34,7 +34,7 @@ if (!wpilibVersion.startsWith("${frcYear}."))
     throw new GradleException("The version ${project.version} is for ${frcYear}, but the library builds against WPILib ${wpilibVersion}")
 // WPILib installs to C:\Users\Public\wpilib on Windows and to ~/wpilib elsewhere.
 def wpilibHome = System.getProperty('os.name').startsWith('Windows') ? 'C:/Users/Public/wpilib' : "${System.getProperty('user.home')}/wpilib"
-def wpilibLocalMaven = file("$wpilibHome/2026/maven")
+def wpilibLocalMaven = file("$wpilibHome/$frcYear/maven")
 // The folder with the JNI library the tests load: the msvc preset's build by default, or -PnativeDirectory=<folder>.
 def nativeDirectory = file(project.findProperty('nativeDirectory') ?: '../build/msvc/jni/RelWithDebInfo')
 // The folder where the native simulator tests write a run as a batch file, which the Java tests replay through JNI
@@ -114,7 +114,7 @@ def generateVersion = tasks.register('generateVersion') {
  * to the exact library it ran with.
  */
 public final class GTSAMLocalizerVersion {
-    /** The library's version, such as "26.0.0". */
+    /** The library's version, such as "2026.0.0". */
     public static final String VERSION = "${project.version}";
 
     private GTSAMLocalizerVersion() {
@@ -168,8 +168,11 @@ def nativeZips = packagedPlatforms.collect { platform ->
     }
 }
 
-tasks.named('jar') {
-    from(licenseFiles) { into 'META-INF' }
+// The source files carry no notice of their own, so the sources jar has the license beside them, as the jar does.
+[tasks.named('jar'), tasks.named('sourcesJar')].each {
+    it.configure {
+        from(licenseFiles) { into 'META-INF' }
+    }
 }
 
 def vendordepFile = layout.buildDirectory.file('vendordep/GTSAMLocalizer.json')
@@ -178,6 +181,8 @@ def missingPlatforms = (nativePlatforms - packagedPlatforms).collect { "${it.cla
 def generateVendordep = tasks.register('generateVendordep') {
     inputs.property('version', project.version)
     inputs.property('platforms', packagedPlatforms.collect { it.classifier })
+    inputs.property('siteUrl', siteUrl)
+    inputs.property('vendordepJsonUrl', vendordepJsonUrl)
     outputs.file(vendordepFile)
     doFirst {
         if (!missingPlatforms.isEmpty() && !project.hasProperty('allowMissingPlatforms'))

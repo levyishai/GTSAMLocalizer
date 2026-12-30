@@ -62,6 +62,10 @@ class GTSAMCoprocessorProgramTest {
                 "--allow-fault-injection").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile())).start();
     }
 
+    private static boolean hasLostSession(GTSAMCoprocessorRunner runner) {
+        return runner.getStatus().faultCode() == FaultCode.NATIVE_CALL_FAILED;
+    }
+
     private static NetworkTableInstance startRobotServer(Path folder, int port) throws IOException {
         final NetworkTableInstance robot = NetworkTableInstance.create();
         robot.startServer(folder.resolve("networktables.json").toString(), "127.0.0.1", findFreePort(), port);
@@ -146,7 +150,7 @@ class GTSAMCoprocessorProgramTest {
             waitUntil(() -> runner.getStatus().isStalled(), "the stall");
 
             process = startProgram(program, port, log);
-            waitUntil(() -> runner.getStatus().faultCode() == FaultCode.NATIVE_CALL_FAILED, "the restart's fault");
+            waitUntil(() -> hasLostSession(runner), "the restart's fault");
             final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
             assertTrue(policy.update(true, runner.getStatus()).shouldRestart(), "the policy asks for a restart");
 
@@ -156,6 +160,47 @@ class GTSAMCoprocessorProgramTest {
             assertTrue(runner.getStatus().latestResult().hasPose(), "the new session's reset reached the program");
         } finally {
             process.destroyForcibly().waitFor();
+            robot.close();
+        }
+    }
+
+    /**
+     * NetworkTables connects again about a second after a connection ended, and then sends only the newest batch, so the localizer lacks
+     * the odometry in between, or a reset. The program keeps running with that localizer, so nothing but the skipped batches shows it. The
+     * outage lasts until the batches are submitted, however long that takes, so nothing here depends on the computer's speed.
+     */
+    @Test
+    void batchesLostWithTheConnectionAreAFaultThatARestartClears(@TempDir Path folder) throws Exception {
+        final Path program = findProgram();
+        final int port = findFreePort();
+        final NetworkTableInstance robot = startRobotServer(folder, port);
+        try (CuttableConnection connection = new CuttableConnection(port)) {
+            final Process process = startProgram(program, connection.getPort(), folder.resolve("program.log"));
+            try (GTSAMCoprocessorRunner runner = new GTSAMCoprocessorRunner(robot, NAME, 0.5, 1000, System::nanoTime)) {
+                runner.start(new GTSAMLocalizerConfig(), "");
+                runner.submit(TestBatches.createDrivingBatch(1, 1, true));
+                waitUntil(() -> hasCycle(runner, 1), "the first result");
+
+                connection.cut();
+                for (long cycle = 2; cycle <= 150; cycle++)
+                    runner.submit(TestBatches.createDrivingBatch(cycle, 1, true));
+                assertEquals(FaultCode.NONE, runner.getStatus().faultCode(), "while the connection is down, only a stall is reported");
+                connection.restore();
+
+                waitUntil(() -> hasLostSession(runner), "the lost batches' fault");
+                final RunnerStatus status = runner.getStatus();
+                assertEquals(148, status.droppedBatchCount(), "batches 2 to 149");
+                assertTrue(new GTSAMFallbackPolicy().update(true, status).shouldRestart(), "the policy asks for a restart");
+
+                runner.start(new GTSAMLocalizerConfig(), "");
+                runner.submit(TestBatches.createDrivingBatch(1, 1, true));
+                waitUntil(() -> hasCycle(runner, 1), "a result after the restart");
+                assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
+                assertTrue(runner.getStatus().latestResult().hasPose(), "the new session's reset reached the program");
+            } finally {
+                process.destroyForcibly().waitFor();
+            }
+        } finally {
             robot.close();
         }
     }

@@ -63,7 +63,8 @@ disagree, the robust loss limits the rest, and the position error stays under a 
 
 ## 5. Corners become factors
 
-An accepted frame's corners become one factor (one per tag while tags are learned), which says of each corner: "this point of this
+An accepted frame's corners become one factor (one per tag while tags are learned, unless the camera has
+[timing noise](math.md#capture-time-noise) set), which says of each corner: "this point of this
 tag, projected through this camera's lens from this pose, lands at this pixel, give or take the camera's pixel noise" (1 px by
 default). The projection uses the camera's full calibration, so lens distortion is modeled, not ignored. A robust loss (Huber) limits
 how hard any one corner can pull, so a corner that slips past the gate still cannot drag the pose.

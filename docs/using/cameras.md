@@ -44,6 +44,10 @@ Limelight there are two ways:
 > are raw, the format of its calibration file, or whether every frame is published; the IO takes them from results and calibration files
 > that teams published. Its Javadoc lists each of these and how to check them. Do so before you trust the pose.
 
+`VisionIOLimelight` gives a MegaTag 1 pose the largest ambiguity of the tags in its results, and counts a tag without one as fully
+ambiguous. With a LimelightOS version whose results have no ambiguity, single-tag MegaTag 1 poses are therefore not used, neither by the
+drive's own estimator nor to start or recover the localizer.
+
 It needs three things set up:
 
 1. The JSON results and the corners, turned on in the Output tab of every pipeline you use.

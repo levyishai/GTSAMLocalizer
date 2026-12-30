@@ -71,17 +71,19 @@ The rest is as with any runner: `start` with the config and the map, `submit` on
 The [AdvantageKit example](../getting-started/examples.md#advantagekit) has it as an IO of its own, `LocalizerIOCoprocessor`, which
 `RobotContainer` creates instead of `LocalizerIOReal` with `SHOULD_USE_COPROCESSOR` in `LocalizerConstants`.
 
-Two things differ from the other runners:
+These things differ from the other runners:
 
 - **The exports, the estimation report and the warnings are answered in `getStatus`.** Their futures complete during a later call to
   it, so read a future once it is done and never wait for one on the robot loop. A request made before the program has started the
   localizer waits for that; an answer that does not come within two seconds after it is the empty one.
-- **Each message the runner sends flushes NetworkTables,** so a batch leaves in the loop it was submitted in instead of at
+- **The runner flushes NetworkTables after what it sends,** so a batch leaves in the loop it was submitted in instead of at
   NetworkTables' next periodic send.
 - **[Batch files](logging-and-replay.md#batch-files) are written on the robot loop,** in `submit`, so slow storage can hold the loop up.
 
 The batches and results are NetworkTables values, so a log of all of NetworkTables, which WPILib's `DataLogManager` makes unless
-`DataLogManager.logNetworkTables(false)` is called, holds them too: some kilobytes per loop.
+`DataLogManager.logNetworkTables(false)` is called, holds them too: some kilobytes per loop. The batches there lack
+[what the swerve modules read](odometry.md#the-raw-readings), which the localizer does not use and the runner does not send; a batch
+file holds it.
 
 A robot with more than one localizer gives each a name, the same in robot code and on the coprocessor:
 `new GTSAMCoprocessorRunner(instance, "front", stallLimitSeconds, backlogLimit, System::nanoTime)` and
@@ -94,18 +96,33 @@ The status says so, and [`GTSAMFallbackPolicy`](health-and-fallback.md) acts on 
 
 | What happens | The status | What the policy does |
 | --- | --- | --- |
-| The coprocessor is off, unplugged, or not yet booted | A stall, once a batch waits for its result longer than the stall limit (0.5 s by default) | Uses the other pose source until results come again |
-| Results fall behind | An overload, once more batches wait than the backlog limit (25 by default) | Uses the other pose source |
-| The program restarted, which lost the localizer's history | A fault, `NATIVE_CALL_FAILED` | Asks for a restart: robot code starts the localizer again with a reset from the other pose source |
+| The coprocessor is off, unplugged, or not yet booted | A stall, once a batch waits for its result longer than the stall limit (0.5 s by default) | Uses the other pose source |
+| Results fall behind | An overload, once more batches wait than the backlog limit (25 by default); batches submitted from then on go without their tag frames and pose candidates | Uses the other pose source until the program has caught up |
+| The connection was down and is back, and batches were lost | A stall while it is down, and then a fault, `NATIVE_CALL_FAILED` | Asks for a restart: robot code starts the localizer again with a reset from the other pose source |
+| The program restarted, which lost the localizer's history | A fault, `NATIVE_CALL_FAILED` | The same restart |
+| Another robot program uses the same localizer name, so the program dropped this one's localizer | A fault, `NATIVE_CALL_FAILED` | The same restart |
 | The program started so long after robot code that the localizer's first batches were dropped | A stall until then, and then a fault, `NATIVE_CALL_FAILED` | The same restart |
 | The program is another library version | A fault, `NATIVE_LIBRARY_UNAVAILABLE`, whose message names both versions | Uses the other pose source for good; install the same version |
 | The config cannot create a localizer | A fault, `CREATE_FAILED`, with the reason | Uses the other pose source for good |
 
-Batches robot code submits before the program has started its localizer wait on the robot, up to 500 of them (ten seconds of a 50 Hz
-loop), and are sent once it has, up to 50 each time the status is read. A coprocessor that boots a little after the robot therefore still gets
-the first batches, with their reset. When more than 500 would have to wait, the first ones could not all be kept, so none is sent: the
-status stays stalled, and once the program is there, the fault in the table asks for a restart. That restart counts as one of the
-policy's restarts.
+**A connection that was down.** NetworkTables ends a connection that has been silent for a second, tries again about once a second, and
+then sends only the newest batch. The localizer would go on without the odometry in between, or without a reset that was given then. The
+program answers every batch, in order, so the runner sees the loss at the first result that skips some, and reports the fault. A
+connection that only stood still for a shorter time loses nothing: every batch arrives late, and nothing is restarted.
+
+**Without the policy,** robot code has to answer `NATIVE_CALL_FAILED` in the same way: call `start` again, and put a reset into the next
+batch. Until then the runner drops every batch, and the newest result stays the one it had when the fault came.
+
+**The number of restarts.** Each lost connection uses one of the policy's restarts, two by default, and after them the localizer stays
+unused. A robot whose coprocessor is often unplugged while it runs can have more, with
+`new GTSAMFallbackPolicy(cyclesToSwitchBack, maximumRestarts)`.
+
+**A coprocessor that boots after the robot.** Batches robot code submits before the program has started its localizer wait on the robot, up
+to 500 of them (ten seconds of a 50 Hz loop), and are sent once it has, up to 50 each time the status is read. A coprocessor that boots a
+little after the robot therefore still gets the first batches, with their reset. When more than 500 would have to wait, the first ones
+could not all be kept, so none is sent: the status stays stalled, and once the program is there, the fault in the table asks for a
+restart. A restart before the localizer's first result, as this one is after a slow boot, does not count as one of the policy's
+restarts; a second one would.
 
 ## Simulate with it
 

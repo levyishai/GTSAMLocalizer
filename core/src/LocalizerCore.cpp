@@ -687,38 +687,71 @@ namespace gtsamlocalizer {
 
         const BatchedReprojectionFactor::Noise noise{camera.pixelStandardDeviation, config.huberThreshold,
                                                      camera.captureTimeStandardDeviationSeconds};
-        std::vector<BatchedReprojectionFactor::Corner> fixedTagCorners;
-        if (!hasVariableTag)
-            fixedTagCorners.reserve(knownTags.size() * 4);
-
-        for (const TagObservation *tag : knownTags) {
-            const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tag->tagID);
-            const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
-            if (tagSlot.isVariable()) {
-                std::vector<BatchedReprojectionFactor::Corner> tagCorners;
-                tagCorners.reserve(4);
-                for (int corner = 0; corner < 4; corner++) {
-                    tagCorners.push_back({cornersInTag[corner], Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
-                }
-                newFactors.emplace_shared<BatchedReprojectionFactor>(
-                        getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
-                        measurementTemplate.maximumNormalizedRadius, noise, tagSlot, mountSlot, intrinsicsSlot, timeOffsetSlot,
-                        std::move(tagCorners));
-            } else {
-                const gtsam::Pose3 &fieldToTag = tagSlot.constantValue;
-                for (int corner = 0; corner < 4; corner++) {
-                    fixedTagCorners.push_back({
-                            fieldToTag.transformFrom(cornersInTag[corner]),
-                            Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+        if (hasCaptureTimeNoise && hasVariableTag) {
+            // Every tag in the frame shares the same shutter instant, so when timestamps are uncertain all known tags (estimated and
+            // fixed) go into one factor to eliminate that single capture-time error jointly.
+            std::vector<gtsam::Key> variableTagKeys;
+            variableTagKeys.reserve(knownTags.size());
+            std::vector<BatchedReprojectionFactor::Corner> frameCorners;
+            frameCorners.reserve(knownTags.size() * 4);
+            for (const TagObservation *tag : knownTags) {
+                const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tag->tagID);
+                const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
+                if (tagSlot.isVariable()) {
+                    const int tagSlotIndex = static_cast<int>(variableTagKeys.size());
+                    variableTagKeys.push_back(tagSlot.key.value());
+                    for (int corner = 0; corner < 4; corner++) {
+                        frameCorners.push_back({cornersInTag[corner],
+                                                Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1]),
+                                                tagSlotIndex});
+                    }
+                } else {
+                    const gtsam::Pose3 &fieldToTag = tagSlot.constantValue;
+                    for (int corner = 0; corner < 4; corner++) {
+                        frameCorners.push_back({fieldToTag.transformFrom(cornersInTag[corner]),
+                                                Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1]),
+                                                -1});
+                    }
                 }
             }
-        }
-        if (!fixedTagCorners.empty()) {
             newFactors.emplace_shared<BatchedReprojectionFactor>(
                     getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
-                    measurementTemplate.maximumNormalizedRadius, noise, FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), mountSlot,
-                    intrinsicsSlot, timeOffsetSlot,
-                    std::move(fixedTagCorners));
+                    measurementTemplate.maximumNormalizedRadius, noise, std::move(variableTagKeys), mountSlot, intrinsicsSlot,
+                    timeOffsetSlot, std::move(frameCorners));
+        } else {
+            std::vector<BatchedReprojectionFactor::Corner> fixedTagCorners;
+            if (!hasVariableTag)
+                fixedTagCorners.reserve(knownTags.size() * 4);
+
+            for (const TagObservation *tag : knownTags) {
+                const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tag->tagID);
+                const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
+                if (tagSlot.isVariable()) {
+                    std::vector<BatchedReprojectionFactor::Corner> tagCorners;
+                    tagCorners.reserve(4);
+                    for (int corner = 0; corner < 4; corner++) {
+                        tagCorners.push_back({cornersInTag[corner], Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+                    }
+                    newFactors.emplace_shared<BatchedReprojectionFactor>(
+                            getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
+                            measurementTemplate.maximumNormalizedRadius, noise, tagSlot, mountSlot, intrinsicsSlot, timeOffsetSlot,
+                            std::move(tagCorners));
+                } else {
+                    const gtsam::Pose3 &fieldToTag = tagSlot.constantValue;
+                    for (int corner = 0; corner < 4; corner++) {
+                        fixedTagCorners.push_back({
+                                fieldToTag.transformFrom(cornersInTag[corner]),
+                                Eigen::Vector2d(tag->cornersPixels[corner * 2], tag->cornersPixels[corner * 2 + 1])});
+                    }
+                }
+            }
+            if (!fixedTagCorners.empty()) {
+                newFactors.emplace_shared<BatchedReprojectionFactor>(
+                        getPoseKey(keyIndex), measurementTemplate.keyToCapture, measurementTemplate.captureVelocity,
+                        measurementTemplate.maximumNormalizedRadius, noise, FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()), mountSlot,
+                        intrinsicsSlot, timeOffsetSlot,
+                        std::move(fixedTagCorners));
+            }
         }
 
         // The tags' statistics describe the frame at the capture time the camera reported, so they use the camera's pose at that time,

@@ -14,7 +14,7 @@ namespace gtsamlocalizer::tools {
      * Runs a function on a thread with a stack of LARGE_STACK_BYTES and waits for it. If no such thread can be started, it runs on the
      * calling thread instead, after a warning on standard error: a stack overflow there would end the process with no message.
      *
-     * @param function the work, returning an exit code
+     * @param function the work, returning an exit code; what it throws is thrown to the caller
      * @return the function's exit code
      */
     int runOnLargeStack(const std::function<int()> &function);

@@ -49,6 +49,25 @@ namespace gtsamlocalizer::simulator {
             double collisionEndSeconds = -1;
         };
 
+        double square(double value) {
+            return value * value;
+        }
+
+        /** @return a step's translation noise by the scenario's noise formula, without the collision factor, in meters */
+        double calculateFormulaTranslationNoise(const ScenarioConfig::NoiseFormula &formula, double durationSeconds, double lengthMeters,
+                                                double kinematicResidualMeters, double yawMismatchRadians) {
+            return std::sqrt(square(formula.translationFloorMetersPerSquareRootSecond) * durationSeconds +
+                             square(formula.translationMetersPerSquareRootMeter) * lengthMeters +
+                             square(formula.kinematicResidualSpeedGainSquareRootSeconds * kinematicResidualMeters) / durationSeconds +
+                             square(formula.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian * yawMismatchRadians) / durationSeconds);
+        }
+
+        /** @return a step's rotation noise by the scenario's noise formula, without the collision factor, in radians */
+        double calculateFormulaRotationNoise(const ScenarioConfig::NoiseFormula &formula, double durationSeconds, double rotationRadians) {
+            return std::sqrt(square(formula.rotationFloorRadiansPerSquareRootSecond) * durationSeconds +
+                             square(formula.rotationRadiansPerSquareRootRadian) * std::abs(rotationRadians));
+        }
+
         /**
          * A step whose real noise follows the scenario's noise formula, from the step's own quality signals.
          */
@@ -66,8 +85,7 @@ namespace gtsamlocalizer::simulator {
             const double factor = isColliding ? formula.collisionFactor : 1;
 
             const double trueYawChangeRadians = trueMotion.rotation().yaw();
-            const double rotationNoise = factor * (formula.rotationFloorRadiansPerSquareRootSecond * std::sqrt(durationSeconds) +
-                                                   formula.rotationPerRadian * std::abs(trueYawChangeRadians));
+            const double rotationNoise = factor * calculateFormulaRotationNoise(formula, durationSeconds, trueYawChangeRadians);
             const double yawErrorRadians = random.normal(rotationNoise);
             const double rollErrorRadians = random.normal(scenario.odometryOffPlaneNoise);
             const double pitchErrorRadians = random.normal(scenario.odometryOffPlaneNoise);
@@ -87,23 +105,17 @@ namespace gtsamlocalizer::simulator {
 
             const gtsam::Point3 trueTranslation = trueMotion.translation() * (1 + scenario.odometryScaleError);
             const double yawMismatchRadians = std::abs(std::remainder(step.wheelYawChangeRadians - measuredRotation.yaw(), 2 * PI));
-            const double translationNoise = factor * (formula.translationFloorMetersPerSquareRootSecond * std::sqrt(durationSeconds) +
-                                                      formula.translationPerMeter * trueTranslation.head<2>().norm() +
-                                                      formula.kinematicResidualGain * step.kinematicResidualMeters +
-                                                      formula.yawMismatchGainMetersPerRadian * yawMismatchRadians);
+            const double translationNoise = factor * calculateFormulaTranslationNoise(formula, durationSeconds, trueTranslation.head<2>().norm(),
+                                                                                      step.kinematicResidualMeters, yawMismatchRadians);
             const double xErrorMeters = random.normal(translationNoise);
             const double yErrorMeters = random.normal(translationNoise);
             const double zErrorMeters = random.normal(scenario.odometryOffPlaneNoise);
             step.motion = gtsam::Pose3(measuredRotation, trueTranslation + gtsam::Point3(xErrorMeters, yErrorMeters, zErrorMeters));
 
             // The reported noise is the formula's from what the step measured, as a step builder computes it, times the multiplier.
-            const double measuredYawRadians = std::abs(measuredRotation.yaw());
-            const double reportedTranslationNoise = factor * (
-                    formula.translationFloorMetersPerSquareRootSecond * std::sqrt(durationSeconds) +
-                    formula.translationPerMeter * step.motion.translation().head<2>().norm() +
-                    formula.kinematicResidualGain * step.kinematicResidualMeters + formula.yawMismatchGainMetersPerRadian * yawMismatchRadians);
-            const double reportedRotationNoise = factor * (formula.rotationFloorRadiansPerSquareRootSecond * std::sqrt(durationSeconds) +
-                                                           formula.rotationPerRadian * measuredYawRadians);
+            const double reportedTranslationNoise = factor * calculateFormulaTranslationNoise(
+                    formula, durationSeconds, step.motion.translation().head<2>().norm(), step.kinematicResidualMeters, yawMismatchRadians);
+            const double reportedRotationNoise = factor * calculateFormulaRotationNoise(formula, durationSeconds, measuredRotation.yaw());
             step.standardDeviations.x = scenario.reportedOdometryNoiseMultiplier * reportedTranslationNoise;
             step.standardDeviations.y = scenario.reportedOdometryNoiseMultiplier * reportedTranslationNoise;
             step.standardDeviations.yaw = scenario.reportedOdometryNoiseMultiplier * reportedRotationNoise;
