@@ -1,11 +1,11 @@
 # Every field of the Java OdometryStepConfig, one name per line. The Java test checks the list against the class, and the calibration
 # tools' C++ test checks that a JSON file with all of them is read, so a field added to the class cannot be forgotten by the tools.
 translationStandardDeviationFloorMetersPerSquareRootSecond
-translationStandardDeviationPerMeter
-kinematicResidualGain
-yawMismatchGainMetersPerRadian
+translationStandardDeviationMetersPerSquareRootMeter
+kinematicResidualSpeedGainSquareRootSeconds
+yawMismatchSpeedGainMeterSquareRootSecondsPerRadian
 rotationStandardDeviationFloorRadiansPerSquareRootSecond
-rotationStandardDeviationPerRadian
+rotationStandardDeviationRadiansPerSquareRootRadian
 unexpectedGyroJumpThresholdRadians
 expectedGyroJumpThresholdRadians
 expectedGyroJumpWindowSeconds

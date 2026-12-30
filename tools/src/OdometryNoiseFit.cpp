@@ -69,7 +69,13 @@ namespace gtsamlocalizer::tools {
         constexpr double MINIMUM_FLOOR = 1e-4;
         /** The fixes' covariance factor stays positive, so the fixes keep a finite weight. */
         constexpr double MINIMUM_FIX_FACTOR = 1e-4;
+        /** Logged variances follow the formula exactly when they are this close to it, relative to their size. */
+        constexpr double EXACT_TOLERANCE = 1e-6;
 
+        /**
+         * What the fit works on: the squares of the formula's values. The covariances are linear in them, so the likelihood behaves well down
+         * to a value of zero.
+         */
         enum Parameter : size_t {
             FLOOR,
             PER_METER,
@@ -86,45 +92,60 @@ namespace gtsamlocalizer::tools {
         using Parameters = std::array<double, PARAMETER_COUNT>;
         using ParameterFlags = std::array<bool, PARAMETER_COUNT>;
         const std::array<const char *, PARAMETER_COUNT> PARAMETER_NAMES = {
-                "translationStandardDeviationFloorMetersPerSquareRootSecond", "translationStandardDeviationPerMeter", "kinematicResidualGain",
-                "yawMismatchGainMetersPerRadian", "rotationStandardDeviationFloorRadiansPerSquareRootSecond",
-                "rotationStandardDeviationPerRadian", "gyroJumpRotationStandardDeviationRadians", "collisionStandardDeviationFactor",
-                "fixNoiseFactor"
+                "translationStandardDeviationFloorMetersPerSquareRootSecond", "translationStandardDeviationMetersPerSquareRootMeter",
+                "kinematicResidualSpeedGainSquareRootSeconds", "yawMismatchSpeedGainMeterSquareRootSecondsPerRadian",
+                "rotationStandardDeviationFloorRadiansPerSquareRootSecond", "rotationStandardDeviationRadiansPerSquareRootRadian",
+                "gyroJumpRotationStandardDeviationRadians", "collisionStandardDeviationFactor", "fixNoiseFactor"
         };
 
         double getLowerBound(size_t parameter) {
             if (parameter == FIX_FACTOR)
                 return MINIMUM_FIX_FACTOR;
-            return parameter == FLOOR || parameter == ROTATION_FLOOR ? MINIMUM_FLOOR : 0;
+            return parameter == FLOOR || parameter == ROTATION_FLOOR ? MINIMUM_FLOOR * MINIMUM_FLOOR : 0;
         }
 
         bool isSignal(size_t parameter) {
             return parameter == RESIDUAL_GAIN || parameter == MISMATCH_GAIN || parameter == GYRO_JUMP || parameter == COLLISION_FACTOR;
         }
 
-        /** @return a signal's value without it: no added noise, or no collision factor */
+        /** @return a signal's value without it, which is its own square: no added noise, or no collision factor */
         double getDroppedValue(size_t parameter) {
             return parameter == COLLISION_FACTOR ? 1 : 0;
         }
 
+        double square(double value) {
+            return value * value;
+        }
+
         Parameters toParameters(const OdometryNoiseModel &model) {
-            return {model.translationStandardDeviationFloorMetersPerSquareRootSecond, model.translationStandardDeviationPerMeter,
-                    model.kinematicResidualGain, model.yawMismatchGainMetersPerRadian,
-                    model.rotationStandardDeviationFloorRadiansPerSquareRootSecond, model.rotationStandardDeviationPerRadian,
-                    model.gyroJumpRotationStandardDeviationRadians, model.collisionStandardDeviationFactor, 1};
+            return {square(model.translationStandardDeviationFloorMetersPerSquareRootSecond),
+                    square(model.translationStandardDeviationMetersPerSquareRootMeter),
+                    square(model.kinematicResidualSpeedGainSquareRootSeconds),
+                    square(model.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian),
+                    square(model.rotationStandardDeviationFloorRadiansPerSquareRootSecond),
+                    square(model.rotationStandardDeviationRadiansPerSquareRootRadian),
+                    square(model.gyroJumpRotationStandardDeviationRadians), square(model.collisionStandardDeviationFactor), 1};
         }
 
         OdometryNoiseModel toModel(const Parameters &parameters) {
             OdometryNoiseModel model;
-            model.translationStandardDeviationFloorMetersPerSquareRootSecond = parameters[FLOOR];
-            model.translationStandardDeviationPerMeter = parameters[PER_METER];
-            model.kinematicResidualGain = parameters[RESIDUAL_GAIN];
-            model.yawMismatchGainMetersPerRadian = parameters[MISMATCH_GAIN];
-            model.rotationStandardDeviationFloorRadiansPerSquareRootSecond = parameters[ROTATION_FLOOR];
-            model.rotationStandardDeviationPerRadian = parameters[ROTATION_PER_RADIAN];
-            model.gyroJumpRotationStandardDeviationRadians = parameters[GYRO_JUMP];
-            model.collisionStandardDeviationFactor = parameters[COLLISION_FACTOR];
+            model.translationStandardDeviationFloorMetersPerSquareRootSecond = std::sqrt(parameters[FLOOR]);
+            model.translationStandardDeviationMetersPerSquareRootMeter = std::sqrt(parameters[PER_METER]);
+            model.kinematicResidualSpeedGainSquareRootSeconds = std::sqrt(parameters[RESIDUAL_GAIN]);
+            model.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = std::sqrt(parameters[MISMATCH_GAIN]);
+            model.rotationStandardDeviationFloorRadiansPerSquareRootSecond = std::sqrt(parameters[ROTATION_FLOOR]);
+            model.rotationStandardDeviationRadiansPerSquareRootRadian = std::sqrt(parameters[ROTATION_PER_RADIAN]);
+            model.gyroJumpRotationStandardDeviationRadians = std::sqrt(parameters[GYRO_JUMP]);
+            model.collisionStandardDeviationFactor = std::sqrt(parameters[COLLISION_FACTOR]);
             return model;
+        }
+
+        /**
+         * @return the standard deviation of a value, from its square's: how much larger the value is with its square one standard deviation
+         * larger, which also holds for a value fitted at zero
+         */
+        double toValueStandardDeviation(double squaredValue, double squaredValueStandardDeviation) {
+            return std::sqrt(squaredValue + squaredValueStandardDeviation) - std::sqrt(squaredValue);
         }
 
         /** An odometry step in the plane, with what the noise formula reads from it. */
@@ -134,10 +155,12 @@ namespace gtsamlocalizer::tools {
             /** The motion with the config's odometry scale, as the localizer uses it. */
             gtsam::Pose2 motion;
             bool hasQualitySignals = false;
-            /** The formula's inputs, in the order of its values: the translation's (square root of the duration, length, kinematic residual,
-             * yaw mismatch) and the rotation's (square root of the duration, yaw change, 1 for a gyro jump). */
+            /** What the step adds to its variances for each of the formula's squared values, as OdometryNoiseModel.h says. */
             std::array<double, 4> translationInputs{};
             std::array<double, 3> rotationInputs{};
+            bool isGyroJump = false;
+            bool isKinematicSlip = false;
+            bool isYawSlip = false;
             bool isCollision = false;
             double loggedTranslationStandardDeviation = 0;
             double loggedYStandardDeviation = 0;
@@ -155,11 +178,14 @@ namespace gtsamlocalizer::tools {
                     planar.motion = gtsam::Pose2(odometryScale * step.motion.x(), odometryScale * step.motion.y(), yawRadians);
                     planar.hasQualitySignals = hasQualitySignals(step);
                     if (planar.hasQualitySignals) {
-                        const double squareRootDuration = std::sqrt(std::max(0.0, step.endTimeSeconds - step.startTimeSeconds));
+                        const double durationSeconds = step.endTimeSeconds - step.startTimeSeconds;
                         const double yawMismatchRadians = step.isGyroJump ? 0 : std::abs(std::remainder(step.wheelYawChangeRadians - yawRadians, 2 * PI));
-                        planar.translationInputs = {squareRootDuration, std::hypot(step.motion.x(), step.motion.y()), step.kinematicResidualMeters,
-                                                    yawMismatchRadians};
-                        planar.rotationInputs = {squareRootDuration, std::abs(yawRadians), step.isGyroJump ? 1.0 : 0.0};
+                        planar.translationInputs = calculateTranslationVarianceInputs(durationSeconds, std::hypot(step.motion.x(), step.motion.y()),
+                                                                                      step.kinematicResidualMeters, yawMismatchRadians);
+                        planar.rotationInputs = calculateRotationVarianceInputs(durationSeconds, yawRadians, step.isGyroJump);
+                        planar.isGyroJump = step.isGyroJump;
+                        planar.isKinematicSlip = step.kinematicResidualMeters >= MINIMUM_SLIP_KINEMATIC_RESIDUAL_METERS_PER_SECOND * durationSeconds;
+                        planar.isYawSlip = yawMismatchRadians >= MINIMUM_SLIP_YAW_MISMATCH_RADIANS_PER_SECOND * durationSeconds;
                         planar.isCollision = step.isCollisionDetected;
                     }
                     planar.loggedTranslationStandardDeviation = step.standardDeviations.x;
@@ -175,10 +201,11 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * Solves a linear least squares problem that must fit exactly, over the inputs' columns that are not all zero.
+         * Solves a linear least squares problem that must fit exactly, over the inputs' columns that are not all zero, for values of zero or
+         * more.
          *
          * @return the values, with the fallback's for the columns that are all zero, or nothing if the inputs do not determine the values or
-         * the values do not fit exactly
+         * no values of zero or more fit exactly
          */
         template<size_t N>
         std::optional<std::array<double, N>> solveExactly(const std::vector<std::array<double, N>> &inputs, const std::vector<double> &values,
@@ -199,8 +226,9 @@ namespace gtsamlocalizer::tools {
             const Eigen::ColPivHouseholderQR<Eigen::MatrixXd> decomposition(matrix);
             if (decomposition.rank() < static_cast<Eigen::Index>(columns.size()))
                 return std::nullopt;
-            const Eigen::VectorXd solution = decomposition.solve(vector);
-            const double tolerance = 1e-12 + 1e-6 * vector.cwiseAbs().maxCoeff();
+            // A value of zero can come out a hair below it.
+            const Eigen::VectorXd solution = decomposition.solve(vector).cwiseMax(0.0);
+            const double tolerance = EXACT_TOLERANCE * vector.maxCoeff();
             if (!((matrix * solution - vector).cwiseAbs().maxCoeff() <= tolerance))
                 return std::nullopt;
             std::array<double, N> result = fallback;
@@ -222,7 +250,7 @@ namespace gtsamlocalizer::tools {
             if (!std::isfinite(factor))
                 return std::nullopt;
             for (size_t i = 0; i < values.size(); i++)
-                if (!(std::abs(values[i] - factor * bases[i]) <= 1e-12 + 1e-6 * std::abs(values[i])))
+                if (!(std::abs(values[i] - factor * bases[i]) <= 1e-12 + EXACT_TOLERANCE * std::abs(values[i])))
                     return std::nullopt;
             return factor;
         }
@@ -252,10 +280,10 @@ namespace gtsamlocalizer::tools {
                 if (step->isCollision)
                     continue;
                 translationInputs.push_back(step->translationInputs);
-                translationValues.push_back(step->loggedTranslationStandardDeviation);
-                if (step->rotationInputs[2] == 0) {
+                translationValues.push_back(square(step->loggedTranslationStandardDeviation));
+                if (!step->isGyroJump) {
                     rotationInputs.push_back({step->rotationInputs[0], step->rotationInputs[1]});
-                    rotationValues.push_back(step->loggedYawStandardDeviation);
+                    rotationValues.push_back(square(step->loggedYawStandardDeviation));
                 }
             }
             const std::optional<std::array<double, 4>> translation = solveExactly<4>(
@@ -265,12 +293,12 @@ namespace gtsamlocalizer::tools {
             if (!translation.has_value() || !rotation.has_value())
                 return std::nullopt;
 
-            // The collision factor multiplies a step's whole formula, so a collision's translation gives it; the gyro jump's value is what a
-            // jump step adds to its rotation's, inside the factor on a collision.
+            // The squared collision factor multiplies a step's whole variance, so a collision's translation gives it; the gyro jump's is what
+            // a jump step adds to its rotation variance, inside the factor on a collision.
             std::vector<double> jumpValues, jumpBases, collisionValues, collisionBases;
             for (const PlanarStep *step : steps) {
                 if (step->isCollision) {
-                    collisionValues.push_back(step->loggedTranslationStandardDeviation);
+                    collisionValues.push_back(square(step->loggedTranslationStandardDeviation));
                     collisionBases.push_back(evaluate(translation.value(), step->translationInputs));
                 }
             }
@@ -279,8 +307,8 @@ namespace gtsamlocalizer::tools {
                 return std::nullopt;
             const std::array<double, 3> rotationValuesWithoutJump = {rotation.value()[0], rotation.value()[1], 0};
             for (const PlanarStep *step : steps) {
-                if (step->rotationInputs[2] != 0) {
-                    jumpValues.push_back(step->loggedYawStandardDeviation / (step->isCollision ? collision.value() : 1) -
+                if (step->isGyroJump) {
+                    jumpValues.push_back(square(step->loggedYawStandardDeviation) / (step->isCollision ? collision.value() : 1) -
                                          evaluate(rotationValuesWithoutJump, step->rotationInputs));
                     jumpBases.push_back(1);
                 }
@@ -291,7 +319,7 @@ namespace gtsamlocalizer::tools {
             const std::array<double, 3> rotationWithJump = {rotation.value()[0], rotation.value()[1], jump.value()};
             for (const PlanarStep *step : steps) {
                 const double expected = collision.value() * evaluate(rotationWithJump, step->rotationInputs);
-                if (step->isCollision && !(std::abs(step->loggedYawStandardDeviation - expected) <= 1e-12 + 1e-6 * std::abs(expected)))
+                if (step->isCollision && !(std::abs(square(step->loggedYawStandardDeviation) - expected) <= EXACT_TOLERANCE * expected))
                     return std::nullopt;
             }
             return toModel({translation.value()[0], translation.value()[1], translation.value()[2], translation.value()[3], rotation.value()[0],
@@ -415,11 +443,11 @@ namespace gtsamlocalizer::tools {
             gtsam::Vector3 error = gtsam::Vector3::Zero();
             /**
              * The odometry's covariance over the window is the sum, over the steps without a collision (group 0) and with one (group 1, times
-             * the squared collision factor), of every product of two of the formula's values times its term: translationTerms[group][k][l]
-             * for the translation's values k and l, and the same for the rotation's.
+             * the squared collision factor), of every squared value of the formula times its term: translationTerms[group][k] for the
+             * translation's value k, and the same for the rotation's.
              */
-            std::array<std::array<std::array<gtsam::Matrix3, 4>, 4>, 2> translationTerms;
-            std::array<std::array<std::array<gtsam::Matrix3, 3>, 3>, 2> rotationTerms;
+            std::array<std::array<gtsam::Matrix3, 4>, 2> translationTerms;
+            std::array<std::array<gtsam::Matrix3, 3>, 2> rotationTerms;
             /** The odometry's covariance from the steps' logged standard deviations. */
             gtsam::Matrix3 loggedCovariance = gtsam::Matrix3::Zero();
             /** The two fixes' covariance, in the same tangent space as the error. */
@@ -453,11 +481,9 @@ namespace gtsamlocalizer::tools {
 
             Window window;
             for (auto &group : window.translationTerms)
-                for (auto &row : group)
-                    row.fill(gtsam::Matrix3::Zero());
+                group.fill(gtsam::Matrix3::Zero());
             for (auto &group : window.rotationTerms)
-                for (auto &row : group)
-                    row.fill(gtsam::Matrix3::Zero());
+                group.fill(gtsam::Matrix3::Zero());
             // From the last step back, so each step's noise can be carried to the window's end through the motion after it.
             gtsam::Pose2 motionAfter;
             for (auto step = std::next(last); step != first;) {
@@ -472,29 +498,20 @@ namespace gtsamlocalizer::tools {
                 const gtsam::Matrix3 translationBasis = adjoint.leftCols<2>() * adjoint.leftCols<2>().transpose();
                 const gtsam::Matrix3 rotationBasis = adjoint.col(2) * adjoint.col(2).transpose();
                 // A part of a step gets that fraction of the step's variance, as the logged standard deviations are taken below.
-                const double squareRootFraction = std::sqrt(fraction);
-                std::array<double, 4> translationInputs = step->translationInputs;
-                for (double &input : translationInputs)
-                    input *= squareRootFraction;
-                std::array<double, 3> rotationInputs = step->rotationInputs;
-                for (double &input : rotationInputs)
-                    input *= squareRootFraction;
                 const int group = step->isCollision ? 1 : 0;
                 for (size_t k = 0; k < 4; k++)
-                    for (size_t l = 0; l < 4; l++)
-                        window.translationTerms[group][k][l] += translationInputs[k] * translationInputs[l] * translationBasis;
+                    window.translationTerms[group][k] += fraction * step->translationInputs[k] * translationBasis;
                 for (size_t k = 0; k < 3; k++)
-                    for (size_t l = 0; l < 3; l++)
-                        window.rotationTerms[group][k][l] += rotationInputs[k] * rotationInputs[l] * rotationBasis;
+                    window.rotationTerms[group][k] += fraction * step->rotationInputs[k] * rotationBasis;
                 const gtsam::Vector3 loggedVariances(step->loggedTranslationStandardDeviation * step->loggedTranslationStandardDeviation,
                                                      step->loggedYStandardDeviation * step->loggedYStandardDeviation,
                                                      step->loggedYawStandardDeviation * step->loggedYawStandardDeviation);
                 window.loggedCovariance += fraction * adjoint * loggedVariances.asDiagonal() * adjoint.transpose();
                 window.hasCollision = window.hasCollision || step->isCollision;
-                window.hasGyroJump = window.hasGyroJump || step->rotationInputs[2] != 0;
-                if (step->translationInputs[2] >= MINIMUM_SLIP_KINEMATIC_RESIDUAL_METERS_PER_SECOND * durationSeconds)
+                window.hasGyroJump = window.hasGyroJump || step->isGyroJump;
+                if (step->isKinematicSlip)
                     window.kinematicSlipSeconds += fraction * durationSeconds;
-                if (step->translationInputs[3] >= MINIMUM_SLIP_YAW_MISMATCH_RADIANS_PER_SECOND * durationSeconds)
+                if (step->isYawSlip)
                     window.yawSlipSeconds += fraction * durationSeconds;
                 motionAfter = motion * motionAfter;
             }
@@ -563,23 +580,22 @@ namespace gtsamlocalizer::tools {
             LOGGED
         };
 
+        /** @return the covariance of the window's steps without a collision (group 0) or with one (group 1), without the collision factor */
+        gtsam::Matrix3 calculateGroupCovariance(const Window &window, const Parameters &parameters, int group) {
+            gtsam::Matrix3 covariance = gtsam::Matrix3::Zero();
+            for (size_t k = 0; k < 4; k++)
+                covariance += parameters[FLOOR + k] * window.translationTerms[group][k];
+            for (size_t k = 0; k < 3; k++)
+                covariance += parameters[ROTATION_FLOOR + k] * window.rotationTerms[group][k];
+            return covariance;
+        }
+
         gtsam::Matrix3 calculateOdometryCovariance(const Window &window, const Parameters &parameters, NoiseSource source) {
             if (source == NoiseSource::LOGGED)
                 return window.loggedCovariance;
-            const std::array<double, 4> translationValues = {parameters[FLOOR], parameters[PER_METER], parameters[RESIDUAL_GAIN],
-                                                             parameters[MISMATCH_GAIN]};
-            const std::array<double, 3> rotationValues = {parameters[ROTATION_FLOOR], parameters[ROTATION_PER_RADIAN], parameters[GYRO_JUMP]};
             gtsam::Matrix3 covariance = gtsam::Matrix3::Zero();
-            for (int group = 0; group < (window.hasCollision ? 2 : 1); group++) {
-                gtsam::Matrix3 groupCovariance = gtsam::Matrix3::Zero();
-                for (size_t k = 0; k < 4; k++)
-                    for (size_t l = 0; l < 4; l++)
-                        groupCovariance += translationValues[k] * translationValues[l] * window.translationTerms[group][k][l];
-                for (size_t k = 0; k < 3; k++)
-                    for (size_t l = 0; l < 3; l++)
-                        groupCovariance += rotationValues[k] * rotationValues[l] * window.rotationTerms[group][k][l];
-                covariance += (group == 1 ? parameters[COLLISION_FACTOR] * parameters[COLLISION_FACTOR] : 1.0) * groupCovariance;
-            }
+            for (int group = 0; group < (window.hasCollision ? 2 : 1); group++)
+                covariance += (group == 1 ? parameters[COLLISION_FACTOR] : 1.0) * calculateGroupCovariance(window, parameters, group);
             return covariance;
         }
 
@@ -636,29 +652,15 @@ namespace gtsamlocalizer::tools {
             derivatives[FIX_FACTOR] = window.fixCovariance;
             if (source == NoiseSource::LOGGED)
                 return derivatives;
-            const std::array<double, 4> translationValues = {parameters[FLOOR], parameters[PER_METER], parameters[RESIDUAL_GAIN],
-                                                             parameters[MISMATCH_GAIN]};
-            const std::array<double, 3> rotationValues = {parameters[ROTATION_FLOOR], parameters[ROTATION_PER_RADIAN], parameters[GYRO_JUMP]};
             for (int group = 0; group < (window.hasCollision ? 2 : 1); group++) {
-                const double groupFactor = group == 1 ? parameters[COLLISION_FACTOR] * parameters[COLLISION_FACTOR] : 1.0;
-                gtsam::Matrix3 groupCovariance = gtsam::Matrix3::Zero();
-                for (size_t k = 0; k < 4; k++) {
-                    gtsam::Matrix3 sum = gtsam::Matrix3::Zero();
-                    for (size_t l = 0; l < 4; l++)
-                        sum += translationValues[l] * window.translationTerms[group][k][l];
-                    derivatives[FLOOR + k] += 2 * groupFactor * sum;
-                    groupCovariance += translationValues[k] * sum;
-                }
-                for (size_t k = 0; k < 3; k++) {
-                    gtsam::Matrix3 sum = gtsam::Matrix3::Zero();
-                    for (size_t l = 0; l < 3; l++)
-                        sum += rotationValues[l] * window.rotationTerms[group][k][l];
-                    derivatives[ROTATION_FLOOR + k] += 2 * groupFactor * sum;
-                    groupCovariance += rotationValues[k] * sum;
-                }
-                if (group == 1)
-                    derivatives[COLLISION_FACTOR] += 2 * parameters[COLLISION_FACTOR] * groupCovariance;
+                const double squaredFactor = group == 1 ? parameters[COLLISION_FACTOR] : 1.0;
+                for (size_t k = 0; k < 4; k++)
+                    derivatives[FLOOR + k] += squaredFactor * window.translationTerms[group][k];
+                for (size_t k = 0; k < 3; k++)
+                    derivatives[ROTATION_FLOOR + k] += squaredFactor * window.rotationTerms[group][k];
             }
+            if (window.hasCollision)
+                derivatives[COLLISION_FACTOR] = calculateGroupCovariance(window, parameters, 1);
             return derivatives;
         }
 
@@ -734,8 +736,11 @@ namespace gtsamlocalizer::tools {
                     for (Eigen::Index b = 0; b < count; b++)
                         movingInformation(a, b) = information(moving[static_cast<size_t>(a)], moving[static_cast<size_t>(b)]);
                 }
-                movingInformation.diagonal().array() += 1e-12 * (1 + movingInformation.diagonal().array().abs().maxCoeff());
-                const Eigen::VectorXd step = -movingInformation.ldlt().solve(movingGradient);
+                // Scaled to a unit diagonal: the values' sizes, and so their information, differ by many orders of magnitude.
+                const Eigen::VectorXd scale = movingInformation.diagonal().unaryExpr([](double value) { return value > 0 ? 1 / std::sqrt(value) : 1; });
+                movingInformation = (scale.asDiagonal() * movingInformation * scale.asDiagonal()).eval();
+                movingInformation.diagonal().array() += 1e-12;
+                const Eigen::VectorXd step = -scale.cwiseProduct(movingInformation.ldlt().solve(scale.cwiseProduct(movingGradient)));
                 if (!step.allFinite())
                     break;
                 bool isImproved = false;
@@ -774,7 +779,7 @@ namespace gtsamlocalizer::tools {
                 Parameters scaled = start;
                 for (size_t parameter = 0; parameter < COLLISION_FACTOR; parameter++)
                     if (isFree[parameter])
-                        scaled[parameter] *= scale;
+                        scaled[parameter] *= scale * scale;
                 const Fit candidate = scoreParameters(windows, scaled, isFree, source);
                 if (candidate.negativeLogLikelihood < best.negativeLogLikelihood)
                     best = candidate;
@@ -834,23 +839,21 @@ namespace gtsamlocalizer::tools {
             if (!covariance.has_value())
                 return INFINITY;
             // The group's own share of the noise: with the signals' share in it, the relative uncertainty would look smaller than it is.
-            Parameters own = parameters;
-            for (const size_t signal : isHeading ? std::vector<size_t>{GYRO_JUMP} : std::vector<size_t>{RESIDUAL_GAIN, MISMATCH_GAIN})
-                own[signal] = getDroppedValue(signal);
+            Parameters none = parameters;
+            for (size_t parameter = 0; parameter < COLLISION_FACTOR; parameter++)
+                none[parameter] = 0;
+            double value = 0;
             const std::vector<size_t> freeParameters = getFreeParameters(isFree);
             Eigen::VectorXd gradient = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(freeParameters.size()));
             for (const size_t parameter : group) {
+                Parameters unit = none;
+                unit[parameter] = 1;
+                const double variancePerUnit = calculateMeanOdometryVariance(windows, unit, isHeading);
+                value += parameters[parameter] * variancePerUnit;
                 const auto position = std::find(freeParameters.begin(), freeParameters.end(), parameter);
-                if (position == freeParameters.end())
-                    continue;
-                const double increment = 1e-6 * std::max(own[parameter], 1e-6);
-                Parameters above = own, below = own;
-                above[parameter] += increment;
-                below[parameter] -= increment;
-                gradient(position - freeParameters.begin()) = (calculateMeanOdometryVariance(windows, above, isHeading) -
-                                                               calculateMeanOdometryVariance(windows, below, isHeading)) / (2 * increment);
+                if (position != freeParameters.end())
+                    gradient(position - freeParameters.begin()) = variancePerUnit;
             }
-            const double value = calculateMeanOdometryVariance(windows, own, isHeading);
             const double variance = gradient.dot(*covariance * gradient);
             return value > 0 && variance >= 0 ? std::sqrt(variance) / value : INFINITY;
         }
@@ -915,7 +918,7 @@ namespace gtsamlocalizer::tools {
             const std::vector<const Window *> &inliers = result.inliers;
             const std::optional<Eigen::MatrixXd> fullCovariance = calculateParameterCovariance(inliers, full.parameters, isFree, NoiseSource::FORMULA);
             const Parameters fullStandardDeviations = toStandardDeviations(fullCovariance, isFree);
-            // The floors and the per-meter and per-radian values trade off with each other, so they are judged together: by how well the
+            // The floors and the values per square root of a meter and radian trade off with each other, so they are judged together: by how well the
             // windows determine the odometry's noise as a whole. Small against the fixes' noise, it is not determined, and they are kept.
             result.translationNoiseUncertainty = calculateGroupUncertainty(inliers, full.parameters, isFree, fullCovariance, {FLOOR, PER_METER}, false);
             result.headingNoiseUncertainty = calculateGroupUncertainty(inliers, full.parameters, isFree, fullCovariance,
@@ -928,10 +931,10 @@ namespace gtsamlocalizer::tools {
                 NoiseCoefficient coefficient;
                 coefficient.name = PARAMETER_NAMES[parameter];
                 coefficient.isSignal = isSignal(parameter);
-                coefficient.startValue = start[parameter];
+                coefficient.startValue = std::sqrt(start[parameter]);
                 if (isFree[parameter]) {
-                    coefficient.fittedValue = full.parameters[parameter];
-                    coefficient.standardDeviation = fullStandardDeviations[parameter];
+                    coefficient.fittedValue = std::sqrt(full.parameters[parameter]);
+                    coefficient.standardDeviation = toValueStandardDeviation(full.parameters[parameter], fullStandardDeviations[parameter]);
                     const double upperBound = coefficient.fittedValue + 2 * coefficient.standardDeviation;
                     if (coefficient.isSignal) {
                         const double droppedValue = getDroppedValue(parameter);
@@ -969,7 +972,7 @@ namespace gtsamlocalizer::tools {
             }
             result.finalFit = fitParameters(inliers, decided, result.isFinalFree, NoiseSource::FORMULA);
             for (size_t parameter = 0; parameter < FIX_FACTOR; parameter++)
-                result.coefficients[parameter].value = result.finalFit.parameters[parameter];
+                result.coefficients[parameter].value = std::sqrt(result.finalFit.parameters[parameter]);
             return result;
         }
 
@@ -1297,7 +1300,7 @@ namespace gtsamlocalizer::tools {
             out << "  " << result.outlierCount << " windows left out as outliers\n";
         out << "  The logs determine the odometry's translation noise to +/- " << formatFixed(result.translationNoiseUncertainty * 100, 0)
             << "% and its heading noise to +/- " << formatFixed(result.headingNoiseUncertainty * 100, 0) << "% (in variance; above "
-            << formatFixed(MAXIMUM_RELATIVE_STANDARD_DEVIATION * 100, 0) << "%, that noise's floor and its per-meter or per-radian value are kept)\n";
+            << formatFixed(MAXIMUM_RELATIVE_STANDARD_DEVIATION * 100, 0) << "%, that noise's floor and its value per square root of a meter or radian are kept)\n";
         out << "\n  OdometryStepConfig value                                       start        fitted (+/- sd)           result\n";
         for (const NoiseCoefficient &coefficient : result.coefficients) {
             char line[512];

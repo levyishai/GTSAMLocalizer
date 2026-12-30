@@ -131,6 +131,8 @@ one, and checks the values on each half of the logs. It ends with `OdometryStepC
 keeps its old value, and the report says so: on logs without slips, for example, the two gains that widen the noise in a slip stay as
 they are.
 
+The fitted values hold at any odometry rate, so they stay right if the rate changes later.
+
 ## On a field: the tags
 
 With the robot calibrated, a drive on a field learns its tag map:
