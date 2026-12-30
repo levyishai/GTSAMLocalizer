@@ -19,6 +19,7 @@ add_library(gtsamlocalizer_core STATIC
         src/ReinitManager.cpp
         src/ReprojectionFactor.cpp
         src/ScaledOdometryFactor.cpp
+        src/TriangularElimination.cpp
         src/WireFormat.cpp
 )
 configure_file(Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/gtsamlocalizer/Version.h" @ONLY)

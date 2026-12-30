@@ -16,7 +16,9 @@ GTSAM linearizes the residuals at the current estimate and solves the resulting 
 update. Its incremental solver, iSAM2, maintains the factorization (a Bayes tree) between loops: new factors re-eliminate only the
 cliques they affect, and variables are relinearized when their estimate has moved past a threshold (checked every `relinearizeSkip`
 updates). The localizer factors by QR rather than Cholesky, which stays well conditioned when an uncertain reset is chained to precise
-odometry.
+odometry. While tags or cameras are estimated, each clique takes over a large factor on all of them that is triangular already; the
+library's elimination keeps that triangle and folds only the clique's new rows into it, instead of factoring the whole matrix again,
+which gives the same factorization up to rounding in about a third of the time.
 
 **In practice:** every configured standard deviation is a weight. A factor's weight is its inverse covariance, so doubling a standard
 deviation divides its weight by four.

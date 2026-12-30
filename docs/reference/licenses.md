@@ -21,8 +21,9 @@ library I developed for myself and neighboring teams, and saw fit to publish :)
 
 ## What the library ships with
 
-The native library has these libraries compiled in, unmodified except for one change to GTSAM that saves memory
-([`cmake/PatchGTSAM.cmake`](https://github.com/levyishai/GTSAMLocalizer/blob/main/cmake/PatchGTSAM.cmake)):
+The native library has these libraries compiled in, unmodified except for two changes to GTSAM
+([`cmake/PatchGTSAM.cmake`](https://github.com/levyishai/GTSAMLocalizer/blob/main/cmake/PatchGTSAM.cmake)): one saves memory, and one
+lets iSAM2 take the library's own dense elimination, which is faster while tags or cameras are estimated:
 
 | Library | Version | License |
 | --- | --- | --- |
