@@ -96,8 +96,8 @@ cases; see [learning the field](learning.md).
 
 ## Recovery
 
-`ReinitConfig`, in `config.reinit`. Recovery runs only while the localizer is LOST, or when a batch requests it
-(`batch.requestReinit()`); see [recovery](health-and-fallback.md#recovery).
+`ReinitConfig`, in `config.reinit`. Recovery runs only while the localizer is LOST, while the frames keep contradicting its pose, or when
+a batch requests it (`batch.requestReinit()`); see [recovery](health-and-fallback.md#recovery).
 
 | Field | Default | What it does |
 | --- | --- | --- |
@@ -113,6 +113,7 @@ cases; see [learning the field](learning.md).
 | `headingCorrectionMinimumAngleRadians` | 0.262 (15°) | A recovery takes the candidates' heading instead of the gyro's only when they disagree with the gyro by more than this. |
 | `headingCorrectionMinimumSpanSeconds` | 0.5 | How long the candidates must disagree with the gyro by that angle before a recovery takes their heading. |
 | `cooldownSeconds` | 2.0 | The shortest time between two recoveries. |
+| `contradictionSeconds` | 0.5 | How long the frames must contradict the pose for a recovery that does not wait for LOST: no frame accepted for this long, at least five rejected as not fitting the pose, and agreeing candidates from at least two different tags. A value of `lostAfterSeconds` or more turns it off. |
 | `positionStandardDeviationMeters`, `headingStandardDeviationRadians` | 0.05, 0.05 | The uncertainty a recovery gives the new pose. |
 
 ## Runner limits

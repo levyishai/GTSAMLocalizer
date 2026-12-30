@@ -11,6 +11,8 @@ namespace gtsamlocalizer {
         constexpr size_t MAXIMUM_CANDIDATES = 1000;
         /** A candidate and a frame with capture times this close come from the same image. */
         constexpr double SAME_CAPTURE_TOLERANCE_SECONDS = 1e-6;
+        /** The pose is contradicted only by this many rejected frames, so a few bad images while no other tag is seen are not enough. */
+        constexpr int MINIMUM_CONTRADICTING_FRAMES = 5;
 
         double calculateAngleDifferenceRadians(double firstRadians, double secondRadians) {
             return std::abs(std::remainder(firstRadians - secondRadians, 2 * 3.14159265358979323846));
@@ -62,15 +64,20 @@ namespace gtsamlocalizer {
             return storedCandidate.candidate.timeSeconds < currentTimeSeconds - config.reinit.candidateWindowSeconds;
         }), candidates.end());
 
-        if (!config.reinit.isEnabled || (!isRequested && core.getHealth() != Health::LOST))
+        const bool isRecoveryDue = isRequested || core.getHealth() == Health::LOST;
+        if (!config.reinit.isEnabled || (!isRecoveryDue && !isPoseContradicted(core)))
             return std::nullopt;
         if (currentTimeSeconds - lastReinitTimeSeconds < config.reinit.cooldownSeconds)
             return std::nullopt;
 
         std::vector<PoseCandidate> trustedCandidates;
-        for (const StoredCandidate &storedCandidate : candidates)
-            if (isTrusted(storedCandidate, core))
-                trustedCandidates.push_back(storedCandidate.candidate);
+        std::vector<const StoredCandidate *> trustedStoredCandidates;
+        for (const StoredCandidate &storedCandidate : candidates) {
+            if (!isTrusted(storedCandidate, core))
+                continue;
+            trustedCandidates.push_back(storedCandidate.candidate);
+            trustedStoredCandidates.push_back(&storedCandidate);
+        }
         if (trustedCandidates.empty())
             return std::nullopt;
         const std::vector<PoseCandidate> receivedCandidates = trustedCandidates;
@@ -87,13 +94,24 @@ namespace gtsamlocalizer {
                                        (agreeingSet.cameraCount >= 2 && agreeingSet.candidateCount >= 2);
         if (!doCandidatesAgree)
             return std::nullopt;
+        if (!isRecoveryDue) {
+            std::vector<const StoredCandidate *> agreeingCandidates;
+            for (const size_t index : agreeingSet.candidateIndices)
+                agreeingCandidates.push_back(trustedStoredCandidates[index]);
+            if (!areFromDifferentTags(agreeingCandidates))
+                return std::nullopt;
+        }
 
         // A reinit corrects the position. The heading comes from the gyro, so the graph's heading is kept, unless the candidates disagree
         // with it over a long enough span that the gyro heading itself must be wrong, for example after a reset with a wrong heading.
         const std::optional<gtsam::Pose3> graphPose = core.getPoseAt(referenceTimeSeconds);
-        const bool isHeadingCorrected = graphPose.has_value() &&
-                                        calculateAngleDifferenceRadians(graphPose->rotation().yaw(), agreeingSet.meanYawRadians) > config.reinit.headingCorrectionMinimumAngleRadians &&
+        const bool isHeadingContradicted = graphPose.has_value() &&
+                                           calculateAngleDifferenceRadians(graphPose->rotation().yaw(), agreeingSet.meanYawRadians) > config.reinit.headingCorrectionMinimumAngleRadians;
+        const bool isHeadingCorrected = isHeadingContradicted &&
                                         agreeingSet.latestTimeSeconds - agreeingSet.earliestTimeSeconds >= config.reinit.headingCorrectionMinimumSpanSeconds;
+        // Keeping a heading that is probably wrong would take a second reinit to fix, so one that need not happen yet waits for the span.
+        if (!isRecoveryDue && isHeadingContradicted && !isHeadingCorrected)
+            return std::nullopt;
         const double yawRadians = graphPose.has_value() && !isHeadingCorrected ? graphPose->rotation().yaw() : agreeingSet.meanYawRadians;
         const gtsam::Pose3 newPose(gtsam::Rot3::Yaw(yawRadians), gtsam::Point3(agreeingSet.meanX, agreeingSet.meanY, 0));
         const double distanceMeters = graphPose.has_value() ? (graphPose->translation() - newPose.translation()).head<2>().norm() : 0;
@@ -121,6 +139,25 @@ namespace gtsamlocalizer {
         lastReinitTimeSeconds = currentTimeSeconds;
         candidates.clear();
         return decision;
+    }
+
+    bool ReinitManager::isPoseContradicted(const LocalizerCore &core) const {
+        return core.isInitialized() && core.getSecondsSinceLastAcceptedFrame() >= config.reinit.contradictionSeconds &&
+               core.getContradictingFrameCount() >= MINIMUM_CONTRADICTING_FRAMES;
+    }
+
+    bool ReinitManager::areFromDifferentTags(const std::vector<const StoredCandidate *> &agreeingCandidates) const {
+        std::set<int> tagIDs;
+        for (const StoredCandidate *storedCandidate : agreeingCandidates) {
+            if (storedCandidate->candidate.tagCount >= 2)
+                return true;
+            if (!storedCandidate->frame.has_value())
+                continue;
+            for (const TagObservation &tag : storedCandidate->frame->tags)
+                if (config.tags.count(tag.tagID) > 0)
+                    tagIDs.insert(tag.tagID);
+        }
+        return tagIDs.size() >= 2;
     }
 
     ReinitManager::AgreeingSet ReinitManager::findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const LocalizerConfig::Reinit &config) {
@@ -218,6 +255,6 @@ namespace gtsamlocalizer {
         for (int row = 0; row < 3; row++)
             for (int column = 0; column < 3; column++)
                 planarCovariance(row, column) = covariance(indices[row], indices[column]);
-        return std::sqrt(std::max(0.0, planarDifference.dot(planarCovariance.ldlt().solve(planarDifference))));
+        return std::sqrt(std::max(planarDifference.dot(planarCovariance.ldlt().solve(planarDifference)), 0.0));
     }
 }

@@ -106,3 +106,8 @@ holds the localizer to a wrong pose until frames overrule it.
 When the localizer is LOST, or when a batch calls `requestReinit()` (from a button, say), it rebuilds the estimate from pose candidates
 that agree ([how](../understanding/how-it-works.md#8-recovery); [passing candidates](cameras.md#pose-candidates)). The same path gives
 a first pose to a localizer started without a reset. Each recovery is in the result's `reinitEvents`, with the candidates that agreed.
+
+A push or a wrong reset can leave a pose that is wrong and still confident: every frame then contradicts it, and is rejected. The localizer
+does not wait until it is LOST there. After half a second of it (`contradictionSeconds`), it recovers as soon as agreeing candidates come
+from at least two different tags. A single tag that was moved contradicts the pose in the same way, so with only one tag in sight it waits
+until it is LOST. Robot code sees the pose jump back, and the event in `reinitEvents`.
