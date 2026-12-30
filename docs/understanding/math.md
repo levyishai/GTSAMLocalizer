@@ -83,7 +83,8 @@ $$
 The residual is the predicted pixel $(u, v)$ minus the detected one, with an isotropic noise of the camera's pixel standard deviation.
 Every quantity in the chain (the robot's pose, the mount, the tag's pose, the intrinsics and the camera's time offset) can be a variable
 of the factor, so one factor serves localization, field learning and calibration, with analytic Jacobians for each. A frame's corners
-form one factor (one per tag when tags are estimated); when its whitened rows $[A \mid b]$ outnumber its columns, they are compressed
+form one factor (one per tag when tags are estimated and the capture time is exact); when its whitened rows $[A \mid b]$ outnumber its
+columns, they are compressed
 by QR to as many rows as columns before they reach the smoother, which loses nothing. The distortion model is used only within the
 radius where the distorted radius still increases with $\rho$; past it the rational model folds back, and a frame whose corners the
 estimate places there, or behind the camera, is rejected as out of view.
@@ -188,11 +189,11 @@ of two swerve robots, thinned from 250 Hz, values fitted at 250 Hz predicted a s
 its size at 100 Hz, and 0.80 to 0.93 times at 50 Hz. A term linear in $e_k$ (a random walk in the distance slipped) varies less with the
 rate, but predicted the odometry's real errors on those matches a little worse on average, whatever the rate.
 
-A module's displacement in the fit is its drive distance change $d$ along its steering angle at the step's end, $\theta_1$. With
-`isMidpointSteeringAngleEnabled` it is the chord of the arc a module drives while it steers at a steady rate from $\theta_0$ to
-$\theta_1$: with $\Delta$ the steering change wrapped to $(-\pi, \pi]$, a length of $d \, \sin(\Delta / 2) / (\Delta / 2)$ along
-$\theta_0 + \Delta / 2$. The end angle's direction is off by $\Delta / 2$, an error of first order in the steering change, which the
-chord does not have. For $|\Delta| > \pi / 2$ the end angle is used.
+A module's displacement in the fit is the chord of the arc it drives while it steers at a steady rate from $\theta_0$ to $\theta_1$: with
+$d$ its drive distance change and $\Delta$ the steering change wrapped to $(-\pi, \pi]$, a length of
+$d \, \sin(\Delta / 2) / (\Delta / 2)$ along $\theta_0 + \Delta / 2$. The end angle's direction is off by $\Delta / 2$, an error of first
+order in the steering change, which the chord does not have. For $|\Delta| > \pi / 2$, and with `isMidpointSteeringAngleEnabled` off, the
+displacement is $d$ along $\theta_1$.
 
 With `moduleSlipRejectionSpeedMetersPerSecond` set to $v$, the translation of a step whose rotation is the gyro's $\Delta\theta$ is
 not the fit's. Module $i$ at $(x_i, y_i)$ with displacement $m_i$ implies the translation $t_i = m_i + \Delta\theta \, (y_i, -x_i)$,
@@ -239,34 +240,48 @@ directions with a tag in view.
 
 ## Capture-time noise
 
-A frame's timestamp can also be off at random, by $\epsilon \sim \mathcal{N}(0, \sigma_t^2)$ that all the corners of a factor share.
-To first order the factor's whitened residuals are then $r + \dot{r}\,\epsilon$, where $\dot{r} = \partial r / \partial t$ stacks
-their derivatives by the capture time: each corner's image velocity, whitened, with the Huber weights of the current residuals.
-Marginalizing $\epsilon$ leaves residuals with covariance $I + \sigma_t^2 \dot{r} \dot{r}^\top$, so the factor whitens its rows by
+A frame's timestamp can also be off at random, by $\epsilon \sim \mathcal{N}(0, \sigma_t^2)$ that all the corners of the frame share.
+To first order a corner's whitened residual is then $r_i + \dot{r}_i\,\epsilon$, where $\dot{r}_i = \partial r_i / \partial t$ is the
+corner's image velocity, whitened. The frame's error is the least over $\epsilon$ of its corners' robust loss with the prior of
+$\epsilon$:
 
 $$
-W = \left(I + \sigma_t^2 \dot{r} \dot{r}^\top\right)^{-1/2} = I - \gamma\,\frac{\dot{r} \dot{r}^\top}{\lVert \dot{r} \rVert^2},
-\qquad \gamma = 1 - \frac{1}{\sqrt{1 + \sigma_t^2 \lVert \dot{r} \rVert^2}},
+E = \min_{\epsilon} \left[ \sum_i \ell\!\left(\lVert r_i + \dot{r}_i\,\epsilon \rVert\right) + \frac{\epsilon^2}{2 \sigma_t^2} \right] .
 $$
 
-a rank-one change to $[A \mid b]$ before its QR compression. Its error is
+The prior makes the bracket strictly convex in $\epsilon$, so it has one minimum, $\hat{\epsilon}$. With every corner within the Huber
+threshold there, it is the closed form $\hat{\epsilon} = -\dot{r}^\top r / (\dot{r}^\top \dot{r} + \sigma_t^{-2})$ and
 
 $$
-\tfrac{1}{2} \lVert W r \rVert^2 = \tfrac{1}{2} \lVert r \rVert^2 - \frac{(\dot{r}^\top r)^2}{2 \left(\dot{r}^\top \dot{r} + \sigma_t^{-2}\right)} ,
+E = \tfrac{1}{2} \lVert r \rVert^2 - \frac{(\dot{r}^\top r)^2}{2 \left(\dot{r}^\top \dot{r} + \sigma_t^{-2}\right)} ;
 $$
 
-the least over $\epsilon$ of $\tfrac{1}{2} \lVert r + \dot{r}\,\epsilon \rVert^2 + \epsilon^2 / (2 \sigma_t^2)$. For corners beyond the
-Huber threshold, $r$ and $\dot{r}$ carry the weights of the current residuals, as in the reweighted least squares itself.
+otherwise $\hat{\epsilon}$ is found by Newton steps in one dimension, kept between two bounds that close in on the minimum.
+
+Each corner's Huber weight $w_i$ is taken at $\lVert r_i + \dot{r}_i\,\hat{\epsilon} \rVert$: the residual with the timing error taken
+out. A frame that is only late moves every corner along its image velocity by many pixels; weights taken at $r_i$ would treat all of
+them as outliers and discount the whole frame, also across the shift, where it is as good as any. With $r$ and $\dot{r}$ the stacked
+rows scaled by $\sqrt{w_i}$, marginalizing $\epsilon$ leaves residuals with covariance $I + \sigma_t^2 \dot{r} \dot{r}^\top$, so the
+factor whitens its rows by
+
+$$
+W = \left(I + \sigma_t^2 \dot{r} \dot{r}^\top\right)^{-1/2} = I - \alpha\,\dot{r} \dot{r}^\top,
+\qquad \alpha = \frac{\sigma_t^2}{\rho\,(1 + \rho)}, \quad \rho = \sqrt{1 + \sigma_t^2 \lVert \dot{r} \rVert^2},
+$$
+
+a rank-one change to $[A \mid b]$ before its QR compression. Because $\hat{\epsilon}$ is the minimum, the gradient of the linearized
+factor equals the gradient of $E$, up to the change of the image velocities with the pose, which is left out.
 
 The frame loses information only along $\dot{r}$: a turning camera keeps what its corners say across the turn, and loses only the
 part a timing error could fake. On a turn, a timing error moves the corners by the same number of pixels at any distance, but the
 sideways step that explains them grows with the tags' distance.
 
-With estimated tags a frame has one factor per tag, and each eliminates its own $\epsilon$: the solve then treats the tags' timing
-errors as independent. The gate always takes one $\epsilon$ for the whole frame: it adds $\sigma_t^2\, \dot{\bar{z}} \dot{\bar{z}}^\top$
-to $S$, with $\dot{\bar{z}}$ the predicted corners' image velocities. When only the pose is uncertain, the gate evaluates $d^2$ by
-the Woodbury identity on the 6×6 $P$ instead of on $S$, and $\dot{\bar{z}}$ is then a seventh column beside $H$'s six, with variance
-$\sigma_t^2$.
+With estimated tags and timing noise, the frame's corners form one factor with a key for every estimated tag, so one $\epsilon$ is
+eliminated from all of them, as the gate takes it: the gate adds $\sigma_t^2\, \dot{\bar{z}} \dot{\bar{z}}^\top$ to $S$, with
+$\dot{\bar{z}}$ the predicted corners' image velocities. A factor per tag would give each tag a timing error of its own, which counts
+the frame's timing as known several times over and loses that the tags of one frame are seen at one moment. When only the pose is
+uncertain, the gate evaluates $d^2$ by the Woodbury identity on the 6×6 $P$ instead of on $S$, and $\dot{\bar{z}}$ is then a seventh
+column beside $H$'s six, with variance $\sigma_t^2$.
 
 **In practice:** set `captureTimeStandardDeviationSeconds` to the timestamps' scatter, and leave it at zero when they are exact (see
 [cameras](../using/cameras.md#time)). Far tags on a fast turn show the difference first.

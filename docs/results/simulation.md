@@ -134,16 +134,16 @@ re-solved with each value of [`captureTimeStandardDeviationSeconds`](../using/ca
 | `captureTimeStandardDeviationSeconds` | RMS (max) | Largest change of the error within one loop (99th percentile) | Loops whose error changed by over 5 cm |
 | --- | --- | --- | --- |
 | 0, the default | 6.2 cm (29.1 cm) | 27.8 cm (7.1 cm) | 82 |
-| 0.004 | 2.8 cm (10.4 cm) | 8.4 cm (4.0 cm) | 18 |
-| 0.008, the scatter | **2.4 cm** (9.5 cm) | 7.5 cm (2.8 cm) | 2 |
-| 0.012 | 2.5 cm (8.5 cm) | 5.1 cm (2.2 cm) | 2 |
+| 0.004 | 2.6 cm (10.2 cm) | 8.7 cm (4.1 cm) | 21 |
+| 0.008, the scatter | **2.2 cm** (9.1 cm) | 7.6 cm (3.0 cm) | 2 |
+| 0.012 | 2.3 cm (8.0 cm) | 5.2 cm (2.4 cm) | 2 |
 
 Every row is re-solved, and compares each pose with the true pose at the pose's own time, where the live numbers compare each logged
 pose with the true pose interpolated at the time it was logged. The same run so reads slightly differently live and re-solved: 6.3
 against 6.2 cm here. A re-solve is also [close to the live solve, not identical](../using/logging-and-replay.md#two-ways-to-replay).
 
-With exact timestamps, the setting costs instead: re-solved with 0.003, the two runs above went from 2.05 to 2.06 cm RMS and from 1.82
-to 2.28 cm (2.1 and 1.9 cm live).
+With exact timestamps, the setting can cost instead: re-solved with 0.003, the two runs above went from 2.05 to 1.99 cm RMS and from
+1.82 to 2.21 cm (2.1 and 1.9 cm live).
 
 ### PhotonVision's simulated timestamps
 
@@ -217,7 +217,7 @@ From `simulator/test/ScenarioTest.cpp`:
 
 | Test | Setup | Result |
 | --- | --- | --- |
-| `framesWithTimingNoiseAreAcceptedAndThePoseStaysSteadyWhenTheNoiseIsModeled` | 30 s turning back and forth at up to 1.2 rad/s, 5 to 7 m from the only four tags in view, with 8 ms of noise on every frame's timestamp. | With `captureTimeStandardDeviationSeconds` at 0.008: all 1,200 frames accepted, 0.61 cm RMS, and the error changing by at most 0.36 cm in one loop. At zero: 329 frames rejected, 1.28 cm RMS and 1.66 cm. Both from 2 s. |
+| `framesWithTimingNoiseAreAcceptedAndThePoseStaysSteadyWhenTheNoiseIsModeled` | 30 s turning back and forth at up to 1.2 rad/s, 5 to 7 m from the only four tags in view, with 8 ms of noise on every frame's timestamp. | With `captureTimeStandardDeviationSeconds` at 0.008: all 1,200 frames accepted, 0.48 cm RMS, and the error changing by at most 0.31 cm in one loop. At zero: 329 frames rejected, 1.28 cm RMS and 1.66 cm. Both from 2 s. |
 
 ## Recovery
 
@@ -245,6 +245,7 @@ yaw, which a map learned against the layout's average cannot know (see [gauges](
 | --- | --- | --- |
 | `learnRecoversOneMisplacedTag` | `createLearn()`; one tag 5 cm and 2° off. | That tag learned to 2.5 mm and 0.13°. |
 | `learnFullRecoversAShiftedAndTiltedField` | `createLearnFull()`; every tag moved up to 8 cm and 3° (about 7 cm RMS). | 32 tags to 2.8 mm RMS (5.9 mm max), heights to 1.0 mm, yaw within 0.27°. The robot: 0.69 cm RMS, against 10.9 cm with the official layout. |
+| `learnFullWithTimingNoiseKeepsTheTagsOfAFrameTogether` | `createLearnFull()`; every tag moved up to 8 cm and 3°; 8 ms of noise on every frame's timestamp, set in `captureTimeStandardDeviationSeconds`. | 32 tags to 2.3 mm RMS (3.6 mm max), heights to 0.6 mm. The robot: 1.0 cm RMS. |
 | `oneBadlyPlacedTagIsLearnedWithoutMovingTheOthers` | One tag 25 cm and 5° off. | Learned to 3.9 mm; the other 31 moved at most 8.7 mm. |
 | `referenceTagWithAWrongHeightStillGivesTrueHeights` | A reference tag whose layout height is 5 cm wrong. | Every height right to 0.1 mm RMS. |
 | `misplacedReferenceTagMovesTheWholeMap` | A reference tag 10 cm from where the layout has it. | The whole map moves with it, 9.9 cm: measure a reference tag, or use the average gauge. |

@@ -230,6 +230,36 @@ TEST(EstimationScenarioTest, learnFullRecoversAShiftedAndTiltedField) {
 }
 
 /**
+ * LEARN-FULL with cameras whose timestamps have 8 ms of noise, which the config's captureTimeStandardDeviationSeconds says. The tags of
+ * one frame are seen at one moment, so the frame's timing error must be eliminated from all of them together: the map is then learned
+ * to under 3 mm. With a timing error of its own for each tag of a frame, the same run learns it to over 4 mm.
+ */
+TEST(EstimationScenarioTest, learnFullWithTimingNoiseKeepsTheTagsOfAFrameTogether) {
+    ScenarioConfig scenario = createLearningScenario(40);
+    scenario.seed = 2;
+    const FieldLayout officialLayout = scenario.trueLayout;
+    scenario.trueLayout = perturbLayout(officialLayout, 0.08, 3 * DEGREES, 9);
+    const double captureTimeStandardDeviationSeconds = 0.008;
+    for (SimulatedCamera::Config &camera : scenario.cameras)
+        camera.captureTimeStandardDeviationSeconds = captureTimeStandardDeviationSeconds;
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.tags = officialLayout.tags;
+    config.tagEstimation = TagEstimationConfig::createLearnFull();
+    for (auto &[cameraID, camera] : config.cameras)
+        camera.captureTimeStandardDeviationSeconds = captureTimeStandardDeviationSeconds;
+
+    const SimulationResult result = runChecked(scenario, config);
+    const MapError error = compareLearnedMap(result.finalEstimationReport, scenario.trueLayout);
+    printMapError("learn full with timing noise", error);
+    std::printf("[learn full with timing noise] robot RMS %.4f m from 20 s\n", result.calculateRmsPositionErrorMeters(20));
+
+    EXPECT_GE(error.tagCount, 6);
+    EXPECT_LT(error.rmsPositionErrorMeters, 0.0032);
+    EXPECT_LT(error.maximumPositionErrorMeters, 0.006);
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(20), 0.012);
+}
+
+/**
  * With the AVERAGE gauge, one tag 25 cm and 5 degrees from the layout is learned, and the rest of the map stays where it is.
  */
 TEST(EstimationScenarioTest, oneBadlyPlacedTagIsLearnedWithoutMovingTheOthers) {
