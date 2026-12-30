@@ -75,8 +75,8 @@ namespace gtsamlocalizer::TriangularElimination {
 
         /**
          * @return the dimension of every variable of the factors, or nothing when two factors give one variable two dimensions.
-         * A factor without rows names its variables without giving their dimensions, so it adds none and contradicts none; when
-         * only such factors name a variable there is nothing either, and the clique goes to GTSAM's elimination.
+         * A factor without rows adds none and contradicts none; when only such factors name a variable there is nothing either,
+         * and the clique goes to GTSAM's elimination.
          */
         std::optional<Dimensions> findDimensions(const gtsam::GaussianFactorGraph &factors) {
             Dimensions dimensions;
@@ -160,9 +160,14 @@ namespace gtsamlocalizer::TriangularElimination {
             return std::adjacent_find(keys.begin(), keys.end()) != keys.end();
         }
 
+        bool hasConstrainedRow(const gtsam::JacobianFactor &factor) {
+            const gtsam::SharedDiagonal &noise = factor.get_model();
+            return noise != nullptr && !noise->isUnit() && (noise->isConstrained() || (noise->sigmas().array() == 0).any());
+        }
+
         /**
-         * @return the factors with rows as Jacobian factors, or nothing when one is of another kind, has a constrained noise model,
-         * which is not whitened like the others, or has a variable twice
+         * @return the factors with rows as Jacobian factors, or nothing when one is of another kind, has a row without noise,
+         * which is a constraint and is not whitened like the others, or has a variable twice
          */
         std::optional<JacobianFactors> castToJacobianFactors(const gtsam::GaussianFactorGraph &factors) {
             JacobianFactors jacobianFactors;
@@ -171,7 +176,7 @@ namespace gtsamlocalizer::TriangularElimination {
                 if (factor == nullptr || isEmptyJacobianFactor(*factor))
                     continue;
                 const auto jacobianFactor = std::dynamic_pointer_cast<gtsam::JacobianFactor>(factor);
-                if (jacobianFactor == nullptr || jacobianFactor->isConstrained() || hasRepeatedKey(*jacobianFactor))
+                if (jacobianFactor == nullptr || hasConstrainedRow(*jacobianFactor) || hasRepeatedKey(*jacobianFactor))
                     return std::nullopt;
                 jacobianFactors.push_back(jacobianFactor);
             }
@@ -502,8 +507,8 @@ namespace gtsamlocalizer::TriangularElimination {
             return {conditional, separatorFactor};
         }
 
-        std::optional<EliminationResult> eliminateOntoTriangularFactor(const gtsam::GaussianFactorGraph &factors, const gtsam::Ordering &frontalKeys,
-                                                                       const Dimensions &dimensions, const gtsam::KeyVector &separatorKeys) {
+        std::optional<EliminationResult> foldOntoTriangularFactor(const gtsam::GaussianFactorGraph &factors, const gtsam::Ordering &frontalKeys,
+                                                                  const Dimensions &dimensions, const gtsam::KeyVector &separatorKeys) {
             // The triangle is looked for first, since most cliques have none and need nothing else done.
             const gtsam::JacobianFactor *largestFactor = findFactorWithMostRows(factors);
             if (largestFactor == nullptr || !isLargeTriangle(*largestFactor) || frontalKeys.empty())
@@ -561,7 +566,7 @@ namespace gtsamlocalizer::TriangularElimination {
             return gtsam::EliminateQR(factors, frontalKeys);
 
         const std::optional<EliminationResult> result =
-                eliminateOntoTriangularFactor(factors, frontalKeys, dimensions.value(), separatorKeys.value());
+                foldOntoTriangularFactor(factors, frontalKeys, dimensions.value(), separatorKeys.value());
         if (result.has_value())
             return result.value();
 
@@ -580,6 +585,6 @@ namespace gtsamlocalizer::TriangularElimination {
                 dimensions.has_value() ? orderSeparatorKeys(dimensions.value(), frontalKeys) : std::nullopt;
         if (!separatorKeys.has_value())
             return std::nullopt;
-        return TriangularElimination::eliminateOntoTriangularFactor(factors, frontalKeys, dimensions.value(), separatorKeys.value());
+        return foldOntoTriangularFactor(factors, frontalKeys, dimensions.value(), separatorKeys.value());
     }
 }

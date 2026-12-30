@@ -15,8 +15,8 @@ namespace gtsamlocalizer {
      * or cameras are estimated that factor holds every estimated quantity, a few hundred columns, and the factorization redoes all of
      * it for the few rows the clique adds, at every update. Here the triangle is kept as it is: the columns that are not in it are
      * factorized on their own, and the rows that remain are folded into the triangle with Householder reflections, which costs in
-     * proportion to those rows instead of the whole matrix. The result is the same factorization up to rounding and the sign of each
-     * row, so the estimates are the same up to rounding.
+     * proportion to those rows instead of the whole matrix. The result holds the same information up to rounding, so the estimates
+     * are the same up to rounding.
      * <p>
      * For the triangle to be reusable by the clique above, the factor a clique passes up lists the poses first: the next pose is the
      * one the clique above eliminates, and it must come before the triangle's columns, not after them as the order of the keys would
@@ -41,8 +41,8 @@ namespace gtsamlocalizer {
         namespace detail {
             /**
              * The shortcut alone, for the tests. It needs the factor with the most rows to be square, upper triangular, with unit
-             * noise and at least 24 rows of which 24 can stay as they are, the other factors to bring at least as many rows as there
-             * are columns outside the triangle, and every factor to be a Jacobian factor without a constrained noise model.
+             * noise and at least 24 rows of which 24 can stay as they are, the rows that do not stay to be at least as many as the
+             * columns outside the kept triangle, and every factor to be a Jacobian factor whose noise is above zero in every row.
              *
              * @return the elimination's result, or nothing when the shortcut does not apply
              */

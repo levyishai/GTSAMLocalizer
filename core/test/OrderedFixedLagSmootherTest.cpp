@@ -230,3 +230,12 @@ TEST(OrderedFixedLagSmootherTest, expiresAPoseByItsNewestTimestamp) {
     EXPECT_TRUE(hasKey(P(0)));
     EXPECT_EQ(3u, smoother.getLinearizationPoint().size());
 }
+
+/** The library's elimination gives GTSAM's results, so nothing else would show that iSAM2 does not use it, except its speed. */
+TEST(OrderedFixedLagSmootherTest, isam2UsesTheLibrarysEliminationWithQR) {
+    EXPECT_TRUE(static_cast<bool>(OrderedFixedLagSmoother(1.0, createParameters()).getISAM2().params().eliminationFunction));
+
+    gtsam::ISAM2Params choleskyParameters;
+    choleskyParameters.factorization = gtsam::ISAM2Params::CHOLESKY;
+    EXPECT_FALSE(static_cast<bool>(OrderedFixedLagSmoother(1.0, choleskyParameters).getISAM2().params().eliminationFunction));
+}

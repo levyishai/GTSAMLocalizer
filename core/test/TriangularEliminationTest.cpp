@@ -22,6 +22,8 @@
 #include <set>
 #include <vector>
 
+using gtsam::symbol_shorthand::K;
+using gtsam::symbol_shorthand::S;
 using gtsam::symbol_shorthand::T;
 using gtsam::symbol_shorthand::X;
 using namespace gtsamlocalizer;
@@ -64,16 +66,50 @@ namespace {
         }
     }
 
+    /** Poses and tags have 6 dimensions, a camera's K here 4, and the scale S one. */
+    size_t getDimension(gtsam::Key key) {
+        switch (gtsam::Symbol(key).chr()) {
+            case 'k':
+                return 4;
+            case 's':
+                return 1;
+            default:
+                return 6;
+        }
+    }
+
+    std::vector<size_t> getDimensions(const gtsam::KeyVector &keys) {
+        std::vector<size_t> dimensions;
+        for (const gtsam::Key key : keys)
+            dimensions.push_back(getDimension(key));
+        return dimensions;
+    }
+
+    /** @return the first column of a key, or the number of columns for one that is not among the keys */
+    Eigen::Index findColumn(const gtsam::KeyVector &keys, gtsam::Key searchedKey) {
+        size_t column = 0;
+        for (const gtsam::Key key : keys) {
+            if (key == searchedKey)
+                break;
+            column += getDimension(key);
+        }
+        return static_cast<Eigen::Index>(column);
+    }
+
+    Eigen::Index countColumns(const gtsam::KeyVector &keys) {
+        return findColumn(keys, X(1000));
+    }
+
     void addRandomFactor(std::mt19937 &random, const gtsam::KeyVector &keys, Eigen::Index rows, gtsam::GaussianFactorGraph &factors) {
-        const std::vector<size_t> dimensions(keys.size(), 6);
-        const gtsam::VerticalBlockMatrix matrix(dimensions, createRandomMatrix(random, rows, 6 * static_cast<Eigen::Index>(keys.size()) + 1), true);
+        const gtsam::VerticalBlockMatrix matrix(getDimensions(keys), createRandomMatrix(random, rows, countColumns(keys) + 1), true);
         factors.emplace_shared<gtsam::JacobianFactor>(keys, matrix, createRandomNoise(random, rows));
     }
 
     /**
-     * A clique as the smoother's are while tags are learned, every variable of 6 dimensions: a square upper triangular factor on a pose
-     * and the tags, as the clique below passes up, a prior on every tag, the new pose's measurements of some tags, and odometry to
-     * the next pose. With isRoot every variable is eliminated, the tags in a shuffled order; otherwise the pose alone.
+     * A clique as the smoother's are while tags, a camera and the odometry's scale are learned: a square upper triangular factor on a
+     * pose and the learned quantities, as the clique below passes up, a prior on each of these, the new pose's measurements of some
+     * tags, and odometry to the next pose. With isRoot every variable is eliminated, the learned quantities in a shuffled order;
+     * otherwise the pose alone.
      */
     Clique createClique(unsigned int seed, bool isRoot) {
         std::mt19937 random(seed);
@@ -81,28 +117,30 @@ namespace {
         gtsam::KeyVector tagKeys;
         for (size_t i = 0; i < tagCount; i++)
             tagKeys.push_back(T(i));
+        gtsam::KeyVector learnedKeys = {K(0), S(0)};
+        learnedKeys.insert(learnedKeys.end(), tagKeys.begin(), tagKeys.end());
         gtsam::KeyVector triangleKeys = {X(7)};
-        triangleKeys.insert(triangleKeys.end(), tagKeys.begin(), tagKeys.end());
+        triangleKeys.insert(triangleKeys.end(), learnedKeys.begin(), learnedKeys.end());
 
         Clique clique;
-        const Eigen::Index triangleSize = 6 * static_cast<Eigen::Index>(triangleKeys.size());
+        const Eigen::Index triangleSize = countColumns(triangleKeys);
         const Eigen::HouseholderQR<gtsam::Matrix> factorization(createRandomMatrix(random, triangleSize + 5, triangleSize + 1));
         const gtsam::Matrix triangle = factorization.matrixQR().topRows(triangleSize).triangularView<Eigen::Upper>();
         clique.factors.emplace_shared<gtsam::JacobianFactor>(
-                triangleKeys, gtsam::VerticalBlockMatrix(std::vector<size_t>(triangleKeys.size(), 6), triangle, true),
+                triangleKeys, gtsam::VerticalBlockMatrix(getDimensions(triangleKeys), triangle, true),
                 random() % 2 == 0 ? nullptr : gtsam::noiseModel::Unit::Create(static_cast<size_t>(triangleSize)));
 
-        for (const gtsam::Key tagKey : tagKeys)
-            addRandomFactor(random, {tagKey}, 6, clique.factors);
+        for (const gtsam::Key learnedKey : learnedKeys)
+            addRandomFactor(random, {learnedKey}, static_cast<Eigen::Index>(getDimension(learnedKey)), clique.factors);
         for (size_t i = 0; i < 1 + random() % 4; i++)
-            addRandomFactor(random, {X(7), tagKeys[random() % tagCount]}, 1 + static_cast<Eigen::Index>(random() % 8), clique.factors);
+            addRandomFactor(random, {X(7), tagKeys[random() % tagCount], K(0)}, 1 + static_cast<Eigen::Index>(random() % 8), clique.factors);
         addRandomFactor(random, {X(7)}, 6, clique.factors);
         if (isRoot) {
-            std::shuffle(tagKeys.begin(), tagKeys.end(), random);
+            std::shuffle(learnedKeys.begin(), learnedKeys.end(), random);
             clique.frontalKeys.push_back(X(7));
-            clique.frontalKeys.insert(clique.frontalKeys.end(), tagKeys.begin(), tagKeys.end());
+            clique.frontalKeys.insert(clique.frontalKeys.end(), learnedKeys.begin(), learnedKeys.end());
         } else {
-            addRandomFactor(random, {X(7), X(8)}, 6, clique.factors);
+            addRandomFactor(random, {X(7), X(8), S(0)}, 6, clique.factors);
             addRandomFactor(random, {X(8), tagKeys[random() % tagCount]}, 8, clique.factors);
             if (random() % 2 == 0)
                 addRandomFactor(random, {X(8), T(40)}, 8, clique.factors);
@@ -219,7 +257,7 @@ TEST(TriangularEliminationTest, keepsThePosesFirstAndInTheOrderAskedFor) {
     const gtsam::KeyVector triangleKeys = clique.getTriangularFactor().keys();
     const auto result = TriangularElimination::detail::eliminateOntoTriangularFactor(clique.factors, clique.frontalKeys);
     ASSERT_TRUE(result.has_value());
-    // The tags were asked for in a shuffled order and come out in the triangle's.
+    // The learned quantities were asked for in a shuffled order and come out in the triangle's.
     EXPECT_EQ(triangleKeys, result->first->keys());
     EXPECT_NE(gtsam::KeyVector(clique.frontalKeys), result->first->keys());
 
@@ -269,7 +307,7 @@ TEST(TriangularEliminationTest, aTriangleWithFewerRowsThanColumnsGoesToGtsam) {
     const gtsam::JacobianFactor triangularFactor = withFewerRows.getTriangularFactor();
     withFewerRows.factors.replace(0, std::make_shared<gtsam::JacobianFactor>(
             triangularFactor.keys(),
-            gtsam::VerticalBlockMatrix(std::vector<size_t>(triangularFactor.size(), 6),
+            gtsam::VerticalBlockMatrix(getDimensions(triangularFactor.keys()),
                                        gtsam::Matrix(triangularFactor.augmentedJacobian().topRows(triangularFactor.rows() - 6)), true),
             nullptr));
     expectGtsamsOwnResult(withFewerRows);
@@ -287,6 +325,12 @@ TEST(TriangularEliminationTest, oddFactorsGoToGtsam) {
     withConstraint.factors.emplace_shared<gtsam::JacobianFactor>(T(0), gtsam::Matrix::Identity(6, 6), gtsam::Vector::Zero(6),
                                                                  gtsam::noiseModel::Constrained::All(6));
     expectGtsamsOwnResult(withConstraint);
+
+    // A noise of zero is a constraint too when its model does not say so.
+    Clique withZeroNoise = createClique(1, true);
+    withZeroNoise.factors.emplace_shared<gtsam::JacobianFactor>(T(0), gtsam::Matrix::Identity(6, 6), gtsam::Vector::Zero(6),
+                                                                gtsam::noiseModel::Isotropic::Sigma(6, 0.0, false));
+    expectGtsamsOwnResult(withZeroNoise);
 
     // A factor without rows on a variable nothing else has: only GTSAM's elimination gives that variable its columns.
     Clique withVariableOfAnEmptyFactorAlone = createClique(2, true);
@@ -311,7 +355,8 @@ TEST(TriangularEliminationTest, oddFactorsGoToGtsam) {
 TEST(TriangularEliminationTest, aTriangleWithoutFullRankMatchesGtsam) {
     Clique clique = createClique(6, false);
     // A tag the triangle says nothing about: its column is zero, and so is its diagonal entry. Its prior holds it.
-    clique.getTriangularFactor().matrixObject().matrix().middleCols(12, 6).setZero();
+    gtsam::JacobianFactor &triangularFactor = clique.getTriangularFactor();
+    triangularFactor.matrixObject().matrix().middleCols(findColumn(triangularFactor.keys(), T(1)), 6).setZero();
     expectShortcutSameAsGtsam(clique);
 }
 

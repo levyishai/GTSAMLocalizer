@@ -16,6 +16,13 @@
 
 set(gtsamlocalizer_patch_count 0)
 
+# Reads a file with every line ending as a line feed, so a folder one operating system wrote can be read by another.
+function(gtsamlocalizer_read_source path result)
+    file(READ "${path}" source)
+    string(REPLACE "\r\n" "\n" source "${source}")
+    set(${result} "${source}" PARENT_SCOPE)
+endfunction()
+
 # gtsamlocalizer_prepare_patch(<file, from GTSAM's folder> <SHA-256 of the released file> [<text to change> <text in its place>]...)
 # reads the released file and makes its changed content, without writing anything yet.
 function(gtsamlocalizer_prepare_patch relative_path released_hash)
@@ -23,10 +30,10 @@ function(gtsamlocalizer_prepare_patch relative_path released_hash)
     set(released_file "${patched_file}.gtsamlocalizer-original")
 
     if(EXISTS "${released_file}")
-        file(READ "${released_file}" released_source)
+        gtsamlocalizer_read_source("${released_file}" released_source)
     else()
         # The first run, or a folder that a version of this file without the copies changed: its changes are taken back.
-        file(READ "${patched_file}" released_source)
+        gtsamlocalizer_read_source("${patched_file}" released_source)
         set(index 2)
         while(index LESS ARGC)
             math(EXPR next_index "${index} + 1")
@@ -37,8 +44,9 @@ function(gtsamlocalizer_prepare_patch relative_path released_hash)
     string(SHA256 found_hash "${released_source}")
     if(NOT found_hash STREQUAL released_hash)
         message(FATAL_ERROR "cmake/PatchGTSAM.cmake does not fit ${patched_file}: it is not the file of the GTSAM release this "
-                "library builds with, nor that file with this library's own changes. Delete GTSAM's source folder "
-                "(${gtsam_SOURCE_DIR}) so it is downloaded again, or update the hashes and texts in cmake/PatchGTSAM.cmake to the new release.")
+                "library builds with, nor that file with this library's own changes. Put the release's "
+                "sources in ${gtsam_SOURCE_DIR} again (a folder CMake downloaded can be deleted, and is "
+                "downloaded again), or update the hashes and texts in cmake/PatchGTSAM.cmake to the new release.")
     endif()
 
     set(patched_source "${released_source}")
@@ -107,9 +115,11 @@ set(gtsamlocalizer_patch_index 0)
 while(gtsamlocalizer_patch_index LESS gtsamlocalizer_patch_count)
     set(gtsamlocalizer_patched_file "${gtsamlocalizer_patch_${gtsamlocalizer_patch_index}_file}")
     if(NOT EXISTS "${gtsamlocalizer_patched_file}.gtsamlocalizer-original")
-        file(WRITE "${gtsamlocalizer_patched_file}.gtsamlocalizer-original" "${gtsamlocalizer_patch_${gtsamlocalizer_patch_index}_released_source}")
+        # Under another name first, so a configuration that is interrupted does not leave half a copy.
+        file(WRITE "${gtsamlocalizer_patched_file}.gtsamlocalizer-new" "${gtsamlocalizer_patch_${gtsamlocalizer_patch_index}_released_source}")
+        file(RENAME "${gtsamlocalizer_patched_file}.gtsamlocalizer-new" "${gtsamlocalizer_patched_file}.gtsamlocalizer-original")
     endif()
-    file(READ "${gtsamlocalizer_patched_file}" gtsamlocalizer_current_source)
+    gtsamlocalizer_read_source("${gtsamlocalizer_patched_file}" gtsamlocalizer_current_source)
     if(NOT gtsamlocalizer_current_source STREQUAL "${gtsamlocalizer_patch_${gtsamlocalizer_patch_index}_patched_source}")
         file(WRITE "${gtsamlocalizer_patched_file}" "${gtsamlocalizer_patch_${gtsamlocalizer_patch_index}_patched_source}")
         message(STATUS "Changed GTSAM: ${gtsamlocalizer_patched_file}")
