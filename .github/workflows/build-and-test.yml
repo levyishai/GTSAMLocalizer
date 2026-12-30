@@ -527,7 +527,7 @@ jobs:
       - name: Check the calibrator
         run: |
           build/linux/tools/gtsamcalibrator --help
-          bash scripts/check-linux-requirements.sh 2.35 3.4.30 build/linux/tools/gtsamcalibrator
+          bash scripts/check-linux-requirements.sh 2.38 3.4.32 build/linux/tools/gtsamcalibrator
 
       - name: Keep the calibrator
         uses: actions/upload-artifact@v4
