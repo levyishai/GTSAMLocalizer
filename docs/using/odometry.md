@@ -221,27 +221,6 @@ more. A floor of zero would give a robot at rest a standard deviation of zero.
 The defaults are starting values for a typical swerve drive. `gtsamcalibrator odometry --fit-noise` fits the formula to your robot from
 logs and prints the values as Java lines to paste; see [calibrating a robot](../calibration/calibrating-a-robot.md#the-odometry-noise).
 
-#### Values of the earlier formula
-
-Up to 2026.0.0-alpha-4 the formula added standard deviations instead of variances, so its values held for one odometry rate only. The
-four values whose meaning changed have new names: robot code that sets the old ones does not compile, and `gtsamcalibrator` refuses a
-result file that has them. The best conversion is to [fit the noise again](../calibration/calibrating-a-robot.md#the-odometry-noise),
-for which the old logs still work. By hand, with `T` the duration of a step in seconds at the odometry rate the old value was used at
-(0.004 at 250 Hz, 0.02 at 50 Hz):
-
-| Old field | New field | New value |
-| --- | --- | --- |
-| `translationStandardDeviationPerMeter` | `translationStandardDeviationMetersPerSquareRootMeter` | old × √(typical speed in m/s × `T`) |
-| `kinematicResidualGain` | `kinematicResidualSpeedGainSquareRootSeconds` | old × √`T` |
-| `yawMismatchGainMetersPerRadian` | `yawMismatchSpeedGainMeterSquareRootSecondsPerRadian` | old × √`T` |
-| `rotationStandardDeviationPerRadian` | `rotationStandardDeviationRadiansPerSquareRootRadian` | old × √(typical turning speed in rad/s × `T`) |
-
-Each row gives the same noise as before for its term alone. The old formula's sum was larger than the root of the sum of the squares, so
-multiply the converted values by 1.1 to 1.2 to keep the total. The other fields keep their names and values.
-
-The defaults were converted at 100 Hz. On the recorded matches above, a robot that used the old defaults gets about the same translation
-noise from the new ones at 100 Hz, 1.5 times as much at 250 Hz, and 0.7 times as much at 50 Hz.
-
 ## The wheel scale
 
 A wheel whose real radius differs from the configured one makes every distance a little off, the same way every time. Set

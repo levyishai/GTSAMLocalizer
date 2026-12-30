@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <map>
 #include <set>
 #include <utility>
 
@@ -36,16 +35,6 @@ namespace gtsamlocalizer::tools {
                  &OdometryNoiseModel::rotationStandardDeviationRadiansPerSquareRootRadian},
                 {"gyroJumpRotationStandardDeviationRadians", &OdometryNoiseModel::gyroJumpRotationStandardDeviationRadians},
                 {"collisionStandardDeviationFactor", &OdometryNoiseModel::collisionStandardDeviationFactor}
-        };
-        /**
-         * The fields of the earlier noise formula, whose meaning depended on the odometry rate, each with the field that took its place. A
-         * value of one is not a value of the other, so a file that has them is refused.
-         */
-        const std::map<std::string, std::string> REPLACED_FIELDS = {
-                {"translationStandardDeviationPerMeter", "translationStandardDeviationMetersPerSquareRootMeter"},
-                {"kinematicResidualGain", "kinematicResidualSpeedGainSquareRootSeconds"},
-                {"yawMismatchGainMetersPerRadian", "yawMismatchSpeedGainMeterSquareRootSecondsPerRadian"},
-                {"rotationStandardDeviationPerRadian", "rotationStandardDeviationRadiansPerSquareRootRadian"}
         };
         /**
          * The step builder's settings that are not part of the noise formula: its thresholds and its options. A file the robot code's
@@ -126,12 +115,6 @@ namespace gtsamlocalizer::tools {
             const auto field = std::find_if(std::begin(FIELDS), std::end(FIELDS), [&](const auto &entry) {
                 return name == entry.first;
             });
-            if (const auto replaced = REPLACED_FIELDS.find(name); replaced != REPLACED_FIELDS.end()) {
-                errorMessage = "The odometry noise field " + name + " is of an earlier noise formula, whose values depended on the odometry "
-                               "rate. " + replaced->second + " took its place, with other values: fit the noise again (--fit-noise), or "
-                               "convert the value as the odometry page of the documentation says";
-                return false;
-            }
             if (field == std::end(FIELDS)) {
                 errorMessage = "OdometryStepConfig has no field " + name;
                 return false;

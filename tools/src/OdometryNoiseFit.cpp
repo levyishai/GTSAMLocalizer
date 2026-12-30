@@ -1174,8 +1174,8 @@ namespace gtsamlocalizer::tools {
                 startSource = NoiseSource::LOGGED;
                 result.isStartFromSteps = true;
                 result.startDescription = "the library's defaults; the start's predictions are the steps' own logged standard deviations";
-                result.warnings.push_back("The steps' logged standard deviations do not follow the noise formula (an earlier version of the library "
-                                          "may have logged them), so the values the robot code used are unknown: the fit starts from the library's defaults, and a value it keeps is the default, "
+                result.warnings.push_back("The steps' logged standard deviations do not follow the noise formula, so the values the robot code "
+                                          "used are unknown: the fit starts from the library's defaults, and a value it keeps is the default, "
                                           "not the robot code's. --apply a result with the robot code's odometryNoise values to start from them.");
             }
         }
