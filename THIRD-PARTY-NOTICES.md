@@ -4,9 +4,10 @@ GTSAMLocalizer itself is under the Mozilla Public License 2.0 (see [LICENSE](LIC
 <https://github.com/levyishai/GTSAMLocalizer>, each release's at the tag of its version.
 
 The native library it ships
-(`gtsamlocalizerjni`, inside the vendordep) has the following libraries compiled into it. They are unmodified, except for one change to
-GTSAM: `JacobianFactor::splitConditional` keeps only the part of a matrix it uses, to save memory, as `cmake/PatchGTSAM.cmake` in this
-repository applies it. Their notices and licenses follow.
+(`gtsamlocalizerjni`, inside the vendordep) has the following libraries compiled into it. They are unmodified, except for two changes
+to GTSAM, which `cmake/PatchGTSAM.cmake` in this repository applies: `JacobianFactor::splitConditional` keeps only the part of a matrix
+it uses, to save memory, and `ISAM2Params` can hold a dense elimination function of the caller's, which the library sets to its own
+(`core/src/TriangularElimination.cpp`). Their notices and licenses follow.
 
 | Library | Version | License | Where |
 | --- | --- | --- | --- |
