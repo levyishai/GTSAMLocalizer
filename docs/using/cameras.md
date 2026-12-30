@@ -89,9 +89,10 @@ which is 6 cm at 6 m; since the gyro holds the heading, the localizer reads it a
 frame gate allows for it ([the math](../understanding/math.md#capture-time-noise)).
 
 Leave it at zero when the timestamps are exact: a timing noise that is not there costs the frames information on every fast turn.
-PhotonVision's simulation is not such a case as it ships: it stamps a frame up to 20 ms after the pose it rendered (see
-[its timestamps](../results/simulation.md#photonvisions-simulated-timestamps)). In the C++ simulator, modeling an 8 ms scatter halved
-the error far from the tags and kept the 27% of the frames the gate otherwise rejected ([result](../results/simulation.md#timing)).
+PhotonVision's simulation is not such a case as it ships: it stamps a frame up to 20 ms after the pose it rendered (see [its
+timestamps](../results/simulation.md#photonvisions-simulated-timestamps)). In the C++ simulator, modeling an 8 ms scatter cut the error
+far from the tags from 1.3 to 0.5 cm and kept the 27% of the frames the gate otherwise rejected
+([result](../results/simulation.md#timing)).
 
 ## Far tags
 

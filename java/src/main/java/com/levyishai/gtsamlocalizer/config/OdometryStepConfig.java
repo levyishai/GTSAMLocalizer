@@ -28,8 +28,11 @@ public class OdometryStepConfig {
 
     /** The translation standard deviation of a step that does not move, per square root of its duration, in meters per sqrt(second). */
     public double translationStandardDeviationFloorMetersPerSquareRootSecond = 0.003;
-    /** The translation standard deviation after moving one meter. It grows with the square root of the distance: twice as much after 4 m. */
-    public double translationStandardDeviationMetersPerSquareRootMeter = 0.005;
+    /**
+     * The translation standard deviation after moving one meter. It grows with the square root of the distance: twice as much after 4 m. The
+     * default is larger than the random errors of a good drive, since a slip pushes many steps the same way.
+     */
+    public double translationStandardDeviationMetersPerSquareRootMeter = 0.02;
     /**
      * How much a slip adds to the translation standard deviation, by the kinematic residual (meters the wheels measured that no rigid
      * motion explains): the standard deviation, in meters, after one second in which the residual grows by one meter per second. It is
