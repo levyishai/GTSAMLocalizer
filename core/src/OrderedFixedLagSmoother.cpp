@@ -1,5 +1,7 @@
 #include "gtsamlocalizer/OrderedFixedLagSmoother.h"
 
+#include "gtsamlocalizer/TriangularElimination.h"
+
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/nonlinear/BayesTreeMarginalizationHelper.h>
 
@@ -27,10 +29,20 @@ namespace gtsamlocalizer {
             std::sort(sortedKeys.begin(), sortedKeys.end());
             return gtsam::KeyList(sortedKeys.begin(), sortedKeys.end());
         }
+
+        /**
+         * @return the parameters with the library's dense elimination in place of GTSAM's QR elimination, which gives the same
+         * results up to rounding and is faster while many quantities are estimated. A Cholesky factorization stays GTSAM's.
+         */
+        gtsam::ISAM2Params withTriangularElimination(gtsam::ISAM2Params parameters) {
+            if (parameters.factorization == gtsam::ISAM2Params::QR)
+                parameters.eliminationFunction = TriangularElimination::eliminate;
+            return parameters;
+        }
     }
 
     OrderedFixedLagSmoother::OrderedFixedLagSmoother(double smootherLagSeconds, const gtsam::ISAM2Params &parameters)
-            : smootherLagSeconds(smootherLagSeconds), isam(parameters) {
+            : smootherLagSeconds(smootherLagSeconds), isam(withTriangularElimination(parameters)) {
     }
 
     bool OrderedFixedLagSmoother::predictsBatch(size_t reEliminatedExistingCount, size_t variableCount) {

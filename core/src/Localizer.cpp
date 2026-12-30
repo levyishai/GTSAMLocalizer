@@ -181,7 +181,8 @@ namespace gtsamlocalizer {
                                 {"reinit.singleTagHeadingToleranceRadians", reinit.singleTagHeadingToleranceRadians},
                                 {"reinit.headingCorrectionMinimumAngleRadians", reinit.headingCorrectionMinimumAngleRadians},
                                 {"reinit.headingCorrectionMinimumSpanSeconds", reinit.headingCorrectionMinimumSpanSeconds},
-                                {"reinit.cooldownSeconds", reinit.cooldownSeconds}}, isNotNanNonNegative, NON_NEGATIVE)});
+                                {"reinit.cooldownSeconds", reinit.cooldownSeconds},
+                                {"reinit.contradictionSeconds", reinit.contradictionSeconds}}, isNotNanNonNegative, NON_NEGATIVE)});
         }
 
         std::string findTagError(const LocalizerConfig &config) {
@@ -233,7 +234,8 @@ namespace gtsamlocalizer {
                 return cameraName + "'s estimated intrinsics need finite positive prior standard deviations";
             if (camera.timeOffsetMode == EstimationMode::ESTIMATED && !isFinitePositive(camera.timeOffsetPriorStandardDeviationSeconds))
                 return cameraName + "'s estimated time offset needs a finite positive prior standard deviation";
-            if (!isFiniteNonNegative(camera.captureTimeStandardDeviationSeconds))
+            if (!isFiniteNonNegative(camera.captureTimeStandardDeviationSeconds) ||
+                !isFinite(camera.captureTimeStandardDeviationSeconds * camera.captureTimeStandardDeviationSeconds))
                 return cameraName + " needs a finite non-negative capture time standard deviation";
             return "";
         }

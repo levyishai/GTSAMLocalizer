@@ -957,6 +957,7 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
             {"reinit.headingCorrectionMinimumSpanSeconds",
              [=](LocalizerConfig &config) { config.reinit.headingCorrectionMinimumSpanSeconds = notANumber; }},
             {"reinit.cooldownSeconds", [=](LocalizerConfig &config) { config.reinit.cooldownSeconds = -1; }},
+            {"reinit.contradictionSeconds", [=](LocalizerConfig &config) { config.reinit.contradictionSeconds = notANumber; }},
             {"reinit.positionStandardDeviationMeters", [=](LocalizerConfig &config) { config.reinit.positionStandardDeviationMeters = 0; }},
             {"reinit.headingStandardDeviationRadians", [=](LocalizerConfig &config) { config.reinit.headingStandardDeviationRadians = infinity; }},
             {"tagEstimation.priorAngleStandardDeviationRadians", [=](LocalizerConfig &config) {

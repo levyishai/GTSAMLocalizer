@@ -31,9 +31,9 @@ class GTSAMOdometryStepBuilderOptionsTest {
     private static final double SLIP_REJECTION_SPEED_METERS_PER_SECOND = 0.5, SLIP_STEP_SECONDS = 0.004;
     private static final double ROBOT_METERS = 0.02, SLIP_METERS = 0.02;
 
-    private static OdometryStepConfig createMidpointConfig() {
+    private static OdometryStepConfig createEndAngleConfig() {
         final OdometryStepConfig config = new OdometryStepConfig();
-        config.isMidpointSteeringAngleEnabled = true;
+        config.isMidpointSteeringAngleEnabled = false;
         return config;
     }
 
@@ -87,8 +87,8 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final double chordMeters = drivenMeters * Math.sin(steeringChangeRadians / 2) / (steeringChangeRadians / 2);
         final double chordAngleRadians = startAngleRadians + steeringChangeRadians / 2;
 
-        final OdometryStep midpointStep = createStep(createMidpointConfig(), start, end, 0);
-        final OdometryStep endAngleStep = createStep(new OdometryStepConfig(), start, end, 0);
+        final OdometryStep midpointStep = createStep(new OdometryStepConfig(), start, end, 0);
+        final OdometryStep endAngleStep = createStep(createEndAngleConfig(), start, end, 0);
 
         assertEquals(chordMeters * Math.cos(chordAngleRadians), midpointStep.motion().getX(), 1e-12);
         assertEquals(chordMeters * Math.sin(chordAngleRadians), midpointStep.motion().getY(), 1e-12);
@@ -118,8 +118,8 @@ class GTSAMOdometryStepBuilderOptionsTest {
             end[i] = new SwerveModulePosition(drivenMeters, new Rotation2d(chordAngleRadians + halfSteeringChangeRadians));
         }
 
-        final OdometryStep midpointStep = createStep(createMidpointConfig(), start, end, yawChangeRadians);
-        final OdometryStep endAngleStep = createStep(new OdometryStepConfig(), start, end, yawChangeRadians);
+        final OdometryStep midpointStep = createStep(new OdometryStepConfig(), start, end, yawChangeRadians);
+        final OdometryStep endAngleStep = createStep(createEndAngleConfig(), start, end, yawChangeRadians);
 
         assertEquals(0, midpointStep.kinematicResidualMeters(), 1e-12);
         assertEquals(yawChangeRadians, midpointStep.wheelYawChangeRadians(), 1e-12);
@@ -138,14 +138,14 @@ class GTSAMOdometryStepBuilderOptionsTest {
         for (double steeringChangeDegrees : new double[]{91, 179.9, 180.1, -135}) {
             final SwerveModulePosition[] end = createEqualPositions(drivenMeters, Math.toRadians(steeringChangeDegrees));
 
-            final OdometryStep midpointStep = createStep(createMidpointConfig(), start, end, 0);
-            final OdometryStep endAngleStep = createStep(new OdometryStepConfig(), start, end, 0);
+            final OdometryStep midpointStep = createStep(new OdometryStepConfig(), start, end, 0);
+            final OdometryStep endAngleStep = createStep(createEndAngleConfig(), start, end, 0);
 
             assertEquals(endAngleStep.motion().getX(), midpointStep.motion().getX(), 0, steeringChangeDegrees + " degrees");
             assertEquals(endAngleStep.motion().getY(), midpointStep.motion().getY(), 0, steeringChangeDegrees + " degrees");
         }
-        final OdometryStep justUnderHalfATurn = createStep(createMidpointConfig(), start, createEqualPositions(drivenMeters, Math.toRadians(179.9)), 0);
-        final OdometryStep justOverHalfATurn = createStep(createMidpointConfig(), start, createEqualPositions(drivenMeters, Math.toRadians(180.1)), 0);
+        final OdometryStep justUnderHalfATurn = createStep(new OdometryStepConfig(), start, createEqualPositions(drivenMeters, Math.toRadians(179.9)), 0);
+        final OdometryStep justOverHalfATurn = createStep(new OdometryStepConfig(), start, createEqualPositions(drivenMeters, Math.toRadians(180.1)), 0);
         assertEquals(justUnderHalfATurn.motion().getX(), justOverHalfATurn.motion().getX(), 1e-4);
         assertEquals(justUnderHalfATurn.motion().getY(), justOverHalfATurn.motion().getY(), 1e-4);
     }
@@ -160,7 +160,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final SwerveModulePosition[] start = createEqualPositions(1, 0);
         final SwerveModulePosition[] end = createEqualPositions(0.97, steeringChangeRadians);
 
-        final OdometryStep step = createStep(createMidpointConfig(), start, end, 0);
+        final OdometryStep step = createStep(new OdometryStepConfig(), start, end, 0);
 
         final double chordMeters = -0.03 * Math.sin(steeringChangeRadians / 2) / (steeringChangeRadians / 2);
         assertEquals(chordMeters * Math.cos(steeringChangeRadians / 2), step.motion().getX(), 1e-12);
@@ -176,7 +176,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final SwerveModulePosition[] start = createEqualPositions(0, Math.toRadians(175));
         final SwerveModulePosition[] end = createEqualPositions(drivenMeters, Math.toRadians(-175));
 
-        final OdometryStep step = createStep(createMidpointConfig(), start, end, 0);
+        final OdometryStep step = createStep(new OdometryStepConfig(), start, end, 0);
 
         final double chordMeters = drivenMeters * Math.sin(Math.toRadians(5)) / Math.toRadians(5);
         assertEquals(-chordMeters, step.motion().getX(), 1e-12);
@@ -188,8 +188,8 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final SwerveModulePosition[] start = createEqualPositions(0, 0.7);
         final SwerveModulePosition[] end = createEqualPositions(0.02, 0.7);
 
-        final OdometryStep midpointStep = createStep(createMidpointConfig(), start, end, 0);
-        final OdometryStep endAngleStep = createStep(new OdometryStepConfig(), start, end, 0);
+        final OdometryStep midpointStep = createStep(new OdometryStepConfig(), start, end, 0);
+        final OdometryStep endAngleStep = createStep(createEndAngleConfig(), start, end, 0);
 
         assertEquals(endAngleStep.motion(), midpointStep.motion());
         assertEquals(endAngleStep.standardDeviations(), midpointStep.standardDeviations());

@@ -14,8 +14,8 @@ namespace gtsamlocalizer {
      * never gets here: the core's robust loss and frame gate reject it. Softer recoveries, such as widening the gate or pulling the pose
      * gently toward the candidates, are not implemented.
      * <p>
-     * A rebuild needs the health to be LOST or a reinit request, plus a set of trusted candidates that agree with each other. This is also
-     * how the localizer starts when it was never given a pose.
+     * A rebuild needs the health to be LOST, frames that keep contradicting the pose, or a reinit request, plus a set of trusted candidates
+     * that agree with each other. This is also how the localizer starts when it was never given a pose.
      * The manager only reads its inputs and the core's state, both of which come from logged inputs, so replay stays deterministic.
      */
     class ReinitManager {
@@ -77,6 +77,17 @@ namespace gtsamlocalizer {
         static AgreeingSet findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const LocalizerConfig::Reinit &config);
 
         bool isTrusted(const StoredCandidate &storedCandidate, const LocalizerCore &core) const;
+
+        /**
+         * @return whether the cameras have seen tags for a while, and none where the pose expects them: the pose is wrong, or the tags they
+         * see were moved
+         */
+        bool isPoseContradicted(const LocalizerCore &core) const;
+
+        /**
+         * @return whether the candidates were solved from at least two different tags, which are not all wrong in the same way
+         */
+        bool areFromDifferentTags(const std::vector<const StoredCandidate *> &agreeingCandidates) const;
 
         /**
          * @return the distance between the graph's pose and the new pose, in the graph's standard deviations of x, y and heading

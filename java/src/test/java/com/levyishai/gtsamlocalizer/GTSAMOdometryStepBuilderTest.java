@@ -24,8 +24,8 @@ class GTSAMOdometryStepBuilderTest {
     private static final double STRAIGHT_STEP_METERS = 0.02;
     private static final double STEP_SECONDS = 0.02;
     private static final double STRAIGHT_STEP_STANDARD_DEVIATION_METERS =
-            CONFIG.translationStandardDeviationFloorMetersPerSquareRootSecond * Math.sqrt(STEP_SECONDS) +
-                    CONFIG.translationStandardDeviationPerMeter * STRAIGHT_STEP_METERS;
+            Math.hypot(CONFIG.translationStandardDeviationFloorMetersPerSquareRootSecond * Math.sqrt(STEP_SECONDS),
+                    CONFIG.translationStandardDeviationMetersPerSquareRootMeter * Math.sqrt(STRAIGHT_STEP_METERS));
 
     private static SwerveModulePosition[] createModulePositions(double[] distancesMeters, Rotation2d[] angles) {
         final SwerveModulePosition[] positions = new SwerveModulePosition[distancesMeters.length];
@@ -54,7 +54,7 @@ class GTSAMOdometryStepBuilderTest {
     }
 
     @Test
-    void straightDriveHasOnlyTheFloorAndThePercentage() {
+    void straightDriveHasOnlyTheFloorAndTheDistancesNoise() {
         final List<OdometryStep> steps = addStraightSamples(new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG), 2, NO_SIGNAL);
 
         assertEquals(1, steps.size());
@@ -127,7 +127,7 @@ class GTSAMOdometryStepBuilderTest {
                 new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertTrue(builder.getLatestKinematicResidualMeters() > 0.004, "residual " + builder.getLatestKinematicResidualMeters());
-        assertTrue(steps.get(0).standardDeviations().x() > STRAIGHT_STEP_STANDARD_DEVIATION_METERS + 0.004);
+        assertTrue(steps.get(0).standardDeviations().x() > 3 * STRAIGHT_STEP_STANDARD_DEVIATION_METERS);
         assertEquals(builder.getLatestKinematicResidualMeters(), steps.get(0).kinematicResidualMeters(), 1e-12);
     }
 
@@ -142,9 +142,45 @@ class GTSAMOdometryStepBuilderTest {
 
         assertEquals(gyroYawChangeRadians, builder.getLatestYawMismatchRadians(), 1e-9);
         assertEquals(gyroYawChangeRadians, steps.get(0).motion().getRotation().getZ(), 1e-9);
-        assertEquals(STRAIGHT_STEP_STANDARD_DEVIATION_METERS +
-                        CONFIG.yawMismatchGainMetersPerRadian * gyroYawChangeRadians,
+        assertEquals(Math.hypot(STRAIGHT_STEP_STANDARD_DEVIATION_METERS,
+                        CONFIG.yawMismatchSpeedGainMeterSquareRootSecondsPerRadian * gyroYawChangeRadians / Math.sqrt(STEP_SECONDS)),
                 steps.get(0).standardDeviations().x(), 1e-6, "the turning step's chord is slightly shorter than the wheels' 2 cm");
+    }
+
+    /**
+     * One second of driving and turning, with one wheel slipping and the gyro turning more than the wheels, has the same uncertainty at
+     * every odometry rate: the steps' variances add up to the same sum.
+     */
+    @Test
+    void theSameDriveHasTheSameUncertaintyAtEveryOdometryRate() {
+        final double[] expectedVariances = calculateSlippingDriveVariances(50);
+
+        for (int rateHertz : new int[]{100, 250}) {
+            final double[] variances = calculateSlippingDriveVariances(rateHertz);
+            assertEquals(1, variances[0] / expectedVariances[0], 0.001, "translation at " + rateHertz + " Hz");
+            assertEquals(1, variances[1] / expectedVariances[1], 0.001, "rotation at " + rateHertz + " Hz");
+        }
+    }
+
+    /**
+     * @return the sums of the steps' translation and rotation variances
+     */
+    private static double[] calculateSlippingDriveVariances(int rateHertz) {
+        final SwerveModulePosition[][] positions = new SwerveModulePosition[rateHertz + 1][];
+        final Rotation2d[] gyroRotations = new Rotation2d[rateHertz + 1];
+        final double[] timestamps = new double[rateHertz + 1];
+        for (int i = 0; i <= rateHertz; i++) {
+            timestamps[i] = (double) i / rateHertz;
+            positions[i] = createStraightPositions(2 * timestamps[i]);
+            positions[i][0].distance += 0.5 * timestamps[i];
+            gyroRotations[i] = new Rotation2d(1.2 * timestamps[i]);
+        }
+        final List<OdometryStep> steps = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG)
+                .addSamples(positions, gyroRotations, timestamps, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+        return new double[]{
+                steps.stream().mapToDouble(step -> step.standardDeviations().x() * step.standardDeviations().x()).sum(),
+                steps.stream().mapToDouble(step -> step.standardDeviations().yaw() * step.standardDeviations().yaw()).sum()
+        };
     }
 
     /**
@@ -337,7 +373,7 @@ class GTSAMOdometryStepBuilderTest {
         final OdometryStepConfig zeroFloor = new OdometryStepConfig();
         zeroFloor.translationStandardDeviationFloorMetersPerSquareRootSecond = 0;
         final OdometryStepConfig negativeGain = new OdometryStepConfig();
-        negativeGain.kinematicResidualGain = -1;
+        negativeGain.kinematicResidualSpeedGainSquareRootSeconds = -1;
 
         final IllegalArgumentException floorError = assertThrows(IllegalArgumentException.class,
                 () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, zeroFloor));

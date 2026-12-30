@@ -1,20 +1,30 @@
 package com.levyishai.gtsamlocalizer.runner;
 
+import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizer;
 import com.levyishai.gtsamlocalizer.GTSAMLocalizerVersion;
+import com.levyishai.gtsamlocalizer.OdometryStep;
+import com.levyishai.gtsamlocalizer.SwerveModuleReading;
 import com.levyishai.gtsamlocalizer.TestBatches;
+import com.levyishai.gtsamlocalizer.TestFiles;
+import com.levyishai.gtsamlocalizer.config.CameraConfig;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
+import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.wpilib.networktables.NetworkTableInstance;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.LongStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -51,6 +61,21 @@ class GTSAMCoprocessorRunnerTest {
         }
     }
 
+    /**
+     * @return the driving batch of a cycle, whose steps say what four modules read, as {@code GTSAMOdometryStepBuilder}'s do
+     */
+    private static GTSAMCycleBatch createBatchWithModuleReadings(long cycle) {
+        final GTSAMCycleBatch drivingBatch = TestBatches.createDrivingBatch(cycle, 1, true);
+        final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycle, drivingBatch.getCycleTimeSeconds());
+        for (OdometryStep step : drivingBatch.getOdometry())
+            batch.addOdometry(new OdometryStep(step.startTimeSeconds(), step.endTimeSeconds(), step.motion(), step.standardDeviations(),
+                    step.wheelYawChangeRadians(), step.kinematicResidualMeters(), step.isCollisionDetected(), step.isGyroJump(),
+                    step.gyroYawChangeRadians(), Collections.nCopies(4, new SwerveModuleReading(0.004, 0.1, 0.2))));
+        drivingBatch.getResets().forEach(batch::addReset);
+        drivingBatch.getTagFrames().forEach(batch::addTagFrame);
+        return batch;
+    }
+
     @BeforeEach
     void createRunner() {
         instance = NetworkTableInstance.create();
@@ -68,6 +93,16 @@ class GTSAMCoprocessorRunnerTest {
     private void submitCycles(long firstCycle, long lastCycle) {
         for (long cycle = firstCycle; cycle <= lastCycle; cycle++)
             runner.submit(TestBatches.createDrivingBatch(cycle, 1));
+    }
+
+    /**
+     * Starts the runner and the program's session, and has the runner see that it started.
+     */
+    private long startSession() {
+        runner.start(new GTSAMLocalizerConfig(), "");
+        final long sessionID = coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
+        return sessionID;
     }
 
     private void advanceSeconds(double seconds) {
@@ -212,15 +247,215 @@ class GTSAMCoprocessorRunnerTest {
         assertTrue(statusAfterRestart.latestResult().hasPose());
     }
 
+    /**
+     * Held batches of a session whose program restarted are dropped instead of sent to the program's new localizer.
+     */
     @Test
-    void aStartTheProgramRefusesIsAFaultWithItsReason() {
+    void aSessionLostWhileItsHeldBatchesAreSentSendsNoMore() {
         runner.start(new GTSAMLocalizerConfig(), "");
+        submitCycles(1, 200);
+        final CompletableFuture<List<String>> warnings = runner.getWarnings();
+        coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
+        final int sentBatchCount = coprocessor.solveBatches().size();
+        assertTrue(sentBatchCount < 200, "the held batches do not leave in one burst");
+
+        coprocessor.startSession(SECOND_INSTANCE_ID);
+        final RunnerStatus status = runner.getStatus();
+
+        assertEquals(FaultCode.NATIVE_CALL_FAILED, status.faultCode());
+        assertEquals(200 - sentBatchCount, status.droppedBatchCount());
+        assertTrue(warnings.isDone(), "the held request is given up");
+        assertEquals(List.of(), warnings.join());
+        runner.getStatus();
+        assertTrue(coprocessor.solveBatches().isEmpty());
+        assertTrue(coprocessor.readRequests().isEmpty());
+    }
+
+    /**
+     * A program can end the session without a restart, for a start message of another robot program on the same name. Its state then holds
+     * another session, or none.
+     */
+    @Test
+    void aSessionTheProgramDropsIsAFaultThatARestartClears() {
+        startSession();
+        submitCycles(1, 1);
+        coprocessor.solveBatches();
+        assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
+
+        coprocessor.dropSession(FIRST_INSTANCE_ID);
+        final RunnerStatus status = runner.getStatus();
+        assertEquals(FaultCode.NATIVE_CALL_FAILED, status.faultCode());
+        assertTrue(new GTSAMFallbackPolicy().update(true, status).shouldRestart(), "the policy asks for a restart");
+        assertTrue(runner.submit(TestBatches.createDrivingBatch(2, 1)).wasBatchDropped());
+
+        // The state that says no session runs is still the newest when robot code restarts the localizer, and is no fault of the new one.
+        runner.start(new GTSAMLocalizerConfig(), "");
+        submitCycles(1, 1);
+        assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
+        coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
+        coprocessor.solveBatches();
+        assertTrue(runner.getStatus().latestResult().hasPose());
+    }
+
+    @Test
+    void aStartTheProgramRefusesIsAFaultWithItsReasonAndSendsNothing() {
+        runner.start(new GTSAMLocalizerConfig(), "");
+        submitCycles(1, 120);
+        final CompletableFuture<List<String>> warnings = runner.getWarnings();
         coprocessor.startSession(FIRST_INSTANCE_ID);
         coprocessor.publishState(FIRST_INSTANCE_ID, "The config message could not be read: why");
 
         final RunnerStatus status = runner.getStatus();
         assertEquals(FaultCode.CREATE_FAILED, status.faultCode());
         assertEquals("The config message could not be read: why", status.faultMessage());
+        assertFalse(new GTSAMFallbackPolicy().update(true, status).shouldRestart(), "a restart cannot fix the config");
+        assertTrue(warnings.isDone(), "the held request is given up");
+        assertEquals(List.of(), warnings.join());
+        assertTrue(runner.submit(TestBatches.createDrivingBatch(121, 1)).wasBatchDropped());
+        assertEquals(FaultCode.CREATE_FAILED, runner.getStatus().faultCode());
+        assertTrue(coprocessor.solveBatches().isEmpty());
+        assertTrue(coprocessor.readRequests().isEmpty());
+    }
+
+    /**
+     * A config the program can read but no localizer can be created from shows in the first result instead.
+     */
+    @Test
+    void aConfigThatCannotCreateALocalizerSendsNothingAfterItsFirstResult() {
+        final CameraConfig camera = new CameraConfig();
+        camera.intrinsics[0] = 0; // invalid fx=0
+        final GTSAMLocalizerConfig config = new GTSAMLocalizerConfig();
+        config.cameras.put(0, camera);
+        runner.start(config, "");
+        coprocessor.startSession(FIRST_INSTANCE_ID);
+        runner.getStatus();
+        submitCycles(1, 1);
+        assertEquals(1, coprocessor.solveBatches().size());
+
+        assertEquals(FaultCode.CREATE_FAILED, runner.getStatus().faultCode());
+        assertTrue(runner.submit(TestBatches.createDrivingBatch(2, 1)).wasBatchDropped());
+        assertTrue(coprocessor.solveBatches().isEmpty());
+        assertEquals(FaultCode.CREATE_FAILED, runner.getStatus().faultCode());
+    }
+
+    /**
+     * After the connection was down, NetworkTables sends only the newest batch. Its result skips the lost ones, a reset perhaps among
+     * them, so the localizer it comes from is not used: a fault asks for a restart, which works as any other.
+     */
+    @Test
+    void aResultThatSkipsWaitingBatchesIsAFaultThatARestartClears() {
+        final long sessionID = startSession();
+        submitCycles(1, 1);
+        coprocessor.solveBatches();
+        assertEquals(FaultCode.NONE, runner.getStatus().faultCode());
+        submitCycles(2, 100);
+
+        coprocessor.publishResult(sessionID, createResultMessage(98));
+        coprocessor.publishResult(sessionID, createResultMessage(99));
+        final RunnerStatus status = runner.getStatus();
+
+        assertEquals(FaultCode.NATIVE_CALL_FAILED, status.faultCode());
+        assertTrue(status.faultMessage().contains("96 batches"), status.faultMessage());
+        assertEquals(96, status.droppedBatchCount(), "batches 2 to 97");
+        final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
+        final FallbackDecision decision = policy.update(true, status);
+        assertEquals(FallbackReason.FAULT, decision.reason());
+        assertTrue(decision.shouldRestart(), "the policy asks for a restart");
+        assertTrue(runner.submit(TestBatches.createDrivingBatch(101, 1)).wasBatchDropped());
+
+        // The lost session's batches and results still on their way say nothing about the new session.
+        runner.start(new GTSAMLocalizerConfig(), "");
+        coprocessor.publishResult(sessionID, createResultMessage(100));
+        submitCycles(1, 3);
+        final RunnerStatus statusAfterRestart = runner.getStatus();
+        assertEquals(FaultCode.NONE, statusAfterRestart.faultCode(), statusAfterRestart.faultMessage());
+        assertNull(statusAfterRestart.latestResult());
+        assertEquals(3, statusAfterRestart.queueDepth());
+    }
+
+    /**
+     * A program that is slow, or a connection that only stood still, answers late but answers every batch, in order. That is no loss,
+     * even when the runner has forgotten the oldest batches because more waited than it remembers.
+     */
+    @Test
+    void lateResultsAreNotTakenForLostBatches() {
+        startSession();
+        submitCycles(1, GTSAMCoprocessorRunner.MAXIMUM_WAITING_BATCHES);
+        assertEquals(GTSAMCoprocessorRunner.MAXIMUM_WAITING_BATCHES, coprocessor.solveBatches().size());
+        submitCycles(GTSAMCoprocessorRunner.MAXIMUM_WAITING_BATCHES + 1, GTSAMCoprocessorRunner.MAXIMUM_WAITING_BATCHES + 100);
+        assertEquals(100, coprocessor.solveBatches().size());
+
+        final RunnerStatus status = runner.getStatus();
+
+        assertEquals(FaultCode.NONE, status.faultCode(), status.faultMessage());
+        assertEquals(GTSAMCoprocessorRunner.MAXIMUM_WAITING_BATCHES + 100, status.latestResult().cycleID());
+        assertEquals(0, status.queueDepth());
+        assertEquals(0, status.droppedBatchCount());
+    }
+
+    /**
+     * A program that has fallen behind catches up on batches without tag frames, which keep their odometry. Once it has, batches go whole
+     * again.
+     */
+    @Test
+    void aProgramThatFallsBehindGetsBatchesWithoutVisionUntilItHasCaughtUp() {
+        startSession();
+        for (long cycle = 1; cycle <= BACKLOG_LIMIT; cycle++)
+            assertEquals(SubmitReport.TAKEN, runner.submit(TestBatches.createDrivingBatch(cycle, 1, true)));
+
+        final SubmitReport report = runner.submit(TestBatches.createDrivingBatch(BACKLOG_LIMIT + 1, 1, true));
+
+        assertTrue(report.wasVisionDropped());
+        assertFalse(report.wasBatchDropped());
+        final RunnerStatus status = runner.getStatus();
+        assertTrue(status.wasLatestVisionDropped());
+        assertTrue(status.isOverloaded());
+        assertEquals(1, status.droppedVisionCycleCount());
+        assertArrayEquals(WireFormat.encodeBatch(TestBatches.createDrivingBatch(BACKLOG_LIMIT + 1, 1, false)), coprocessor.getNewestBatchMessage());
+
+        coprocessor.solveBatches();
+        assertFalse(runner.getStatus().isOverloaded());
+        assertEquals(SubmitReport.TAKEN, runner.submit(TestBatches.createDrivingBatch(BACKLOG_LIMIT + 2, 1, true)));
+        assertArrayEquals(WireFormat.encodeBatch(TestBatches.createDrivingBatch(BACKLOG_LIMIT + 2, 1, true)), coprocessor.getNewestBatchMessage());
+    }
+
+    /**
+     * Batches that wait for a program that has not started yet say nothing about how fast it is, so they keep their tag frames.
+     */
+    @Test
+    void batchesHeldForTheProgramKeepTheirVision() {
+        runner.start(new GTSAMLocalizerConfig(), "");
+        for (long cycle = 1; cycle <= BACKLOG_LIMIT + 10; cycle++)
+            assertEquals(SubmitReport.TAKEN, runner.submit(TestBatches.createDrivingBatch(cycle, 1, true)));
+
+        assertEquals(0, runner.getStatus().droppedVisionCycleCount());
+    }
+
+    /**
+     * The localizer does not use what the swerve modules read, so the program does not get it and gives the same result. The batch file
+     * holds it, for the calibrator.
+     */
+    @Test
+    void moduleReadingsGoIntoTheBatchFileAndNotToTheProgram(@TempDir Path folder) {
+        final Path batchFile = folder.resolve("batches.gtlb");
+        startSession();
+        runner.startWritingBatches(batchFile);
+
+        runner.submit(createBatchWithModuleReadings(1));
+
+        final byte[] wholeMessage = WireFormat.encodeBatch(createBatchWithModuleReadings(1));
+        final byte[] sentMessage = coprocessor.getNewestBatchMessage();
+        assertArrayEquals(WireFormat.encodeBatch(TestBatches.createDrivingBatch(1, 1, true)), sentMessage);
+        assertTrue(sentMessage.length < wholeMessage.length);
+        final List<byte[]> fileMessages = TestFiles.readBatchFileMessages(batchFile);
+        assertEquals(3, fileMessages.size(), "the config, the map and the batch");
+        assertArrayEquals(wholeMessage, fileMessages.get(2));
+        try (GTSAMLocalizer first = new GTSAMLocalizer(new GTSAMLocalizerConfig(), "");
+             GTSAMLocalizer second = new GTSAMLocalizer(new GTSAMLocalizerConfig(), "")) {
+            assertArrayEquals(first.processMessage(wholeMessage), second.processMessage(sentMessage));
+        }
     }
 
     /**
@@ -240,8 +475,13 @@ class GTSAMCoprocessorRunnerTest {
         assertEquals(3, status.queueDepth());
         assertTrue(status.isStalled());
 
-        coprocessor.publishResult(sessionID, createResultMessage(2));
-        assertEquals(1, runner.getStatus().queueDepth(), "the answered batch and the one before it are not waiting anymore");
+        assertEquals(FaultCode.NONE, status.faultCode(), status.faultMessage());
+
+        coprocessor.publishResult(sessionID, createResultMessage(1));
+        coprocessor.publishResult(sessionID, createResultMessage(1));
+        final RunnerStatus statusAfterRepeat = runner.getStatus();
+        assertEquals(2, statusAfterRepeat.queueDepth(), "a result that comes twice answers its batch once");
+        assertEquals(FaultCode.NONE, statusAfterRepeat.faultCode(), statusAfterRepeat.faultMessage());
     }
 
     @Test
@@ -288,6 +528,28 @@ class GTSAMCoprocessorRunnerTest {
         advanceSeconds(0.2);
         runner.getStatus();
         assertEquals(List.of(), unanswered.join());
+    }
+
+    /**
+     * A request's callback runs inside the status, and may make another request, such as the same one again when its answer is empty.
+     */
+    @Test
+    void aRequestThatTimesOutCanBeMadeAgainFromItsCallback() {
+        startSession();
+        final List<CompletableFuture<String>> repeatedRequests = new ArrayList<>();
+        for (int i = 0; i < 3; i++)
+            runner.exportMap().thenAccept(map -> repeatedRequests.add(runner.exportMap()));
+        coprocessor.readRequests();
+
+        advanceSeconds(GTSAMCoprocessorRunner.REQUEST_TIMEOUT_SECONDS + 0.1);
+        runner.getStatus();
+
+        assertEquals(3, repeatedRequests.size());
+        assertEquals(3, coprocessor.readRequests().size());
+        advanceSeconds(GTSAMCoprocessorRunner.REQUEST_TIMEOUT_SECONDS + 0.1);
+        runner.getStatus();
+        for (CompletableFuture<String> request : repeatedRequests)
+            assertEquals("", request.join());
     }
 
     /**

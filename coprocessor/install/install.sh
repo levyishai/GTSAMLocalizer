@@ -10,9 +10,17 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 team="$1"
 name="${2:-localizer}"
+# The team numbers the program takes, which an address 10.TE.AM.2 can hold: with any other, the service would restart forever.
+refuse_team() {
+    echo "the team number must be a whole number from 1 to 25599, not \"$team\"" >&2
+    exit 2
+}
 case "$team" in
-    ''|*[!0-9]*) echo "the team number must be a number, not $team" >&2; exit 2 ;;
+    ''|*[!0-9]*|??????*) refuse_team ;;
 esac
+if [ "$team" -lt 1 ] || [ "$team" -gt 25599 ]; then
+    refuse_team
+fi
 # The name goes into the service's environment file and a NetworkTables topic, so it holds nothing a shell or systemd could read as more.
 case "$name" in
     ''|*[!A-Za-z0-9_-]*) echo "the name may hold letters, digits, - and _ only, not $name" >&2; exit 2 ;;

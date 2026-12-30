@@ -127,6 +127,8 @@ public class Localization {
      */
     private void startWithReadyCameras() {
         final GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD);
+        // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
+        config.swerveModuleLocations = drivetrain.getModuleLocations();
         for (LocalizationCamera camera : LocalizationConstants.CAMERAS) {
             final Optional<CameraConfig> cameraConfig = camera.createConfig();
             cameraConfig.ifPresent(value -> config.cameras.put(camera.getCameraID(), value));

@@ -42,14 +42,20 @@
       "displayName": "SystemCore, cross-compiled with WPILib's toolchain (its toolchain file in GTSAMLOCALIZER_TOOLCHAIN_FILE)",
       "inherits": "ninja-release",
       "binaryDir": "${sourceDir}/build/systemcore",
-      "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
+      "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}",
+      "cacheVariables": {
+        "GTSAMLOCALIZER_ENABLE_LTO": "ON"
+      }
     },
     {
       "name": "arm64",
       "displayName": "Linux ARM64, cross-compiled with WPILib's trixie toolchain (its toolchain file in GTSAMLOCALIZER_TOOLCHAIN_FILE)",
       "inherits": "ninja-release",
       "binaryDir": "${sourceDir}/build/arm64",
-      "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}"
+      "toolchainFile": "$env{GTSAMLOCALIZER_TOOLCHAIN_FILE}",
+      "cacheVariables": {
+        "GTSAMLOCALIZER_ENABLE_LTO": "ON"
+      }
     },
     {
       "name": "arm64-coprocessor",
@@ -93,6 +99,7 @@
       "displayName": "SystemCore, cross-compiled on Windows with WPILib's toolchain, reusing the sources the msvc build downloaded",
       "inherits": "systemcore",
       "cacheVariables": {
+        "GTSAMLOCALIZER_ENABLE_LTO": "ON",
         "CMAKE_MAKE_PROGRAM": "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
         "FETCHCONTENT_SOURCE_DIR_GTSAM": "${sourceDir}/build/msvc/_deps/gtsam-src",
         "FETCHCONTENT_SOURCE_DIR_GOOGLETEST": "${sourceDir}/build/msvc/_deps/googletest-src"

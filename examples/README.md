@@ -12,6 +12,9 @@ Three complete robot projects for WPILib 2027, each a swerve drive on CTRE's Pho
 Open a folder in WPILib's VS Code and build it once with an internet connection. Each example's `vendordeps/GTSAMLocalizer.json` is
 the release it was last updated to; `scripts/update-example-vendordeps.py` sets them to another.
 
+The examples here are for the library as it is on this branch, and may use names the newest release does not have yet: to start a robot
+project, copy the example attached to a [release](https://github.com/levyishai/GTSAMLocalizer/releases), which fits that release.
+
 ## Files from other projects
 
 - `generated/TunerConstants.java` in every example is the file CTRE's Tuner X generates, for a generic robot, as AdvantageKit's

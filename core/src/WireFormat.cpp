@@ -469,7 +469,8 @@ namespace gtsamlocalizer {
                 for (const double value : {reinit.maximumSingleTagAmbiguity, reinit.singleTagHeadingToleranceRadians,
                                            reinit.maximumCandidateTagDistanceMeters, reinit.maximumCandidateReprojectionErrorPixels,
                                            reinit.headingCorrectionMinimumAngleRadians, reinit.headingCorrectionMinimumSpanSeconds,
-                                           reinit.cooldownSeconds, reinit.positionStandardDeviationMeters, reinit.headingStandardDeviationRadians})
+                                           reinit.cooldownSeconds, reinit.positionStandardDeviationMeters, reinit.headingStandardDeviationRadians,
+                                           reinit.contradictionSeconds})
                     writer.writeDouble(value);
             });
         }
@@ -485,7 +486,8 @@ namespace gtsamlocalizer {
             for (double *value : {&reinit.maximumSingleTagAmbiguity, &reinit.singleTagHeadingToleranceRadians,
                                   &reinit.maximumCandidateTagDistanceMeters, &reinit.maximumCandidateReprojectionErrorPixels,
                                   &reinit.headingCorrectionMinimumAngleRadians, &reinit.headingCorrectionMinimumSpanSeconds,
-                                  &reinit.cooldownSeconds, &reinit.positionStandardDeviationMeters, &reinit.headingStandardDeviationRadians})
+                                  &reinit.cooldownSeconds, &reinit.positionStandardDeviationMeters, &reinit.headingStandardDeviationRadians,
+                                  &reinit.contradictionSeconds})
                 *value = reader.readDouble(*value);
             return reinit;
         }

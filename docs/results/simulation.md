@@ -134,16 +134,16 @@ re-solved with each value of [`captureTimeStandardDeviationSeconds`](../using/ca
 | `captureTimeStandardDeviationSeconds` | RMS (max) | Largest change of the error within one loop (99th percentile) | Loops whose error changed by over 5 cm |
 | --- | --- | --- | --- |
 | 0, the default | 6.2 cm (29.1 cm) | 27.8 cm (7.1 cm) | 82 |
-| 0.004 | 2.8 cm (10.4 cm) | 8.4 cm (4.0 cm) | 18 |
-| 0.008, the scatter | **2.4 cm** (9.5 cm) | 7.5 cm (2.8 cm) | 2 |
-| 0.012 | 2.5 cm (8.5 cm) | 5.1 cm (2.2 cm) | 2 |
+| 0.004 | 2.6 cm (10.2 cm) | 8.7 cm (4.1 cm) | 21 |
+| 0.008, the scatter | **2.2 cm** (9.1 cm) | 7.6 cm (3.0 cm) | 2 |
+| 0.012 | 2.3 cm (8.0 cm) | 5.2 cm (2.4 cm) | 2 |
 
 Every row is re-solved, and compares each pose with the true pose at the pose's own time, where the live numbers compare each logged
 pose with the true pose interpolated at the time it was logged. The same run so reads slightly differently live and re-solved: 6.3
 against 6.2 cm here. A re-solve is also [close to the live solve, not identical](../using/logging-and-replay.md#two-ways-to-replay).
 
-With exact timestamps, the setting costs instead: re-solved with 0.003, the two runs above went from 2.05 to 2.06 cm RMS and from 1.82
-to 2.28 cm (2.1 and 1.9 cm live).
+With exact timestamps, the setting can cost instead: re-solved with 0.003, the two runs above went from 2.05 to 1.99 cm RMS and from
+1.82 to 2.21 cm (2.1 and 1.9 cm live).
 
 ### PhotonVision's simulated timestamps
 
@@ -217,7 +217,7 @@ From `simulator/test/ScenarioTest.cpp`:
 
 | Test | Setup | Result |
 | --- | --- | --- |
-| `framesWithTimingNoiseAreAcceptedAndThePoseStaysSteadyWhenTheNoiseIsModeled` | 30 s turning back and forth at up to 1.2 rad/s, 5 to 7 m from the only four tags in view, with 8 ms of noise on every frame's timestamp. | With `captureTimeStandardDeviationSeconds` at 0.008: all 1,200 frames accepted, 0.61 cm RMS, and the error changing by at most 0.36 cm in one loop. At zero: 329 frames rejected, 1.28 cm RMS and 1.66 cm. Both from 2 s. |
+| `framesWithTimingNoiseAreAcceptedAndThePoseStaysSteadyWhenTheNoiseIsModeled` | 30 s turning back and forth at up to 1.2 rad/s, 5 to 7 m from the only four tags in view, with 8 ms of noise on every frame's timestamp. | With `captureTimeStandardDeviationSeconds` at 0.008: all 1,200 frames accepted, 0.48 cm RMS, and the error changing by at most 0.31 cm in one loop. At zero: 329 frames rejected, 1.28 cm RMS and 1.66 cm. Both from 2 s. |
 
 ## Recovery
 
@@ -227,8 +227,10 @@ over the same time.
 | Test | Setup | Result |
 | --- | --- | --- |
 | `kidnappedStartInitializesFromCandidates` | No reset at all. | A pose from the first agreeing candidates; 0.97 cm max from 3 s. |
-| `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | LOST after 5 s of rejected frames, then recovered; 0.80 cm max from 8 s after the collision. |
-| `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
+| `recoversQuicklyFromAPushTheOdometryDidNotSee` | The robot moved by 25 cm, 50 cm and 1 m, which odometry cannot see. | Recovered within 1.5 s; 0.59, 0.69 and 0.86 cm max after that. With the quick recovery off, 28 cm, 50 cm and 1.02 m over the same time. |
+| `aSingleMovedTagDoesNotStartAQuickRecovery` | A robot at rest in front of one tag, moved 40 cm from its layout pose. | The right pose held for 5 s, until LOST. |
+| `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | Recovered; 0.80 cm max from 8 s after the collision. |
+| `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off, the quick recovery off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
 | `wrongConfidentResetIsFixedOnceLost` | The same reset, no request. | Recovered once LOST; 0.52 cm max from 8 s. |
 | `wrongHeadingResetIsCorrectedByAReinit` | A reset 30°, 90° or 180° off in heading. | The heading corrected by the reinit; 0.54 cm max from 9 s, in all three. |
 | `flippedSingleTagCandidatesAreRejectedByTheGyroHeading` | A confident reset 2.2 m off; single-tag candidates only, 95% of them the tag's flipped solution. | Recovered with the true ones; 0.54 cm max from 9 s. |
@@ -245,6 +247,7 @@ yaw, which a map learned against the layout's average cannot know (see [gauges](
 | --- | --- | --- |
 | `learnRecoversOneMisplacedTag` | `createLearn()`; one tag 5 cm and 2° off. | That tag learned to 2.5 mm and 0.13°. |
 | `learnFullRecoversAShiftedAndTiltedField` | `createLearnFull()`; every tag moved up to 8 cm and 3° (about 7 cm RMS). | 32 tags to 2.8 mm RMS (5.9 mm max), heights to 1.0 mm, yaw within 0.27°. The robot: 0.69 cm RMS, against 10.9 cm with the official layout. |
+| `learnFullWithTimingNoiseKeepsTheTagsOfAFrameTogether` | `createLearnFull()`; every tag moved up to 8 cm and 3°; 8 ms of noise on every frame's timestamp, set in `captureTimeStandardDeviationSeconds`. | 32 tags to 2.3 mm RMS (3.6 mm max), heights to 0.6 mm. The robot: 1.0 cm RMS. |
 | `oneBadlyPlacedTagIsLearnedWithoutMovingTheOthers` | One tag 25 cm and 5° off. | Learned to 3.9 mm; the other 31 moved at most 8.7 mm. |
 | `referenceTagWithAWrongHeightStillGivesTrueHeights` | A reference tag whose layout height is 5 cm wrong. | Every height right to 0.1 mm RMS. |
 | `misplacedReferenceTagMovesTheWholeMap` | A reference tag 10 cm from where the layout has it. | The whole map moves with it, 9.9 cm: measure a reference tag, or use the average gauge. |
@@ -307,7 +310,8 @@ the start mounts are 2.2 cm and 1.9° off.
 | `theFieldIsLearnedWithTheAverageGauge` | `tags`, on a field 3.4 cm RMS off its layout. | 0.5 mm RMS, once the whole map is moved onto the real field. |
 | `theFieldIsLearnedWithAReferenceTag` | The same, with a reference tag. | 2.8 mm RMS, as it is. |
 | `everythingIsCalibratedFromFieldLogs` | `all`, on field logs: the tags a few centimeters off, every mount off, one camera 8 ms late, wheels 2% long. | 31 tags to 2.7 mm RMS; every mount to 0.6 mm and 0.027°; every time offset to 0.53 ms. The 4 cameras and 7 tags estimated on both halves confirmed; the other 24 tags not checked, as only one half estimated them well. |
-| `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | The translation floor, the per-meter value, the residual gain and the collision factor within 0.3 of their standard deviations (15%); the rotation floor 25% high (1.2 standard deviations); the per-radian value not determined by this log (0.00003, against 0.01, with a standard deviation of 0.008); the useless gain dropped. |
+| `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | The translation floor, the value per square root of a meter, the residual gain and the collision factor within 0.6 of their standard deviations (14%); the rotation floor 35% high (1.7 standard deviations) and the value per square root of a radian half its true one (1.2 standard deviations), which trade off with each other; the useless gain dropped. |
+| `valuesFittedAtOneOdometryRateDescribeAnother` | `--fit-noise` on 3 minutes of the same odometry at 250 Hz, then its values used for 3 minutes at 50 Hz. | The mean squared error at 50 Hz is 0.73 to 0.84 of the one the values predict (1 when they are right; under 1 when they are too large), over windows of 0.5, 1 and 2 s. |
 
 ### Calibrating a camera's mount
 

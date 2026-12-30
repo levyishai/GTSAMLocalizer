@@ -59,11 +59,11 @@ namespace gtsamlocalizer::simulator {
         struct NoiseFormula {
             bool isEnabled = false;
             double translationFloorMetersPerSquareRootSecond = 0.003;
-            double translationPerMeter = 0.02;
-            double kinematicResidualGain = 1;
-            double yawMismatchGainMetersPerRadian = 0.1;
+            double translationMetersPerSquareRootMeter = 0.005;
+            double kinematicResidualSpeedGainSquareRootSeconds = 0.12;
+            double yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.015;
             double rotationFloorRadiansPerSquareRootSecond = 0.0015;
-            double rotationPerRadian = 0.01;
+            double rotationRadiansPerSquareRootRadian = 0.002;
             double collisionFactor = 10;
             /** Slips start at random at this rate, and each lasts a random time in this range. */
             double slipsPerSecond = 0.25;

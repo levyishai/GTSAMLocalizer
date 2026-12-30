@@ -93,6 +93,46 @@ namespace {
 }
 
 /**
+ * The map of one log holds the solve's joint covariance: the tags' errors go together, since what the gauge leaves uncertain moves them all,
+ * so the distance between two tags is known better than their own standard deviations say. Each tag's own part is unchanged. Estimates of
+ * several segments are combined tag by tag, which leaves nothing between two tags.
+ */
+TEST(TagsCalibrationTest, theMapOfOneSegmentHoldsTheJointCovariance) {
+    const LocalizerConfig config = simulator::Simulation::createLocalizerConfig(simulator::Simulation::createDefaultScenario());
+    // The solve's map: a mount, which the learned map leaves out, between two tags that are in the opposite order to the layout's.
+    MapState baseMap;
+    baseMap.tags = config.tags;
+    baseMap.cameras[0].robotToCamera = config.cameras.at(0).robotToCamera;
+    baseMap.cameras[0].intrinsics = config.cameras.at(0).intrinsics;
+    baseMap.estimatedQuantities = {{QuantityKind::TAG_POSE, 7}, {QuantityKind::CAMERA_MOUNT, 0}, {QuantityKind::TAG_POSE, 3}};
+    // One standard deviation all eighteen values share, and a smaller one of their own.
+    baseMap.covariance = gtsam::Matrix::Constant(18, 18, 1e-4) + gtsam::Matrix(gtsam::Vector::LinSpaced(18, 1e-5, 2e-5).asDiagonal());
+    baseMap.priorStandardDeviations = gtsam::Vector::Constant(18, 0.1);
+    std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> estimates;
+    for (const auto &quantity : collectQuantityEstimates(baseMap, config))
+        if (quantity.kind == QuantityKind::TAG_POSE)
+            estimates[quantity.id].emplace_back(quantity.pose, quantity.estimate);
+    TagsCalibrationResult result;
+    result.usedSegments = {"field"};
+
+    fillTagsResult(config, estimates, {}, baseMap, TagsOptions(), std::nullopt, result);
+
+    const std::vector<std::pair<QuantityKind, int>> tagsInOrder = {{QuantityKind::TAG_POSE, 3}, {QuantityKind::TAG_POSE, 7}};
+    ASSERT_EQ(tagsInOrder, result.map.estimatedQuantities);
+    EXPECT_EQ("", result.map.findError());
+    EXPECT_TRUE((result.map.covariance.block<6, 6>(0, 0) == baseMap.covariance.block<6, 6>(12, 12)));
+    EXPECT_TRUE((result.map.covariance.block<6, 6>(6, 6) == baseMap.covariance.block<6, 6>(0, 0)));
+    EXPECT_TRUE((result.map.covariance.block<6, 6>(0, 6) == baseMap.covariance.block<6, 6>(12, 0)));
+
+    result.usedSegments = {"first", "second"};
+    for (auto &[tagID, tagEstimates] : estimates)
+        tagEstimates.push_back(tagEstimates.front());
+    fillTagsResult(config, estimates, {}, baseMap, TagsOptions(), std::nullopt, result);
+    EXPECT_EQ("", result.map.findError());
+    EXPECT_EQ(0, result.map.covariance.block(0, 6, 6, 6).cwiseAbs().maxCoeff());
+}
+
+/**
  * With the average gauge, the learned field matches the real one to 5 mm RMS once the whole map is moved onto it (the gauge pins the map
  * to the layout's average, which is off by the average of the tags' errors).
  */
@@ -110,7 +150,9 @@ TEST(TagsCalibrationTest, theFieldIsLearnedWithTheAverageGauge) {
         tightenedCount += tag.isTightened ? 1 : 0;
     EXPECT_GE(tightenedCount, 10);
     std::string errorMessage;
-    EXPECT_TRUE(MapFile::parse(MapFile::serialize(calibration.result.map), errorMessage).has_value()) << errorMessage;
+    const std::optional<MapState> map = MapFile::parse(MapFile::serialize(calibration.result.map), errorMessage);
+    ASSERT_TRUE(map.has_value()) << errorMessage;
+    EXPECT_GT(map->covariance.topRightCorner(6, map->covariance.cols() - 6).cwiseAbs().maxCoeff(), 0) << "how the tags' errors go together";
     EXPECT_FALSE(MapFile::exportLayoutJson(calibration.result.map, 16.541, 8.069, calibration.result.fieldCenter).empty());
     // One log: checked on its two halves, each learned alone and held out in turn.
     ASSERT_TRUE(calibration.result.validation.has_value());

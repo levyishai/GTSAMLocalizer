@@ -98,7 +98,8 @@ The Java tests run after the C++ ones, which write a simulator run that the Java
 `scripts/PublishLocal.ps1` also cross-builds the SystemCore library (the `systemcore-windows` preset), with the SystemCore toolchain that
 WPILib 2027 installs, and publishes both to the local Maven repository (`~/.m2`).
 The `msvc-asan` preset runs everything under AddressSanitizer, and `msvc-checked` with assertions on and every Eigen value that was never
-set starting as NaN. `-DGTSAMLOCALIZER_ENABLE_LTO=ON` adds link-time optimization to GCC and Clang release builds; it is off by default.
+set starting as NaN. `-DGTSAMLOCALIZER_ENABLE_LTO=ON` adds link-time optimization to GCC and Clang release builds; the SystemCore and ARM64
+presets turn it on.
 
 The coprocessor program is built only when CMake is given WPILib's NetworkTables libraries, which a script fetches:
 `python scripts/fetch-wpilib-native.py windowsx86-64 build/wpilib`, then `-DGTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY=build/wpilib` on the

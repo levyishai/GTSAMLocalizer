@@ -66,7 +66,8 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 | `LOST` | The newest result's health is LOST. |
 | `SWITCHING_BACK` | Usable, but not yet for long enough. |
 
-After a fault, the policy asks for a restart, at most twice over its life.
+After a fault, the policy asks for a restart, at most twice over its life. One restart before the localizer's first result, as when a
+coprocessor boots long after the robot, does not count.
 `new GTSAMFallbackPolicy(cyclesToSwitchBack, maximumRestarts)` changes the 25 and the 2. A fault a restart cannot fix, such as a native
 library that cannot load, is not restarted. The poses are not blended, so the pose can jump at a switch; log `decision.hasChanged()`
 to see when. The runner's own limits are in the [configuration reference](configuration.md#runner-limits).
@@ -90,7 +91,8 @@ Optional<Pose3d> poseAtCapture = poseProvider.getPoseAt(status.latestResult(), c
 
 `getNewestPose` gives the pose at the newest odometry; `getPoseAt` at any recent time, such as when a game piece camera captured a frame.
 After a reset, until a result that includes it arrives, poses start from the reset. The provider uses only the values it is given, so it
-works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread.
+works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread. If the config has an
+[`odometryScale`](odometry.md#the-wheel-scale), give it to the provider too: `new GTSAMSmartPoseProvider(1.0, config.odometryScale)`.
 
 ## Resets
 
@@ -104,3 +106,8 @@ holds the localizer to a wrong pose until frames overrule it.
 When the localizer is LOST, or when a batch calls `requestReinit()` (from a button, say), it rebuilds the estimate from pose candidates
 that agree ([how](../understanding/how-it-works.md#8-recovery); [passing candidates](cameras.md#pose-candidates)). The same path gives
 a first pose to a localizer started without a reset. Each recovery is in the result's `reinitEvents`, with the candidates that agreed.
+
+A push or a wrong reset can leave a pose that is wrong and still confident: every frame then contradicts it, and is rejected. The localizer
+does not wait until it is LOST there. After half a second of it (`contradictionSeconds`), it recovers as soon as agreeing candidates come
+from at least two different tags. A single tag that was moved contradicts the pose in the same way, so with only one tag in sight it waits
+until it is LOST. Robot code sees the pose jump back, and the event in `reinitEvents`.

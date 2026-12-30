@@ -188,10 +188,12 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
         /** Serves every message that came, and then waits for the next, or until the state is due. */
         void serveMessages() {
             // Starts first: a batch of a new session that arrives in the same round then finds its localizer.
-            for (const auto &value : topics.starts.ReadQueue())
-                serve([&](CoprocessorProgram::Output &output) { program.receiveStart(value.value, output); });
-            for (const auto &value : topics.batches.ReadQueue())
+            serveStarts();
+            for (const auto &value : topics.batches.ReadQueue()) {
                 serve([&](CoprocessorProgram::Output &output) { program.receiveBatch(value.value, output); });
+                // A start that came meanwhile ends the session of the batches still to serve, so it does not wait for them.
+                serveStarts();
+            }
             for (const auto &value : topics.requests.ReadQueue())
                 serve([&](CoprocessorProgram::Output &output) { program.receiveRequest(value.value, output); });
             publishStateWhenDue(false);
@@ -199,6 +201,11 @@ It runs until it is stopped. Run it as a service, so it starts with the coproces
         }
 
     private:
+        void serveStarts() {
+            for (const auto &value : topics.starts.ReadQueue())
+                serve([&](CoprocessorProgram::Output &output) { program.receiveStart(value.value, output); });
+        }
+
         /** Publishes one message's answers before the next message is read, so a backlog does not hold back results or the heartbeat. */
         template<typename Receive>
         void serve(const Receive &receive) {

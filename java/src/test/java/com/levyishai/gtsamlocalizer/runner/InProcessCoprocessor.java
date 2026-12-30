@@ -70,6 +70,15 @@ final class InProcessCoprocessor implements AutoCloseable {
                 new CoprocessorMessages.State(GTSAMLocalizerVersion.VERSION, instanceID, sessionID, ++heartbeat, startError)));
     }
 
+    /**
+     * Ends the session without starting another, as this run of the program does for a start message it cannot read, and publishes the
+     * state that says so.
+     */
+    void dropSession(long instanceID) {
+        sessionID = 0;
+        publishState(instanceID, "");
+    }
+
     void publishStateMessage(byte[] message) {
         statePublisher.set(message);
     }
@@ -91,6 +100,13 @@ final class InProcessCoprocessor implements AutoCloseable {
             publishResult(sessionID, resultMessage);
         }
         return cycleIDs;
+    }
+
+    /**
+     * @return the batch message that came last, as the localizer gets it
+     */
+    byte[] getNewestBatchMessage() {
+        return CoprocessorMessages.decodeBatch(batchSubscriber.get()).orElseThrow().batchMessage();
     }
 
     void publishResult(long sessionID, byte[] resultMessage) {

@@ -177,8 +177,11 @@ def nativeZips = packagedPlatforms.collect { platform ->
     }
 }
 
-tasks.named('jar') {
-    from(licenseFiles) { into 'META-INF' }
+// The source files carry no notice of their own, so the sources jar has the license beside them, as the jar does.
+[tasks.named('jar'), tasks.named('sourcesJar')].each {
+    it.configure {
+        from(licenseFiles) { into 'META-INF' }
+    }
 }
 
 def vendordepFile = layout.buildDirectory.file('vendordep/GTSAMLocalizer.json')
@@ -187,6 +190,8 @@ def missingPlatforms = (nativePlatforms - packagedPlatforms).collect { "${it.cla
 def generateVendordep = tasks.register('generateVendordep') {
     inputs.property('version', project.version)
     inputs.property('platforms', packagedPlatforms.collect { it.classifier })
+    inputs.property('siteUrl', siteUrl)
+    inputs.property('vendordepJsonUrl', vendordepJsonUrl)
     outputs.file(vendordepFile)
     doFirst {
         if (!missingPlatforms.isEmpty() && !project.hasProperty('allowMissingPlatforms'))

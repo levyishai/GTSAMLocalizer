@@ -65,7 +65,7 @@ https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json
 > [development builds](../reference/versions.md#development-builds).
 
 Its calibrator, coprocessor program and examples are attached to the
-[Development build](https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev) pre-release.
+[Latest Development Build](https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev) pre-release.
 
 Then:
 
