@@ -188,8 +188,9 @@ rate, but predicted the odometry's real errors on those matches a little worse o
 
 A module's displacement in the fit is the chord of the arc it drives while it steers at a steady rate from $\theta_0$ to $\theta_1$: with
 $d$ its drive distance change and $\Delta$ the steering change wrapped to $(-\pi, \pi]$, a length of
-$d \, \sin(\Delta / 2) / (\Delta / 2)$ along $\theta_0 + \Delta / 2$. The end angle's direction is off by $\Delta / 2$, an error of first order in the steering change, which the
-chord does not have. For $|\Delta| > \pi / 2$, and with `isMidpointSteeringAngleEnabled` off, the displacement is $d$ along $\theta_1$.
+$d \, \sin(\Delta / 2) / (\Delta / 2)$ along $\theta_0 + \Delta / 2$. The end angle's direction is off by $\Delta / 2$, an error of first
+order in the steering change, which the chord does not have. For $|\Delta| > \pi / 2$, and with `isMidpointSteeringAngleEnabled` off, the
+displacement is $d$ along $\theta_1$.
 
 With `moduleSlipRejectionSpeedMetersPerSecond` set to $v$, the translation of a step whose rotation is the gyro's $\Delta\theta$ is
 not the fit's. Module $i$ at $(x_i, y_i)$ with displacement $m_i$ implies the translation $t_i = m_i + \Delta\theta \, (y_i, -x_i)$,
