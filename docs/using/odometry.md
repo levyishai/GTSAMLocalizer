@@ -111,26 +111,28 @@ GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(config.swerv
 
 ### The midpoint steering angle
 
-A module's displacement over a step is the change of its drive distance along a direction. By default that direction is its steering
-angle at the step's end, as in WPILib's swerve odometry. While a module steers, that is off by half the steering change: at 250 Hz a
-module steering at 180° per second is off by 0.36° on every step, and at 50 Hz by 1.8°.
+A module's displacement over a step is the change of its drive distance along a direction. WPILib's swerve odometry takes the steering
+angle at the step's end. While a module steers, that is off by half the steering change: at 250 Hz a module steering at 180° per second
+is off by 0.36° on every step, and at 50 Hz by 1.8°.
 
-With `isMidpointSteeringAngleEnabled = true` the displacement is the chord of the arc the module drove: along the steering angle
-halfway through the step, and shorter than the driven distance by `sin(change / 2) / (change / 2)`. That is exact for a module that
-steers at a steady rate while it drives at a steady speed.
+The step builder takes the chord of the arc the module drove: along the steering angle halfway through the step, and shorter than the
+driven distance by `sin(change / 2) / (change / 2)`. That is exact for a module that steers at a steady rate while it drives at a steady
+speed.
 
 - **When it helps:** while modules steer and drive at once, such as turning while translating, and more at a lower odometry rate. The
   kinematic residual then no longer rises from steering alone.
 - **When it does not:** while no module steers, where both rules give the same step. It does not correct a steering encoder that lags
   or leads the drive encoder in time.
-- **What changes with it:** the motion, the kinematic residual and the wheels' yaw change of every step in which a module steers. Noise
+- **What it does on real matches:** the gain is small and steady. In the comparison the [slip rejection](#the-slip-rejection) describes,
+  it lowered the mean difference by 0.4 mm, and the mean fell in 25 of the 32 matches.
+- **What it affects:** the motion, the kinematic residual and the wheels' yaw change of every step in which a module steers. Noise
   values fitted with the option off describe other residuals, so [fit them
-  again](../calibration/calibrating-a-robot.md#the-odometry-noise) after turning it on.
+  again](../calibration/calibrating-a-robot.md#the-odometry-noise) after changing it.
 - **A steering jump:** a steering angle that changes by more than a quarter turn within one step is not steering, since the reading
   was set anew or flipped by half a turn. That module's displacement is taken along the end angle, as with the option off. A module
   that reverses its drive direction keeps its steering angle while its distance runs backwards, and needs no special case.
 
-It is off by default, so the steps stay exactly as they were.
+`isMidpointSteeringAngleEnabled = false` takes the end angle, as WPILib does.
 
 ### The slip rejection
 
@@ -211,7 +213,7 @@ counts as 1 ms in the two speeds, so two samples with almost the same time are n
 | `collisionHorizontalAccelerationThresholdG` | 2 | A horizontal acceleration beyond this, in g, is a collision. |
 | `collisionTiltThresholdDegrees` | 5 | A pitch or roll beyond this, in degrees, is a collision. |
 | `collisionHoldSeconds` | 0.25 | How long after a collision its steps keep the collision factor. |
-| `isMidpointSteeringAngleEnabled` | `false` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
+| `isMidpointSteeringAngleEnabled` | `true` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
 | `moduleSlipRejectionSpeedMetersPerSecond` | 0 (off) | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
 | `shouldRecordModuleReadings` | `true` | Whether every step carries [what each module read](#the-raw-readings), for `gtsamcalibrator swerve`. The motion is the same either way. |
 
