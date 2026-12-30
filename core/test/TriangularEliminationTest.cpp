@@ -186,7 +186,10 @@ namespace {
         const EliminationResult actual = TriangularElimination::eliminate(clique.factors, clique.frontalKeys);
         EXPECT_EQ(expected.first->keys(), actual.first->keys());
         EXPECT_TRUE(isSameBits(expected.first->augmentedJacobian(), actual.first->augmentedJacobian()));
-        EXPECT_TRUE(isSameBits(expected.second->augmentedJacobian(), actual.second->augmentedJacobian()));
+        // A root clique leaves a factor on nothing, which has no matrix to compare.
+        EXPECT_EQ(expected.second->empty(), actual.second->empty());
+        if (!expected.second->empty() && !actual.second->empty())
+            EXPECT_TRUE(isSameBits(expected.second->augmentedJacobian(), actual.second->augmentedJacobian()));
     }
 }
 
