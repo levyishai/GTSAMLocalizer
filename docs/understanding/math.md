@@ -165,17 +165,28 @@ quality signals:
 
 $$
 \begin{aligned}
-\sigma_{\text{translation}} &= \phi \left( a \sqrt{\Delta t} + b \, L + g \, e_k + m \, |\delta\psi| \right) \\
-\sigma_{\text{rotation}} &= \phi \left( a_\theta \sqrt{\Delta t} + b_\theta \, |\Delta\theta| + \sigma_{\text{jump}} \right)
+\sigma_{\text{translation}}^2 &= \phi^2 \left( a^2 \, \Delta t + b^2 \, L + g^2 \, \frac{e_k^2}{\Delta t}
+  + m^2 \, \frac{\delta\psi^2}{\Delta t} \right) \\
+\sigma_{\text{rotation}}^2 &= \phi^2 \left( a_\theta^2 \, \Delta t + b_\theta^2 \, |\Delta\theta| + \sigma_{\text{jump}}^2 \right)
 \end{aligned}
 $$
 
 with $\Delta t$ the step's duration, $L$ its length, $e_k$ the kinematic residual of the least-squares chassis fit to the module
 displacements, $\delta\psi$ the wheels' yaw change minus the gyro's, $\Delta\theta$ the step's rotation, $\sigma_{\text{jump}}$ a
-term applied only to a step across a gyro reset, and $\phi$ the collision factor while a collision is flagged (1 otherwise). The
-floor terms grow with $\sqrt{\Delta t}$, as for a random walk, so the variance they accumulate over an interval does not depend on the
-odometry rate. The terms in $L$, $e_k$, $\delta\psi$ and $\Delta\theta$ are per step: over a path cut into $n$ steps they accumulate a
-standard deviation in proportion to $1 / \sqrt{n}$, so their coefficients belong to the odometry rate they were fitted at.
+term applied only to a step across a gyro reset, and $\phi$ the collision factor while a collision is flagged (1 otherwise). In the two
+quotients $\Delta t$ is at least 1 ms.
+
+The steps' errors are taken as independent, so their variances add up, and each term is built so that the sum over an interval does not
+depend on the number of steps it is cut into. The floors, the length and the rotation are random walks in time, distance and angle.
+With $e_k = \dot e_k \, \Delta t$, a slip whose residual grows at the speed $\dot e_k$ contributes
+$g^2 \, \dot e_k^2 \, \Delta t$: a random walk in time whose density follows the slip's speed, and the same for $\delta\psi$. A
+fraction of a step has that fraction of its variance, which is how the localizer splits a step at a frame's capture time.
+
+What does depend on the rate is the part of $e_k$ and $\delta\psi$ that is not a slip: the sensors' noise and unequal sampling times do
+not shrink with the step as a slip's share does, and $\Delta t$ in the denominator weighs them more at a high rate. On recorded matches
+of two swerve robots, thinned from 250 Hz, values fitted at 250 Hz predicted a standard deviation over 0.5 to 2 s of 0.85 to 0.95 times
+its size at 100 Hz, and 0.80 to 0.93 times at 50 Hz. A term linear in $e_k$ (a random walk in the distance slipped) varies less with the
+rate, but predicted the odometry's real errors on those matches a little worse on average, whatever the rate.
 
 A module's displacement in the fit is its drive distance change $d$ along its steering angle at the step's end, $\theta_1$. With
 `isMidpointSteeringAngleEnabled` it is the chord of the arc a module drives while it steers at a steady rate from $\theta_0$ to
@@ -190,9 +201,9 @@ iterated six times from the median of each coordinate. $e_k$ and $\delta\psi$ st
 
 | Symbol | `OdometryStepConfig` field |
 | --- | --- |
-| $a$, $b$ | `translationStandardDeviationFloorMetersPerSquareRootSecond`, `translationStandardDeviationPerMeter` |
-| $g$, $m$ | `kinematicResidualGain`, `yawMismatchGainMetersPerRadian` |
-| $a_\theta$, $b_\theta$ | `rotationStandardDeviationFloorRadiansPerSquareRootSecond`, `rotationStandardDeviationPerRadian` |
+| $a$, $b$ | `translationStandardDeviationFloorMetersPerSquareRootSecond`, `translationStandardDeviationMetersPerSquareRootMeter` |
+| $g$, $m$ | `kinematicResidualSpeedGainSquareRootSeconds`, `yawMismatchSpeedGainMeterSquareRootSecondsPerRadian` |
+| $a_\theta$, $b_\theta$ | `rotationStandardDeviationFloorRadiansPerSquareRootSecond`, `rotationStandardDeviationRadiansPerSquareRootRadian` |
 | $\sigma_{\text{jump}}$, $\phi$ | `gyroJumpRotationStandardDeviationRadians`, `collisionStandardDeviationFactor` |
 
 **In practice:** the coefficients are fitted from logs by

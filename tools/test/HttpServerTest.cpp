@@ -163,6 +163,27 @@ TEST(HttpServerTest, aPortInUseIsReported) {
     EXPECT_EQ("Port " + std::to_string(first.server.getPort()) + " on 127.0.0.1 is in use", errorMessage);
 }
 
+TEST(HttpServerTest, aPortIsUsedAgainRightAfterTheStop) {
+    int port;
+    {
+        const StartedServer first(answerOk);
+        port = first.server.getPort();
+        EXPECT_EQ("ok", getBody(first.get("/"))) << "premise: the server closed a connection, which holds the port on Linux and macOS";
+    }
+    HttpServer second(answerOk);
+    std::string errorMessage;
+    EXPECT_TRUE(second.start(port, errorMessage)) << errorMessage;
+}
+
+TEST(HttpServerTest, aSilentConnectionDoesNotHoldUpTheStop) {
+    StartedServer started(answerOk);
+    const HttpConnection silent(started.server.getPort());
+    EXPECT_EQ("ok", getBody(started.get("/"))) << "premise: the silent connection, which came first, is accepted";
+    const auto start = std::chrono::steady_clock::now();
+    started.server.stop();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}
+
 TEST(HttpServerTest, nothingListensAfterTheStop) {
     HttpServer server(answerOk);
     std::string errorMessage;

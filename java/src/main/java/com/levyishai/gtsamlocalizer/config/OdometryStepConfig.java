@@ -4,30 +4,47 @@ package com.levyishai.gtsamlocalizer.config;
  * The settings of {@link com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder}: the odometry noise formula, when a step counts as a
  * gyro jump or a collision, and the builder's options.
  * <p>
- * Each step's translation standard deviation is
- * {@code factor * (floor * sqrt(duration) + perMeter * length + residualGain * kinematicResidual + mismatchGain * yawMismatch)}, and its
- * rotation standard deviation is {@code factor * (floor * sqrt(duration) + perRadian * |rotation| + gyroJump)}, where {@code gyroJump} is
- * the gyro jump's standard deviation on a gyro jump and 0 otherwise. The factor, which multiplies everything in the parentheses, is the
- * collision factor during a collision, and 1 otherwise. The floors grow with the square root of the duration, so they add up the same at
- * any odometry rate, and they must be above zero: a robot at rest would otherwise get a standard deviation of zero, and the localizer drops
- * such steps.
+ * The formula adds up variances (squared standard deviations), so the same drive gets the same uncertainty at any odometry rate:
+ * <pre>
+ * translation = factor * sqrt(floor^2 * duration + perSquareRootMeter^2 * length
+ *                             + residualGain^2 * residualSpeed^2 * duration + mismatchGain^2 * mismatchSpeed^2 * duration)
+ * rotation    = factor * sqrt(floor^2 * duration + perSquareRootRadian^2 * |rotation| + gyroJump^2)
+ * </pre>
+ * where {@code residualSpeed} is the step's kinematic residual divided by its duration, {@code mismatchSpeed} is its wheel versus gyro yaw
+ * mismatch divided by its duration, and {@code gyroJump} is the gyro jump's standard deviation on a gyro jump and 0 otherwise. The factor
+ * is the collision factor during a collision, and 1 otherwise. Every term but the gyro jump's adds up the same over a drive cut into
+ * many short steps or a few long ones. The floors must be above zero: a robot at rest would otherwise get a standard deviation of zero,
+ * and the localizer drops such steps.
  * <p>
  * The defaults are starting points for a typical swerve drive. The offline tools fit the noise formula's values from logs, and their result
  * uses these field names.
  */
 public class OdometryStepConfig {
+    /**
+     * The shortest duration a residual or a mismatch is divided by. Two samples with almost the same time would otherwise turn the sensors'
+     * ordinary noise into a very fast slip.
+     */
+    private static final double MINIMUM_SLIP_DURATION_SECONDS = 0.001;
+
     /** The translation standard deviation of a step that does not move, per square root of its duration, in meters per sqrt(second). */
     public double translationStandardDeviationFloorMetersPerSquareRootSecond = 0.003;
-    /** The translation standard deviation per meter the step moves. */
-    public double translationStandardDeviationPerMeter = 0.02;
-    /** How much of the kinematic residual (meters the wheels measured that no rigid motion explains) is added to the translation's. */
-    public double kinematicResidualGain = 1;
-    /** How much the wheel versus gyro yaw mismatch adds to the translation standard deviation, in meters per radian. */
-    public double yawMismatchGainMetersPerRadian = 0.1;
+    /** The translation standard deviation after moving one meter. It grows with the square root of the distance: twice as much after 4 m. */
+    public double translationStandardDeviationMetersPerSquareRootMeter = 0.005;
+    /**
+     * How much a slip adds to the translation standard deviation, by the kinematic residual (meters the wheels measured that no rigid
+     * motion explains): the standard deviation, in meters, after one second in which the residual grows by one meter per second. It is
+     * proportional to that speed, and to the square root of how long it lasts.
+     */
+    public double kinematicResidualSpeedGainSquareRootSeconds = 0.12;
+    /**
+     * How much a slip adds to the translation standard deviation, by the wheel versus gyro yaw mismatch: the standard deviation, in
+     * meters, after one second in which the mismatch grows by one radian per second.
+     */
+    public double yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.015;
     /** The rotation standard deviation of a step that does not turn, per square root of its duration, in radians per sqrt(second). */
     public double rotationStandardDeviationFloorRadiansPerSquareRootSecond = 0.0015;
-    /** The rotation standard deviation per radian the step turns. */
-    public double rotationStandardDeviationPerRadian = 0.01;
+    /** The rotation standard deviation after turning one radian. It grows with the square root of the angle. */
+    public double rotationStandardDeviationRadiansPerSquareRootRadian = 0.002;
 
     /** A step whose wheel and gyro yaw changes differ by more than this, in radians, is a gyro jump whenever it happens... */
     public double unexpectedGyroJumpThresholdRadians = 0.5;
@@ -91,12 +108,12 @@ public class OdometryStepConfig {
      */
     public double calculateTranslationStandardDeviationMeters(double durationSeconds, double lengthMeters, double kinematicResidualMeters,
                                                               double yawMismatchRadians, boolean isCollision) {
-        return getCollisionFactor(isCollision) * (
-                translationStandardDeviationFloorMetersPerSquareRootSecond * Math.sqrt(durationSeconds) +
-                        translationStandardDeviationPerMeter * lengthMeters +
-                        kinematicResidualGain * kinematicResidualMeters +
-                        yawMismatchGainMetersPerRadian * yawMismatchRadians
-        );
+        final double slipDurationSeconds = Math.max(durationSeconds, MINIMUM_SLIP_DURATION_SECONDS);
+        final double variance = square(translationStandardDeviationFloorMetersPerSquareRootSecond) * durationSeconds +
+                square(translationStandardDeviationMetersPerSquareRootMeter) * lengthMeters +
+                square(kinematicResidualSpeedGainSquareRootSeconds * kinematicResidualMeters) / slipDurationSeconds +
+                square(yawMismatchSpeedGainMeterSquareRootSecondsPerRadian * yawMismatchRadians) / slipDurationSeconds;
+        return getCollisionFactor(isCollision) * Math.sqrt(variance);
     }
 
     /**
@@ -108,16 +125,15 @@ public class OdometryStepConfig {
      */
     public double calculateRotationStandardDeviationRadians(double durationSeconds, double rotationRadians, boolean isGyroJump,
                                                             boolean isCollision) {
-        return getCollisionFactor(isCollision) * (
-                rotationStandardDeviationFloorRadiansPerSquareRootSecond * Math.sqrt(durationSeconds) +
-                        rotationStandardDeviationPerRadian * Math.abs(rotationRadians) +
-                        (isGyroJump ? gyroJumpRotationStandardDeviationRadians : 0)
-        );
+        final double variance = square(rotationStandardDeviationFloorRadiansPerSquareRootSecond) * durationSeconds +
+                square(rotationStandardDeviationRadiansPerSquareRootRadian) * Math.abs(rotationRadians) +
+                (isGyroJump ? square(gyroJumpRotationStandardDeviationRadians) : 0);
+        return getCollisionFactor(isCollision) * Math.sqrt(variance);
     }
 
     /**
-     * Checks that every value can be used: the floors and the collision factor above zero, the other noise values and the slip rejection
-     * speed zero or more, and the thresholds and times above zero.
+     * Checks that every value can be used: the floors, the collision factor and the thresholds above zero, and the other noise values, the
+     * times and the slip rejection speed zero or more.
      *
      * @throws IllegalArgumentException naming the first value that cannot
      */
@@ -125,10 +141,10 @@ public class OdometryStepConfig {
         requirePositive("translationStandardDeviationFloorMetersPerSquareRootSecond", translationStandardDeviationFloorMetersPerSquareRootSecond);
         requirePositive("rotationStandardDeviationFloorRadiansPerSquareRootSecond", rotationStandardDeviationFloorRadiansPerSquareRootSecond);
         requirePositive("collisionStandardDeviationFactor", collisionStandardDeviationFactor);
-        requireNotNegative("translationStandardDeviationPerMeter", translationStandardDeviationPerMeter);
-        requireNotNegative("kinematicResidualGain", kinematicResidualGain);
-        requireNotNegative("yawMismatchGainMetersPerRadian", yawMismatchGainMetersPerRadian);
-        requireNotNegative("rotationStandardDeviationPerRadian", rotationStandardDeviationPerRadian);
+        requireNotNegative("translationStandardDeviationMetersPerSquareRootMeter", translationStandardDeviationMetersPerSquareRootMeter);
+        requireNotNegative("kinematicResidualSpeedGainSquareRootSeconds", kinematicResidualSpeedGainSquareRootSeconds);
+        requireNotNegative("yawMismatchSpeedGainMeterSquareRootSecondsPerRadian", yawMismatchSpeedGainMeterSquareRootSecondsPerRadian);
+        requireNotNegative("rotationStandardDeviationRadiansPerSquareRootRadian", rotationStandardDeviationRadiansPerSquareRootRadian);
         requireNotNegative("gyroJumpRotationStandardDeviationRadians", gyroJumpRotationStandardDeviationRadians);
         requirePositive("unexpectedGyroJumpThresholdRadians", unexpectedGyroJumpThresholdRadians);
         requirePositive("expectedGyroJumpThresholdRadians", expectedGyroJumpThresholdRadians);
@@ -147,6 +163,10 @@ public class OdometryStepConfig {
     private static void requireNotNegative(String name, double value) {
         if (!(value >= 0) || !Double.isFinite(value))
             throw new IllegalArgumentException("OdometryStepConfig." + name + " must be zero or more, not " + value);
+    }
+
+    private static double square(double value) {
+        return value * value;
     }
 
     private double getCollisionFactor(boolean isCollision) {

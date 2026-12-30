@@ -6,6 +6,7 @@ add_executable(gtsamlocalizer_tools_tests
         CommandLineTest.cpp
         ConfigOverridesTest.cpp
         HttpServerTest.cpp
+        LargeStackTest.cpp
         LogSegmentTest.cpp
         OdometryCalibrationTest.cpp
         OdometryNoiseFitTest.cpp

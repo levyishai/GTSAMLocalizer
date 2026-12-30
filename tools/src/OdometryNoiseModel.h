@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <optional>
 #include <string>
 
@@ -15,11 +16,11 @@ namespace gtsamlocalizer::tools {
      */
     struct OdometryNoiseModel {
         double translationStandardDeviationFloorMetersPerSquareRootSecond = 0.003;
-        double translationStandardDeviationPerMeter = 0.02;
-        double kinematicResidualGain = 1;
-        double yawMismatchGainMetersPerRadian = 0.1;
+        double translationStandardDeviationMetersPerSquareRootMeter = 0.005;
+        double kinematicResidualSpeedGainSquareRootSeconds = 0.12;
+        double yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.015;
         double rotationStandardDeviationFloorRadiansPerSquareRootSecond = 0.0015;
-        double rotationStandardDeviationPerRadian = 0.01;
+        double rotationStandardDeviationRadiansPerSquareRootRadian = 0.002;
         double gyroJumpRotationStandardDeviationRadians = 2 * 3.14159265358979323846 / 180;
         double collisionStandardDeviationFactor = 10;
 
@@ -52,6 +53,18 @@ namespace gtsamlocalizer::tools {
          */
         bool readJson(const nlohmann::json &json, std::string &errorMessage);
     };
+
+    /**
+     * What a step adds to its translation variance for each of the formula's squared values: the floor's, the per square root of a meter's,
+     * the residual gain's and the mismatch gain's, in this order. The variance is their sum, each times its squared value.
+     */
+    std::array<double, 4> calculateTranslationVarianceInputs(double durationSeconds, double lengthMeters, double kinematicResidualMeters,
+                                                             double yawMismatchRadians);
+
+    /**
+     * The same for the rotation variance: the floor's, the per square root of a radian's and the gyro jump's.
+     */
+    std::array<double, 3> calculateRotationVarianceInputs(double durationSeconds, double rotationRadians, bool isGyroJump);
 
     /**
      * @return the yaw of a step's motion, in radians

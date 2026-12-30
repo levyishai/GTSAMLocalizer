@@ -186,14 +186,13 @@ public class VisionIOLimelight implements VisionIO {
               Rotation2d.fromDegrees(results.path("tx").asDouble(0.0)),
               Rotation2d.fromDegrees(results.path("ty").asDouble(0.0)));
 
-      // MegaTag 1, from the tags alone. The ambiguity is the first tag's, and is not applicable for
-      // multitag.
+      // MegaTag 1, from the tags alone. The ambiguity is not applicable for multitag.
       addPoseObservation(
           poseObservations,
           results,
           "botpose_wpiblue",
           timestamp,
-          tags.path(0).path("ambig").asDouble(0.0),
+          findLargestAmbiguity(tags),
           PoseObservationType.MEGATAG_1);
       // MegaTag 2, which takes the robot's rotation. It is already disambiguated.
       addPoseObservation(
@@ -215,6 +214,19 @@ public class VisionIOLimelight implements VisionIO {
     inputs.distortionCoefficients = distortionCoefficients;
   }
 
+  /**
+   * Returns the largest ambiguity of the listed tags. The results do not say which of them gave the
+   * pose, and not every one listed did. A tag without an ambiguity, which older LimelightOS versions
+   * do not give, counts as fully ambiguous.
+   */
+  private static double findLargestAmbiguity(JsonNode tags) {
+    double largestAmbiguity = tags.isEmpty() ? 1.0 : 0.0;
+    for (JsonNode tag : tags) {
+      largestAmbiguity = Math.max(largestAmbiguity, tag.path("ambig").asDouble(1.0));
+    }
+    return largestAmbiguity;
+  }
+
   private static void addPoseObservation(
       List<PoseObservation> poseObservations,
       JsonNode results,
@@ -224,7 +236,10 @@ public class VisionIOLimelight implements VisionIO {
       PoseObservationType type) {
     int tagCount = results.path("botpose_tagcount").asInt(0);
     List<Double> pose = readNumbers(results.path(poseField));
-    if (tagCount == 0 || pose.size() < 6) {
+    // Six zeros are no pose: a robot is never flat on the field's corner
+    if (tagCount == 0
+        || pose.size() < 6
+        || pose.subList(0, 6).stream().allMatch(value -> value == 0)) {
       return;
     }
     poseObservations.add(
