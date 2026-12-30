@@ -74,14 +74,13 @@ namespace gtsamlocalizer::tools::test {
     }
 
     /**
-     * Logs an earlier version of the library recorded, whose steps' standard deviations follow its formula (standard deviations added up,
-     * with values that held for one odometry rate), are still fitted: the fit is compared with the logged standard deviations, and says
-     * that the values behind them are unknown.
+     * Steps whose standard deviations robot code made with a formula of its own (here one that adds up standard deviations) are fitted too:
+     * the fit is compared with the logged standard deviations, and says that the values behind them are unknown.
      */
-    TEST(OdometryNoiseFitTest, aLogOfTheEarlierFormulaIsStillFitted) {
+    TEST(OdometryNoiseFitTest, aLogWithStandardDeviationsOfAnotherFormulaIsFitted) {
         const simulator::ScenarioConfig scenario = createNoiseScenario(60);
         const LocalizerConfig config = simulator::Simulation::createLocalizerConfig(scenario);
-        LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "earlier");
+        LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "another formula");
         for (CycleBatch &batch : segment.batches) {
             for (OdometryStep &step : batch.odometry) {
                 const double squareRootDuration = std::sqrt(step.endTimeSeconds - step.startTimeSeconds);

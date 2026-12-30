@@ -137,28 +137,6 @@ TEST(OdometryNoiseModelTest, jsonUsesTheJavaConfigsNames) {
 }
 
 /**
- * A file with values of the earlier formula is refused with the field's new name, since the value would mean something else in it.
- */
-TEST(OdometryNoiseModelTest, jsonWithTheEarlierFormulasFieldsIsRefusedWithTheirNewNames) {
-    const std::pair<const char *, const char *> replacedFields[] = {
-            {"translationStandardDeviationPerMeter", "translationStandardDeviationMetersPerSquareRootMeter"},
-            {"kinematicResidualGain", "kinematicResidualSpeedGainSquareRootSeconds"},
-            {"yawMismatchGainMetersPerRadian", "yawMismatchSpeedGainMeterSquareRootSecondsPerRadian"},
-            {"rotationStandardDeviationPerRadian", "rotationStandardDeviationRadiansPerSquareRootRadian"}
-    };
-    for (const auto &[earlierName, name] : replacedFields) {
-        OdometryNoiseModel read;
-        std::string errorMessage;
-
-        EXPECT_FALSE(read.readJson(nlohmann::json{{earlierName, 0.02}}, errorMessage)) << earlierName;
-
-        EXPECT_NE(std::string::npos, errorMessage.find(earlierName)) << errorMessage;
-        EXPECT_NE(std::string::npos, errorMessage.find(std::string(name) + " took its place")) << errorMessage;
-        EXPECT_EQ(OdometryNoiseModel().toJson(), read.toJson()) << "a refused JSON changes nothing";
-    }
-}
-
-/**
  * A file with every field of the Java OdometryStepConfig is read: the formula's fields are taken, and the step builder's thresholds and
  * options, whatever their type, are skipped. The names come from the list the Java test checks against the class.
  */

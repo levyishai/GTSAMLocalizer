@@ -49,8 +49,7 @@ namespace gtsamlocalizer::tools {
          * Reads the values from JSON with OdometryStepConfig's field names. Fields it does not have keep their values; the step builder's
          * thresholds, which the formula does not use, are skipped.
          *
-         * @return false with the reason if a field has the wrong type or the JSON has a field no OdometryStepConfig has, such as one of the
-         * earlier noise formula, whose value means something else in this one
+         * @return false with the reason if a field has the wrong type or the JSON has a field no OdometryStepConfig has
          */
         bool readJson(const nlohmann::json &json, std::string &errorMessage);
     };

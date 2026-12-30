@@ -4,8 +4,6 @@
 #include <Eigen/Core>
 #include <Eigen/LU>
 
-#include <algorithm>
-
 namespace gtsamlocalizer {
     /**
      * The frame gate's chi-square arithmetic: the quantile that is its threshold, and its statistic by the Woodbury identity.
@@ -57,13 +55,15 @@ namespace gtsamlocalizer {
                 Matrix M = Matrix::Identity();
                 M.noalias() += invPixelVariance * ((L.transpose() * GtG) * L);
                 const Vector w = L.transpose() * Gtr;
-                return std::max(0.0, invPixelVariance * (squaredResidualSum - invPixelVariance * w.dot(M.llt().solve(w))));
+                const double statistic = invPixelVariance * (squaredResidualSum - invPixelVariance * w.dot(M.llt().solve(w)));
+                return statistic < 0.0 ? 0.0 : statistic;
             }
             // A covariance that is not positive definite has no Cholesky factor, so the identity is solved in its form without one,
             // (I + C G^T G / sigma^2) y = C G^T r, by LU, which needs no symmetry or definiteness.
             const Matrix A = Matrix::Identity() + invPixelVariance * (covariance * GtG);
             const Vector y = A.lu().solve(covariance * Gtr);
-            return std::max(0.0, invPixelVariance * (squaredResidualSum - invPixelVariance * Gtr.dot(y)));
+            const double statistic = invPixelVariance * (squaredResidualSum - invPixelVariance * Gtr.dot(y));
+            return statistic < 0.0 ? 0.0 : statistic;
         }
     };
 }

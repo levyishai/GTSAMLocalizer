@@ -62,7 +62,9 @@ namespace gtsamlocalizer::tools {
 
     /**
      * Learns the field's tag map for a robot whose cameras are calibrated: every tag's full pose is estimated from the config's layout, with
-     * the map pinned by the gauge, on each segment, and the segments' estimates are combined tag by tag.
+     * the map pinned by the gauge, on each segment, and the segments' estimates are combined tag by tag. Combining them so loses how the
+     * tags lie relative to each other, so every segment should cover the whole field: parts of the field seen in different segments are
+     * joined by the layout, not by what the segments measured.
      */
     std::optional<TagsCalibrationResult> calibrateTags(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &startConfigs,
                                                        const TagsOptions &options, const CalibrationSettings &settings, std::ostream &log,
@@ -71,11 +73,13 @@ namespace gtsamlocalizer::tools {
     /**
      * Fills a tags result from the segments' estimates of the tags: each tag's combined pose, its deviation from the layout and whether
      * it is flagged, and the learned map, built on the base map (the cameras' and the odometry's values) with the tags estimated. The
-     * result's tag settings must be set.
+     * result's tag settings and used segments must be set. With one segment, the map keeps that solve's joint covariance of the tags,
+     * which holds how well each is known relative to the others; with several, it has each tag's own covariance only.
      *
      * @param layoutConfig the config with the layout, which gives each tag's start
      * @param estimates    each seen tag's estimates, one per segment
      * @param statistics   each tag's observations, over every segment
+     * @param baseMap      the map of the last segment's solve, which has the cameras' and the odometry's values
      * @param heldTag      the tag the solve held whole, with the pose it held, if any: it is reported, and put in the map, at that pose
      */
     void fillTagsResult(const LocalizerConfig &layoutConfig, const std::map<int, std::vector<std::pair<gtsam::Pose3, Estimate>>> &estimates,

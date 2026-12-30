@@ -221,6 +221,8 @@ public class Localization {
      */
     private void startWithReadyCameras() {
         final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD_LAYOUT);
+        // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
+        newConfig.swerveModuleLocations = drivetrain.getModuleLocations();
         if (LocalizationConstants.SHOULD_LEARN_FIELD)
             newConfig.tagEstimation = TagEstimationConfig.createLearn();
         for (LocalizationCamera camera : LocalizationConstants.CAMERAS) {
