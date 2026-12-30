@@ -78,6 +78,14 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
+         * @return whether the entry is a file; one that cannot be looked at, such as a link that leads to itself, is not
+         */
+        bool isRegularFile(const std::filesystem::directory_entry &entry) {
+            std::error_code error;
+            return entry.is_regular_file(error);
+        }
+
+        /**
          * @return the files a batch file argument names: itself, or with * or ? in its name, every matching file of its folder, in order
          */
         std::optional<std::vector<std::string>> expandBatchFile(const std::string &argument, std::string &errorMessage) {
@@ -93,7 +101,7 @@ namespace gtsamlocalizer::tools {
             std::vector<std::string> files;
             std::error_code error;
             for (std::filesystem::directory_iterator entry(directory, error), end; !error && entry != end; entry.increment(error))
-                if (entry->is_regular_file() && matchesPattern(entry->path().filename().string(), pattern))
+                if (matchesPattern(entry->path().filename().string(), pattern) && isRegularFile(*entry))
                     files.push_back((path.has_parent_path() ? directory / entry->path().filename() : entry->path().filename()).string());
             if (files.empty()) {
                 errorMessage = "No file matches " + argument;
@@ -359,10 +367,13 @@ estimated, starting from the batch file's layout. Something must pin the whole m
               A small heading error in that tag turns the whole map, so it suits a tag whose pose was measured.
 
 The logs: drive past every tag from several distances and angles, slowly. Tags seen only from far away or at one angle stay close to their
-layout pose and are reported as not tightened.
+layout pose and are reported as not tightened. With several logs, each must cover the whole field: their results are combined one tag at a
+time, so what a log measured between its tags is lost, and logs of two halves of the field do not line up with each other.
 
 Result: tags.json (every tag's start pose, estimate and standard deviation, and its deviation from the layout, with large ones flagged),
 map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib AprilTag field layout that robot code and PhotonVision load).
+From one log, map.txt also holds how the tags' errors go together, so a localizer that goes on learning from it knows the distances between
+tags better than each tag's place.
 
   --gauge <average|reference>   How the map is pinned (default average).
   --tag <id>                    The reference tag (default: the config's).

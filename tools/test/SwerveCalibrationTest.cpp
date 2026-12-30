@@ -229,6 +229,36 @@ namespace {
         return statistics;
     }
 
+    /**
+     * @return a segment without any error: in each step the robot moves and turns at one speed, and the modules read exactly what that
+     * takes. The motion differs from step to step, so the values are determined.
+     */
+    LogSegment recordExactly(std::uint64_t seed) {
+        const std::vector<SwerveModuleLocation> locations = SwerveDrive().locations;
+        const double stepSeconds = TICK_SECONDS * TICKS_PER_STEP;
+        simulator::Random random(seed);
+        LogSegment segment;
+        segment.name = "exact";
+        segment.config.swerveModuleLocations = locations;
+        for (int i = 0; i < 3000; i++) {
+            OdometryStep step;
+            step.startTimeSeconds = i * stepSeconds;
+            step.endTimeSeconds = (i + 1) * stepSeconds;
+            step.gyroYawChangeRadians = random.uniform(-0.05, 0.05);
+            const double forwardMeters = random.uniform(-0.04, 0.04), sidewaysMeters = random.uniform(-0.04, 0.04);
+            for (const SwerveModuleLocation &location : locations) {
+                const double x = forwardMeters - step.gyroYawChangeRadians * location.yMeters;
+                const double y = sidewaysMeters + step.gyroYawChangeRadians * location.xMeters;
+                step.moduleReadings.push_back({std::hypot(x, y), std::atan2(y, x), std::atan2(y, x)});
+            }
+            CycleBatch batch;
+            batch.cycleID = i;
+            batch.odometry.push_back(step);
+            segment.batches.push_back(batch);
+        }
+        return segment;
+    }
+
     /** @return why the drive's log gives no result, after checking that it gives none */
     std::string getRefusal(const LogSegment &segment) {
         std::string errorMessage;
@@ -279,6 +309,23 @@ TEST(SwerveCalibrationTest, eachModulesWheelRadiusFactorAndSteeringOffsetAreFoun
     }
     EXPECT_LT(result.iterationCount, 50);
     EXPECT_TRUE(result.warnings.empty());
+}
+
+/**
+ * A log without any error leaves nothing but rounding, on either side of zero, and its residual is then zero and not NaN.
+ */
+TEST(SwerveCalibrationTest, aLogWithoutAnyErrorHasNoResidual) {
+    for (std::uint64_t seed = 1; seed <= 5; seed++) {
+        std::string errorMessage;
+        const std::optional<SwerveCalibrationResult> result = calibrateSwerveModules({recordExactly(seed)}, errorMessage);
+
+        ASSERT_TRUE(result.has_value()) << errorMessage;
+        for (const double residualMeters : {result->startResidualMeters, result->residualMeters, result->heldOutStartResidualMeters,
+                                            result->heldOutResidualMeters})
+            EXPECT_LT(residualMeters, 1e-7);
+        for (const SwerveModuleResult &module : result->modules)
+            EXPECT_NEAR(1, module.wheelRadiusFactor.value, 1e-6);
+    }
 }
 
 /**

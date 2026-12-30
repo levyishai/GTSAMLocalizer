@@ -5,7 +5,8 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Quaternion;
 import edu.wpi.first.math.geometry.Transform3d;
 
-import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -27,8 +28,9 @@ public class GTSAMSmartPoseProvider {
     /** Steps overlapping by less than this are treated as following each other, matching C++ OdometryChain. */
     private static final double TIME_TOLERANCE_SECONDS = 1e-4;
 
-    private final ArrayDeque<OdometryStep> steps = new ArrayDeque<>();
+    private final List<OdometryStep> steps = new ArrayList<>();
     private final double historySeconds;
+    private final double odometryScale;
     private PoseReset newestReset = null;
     private long newestResetCycleID = Long.MIN_VALUE;
 
@@ -45,13 +47,29 @@ public class GTSAMSmartPoseProvider {
     }
 
     /**
+     * A provider for odometry that is used as it is reported, which is an odometry scale of 1.
+     *
      * @param historySeconds how many seconds of odometry to keep. A pose can be moved only within this history, so it must cover the age of
      *                       the oldest result in use, and any earlier time asked for
      */
     public GTSAMSmartPoseProvider(double historySeconds) {
+        this(historySeconds, 1);
+    }
+
+    /**
+     * @param historySeconds how many seconds of odometry to keep. A pose can be moved only within this history, so it must cover the age of
+     *                       the oldest result in use, and any earlier time asked for
+     * @param odometryScale  how many times farther the robot really moves than its odometry reports: the config's
+     *                       {@link com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig#odometryScale}, so the pose is moved as the
+     *                       localizer itself moves it
+     */
+    public GTSAMSmartPoseProvider(double historySeconds, double odometryScale) {
         if (!Double.isFinite(historySeconds) || historySeconds < 0)
             throw new IllegalArgumentException("historySeconds must be finite and not negative, not " + historySeconds);
+        if (!Double.isFinite(odometryScale) || odometryScale <= 0)
+            throw new IllegalArgumentException("odometryScale must be finite and above zero, not " + odometryScale);
         this.historySeconds = historySeconds;
+        this.odometryScale = odometryScale;
     }
 
     /**
@@ -64,12 +82,12 @@ public class GTSAMSmartPoseProvider {
     public void addOdometry(OdometryStep step) {
         if (!isValid(step))
             return;
-        if (!steps.isEmpty() && step.startTimeSeconds() < steps.peekLast().endTimeSeconds() - TIME_TOLERANCE_SECONDS)
+        if (!steps.isEmpty() && step.startTimeSeconds() < getNewestStep().endTimeSeconds() - TIME_TOLERANCE_SECONDS)
             steps.clear();
-        steps.addLast(step);
+        steps.add(step);
         // The step just added is never removed, as the history is not negative, so the steps do not run out.
-        while (steps.peekFirst().endTimeSeconds() < step.endTimeSeconds() - historySeconds)
-            steps.removeFirst();
+        while (steps.get(0).endTimeSeconds() < step.endTimeSeconds() - historySeconds)
+            steps.remove(0);
     }
 
     /**
@@ -93,7 +111,7 @@ public class GTSAMSmartPoseProvider {
      * @return the end time of the newest odometry step, in robot clock seconds, or empty before any step
      */
     public Optional<Double> getNewestOdometryTimeSeconds() {
-        return steps.isEmpty() ? Optional.empty() : Optional.of(steps.peekLast().endTimeSeconds());
+        return steps.isEmpty() ? Optional.empty() : Optional.of(getNewestStep().endTimeSeconds());
     }
 
     /**
@@ -132,7 +150,14 @@ public class GTSAMSmartPoseProvider {
             return Optional.empty();
         final Optional<Transform3d> motion = toSeconds >= fromSeconds ? calculateMotion(fromSeconds, toSeconds)
                 : calculateMotion(toSeconds, fromSeconds).map(Transform3d::inverse);
-        return motion.map(pose::transformBy);
+        return motion.map(this::scale).map(pose::transformBy);
+    }
+
+    /**
+     * Scales a motion's translation by the odometry scale, as the localizer scales the motion since its newest solved pose.
+     */
+    private Transform3d scale(Transform3d motion) {
+        return new Transform3d(motion.getTranslation().times(odometryScale), motion.getRotation());
     }
 
     /**
@@ -142,11 +167,11 @@ public class GTSAMSmartPoseProvider {
      * @return the motion in the robot's frame from the first time to the second, or empty if the odometry does not cover both
      */
     private Optional<Transform3d> calculateMotion(double fromSeconds, double toSeconds) {
-        if (steps.isEmpty() || fromSeconds < steps.peekFirst().startTimeSeconds() - TIME_TOLERANCE_SECONDS ||
-                toSeconds > steps.peekLast().endTimeSeconds() + TIME_TOLERANCE_SECONDS)
+        if (steps.isEmpty() || fromSeconds < steps.get(0).startTimeSeconds() - TIME_TOLERANCE_SECONDS ||
+                toSeconds > getNewestStep().endTimeSeconds() + TIME_TOLERANCE_SECONDS)
             return Optional.empty();
         Transform3d motion = new Transform3d();
-        for (OdometryStep step : steps) {
+        for (OdometryStep step : steps.subList(findFirstStepAfter(fromSeconds), steps.size())) {
             final double overlapStartSeconds = Math.max(fromSeconds, step.startTimeSeconds());
             final double overlapEndSeconds = Math.min(toSeconds, step.endTimeSeconds());
             final double durationSeconds = step.endTimeSeconds() - step.startTimeSeconds();
@@ -158,5 +183,21 @@ public class GTSAMSmartPoseProvider {
             motion = motion.plus(stepMotion);
         }
         return Optional.of(motion);
+    }
+
+    /**
+     * Looks from the newest step back, since the times asked for are recent and the history can be much longer.
+     *
+     * @return the index of the first of the newest steps that all end after a time, or the number of steps if the newest one does not
+     */
+    private int findFirstStepAfter(double timeSeconds) {
+        int index = steps.size();
+        while (index > 0 && steps.get(index - 1).endTimeSeconds() > timeSeconds)
+            index--;
+        return index;
+    }
+
+    private OdometryStep getNewestStep() {
+        return steps.get(steps.size() - 1);
     }
 }

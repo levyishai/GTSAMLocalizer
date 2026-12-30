@@ -142,6 +142,10 @@ jobs:
           retention-days: 7
           path: build/msvc/jni/RelWithDebInfo/gtsamlocalizerjni.dll
 
+      # The program itself, which no test runs: the tests link its code.
+      - name: Start the calibrator
+        run: ./build/msvc/tools/RelWithDebInfo/gtsamcalibrator.exe --help
+
       - name: Keep the calibrator
         uses: actions/upload-artifact@v4
         with:
@@ -480,6 +484,12 @@ jobs:
           retention-days: 7
           path: build/linux/jni/libgtsamlocalizerjni.so
 
+      # The program itself, which no test runs, and that it needs no newer system than the JNI library does.
+      - name: Check the calibrator
+        run: |
+          build/linux/tools/gtsamcalibrator --help
+          bash scripts/check-linux-requirements.sh 2.35 3.4.30 build/linux/tools/gtsamcalibrator
+
       - name: Keep the calibrator
         uses: actions/upload-artifact@v4
         with:
@@ -556,6 +566,12 @@ jobs:
           arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
           arch -x86_64 build/macos/core/test/gtsamlocalizer_core_tests
           arch -x86_64 build/macos/tools/test/gtsamlocalizer_tools_tests --gtest_filter="$DESKTOP_TOOLS_TEST_FILTER"
+
+      # The program itself, which no test runs, on both kinds of Mac.
+      - name: Start the calibrator
+        run: |
+          build/macos/tools/gtsamcalibrator --help
+          arch -x86_64 build/macos/tools/gtsamcalibrator --help
 
       - name: Keep the JNI library
         uses: actions/upload-artifact@v4

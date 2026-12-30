@@ -27,8 +27,8 @@ namespace gtsamlocalizer::tools {
     namespace {
         /** A request larger than this is refused: the page only sends small JSON bodies. */
         constexpr size_t MAXIMUM_REQUEST_BYTES = 1 << 20;
-        /** How long the server waits for a connection before checking whether it should stop, in milliseconds. */
-        constexpr int ACCEPT_POLL_MILLISECONDS = 200;
+        /** How long the server waits for a connection, or for more of a request, before checking whether it should stop, in milliseconds. */
+        constexpr int POLL_MILLISECONDS = 200;
         /** How long a whole request may take to arrive before its connection is closed. */
         constexpr std::chrono::milliseconds READ_TIME_LIMIT(5000);
         /** Connections beyond this many at once are closed unanswered: a browser opens a handful. */
@@ -71,6 +71,10 @@ namespace gtsamlocalizer::tools {
         void keepClosedConnectionQuiet(Socket) {
         }
 
+        void allowPortOfClosedConnections(Socket) {
+            // Windows gives such a port again as it is; the option there would let another program share it.
+        }
+
         bool isAddressInUse() {
             return WSAGetLastError() == WSAEADDRINUSE;
         }
@@ -108,6 +112,12 @@ namespace gtsamlocalizer::tools {
             const int enabled = 1;
             setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
 #endif
+        }
+
+        /** A port stays taken for about a minute by the connections closed on it, unless the socket says it may be used again. */
+        void allowPortOfClosedConnections(Socket socket) {
+            const int enabled = 1;
+            setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled));
         }
 
         bool isAddressInUse() {
@@ -207,6 +217,7 @@ namespace gtsamlocalizer::tools {
             return false;
         }
         keepFromChildProcesses(listeningSocket);
+        allowPortOfClosedConnections(listeningSocket);
         sockaddr_in address{};
         address.sin_family = AF_INET;
         // Only this computer can reach it.
@@ -250,7 +261,7 @@ namespace gtsamlocalizer::tools {
             openConnections.erase(std::remove_if(openConnections.begin(), openConnections.end(), [](const std::future<void> &connection) {
                 return connection.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
             }), openConnections.end());
-            if (!waitReadable(listeningSocket, ACCEPT_POLL_MILLISECONDS))
+            if (!waitReadable(listeningSocket, POLL_MILLISECONDS))
                 continue;
             const Socket connection = accept(listeningSocket, nullptr, nullptr);
             if (connection == INVALID)
@@ -275,10 +286,11 @@ namespace gtsamlocalizer::tools {
         HttpRequest request;
         RequestState state = RequestState::INCOMPLETE;
         const auto readDeadline = std::chrono::steady_clock::now() + READ_TIME_LIMIT;
-        while (state == RequestState::INCOMPLETE && text.size() <= MAXIMUM_REQUEST_BYTES) {
-            const auto timeLeft = std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - std::chrono::steady_clock::now());
-            if (timeLeft.count() <= 0 || !waitReadable(connection, static_cast<int>(timeLeft.count())))
-                break;
+        while (state == RequestState::INCOMPLETE && text.size() <= MAXIMUM_REQUEST_BYTES && !isStopping &&
+               std::chrono::steady_clock::now() < readDeadline) {
+            // Nothing has come yet, or a signal cut the wait short.
+            if (!waitReadable(connection, POLL_MILLISECONDS))
+                continue;
             const auto count = recv(connection, buffer, sizeof(buffer), 0);
             if (count <= 0)
                 break;

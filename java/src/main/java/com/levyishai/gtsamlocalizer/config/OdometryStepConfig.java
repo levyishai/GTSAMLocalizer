@@ -116,8 +116,8 @@ public class OdometryStepConfig {
     }
 
     /**
-     * Checks that every value can be used: the floors and the collision factor above zero, the other noise values and the slip rejection
-     * speed zero or more, and the thresholds and times above zero.
+     * Checks that every value can be used: the floors, the collision factor and the thresholds above zero, and the other noise values, the
+     * times and the slip rejection speed zero or more.
      *
      * @throws IllegalArgumentException naming the first value that cannot
      */
