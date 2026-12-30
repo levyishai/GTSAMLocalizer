@@ -13,9 +13,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * With every option at its default, the step builder gives the steps it gave before it had options, to the last bit: the same motion,
- * standard deviations and quality signals as {@link ReferenceOdometryStepBuilder}, on drives with steering, slipping modules, gyro jumps,
- * collisions and samples that are dropped.
+ * With every option off, the step builder gives the steps it gave before it had options, to the last bit: the same motion, standard
+ * deviations and quality signals as {@link ReferenceOdometryStepBuilder}, on drives with steering, slipping modules, gyro jumps, collisions
+ * and samples that are dropped.
  */
 class GTSAMOdometryStepBuilderReferenceTest {
     private static final int CALL_COUNT = 300, SAMPLES_PER_CALL = 5;
@@ -39,23 +39,25 @@ class GTSAMOdometryStepBuilderReferenceTest {
     };
 
     @Test
-    void defaultsGiveTheReferenceStepsOnACenteredLayout() {
+    void theEndAngleGivesTheReferenceStepsOnACenteredLayout() {
         assertStepsMatchTheReference(CENTERED_LOCATIONS, 1);
     }
 
     @Test
-    void defaultsGiveTheReferenceStepsOnAnOffCenterLayout() {
+    void theEndAngleGivesTheReferenceStepsOnAnOffCenterLayout() {
         assertStepsMatchTheReference(OFF_CENTER_LOCATIONS, 2);
     }
 
     @Test
-    void defaultsGiveTheReferenceStepsWithThreeModules() {
+    void theEndAngleGivesTheReferenceStepsWithThreeModules() {
         assertStepsMatchTheReference(THREE_MODULE_LOCATIONS, 3);
     }
 
     private static void assertStepsMatchTheReference(Translation2d[] moduleLocations, long seed) {
-        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(moduleLocations, new OdometryStepConfig());
-        final ReferenceOdometryStepBuilder reference = new ReferenceOdometryStepBuilder(moduleLocations, new OdometryStepConfig());
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.isMidpointSteeringAngleEnabled = false;
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(moduleLocations, config);
+        final ReferenceOdometryStepBuilder reference = new ReferenceOdometryStepBuilder(moduleLocations, config);
         final RandomDrive drive = new RandomDrive(moduleLocations.length, seed);
         int stepCount = 0, gyroJumpCount = 0, collisionCount = 0, slippingStepCount = 0;
 

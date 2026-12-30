@@ -66,7 +66,8 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 | `LOST` | The newest result's health is LOST. |
 | `SWITCHING_BACK` | Usable, but not yet for long enough. |
 
-After a fault, the policy asks for a restart, at most twice over its life.
+After a fault, the policy asks for a restart, at most twice over its life. One restart before the localizer's first result, as when a
+coprocessor boots long after the robot, does not count.
 `new GTSAMFallbackPolicy(cyclesToSwitchBack, maximumRestarts)` changes the 25 and the 2. A fault a restart cannot fix, such as a native
 library that cannot load, is not restarted. The poses are not blended, so the pose can jump at a switch; log `decision.hasChanged()`
 to see when. The runner's own limits are in the [configuration reference](configuration.md#runner-limits).
@@ -90,7 +91,8 @@ Optional<Pose3d> poseAtCapture = poseProvider.getPoseAt(status.latestResult(), c
 
 `getNewestPose` gives the pose at the newest odometry; `getPoseAt` at any recent time, such as when a game piece camera captured a frame.
 After a reset, until a result that includes it arrives, poses start from the reset. The provider uses only the values it is given, so it
-works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread.
+works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread. If the config has an
+[`odometryScale`](odometry.md#the-wheel-scale), give it to the provider too: `new GTSAMSmartPoseProvider(1.0, config.odometryScale)`.
 
 ## Resets
 

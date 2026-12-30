@@ -19,7 +19,7 @@ namespace gtsamlocalizer::tools {
             FITTED,
             /** The logs have too little to fit it from: too few windows with a slip, a collision or a gyro jump. */
             KEPT_NOT_FITTED,
-            /** A floor or a per-meter or per-radian value, when the logs do not determine that noise as a whole (it is small against the
+            /** A floor or a value per square root of a meter or radian, when the logs do not determine that noise as a whole (it is small against the
              * camera fixes' noise): the start value is kept. */
             KEPT_NOT_DETERMINED,
             /** A signal that did not clearly help, but whose start value the logs do not rule out either: the start value is kept. */
@@ -36,7 +36,7 @@ namespace gtsamlocalizer::tools {
         /** The maximum-likelihood value, with every value the logs can fit free, and its standard deviation; NaN when not fitted. */
         double fittedValue = NAN;
         double standardDeviation = NAN;
-        /** A fitted floor or per-meter or per-radian value whose standard deviation is over half its value: it and the other value of its
+        /** A fitted floor or value per square root of a meter or radian whose standard deviation is over half its value: it and the other value of its
          * noise are better known together than alone. */
         bool isUncertain = false;
         Decision decision = Decision::KEPT_NOT_FITTED;
