@@ -59,7 +59,7 @@ namespace gtsamlocalizer::simulator {
         struct NoiseFormula {
             bool isEnabled = false;
             double translationFloorMetersPerSquareRootSecond = 0.003;
-            double translationMetersPerSquareRootMeter = 0.005;
+            double translationMetersPerSquareRootMeter = 0.02;
             double kinematicResidualSpeedGainSquareRootSeconds = 0.12;
             double yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.015;
             double rotationFloorRadiansPerSquareRootSecond = 0.0015;

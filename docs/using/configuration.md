@@ -135,5 +135,5 @@ and pose candidates, and while more wait, the status reports an overload). See
 ## Odometry step builder
 
 `OdometryStepConfig` is the optional step builder's: its noise formula, its thresholds for gyro jumps and collisions, and its options
-(the midpoint steering angle, the slip rejection, and whether the module readings are recorded). It is on the
-[odometry](odometry.md#the-noise-formula) page.
+(the midpoint steering angle, the slip rejection, and whether the module readings are recorded). Its fields are listed on the
+[odometry](odometry.md#the-settings) page.
