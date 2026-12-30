@@ -30,10 +30,14 @@ class GTSAMSmartPoseProviderTest {
      */
     private static GTSAMSmartPoseProvider createPoseProvider(double metersPerSecond, double radiansPerSecond) {
         final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(2);
+        addSteps(poseProvider, metersPerSecond, radiansPerSecond);
+        return poseProvider;
+    }
+
+    private static void addSteps(GTSAMSmartPoseProvider poseProvider, double metersPerSecond, double radiansPerSecond) {
         for (int i = 0; i < 250; i++)
             poseProvider.addOdometry(new OdometryStep(i * STEP_SECONDS, (i + 1) * STEP_SECONDS,
                     new Transform3d(metersPerSecond * STEP_SECONDS, 0, 0, new Rotation3d(0, 0, radiansPerSecond * STEP_SECONDS)), STANDARD_DEVIATIONS));
-        return poseProvider;
     }
 
     @Test
@@ -129,6 +133,31 @@ class GTSAMSmartPoseProviderTest {
     void aHistoryThatIsNegativeOrNotFiniteIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(-1.0));
         assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(Double.NaN));
+    }
+
+    @Test
+    void anOdometryScaleThatIsNotAboveZeroIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new GTSAMSmartPoseProvider(1, Double.NaN));
+    }
+
+    /**
+     * With an odometry scale the robot moves that many times farther than its odometry reports, forward in time and back, and turns as much
+     * as it reports.
+     */
+    @Test
+    void theOdometryScaleStretchesTheMotion() {
+        final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(2, 1.02);
+        addSteps(poseProvider, 1, 1);
+        final Pose3d unscaled = createPoseProvider(1, 1).getPoseAt(createResult(true, 0.5, new Pose3d()), 0.9).orElseThrow();
+
+        final Pose3d scaled = poseProvider.getPoseAt(createResult(true, 0.5, new Pose3d()), 0.9).orElseThrow();
+
+        assertEquals(1.02 * unscaled.getX(), scaled.getX(), 1e-9);
+        assertEquals(1.02 * unscaled.getY(), scaled.getY(), 1e-9);
+        assertEquals(unscaled.getRotation().getZ(), scaled.getRotation().getZ(), 1e-12);
+        final Pose3d movedBack = poseProvider.getPoseAt(createResult(true, 0.9, scaled), 0.5).orElseThrow();
+        assertEquals(0, movedBack.getTranslation().getNorm(), 1e-9);
     }
 
     @Test

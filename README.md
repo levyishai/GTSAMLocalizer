@@ -132,8 +132,8 @@ season starts a new year, with that year's WPILib in `java/build.gradle`), merge
 Keep a pre-release's number under 10: WPILib's check for updates compares it as text, so it does not offer `alpha-10` after `alpha-9`.
 
 ```
-git tag v26.0.1
-git push origin v26.0.1
+git tag v2026.0.1
+git push origin v2026.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub

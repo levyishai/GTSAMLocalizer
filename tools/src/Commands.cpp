@@ -468,32 +468,30 @@ namespace gtsamlocalizer::tools {
             return 1;
         }
 
-        /**
-         * Runs the command, turning anything it throws into an error message: a crash would leave nothing to say what went wrong.
-         */
-        int run(const Options &options, std::vector<std::string> &writtenFiles) {
-            try {
-                return runCommand(options, writtenFiles);
-            } catch (const std::exception &exception) {
-                std::cerr << "error: the command stopped on an unexpected problem: " << exception.what() << "\n";
-            } catch (...) {
-                std::cerr << "error: the command stopped on an unexpected problem\n";
+        int parseAndRun(const std::vector<std::string> &arguments, std::vector<std::string> &writtenFiles) {
+            std::string errorMessage;
+            const std::optional<Options> options = parseCommandLine(arguments, errorMessage);
+            if (!options.has_value()) {
+                std::cerr << "error: " << errorMessage << "\n";
+                return 2;
             }
-            return 3;
+            if (options->shouldShowHelp) {
+                std::cout << getHelpText(options->command);
+                return 0;
+            }
+            return runCommand(options.value(), writtenFiles);
         }
     }
 
     int runCommandLine(const std::vector<std::string> &arguments, std::vector<std::string> &writtenFiles) {
-        std::string errorMessage;
-        const std::optional<Options> options = parseCommandLine(arguments, errorMessage);
-        if (!options.has_value()) {
-            std::cerr << "error: " << errorMessage << "\n";
-            return 2;
+        // Anything thrown becomes an error message: a crash would leave nothing to say what went wrong.
+        try {
+            return parseAndRun(arguments, writtenFiles);
+        } catch (const std::exception &exception) {
+            std::cerr << "error: the command stopped on an unexpected problem: " << exception.what() << "\n";
+        } catch (...) {
+            std::cerr << "error: the command stopped on an unexpected problem\n";
         }
-        if (options->shouldShowHelp) {
-            std::cout << getHelpText(options->command);
-            return 0;
-        }
-        return run(options.value(), writtenFiles);
+        return 3;
     }
 }

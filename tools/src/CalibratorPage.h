@@ -16,10 +16,11 @@ namespace gtsamlocalizer::tools {
      * The calibrator as a page in the user's browser: it serves an embedded page that builds a command line from a form, runs it here,
      * one at a time, streams its output, and shows the files it wrote.
      *
-     * Only the browser the calibrator opened can use it. The page's address carries a random token, which the page sends back with
-     * every request; without it nothing is served, so neither another website open in the browser nor another program or user on the
-     * computer can run a command. A request's Host must be this computer, so a name that resolves here cannot either. Files are shown
-     * and revealed only if the last command wrote them.
+     * The page's address carries a random token, which the page sends back with every request; without it nothing is served, so another
+     * website open in the browser cannot run a command, and neither can a program that only finds the port. A request's Host must be
+     * this computer, so a name that resolves here cannot either. The token does not hold back whoever can read the address: on Linux
+     * and macOS the browser is started with it on its command line, which the computer's other users can list. Files are shown and
+     * revealed only if the last command wrote them.
      */
     class CalibratorPage {
     public:

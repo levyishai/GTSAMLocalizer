@@ -14,7 +14,10 @@ public enum FaultCode {
     NATIVE_LIBRARY_UNAVAILABLE,
     /** The native localizer could not be created from the config. A restart with the same config cannot fix this. */
     CREATE_FAILED,
-    /** A native call failed, or its result could not be read. */
+    /**
+     * A native call failed, or its result could not be read; or, with a coprocessor, its localizer cannot go on, because its program
+     * restarted or batches were lost on the way.
+     */
     NATIVE_CALL_FAILED,
     /** Any other exception, such as a config or batch that could not be encoded. */
     UNEXPECTED_EXCEPTION

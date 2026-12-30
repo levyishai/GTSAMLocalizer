@@ -107,6 +107,34 @@ class GTSAMFallbackPolicyTest {
         assertEquals(2, policy.getRestartCount());
     }
 
+    /**
+     * A coprocessor that boots long after the robot makes the localizer restart before it has ever run. The restarts for a localizer that
+     * ran and then failed are still there afterwards. Only one is left out of the count, so a localizer that never runs is given up.
+     */
+    @Test
+    void oneRestartBeforeTheFirstResultDoesNotCount() {
+        final RunnerStatus failedWithoutResult = new RunnerStatus(null, true, true, 0, 0, 0, 0, 0, 0, FaultCode.NATIVE_CALL_FAILED, "", "", false,
+                false);
+        final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy(25, 2);
+        assertTrue(policy.update(true, failedWithoutResult).shouldRestart());
+        policy.update(true, createGoodStatus());
+        for (int i = 0; i < 2; i++) {
+            assertTrue(policy.update(true, createFaultedStatus()).shouldRestart());
+            policy.update(true, createGoodStatus());
+        }
+        assertFalse(policy.update(true, createFaultedStatus()).shouldRestart());
+        assertEquals(3, policy.getRestartCount());
+
+        final GTSAMFallbackPolicy policyWithoutAnyResult = new GTSAMFallbackPolicy(25, 2);
+        for (int i = 0; i < 10; i++) {
+            policyWithoutAnyResult.update(true, failedWithoutResult);
+            policyWithoutAnyResult.update(true, RunnerStatus.EMPTY);
+        }
+        assertEquals(3, policyWithoutAnyResult.getRestartCount());
+
+        assertFalse(new GTSAMFallbackPolicy(25, 0).update(true, failedWithoutResult).shouldRestart(), "a policy without restarts asks for none");
+    }
+
     @Test
     void configThatCannotCreateALocalizerIsNotRestarted() {
         final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();

@@ -141,10 +141,13 @@ With the robot calibrated, a drive on a field learns its tag map:
 gtsamcalibrator tags field.batches --apply robot.json
 ```
 
-Drive past every tag from several distances and angles, slowly, twice through. The map is pinned by the average of the layout's tags
-(`--gauge average`, the default), or by one tag whose pose you measured (`--gauge reference --tag 7`; see
-[gauges](../using/learning.md#gauges)). The result is `tags.json`, a `map.txt` the localizer loads (`runner.start(config, mapText)`) and a
-`layout.json` that robot code and PhotonVision load. Tags that moved clearly from the layout are flagged, to check with a tape measure.
+Drive past every tag from several distances and angles, slowly, twice through. If you give several logs, each must cover the whole
+field, since their results are combined one tag at a time; logs of two halves do not line up with each other.
+
+The map is pinned by the average of the layout's tags (`--gauge average`, the default), or by one tag whose pose you measured
+(`--gauge reference --tag 7`; see [gauges](../using/learning.md#gauges)). The result is `tags.json`, a `map.txt` the localizer loads
+(`runner.start(config, mapText)`) and a `layout.json` that robot code and PhotonVision load. Tags that moved clearly from the layout are
+flagged, to check with a tape measure.
 
 `all` does everything at once on a field log with one measured tag: the wheels, the cameras against that tag, the tags, and then one
 joint solve of the cameras and the tags together:

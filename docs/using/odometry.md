@@ -92,9 +92,9 @@ What they cost, with four modules:
 
 | Where | Cost |
 | --- | --- |
-| Each step, in every batch message and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
+| Each step, in every batch message, except to a coprocessor, and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
 | The step builder, in the robot program | 248 bytes per step in 7 short-lived objects, of the 1.7 kB the builder allocates per step in all (measured on a desktop JVM, one sample per call). |
-| The localizer, where it reads the message (the robot program, or the coprocessor) | Nothing allocated: it checks the readings' bytes and reads past them. |
+| The localizer, where it reads the message | Nothing allocated: it checks the readings' bytes and reads past them. `GTSAMCoprocessorRunner` leaves them out of what it sends. |
 
 They are recorded by default, so a log recorded for another reason can calibrate the modules later. To leave the module readings out,
 set `shouldRecordModuleReadings = false` in the `OdometryStepConfig`. A step then carries 12 bytes instead of 108, and moves the robot
@@ -215,8 +215,8 @@ counts as 1 ms in the two speeds, so two samples with almost the same time are n
 | `moduleSlipRejectionSpeedMetersPerSecond` | 0 (off) | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
 | `shouldRecordModuleReadings` | `true` | Whether every step carries [what each module read](#the-raw-readings), for `gtsamcalibrator swerve`. The motion is the same either way. |
 
-The builder checks the config when it is created: the floors and the collision factor must be above zero, and the other values zero or
-more. A floor of zero would give a robot at rest a standard deviation of zero.
+The builder checks the config when it is created: the floors, the collision factor and the four thresholds must be above zero, and the
+other values zero or more. A floor of zero would give a robot at rest a standard deviation of zero.
 
 The defaults are starting values for a typical swerve drive. `gtsamcalibrator odometry --fit-noise` fits the formula to your robot from
 logs and prints the values as Java lines to paste; see [calibrating a robot](../calibration/calibrating-a-robot.md#the-odometry-noise).
@@ -227,6 +227,9 @@ A wheel whose real radius differs from the configured one makes every distance a
 `config.odometryScale` to the ratio of the real distance to the reported one, or better, fix the wheel radius in the drivetrain's
 constants. `gtsamcalibrator odometry` measures the scale from turning in place; see
 [calibrating a robot](../calibration/calibrating-a-robot.md#the-wheel-scale).
+
+With `config.odometryScale` set, create [`GTSAMSmartPoseProvider`](health-and-fallback.md#the-pose-now) with the same scale, so it brings
+the pose forward as the localizer does.
 
 Corrections of a single module, its wheel radius or its steering encoder's offset, belong in the drivetrain's constants, where they
 also correct how the robot drives; the library has no setting for them. `gtsamcalibrator swerve` measures them from the

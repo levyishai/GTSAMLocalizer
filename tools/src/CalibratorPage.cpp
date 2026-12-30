@@ -88,6 +88,23 @@ which carries a token made for this run. Close the calibrator's window, or press
         }
 
 #if defined(_WIN32)
+        /**
+         * @return the roots of the computer's other drives, such as D:\, when the folder is the root of one: a root has no parent folder to
+         * go up to, and logs are often on a USB stick
+         */
+        std::vector<std::filesystem::path> findOtherDrives(const std::filesystem::path &folder) {
+            std::vector<std::filesystem::path> drives;
+            if (folder != folder.root_path())
+                return drives;
+            const DWORD existingDrives = GetLogicalDrives();
+            for (int i = 0; i < 26; i++) {
+                const std::filesystem::path drive = std::string(1, static_cast<char>('A' + i)) + ":\\";
+                if ((existingDrives >> i & 1) != 0 && _wcsicmp(drive.c_str(), folder.c_str()) != 0)
+                    drives.push_back(drive);
+            }
+            return drives;
+        }
+
         bool openInBrowser(const std::string &url) {
             return reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
         }
@@ -114,6 +131,11 @@ which carries a token made for this run. Close the calibrator's window, or press
             return true;
         }
 #else
+        /** Every folder is below the one root here, so there is nothing else to go to. */
+        std::vector<std::filesystem::path> findOtherDrives(const std::filesystem::path &) {
+            return {};
+        }
+
         /** Starts a program without a shell, so a path cannot be read as a command, and without waiting for it. */
         bool launch(std::vector<std::string> arguments) {
             std::vector<char *> argumentPointers;
@@ -340,6 +362,8 @@ which carries a token made for this run. Close the calibrator's window, or press
         if (!std::filesystem::is_directory(folder, error))
             return createError(404, toUtf8(folder) + " is not a folder");
         nlohmann::json entries = nlohmann::json::array();
+        for (const std::filesystem::path &drive : findOtherDrives(folder))
+            entries.push_back({{"name", toUtf8(drive)}, {"path", toUtf8(drive)}, {"isDirectory", true}});
         std::vector<std::filesystem::directory_entry> found;
         for (std::filesystem::directory_iterator entry(folder, std::filesystem::directory_options::skip_permission_denied, error), end;
              !error && entry != end; entry.increment(error))
@@ -379,6 +403,8 @@ which carries a token made for this run. Close the calibrator's window, or press
         if (error || size > MAXIMUM_VIEWED_FILE_BYTES)
             return createError(413, requested->second + " is too large to view here");
         std::ifstream file(path, std::ios::binary);
+        if (!file)
+            return createError(500, requested->second + " could not be opened");
         const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         return createJsonResponse({{"text", text}});
     }

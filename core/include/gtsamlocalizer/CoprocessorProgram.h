@@ -63,7 +63,10 @@ namespace gtsamlocalizer {
 
         void solveEarlyBatches(Output &output);
 
-        /** Solves a batch of the running session, unless it is the last one again, as NetworkTables may send it after a reconnect. */
+        /**
+         * Solves a batch of the running session, unless it is the last one again, as NetworkTables may send it after a reconnect. Every
+         * other batch gives a result, a failed solve too: the runner takes a result that skips batches as proof that some were lost.
+         */
         void solve(const CoprocessorProtocol::Batch &batch, Output &output);
 
         /** @return the request's answer, or nothing for a request that is refused */
