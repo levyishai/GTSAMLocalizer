@@ -8,7 +8,8 @@ import com.levyishai.gtsamlocalizer.result.Health;
  * other source running all the time, so falling back is instant. The localizer is usable while it is enabled, has no fault, stall or
  * overload, has a pose, and is not LOST. Switching back to it needs it usable for a number of cycles in a row, so the choice does not flap.
  * After a fault, the policy asks for a restart, up to a limited number of times over the policy's life; after that, the localizer stays
- * unused. The poses are not blended, so the pose used can jump at a switch.
+ * unused. One restart asked for before the localizer's first result, as when a coprocessor boots long after the robot, does not count
+ * toward the limit. The poses are not blended, so the pose used can jump at a switch.
  * <p>
  * It decides only from the values it is given, so with AdvantageKit, a replay that feeds it the logged status makes the same decisions on
  * the same cycles. It is not thread-safe; call it from the robot's main loop.
@@ -16,12 +17,18 @@ import com.levyishai.gtsamlocalizer.result.Health;
 public class GTSAMFallbackPolicy {
     /** The default number of usable cycles in a row before switching back: half a second of a 50 Hz loop. */
     public static final int DEFAULT_CYCLES_TO_SWITCH_BACK = 25;
-    /** The default number of restarts the policy asks for. */
+    /** The default number of restarts the policy asks for, not counting one before the localizer's first result. */
     public static final int DEFAULT_MAXIMUM_RESTARTS = 2;
 
     private final int cyclesToSwitchBack, maximumRestarts;
     private int consecutiveUsableCycles = 0;
     private int restartCount = 0;
+    private boolean hasHadResult = false;
+    /**
+     * Whether a restart was asked for before the localizer's first result, which does not count toward the limit: it had not run yet, so
+     * the restarts are kept for a localizer that ran and failed. Only one is left out, so one that never runs is not restarted forever.
+     */
+    private boolean hasRestartedBeforeFirstResult = false;
     private boolean isUsingLocalizer = false;
     /**
      * Whether a restart was asked for and has not happened yet, so one fault asks once even while its result is still the newest. A status
@@ -62,7 +69,8 @@ public class GTSAMFallbackPolicy {
 
     /**
      * @param cyclesToSwitchBack how many usable cycles in a row it takes to switch to the localizer's pose
-     * @param maximumRestarts    how many restarts the policy asks for at most, over its life
+     * @param maximumRestarts    how many restarts the policy asks for at most, over its life, not counting one before the localizer's
+     *                           first result; 0 for none at all
      */
     public GTSAMFallbackPolicy(int cyclesToSwitchBack, int maximumRestarts) {
         this.cyclesToSwitchBack = cyclesToSwitchBack;
@@ -93,10 +101,13 @@ public class GTSAMFallbackPolicy {
         final FallbackReason problem = findProblem(isEnabled, status, result, isFaulted);
         if ((result == null && status.faultCode() == FaultCode.NONE) || (result != null && !isFaulted))
             hasRequestedRestart = false;
-        final boolean shouldRestart = isFaulted && !hasRequestedRestart && restartCount < maximumRestarts &&
+        hasHadResult |= result != null;
+        final int countedRestarts = hasRestartedBeforeFirstResult ? restartCount - 1 : restartCount;
+        final boolean shouldRestart = isFaulted && !hasRequestedRestart && countedRestarts < maximumRestarts &&
                 canRestartFix(status.faultCode(), result);
         if (shouldRestart) {
             hasRequestedRestart = true;
+            hasRestartedBeforeFirstResult |= !hasHadResult;
             restartCount++;
         }
 

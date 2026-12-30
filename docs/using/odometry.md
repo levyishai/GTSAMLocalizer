@@ -92,9 +92,9 @@ What they cost, with four modules:
 
 | Where | Cost |
 | --- | --- |
-| Each step, in every batch message and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
+| Each step, in every batch message, except to a coprocessor, and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
 | The step builder, in the robot program | 248 bytes per step in 7 short-lived objects, of the 1.7 kB the builder allocates per step in all (measured on a desktop JVM, one sample per call). |
-| The localizer, where it reads the message (the robot program, or the coprocessor) | Nothing allocated: it checks the readings' bytes and reads past them. |
+| The localizer, where it reads the message | Nothing allocated: it checks the readings' bytes and reads past them. `GTSAMCoprocessorRunner` leaves them out of what it sends. |
 
 They are recorded by default, so a log recorded for another reason can calibrate the modules later. To leave the module readings out,
 set `shouldRecordModuleReadings = false` in the `OdometryStepConfig`. A step then carries 12 bytes instead of 108, and moves the robot
