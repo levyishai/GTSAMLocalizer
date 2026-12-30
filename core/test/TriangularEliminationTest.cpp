@@ -111,10 +111,23 @@ namespace {
         return clique;
     }
 
-    /** The largest difference between two information matrices, each entry relative to the two variables' own information. */
+    /**
+     * The largest difference between two information matrices, each entry relative to the two variables' own information. A
+     * variable without information, as one a conditional does not depend on, is compared as it is. A value that is not a number
+     * counts as an infinite difference.
+     */
     double calculateScaledDifference(const gtsam::Matrix &expected, const gtsam::Matrix &actual) {
-        const gtsam::Vector scale = expected.diagonal().cwiseSqrt().cwiseInverse();
-        return (scale.asDiagonal() * (actual - expected) * scale.asDiagonal()).cwiseAbs().maxCoeff();
+        double largestDifference = 0;
+        for (Eigen::Index row = 0; row < expected.rows(); row++) {
+            for (Eigen::Index column = 0; column < expected.cols(); column++) {
+                const double scale = std::sqrt(expected(row, row) * expected(column, column));
+                const double difference = std::abs(actual(row, column) - expected(row, column)) / (scale > 0 ? scale : 1.0);
+                if (std::isnan(difference))
+                    return std::numeric_limits<double>::infinity();
+                largestDifference = std::max(largestDifference, difference);
+            }
+        }
+        return largestDifference;
     }
 
     gtsam::Matrix calculateInformation(const gtsam::GaussianFactorGraph &factors) {
@@ -225,20 +238,30 @@ TEST(TriangularEliminationTest, aSmallCliqueIsGtsamsBitForBit) {
     expectGtsamsOwnResult(clique);
 }
 
-TEST(TriangularEliminationTest, whatIsNotALargeUnitTriangleGoesToGtsam) {
-    for (const double valueBelowDiagonal : {0.3, 1e-300, std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::quiet_NaN()}) {
+TEST(TriangularEliminationTest, anEntryBelowTheDiagonalGoesToGtsam) {
+    for (const double valueBelowDiagonal : {0.3, 1e-300, std::numeric_limits<double>::denorm_min()}) {
         Clique clique = createClique(1, true);
         clique.getTriangularFactor().matrixObject().matrix()(9, 4) = valueBelowDiagonal;
         expectGtsamsOwnResult(clique);
     }
+}
 
+TEST(TriangularEliminationTest, aValueThatIsNotANumberBelowTheDiagonalGoesToGtsam) {
+    Clique clique = createClique(1, true);
+    clique.getTriangularFactor().matrixObject().matrix()(9, 4) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(TriangularElimination::detail::eliminateOntoTriangularFactor(clique.factors, clique.frontalKeys).has_value());
+}
+
+TEST(TriangularEliminationTest, aLargerFactorThatIsNoTriangleGoesToGtsam) {
     // A factor with more rows than the triangle, which is then not the one looked at.
     std::mt19937 random(5);
     Clique withLargerFactor = createClique(2, true);
     addRandomFactor(random, withLargerFactor.getTriangularFactor().keys(), 200, withLargerFactor.factors);
     expectGtsamsOwnResult(withLargerFactor);
+}
 
-    // Fewer rows than columns: the triangle's last rows are missing.
+TEST(TriangularEliminationTest, aTriangleWithFewerRowsThanColumnsGoesToGtsam) {
+    // The triangle's last rows are missing.
     Clique withFewerRows = createClique(3, true);
     const gtsam::JacobianFactor triangularFactor = withFewerRows.getTriangularFactor();
     withFewerRows.factors.replace(0, std::make_shared<gtsam::JacobianFactor>(
@@ -247,7 +270,9 @@ TEST(TriangularEliminationTest, whatIsNotALargeUnitTriangleGoesToGtsam) {
                                        gtsam::Matrix(triangularFactor.augmentedJacobian().topRows(triangularFactor.rows() - 6)), true),
             nullptr));
     expectGtsamsOwnResult(withFewerRows);
+}
 
+TEST(TriangularEliminationTest, aTriangleWithScaledNoiseGoesToGtsam) {
     Clique withScaledNoise = createClique(4, true);
     const size_t rows = withScaledNoise.getTriangularFactor().rows();
     withScaledNoise.getTriangularFactor().get_model() = gtsam::noiseModel::Isotropic::Sigma(rows, 0.5);
