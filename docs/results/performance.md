@@ -7,16 +7,19 @@ on a thread of its own, so a slow loop delays the result, not the robot loop (se
 ## On a computer
 
 Measured with [`gtsamcalibrator benchmark`](../calibration/gtsamcalibrator.md#benchmark) on one core of an Intel Core Ultra 7 155H laptop
-(Windows 11, release build), with the development build after 26.0.0-alpha-4. Each log is two minutes of the C++
+(Windows 11, release build), with release 2026.0.0. Each log is two minutes of the C++
 simulator's default scenario (the 2026 field, four cameras, the robot driving and turning all over it), 6,000 loops at 50 Hz. Each
 number is the median of five runs:
 
 | Setting | Frames with tags | Mean | 99th percentile | Max | Peak memory |
 | --- | --- | --- | --- | --- | --- |
-| Tags fixed (a match) | 75 a second | **0.13 ms** | 0.24 ms | 2.6 ms | 40 MB |
-| Tags fixed, cameras at twice the frame rate | 150 a second | **0.14 ms** | 0.22 ms | 0.8 ms | 50 MB |
-| One camera's mount and time offset estimated | 75 a second | **0.11 ms** | 0.55 ms | 0.8 ms | 41 MB |
-| The whole field learned (`createLearnFull()`, 32 tags) | 75 a second | **1.0 ms** | 6.4 ms | 8.7 ms | 90 MB |
+| Tags fixed (a match) | 75 a second | **0.11 ms** | 0.36 ms | 3.0 ms | 41 MB |
+| Tags fixed, cameras at twice the frame rate | 150 a second | **0.11 ms** | 0.29 ms | 0.7 ms | 50 MB |
+| One camera's mount and time offset estimated | 75 a second | **0.09 ms** | 0.50 ms | 1.1 ms | 41 MB |
+| The whole field learned (`createLearnFull()`, 32 tags) | 75 a second | **0.77 ms** | 5.1 ms | 8.0 ms | 88 MB |
+
+A laptop's speed changes with its temperature and power settings: the same build measured again gave a match's 99th percentile
+anywhere from 0.28 to 0.36 ms.
 
 Peak memory is the whole calibrator process's, of which the loaded log is most in every row but the last. A robot controller
 is slower than a laptop; by how much has not been measured (see [below](#on-a-robot-controller)).
@@ -24,7 +27,7 @@ is slower than a laptop; by how much has not been measured (see [below](#on-a-ro
 ## What drives the cost
 
 - **Frames.** Each accepted frame adds its corners to the graph; twice the frames cost little more here: a mean of
-  0.140 ms against 0.133 ms.
+  0.108 ms against 0.105 ms.
 - **Estimated quantities.** A fixed map leaves the graph a chain of the last two seconds of poses, which each update touches only at its
   end. An estimated tag or camera is tied to every pose that saw it, so an update reaches much further back. The smoother is then
   updated at most every `estimationUpdateIntervalSeconds` (0.1 s) instead of every loop, which is why one estimated camera's mean is
@@ -32,7 +35,7 @@ is slower than a laptop; by how much has not been measured (see [below](#on-a-ro
   meant for practice and calibration, not matches: load the learned map with the tags fixed for a match (see
   [learning](../using/learning.md#saving-and-loading-a-map)). While learning, each update keeps the part of the factorization that
   holds the tags and folds only its new rows into it; with GTSAM's own elimination, which factors all of it again, the same log
-  took 3.0 ms, 17 ms and 24 ms, measured in turns with the numbers above.
+  took about three times as long, in the mean, the 99th percentile and the maximum, measured in turns.
 - **The covariance**, computed every 0.1 s (`covarianceIntervalSeconds`): the costliest of the slow loops while learning.
 - **The smoother's own work:** a relinearization, now and then.
 - **A recovery** rebuilds the estimate and replays the last five seconds of inputs, in one loop.

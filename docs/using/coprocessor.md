@@ -6,9 +6,9 @@ measured yet: there are no timings on a robot controller or on a coprocessor (se
 
 The program runs on ARM64 Linux with glibc 2.36 and the libstdc++ of GCC 12, or newer, as Debian 12 and Ubuntu 24.04 have. WPILib's
 NetworkTables libraries also need `libatomic`, which a minimal Debian does not have: `sudo apt-get install libatomic1` installs it. CI
-builds the program, checks these requirements, starts it on ARM64 Ubuntu 24.04 and in a Debian 12 container, and runs the library's
-tests on the first. It has not been run on a coprocessor board yet. Nothing stops it from running beside PhotonVision on the same board, but the two then share its processor, and
-that has not been tried either.
+builds the program, checks these requirements, starts it on ARM64 Ubuntu 24.04 and in a Debian 12 container, and runs the library's tests
+on the first. It has not been run on a coprocessor board yet. Nothing stops it from running beside PhotonVision on the same board, but the
+two then share its processor, and that has not been tried either.
 
 What changes, and what does not:
 
