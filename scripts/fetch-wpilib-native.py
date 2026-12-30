@@ -1,5 +1,5 @@
-"""Fetches WPILib's NetworkTables C++ libraries (ntcore, wpinet, wpiutil) for one platform into a folder: their headers in include/, the
-shared libraries in lib/, and their licenses, as the coprocessor program's build takes them (GTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY). It
+"""Fetches WPILib's NetworkTables C++ libraries (ntcore, datalog, wpinet, wpiutil) for one platform into a folder: their headers in
+include/, the shared libraries in lib/, and their licenses, as the coprocessor program's build takes them (GTSAMLOCALIZER_WPILIB_NATIVE_DIRECTORY). It
 reads them from WPILib's local Maven repository when WPILib is installed, and otherwise downloads them from WPILib's Maven server.
 
 python scripts/fetch-wpilib-native.py <platform> <folder>
@@ -12,6 +12,7 @@ CHECKSUMS (--print-checksums prints them, to compare with the .sha256 files on W
 import argparse
 import hashlib
 import io
+import os
 import re
 import sys
 import time
@@ -21,28 +22,33 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 REPOSITORY_FOLDER = Path(__file__).resolve().parent.parent
-LIBRARIES = [("ntcore", "ntcore-cpp"), ("wpinet", "wpinet-cpp"), ("wpiutil", "wpiutil-cpp")]
+LIBRARIES = [("ntcore", "ntcore-cpp"), ("datalog", "datalog-cpp"), ("wpinet", "wpinet-cpp"), ("wpiutil", "wpiutil-cpp")]
 PLATFORMS = ("windowsx86-64", "linuxx86-64", "linuxarm64", "osxuniversal")
 REMOTE_MAVEN = "https://frcmaven.wpi.edu/artifactory/release"
 LICENSE_FILES = ("LICENSE.md", "ThirdPartyNotices.txt")
 DOWNLOAD_ATTEMPTS = 4
 # The SHA-256 of every archive, by its file name, for each WPILib version the library has built against.
 CHECKSUMS = {
-    "ntcore-cpp-2026.2.1-headers.zip": "842552c7d7e9c757c28d4d2a58af29aa0e454106f5e07d997085196edda1b03a",
-    "ntcore-cpp-2026.2.1-windowsx86-64.zip": "b86c645ae8d81863ac63445543a033e5e010e3ca8ce6abc2e07299e9e86b90b3",
-    "ntcore-cpp-2026.2.1-linuxx86-64.zip": "e08fb2d1d161ae2d51780452f4be89ddb4875b44401562db409b8cbbebe508f9",
-    "ntcore-cpp-2026.2.1-linuxarm64.zip": "a584335874a8dd60328ffe5cdf355aba8c30c580e47cf29e468b3f746dd9b599",
-    "ntcore-cpp-2026.2.1-osxuniversal.zip": "1d6833f340401b756b777b7a247f04bc714b02a448a631f44b5a780b421a98d2",
-    "wpinet-cpp-2026.2.1-headers.zip": "30f5a6f0e0bf95437d498175669c4ef5e976d930b68031370b33f9bb8fa9458e",
-    "wpinet-cpp-2026.2.1-windowsx86-64.zip": "cf244c8fcdeee2fdaf965a8d3009353ef394362be7bb83fea72ab39f2211edac",
-    "wpinet-cpp-2026.2.1-linuxx86-64.zip": "6f77c03b8528a9c82a1e2df4141cfd65af8f6b7d3a2f92f250291f6546f388d9",
-    "wpinet-cpp-2026.2.1-linuxarm64.zip": "ba2545fc5a348733a2dee66350aec60dfdf51ccdb6520326c767a6d8b03eb0fc",
-    "wpinet-cpp-2026.2.1-osxuniversal.zip": "bc1253205b7657607ea282f0b7dc3bad53c633576819698bc7b657423190f2c7",
-    "wpiutil-cpp-2026.2.1-headers.zip": "edadccd3703e643ddbf06450cac82ce7ed9618527fb05c1bc972ddc4a89bff2b",
-    "wpiutil-cpp-2026.2.1-windowsx86-64.zip": "198c285998ea9aed21780761b184f58d4f831388739a51ed9134cf9e5a0df0ff",
-    "wpiutil-cpp-2026.2.1-linuxx86-64.zip": "49e325a290306a6a53a047312c38ff336056daaa1300eeaab6d2678a922efd18",
-    "wpiutil-cpp-2026.2.1-linuxarm64.zip": "6fd1e8199c6aa1065f2308ee8423bbc5d8b0deb2995f80a1e5e5e012781cd074",
-    "wpiutil-cpp-2026.2.1-osxuniversal.zip": "ac8992940ae5e1bc7ccd2816d27874cf6810f282ce5138de818e535a20373203",
+    "ntcore-cpp-2027.1-1.0-beta-headers.zip": "b2195b46b24f992e46664b6accb7c0905cdfcecd0d6a3f17c88eb6fb3cd56ab1",
+    "ntcore-cpp-2027.1-1.0-beta-windowsx86-64.zip": "aa2e8eb631a03066f0a4029df9a0ad0f8c3385c386ee40569cc2801c5c17f46e",
+    "ntcore-cpp-2027.1-1.0-beta-linuxx86-64.zip": "0bf6e2704b6209bb13a9cb801a3a86d224b382b776c4c90edc9a9323c6e1cff4",
+    "ntcore-cpp-2027.1-1.0-beta-linuxarm64.zip": "b82d35ebf0a31328fab9d613395fa6abfd2ccfd9a35864c01821bc46ed321f7d",
+    "ntcore-cpp-2027.1-1.0-beta-osxuniversal.zip": "0164daf7df70ef9f15b90aa5d8c9ba98d277714db803538b56c9b4d70bf00a4c",
+    "datalog-cpp-2027.1-1.0-beta-headers.zip": "4324b31673f09079b69706e7e3c90daa63f31c87a046f512a119adc965dbe4e0",
+    "datalog-cpp-2027.1-1.0-beta-windowsx86-64.zip": "138f4ac876fd987052ed558a0f37b4a687b0d4fe2e4ee2bc3d9b810804a339b3",
+    "datalog-cpp-2027.1-1.0-beta-linuxx86-64.zip": "27008050c787dacefc11de95be62722d234431cd4c4ab218f011e5c2f56fb395",
+    "datalog-cpp-2027.1-1.0-beta-linuxarm64.zip": "80ce076ef1153b202bfe43583f7ca1c502a0e1d1ce151c52f5d6f59486232eed",
+    "datalog-cpp-2027.1-1.0-beta-osxuniversal.zip": "37b142f1f14e94bf0b53c8644e6cc5b23e8bf7cfba993fef360e0871a1af6f59",
+    "wpinet-cpp-2027.1-1.0-beta-headers.zip": "7fa526447950364959772a5c88f39024e5a51c6c5cf51fdc44199e944ec7e4bb",
+    "wpinet-cpp-2027.1-1.0-beta-windowsx86-64.zip": "c5a6eca5d1423b544d29e7c1eff35c09b398d6dfb201f0a00449805a476fe1b3",
+    "wpinet-cpp-2027.1-1.0-beta-linuxx86-64.zip": "351723be7e9d55d9a86948a9a227b9963da64c7765acbce5c5b83274a4669c9f",
+    "wpinet-cpp-2027.1-1.0-beta-linuxarm64.zip": "4ebe615d870b8e73767390be61600e09fcf94652adff2bc950074efed6bdf0fe",
+    "wpinet-cpp-2027.1-1.0-beta-osxuniversal.zip": "0aa0be0db1a218dcf2b2df0fe119cd032f2564bdba7f9bc043bff8a1ae94efc7",
+    "wpiutil-cpp-2027.1-1.0-beta-headers.zip": "313a9ba2cb39b33fd35c5cbd11fa31c803247460a0174a651aa7ce1193b7b967",
+    "wpiutil-cpp-2027.1-1.0-beta-windowsx86-64.zip": "8d2974232977fb173fe944ec521c624bec1e8fc746bedf1b2f1537450666389d",
+    "wpiutil-cpp-2027.1-1.0-beta-linuxx86-64.zip": "5885546ebea5c7c91356abad38fa1a9bdf736c210a071ed0ca51a5a53c225751",
+    "wpiutil-cpp-2027.1-1.0-beta-linuxarm64.zip": "fb12fb1c1a1d665cadd974765d12eb3380ffbf715c0a6a4465fb3843a0b47af4",
+    "wpiutil-cpp-2027.1-1.0-beta-osxuniversal.zip": "b9a73004170ef49f43dafbcfe19b615198058a6a4c36a152b405347417361eb7",
 }
 
 
@@ -57,7 +63,12 @@ def read_wpilib_version():
 
 def find_local_maven(version):
     """WPILib's local Maven repository of the version's year, where its installer puts it on this kind of computer."""
-    wpilib_home = Path("C:/Users/Public/wpilib") if sys.platform == "win32" else Path.home() / "wpilib"
+    if sys.platform == "win32":
+        wpilib_home = Path(os.environ.get("PUBLIC", "C:/Users/Public")) / "wpilib"
+    elif sys.platform == "darwin":
+        wpilib_home = Path.home() / "wpilib"
+    else:
+        wpilib_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "wpilib"
     return wpilib_home / version.split(".")[0] / "maven"
 
 
@@ -79,7 +90,7 @@ def download(url):
 def read_archive(group, artifact, version, classifier):
     """An archive's file name and bytes, from the local Maven repository if it is there, and from WPILib's server if not."""
     name = f"{artifact}-{version}-{classifier}.zip"
-    path = f"edu/wpi/first/{group}/{artifact}/{version}/{name}"
+    path = f"org/wpilib/{group}/{artifact}/{version}/{name}"
     local = find_local_maven(version) / path
     return name, local.read_bytes() if local.exists() else download(f"{REMOTE_MAVEN}/{path}")
 
@@ -125,7 +136,7 @@ def fetch(platform, folder, version):
                     write_entry(binaries, entry, folder, f"{artifact}-{entry.filename}")
                 elif is_shared_library(entry):
                     write_entry(binaries, entry, lib, entry.filename.split("/")[-1])
-    print(f"WPILib {version} ntcore, wpinet and wpiutil for {platform} in {folder}: {sorted(path.name for path in lib.iterdir())}")
+    print(f"WPILib {version} ntcore, datalog, wpinet and wpiutil for {platform} in {folder}: {sorted(path.name for path in lib.iterdir())}")
 
 
 def print_checksums(version):

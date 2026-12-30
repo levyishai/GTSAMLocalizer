@@ -31,7 +31,7 @@ class MissingNativeLibraryTest {
     @Test
     void missingLibraryIsAFaultNotACrash(@TempDir Path emptyFolder) throws IOException, InterruptedException {
         final Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Djava.library.path=" + emptyFolder, "-cp", System.getProperty("java.class.path"), MissingNativeLibraryTest.class.getName())
+                "-Djava.library.path=" + emptyFolder, "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), MissingNativeLibraryTest.class.getName())
                 .redirectErrorStream(true)
                 .start();
         assertTrue(process.waitFor(60, TimeUnit.SECONDS));

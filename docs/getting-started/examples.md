@@ -1,6 +1,6 @@
 # Examples
 
-Three complete robot projects, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. They are in the repository's
+Three complete robot projects for WPILib 2027 and SystemCore, each a swerve drive on CTRE's Phoenix 6 with PhotonVision cameras. They are in the repository's
 [`examples/`](https://github.com/levyishai/GTSAMLocalizer/tree/main/examples) folder, and each release attaches them as zips with that
 release's vendordep. CI builds all three against every change to the library, and runs the advanced example's simulated drive and the
 AdvantageKit example's tests.
@@ -25,7 +25,7 @@ The examples' `generated/TunerConstants.java` is for a generic robot; where it c
 ## Basic
 
 The drivetrain's telemetry callback runs on its odometry thread, at up to 250 Hz, with the module positions, the gyro's raw heading and
-their time, which it converts to the FPGA clock. The example turns them into odometry steps with `GTSAMOdometryStepBuilder` and hands
+their time, on the robot clock. The example turns them into odometry steps with `GTSAMOdometryStepBuilder` and hands
 them to the main loop through a thread-safe queue. Each loop it builds a batch from the steps, every camera's frames and pose solves, and
 any reset, submits it, and reads the pose back. It resets the pose at the start of autonomous.
 
@@ -56,7 +56,8 @@ cameras' pose solves and end within 3 cm of it, while the wheels alone end about
 ## AdvantageKit
 
 AdvantageKit's TalonFX swerve template, whose odometry thread already timestamps every sample, with the vision subsystem of AdvantageKit's
-vision template. The template's NavX gyro option is left out, with its Studica vendordep. The changes for the localizer are marked in
+vision template. Two parts of the template are left out: PathPlanner, which has no version for this WPILib yet, and the NavX
+gyro option. The changes for the localizer are marked in
 the template's files:
 
 - The vision IO also logs each frame's raw tag corners and the camera's calibration, flattened into arrays, as inputs.
@@ -85,6 +86,6 @@ the template's files:
 - **Warnings:** the localizer's warnings, such as a map it cannot read, are a logged input, and are reported to the Driver Station.
 
 Its tests check, without a robot, that the gyro's signals reach the step builder, that the Pigeon's IO samples them with the yaw on
-Phoenix's simulated device, that the Limelight's IO reads results in the form a Limelight publishes them, that the inputs pass through an
+Phoenix's simulated device, that the Limelight's IO reads results in the form WPILib's driver receives them, that the inputs pass through an
 AdvantageKit log unchanged, that the real IO warns about a map it cannot read, and that the coprocessor IO reports a stall while no
 coprocessor answers.

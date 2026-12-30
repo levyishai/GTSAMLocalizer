@@ -23,7 +23,7 @@ namespace gtsamlocalizer::tools {
      * @param odometryNoise set to the result's noise formula, when it has one
      * @param notes         gets what was skipped, to print
      * @return false with the reason, leaving everything unchanged, if the JSON is not a result this tool wrote, a camera or a tag has a
-     * field a result does not have, or a value is impossible
+     * field a result does not have, a value is impossible, or the tags are in other field coordinates than the config's
      */
     bool applyResult(const nlohmann::json &result, LocalizerConfig &config, std::optional<OdometryNoiseModel> &odometryNoise,
                      std::vector<std::string> &notes, std::string &errorMessage);

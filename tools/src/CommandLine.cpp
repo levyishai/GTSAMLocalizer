@@ -371,7 +371,7 @@ layout pose and are reported as not tightened. With several logs, each must cove
 time, so what a log measured between its tags is lost, and logs of two halves of the field do not line up with each other.
 
 Result: tags.json (every tag's start pose, estimate and standard deviation, and its deviation from the layout, with large ones flagged),
-map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib AprilTag field layout that robot code and PhotonVision load).
+map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib 2027 field layout).
 From one log, map.txt also holds how the tags' errors go together, so a localizer that goes on learning from it knows the distances between
 tags better than each tag's place.
 

@@ -4,11 +4,11 @@ The localizer can solve on a coprocessor instead of the robot controller: robot 
 small program on the coprocessor sends the result back. The robot's CPU then does none of the solving. How much that saves is not
 measured yet: there are no timings on a robot controller or on a coprocessor (see [performance](../results/performance.md)).
 
-The program runs on ARM64 Linux with glibc 2.36 and the libstdc++ of GCC 12, or newer, as Debian 12 and Ubuntu 24.04 have. WPILib's
-NetworkTables libraries also need `libatomic`, which a minimal Debian does not have: `sudo apt-get install libatomic1` installs it. CI
-builds the program, checks these requirements, starts it on ARM64 Ubuntu 24.04 and in a Debian 12 container, and runs the library's tests
-on the first. It has not been run on a coprocessor board yet. Nothing stops it from running beside PhotonVision on the same board, but the
-two then share its processor, and that has not been tried either.
+The program runs on ARM64 Linux with glibc 2.38 and the libstdc++ of GCC 13, or newer, as Debian 13 and Ubuntu 24.04 have. WPILib
+2027's NetworkTables libraries need them, so Debian 12 is too old. They also need `libatomic`, which a minimal Debian does not have:
+`sudo apt-get install libatomic1` installs it. CI builds the program, checks these requirements, starts it on ARM64 Ubuntu 24.04 and
+in a Debian 13 container, and runs the library's tests on both. It has not been run on a coprocessor board yet. Nothing stops it from
+running beside PhotonVision on the same board, but the two then share its processor, and that has not been tried either.
 
 What changes, and what does not:
 

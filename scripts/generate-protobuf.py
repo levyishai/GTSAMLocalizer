@@ -16,6 +16,7 @@ installed, and otherwise from WPILib's Maven server.
 import argparse
 import hashlib
 import io
+import os
 import platform
 import re
 import stat
@@ -58,6 +59,17 @@ def read_wpilib_version():
     if match is None:
         sys.exit(f"{build_file} does not name the WPILib version (def wpilibVersion = '<version>')")
     return match.group(1)
+
+
+def find_local_maven(version):
+    """WPILib's local Maven repository of the version's year, where its installer puts it on this kind of computer."""
+    if sys.platform == "win32":
+        wpilib_home = Path(os.environ.get("PUBLIC", "C:/Users/Public")) / "wpilib"
+    elif sys.platform == "darwin":
+        wpilib_home = Path.home() / "wpilib"
+    else:
+        wpilib_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "wpilib"
+    return wpilib_home / version.split(".")[0] / "maven"
 
 
 def find_platform():
@@ -103,18 +115,18 @@ def fetch_tool(tools_folder, group_path, artifact, version, platform_name):
 def fetch_wpilib_proto_files(tools_folder, version):
     """The folder with WPILib's .proto files, taken from its wpimath jar, which carries them."""
     folder = tools_folder / f"wpimath-proto-{version}"
-    if folder.exists() and any(folder.glob("*.proto")):
+    if folder.exists() and any(folder.rglob("*.proto")):
         return folder
-    jar_path = f"edu/wpi/first/wpimath/wpimath-java/{version}/wpimath-java-{version}.jar"
-    wpilib_home = Path("C:/Users/Public/wpilib") if sys.platform == "win32" else Path.home() / "wpilib"
-    local_jar = wpilib_home / version.split(".")[0] / "maven" / jar_path
+    jar_path = f"org/wpilib/wpimath/wpimath-java/{version}/wpimath-java-{version}.jar"
+    local_jar = find_local_maven(version) / jar_path
     data = local_jar.read_bytes() if local_jar.exists() else download(f"{WPILIB_MAVEN}/{jar_path}")
-    folder.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(data)) as jar:
         for entry in jar.infolist():
-            if re.fullmatch(r"[A-Za-z0-9_]+\.proto", entry.filename):
-                (folder / entry.filename).write_bytes(jar.read(entry))
-    if not any(folder.glob("*.proto")):
+            if re.fullmatch(r"([A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.proto", entry.filename):
+                path = folder / entry.filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(jar.read(entry))
+    if not any(folder.rglob("*.proto")):
         sys.exit(f"wpimath-java-{version}.jar holds no .proto files")
     return folder
 

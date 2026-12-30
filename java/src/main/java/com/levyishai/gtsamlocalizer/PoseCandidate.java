@@ -1,6 +1,6 @@
 package com.levyishai.gtsamlocalizer;
 
-import edu.wpi.first.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Pose3d;
 
 /**
  * A robot pose solved without the localizer, such as PhotonVision's multi-tag or single-tag estimate. The localizer uses candidates only to

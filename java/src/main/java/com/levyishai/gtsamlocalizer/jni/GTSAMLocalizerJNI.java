@@ -44,7 +44,7 @@ public final class GTSAMLocalizerJNI {
 
     /**
      * @param handle a localizer's handle
-     * @return the map's tags as WPILib AprilTagFieldLayout JSON, an empty array when the localizer is faulted, or null if the export failed
+     * @return the map's tags as WPILib Field JSON, an empty array when the localizer is faulted, or null if the export failed
      */
     public static native byte[] exportLayoutJson(long handle);
 

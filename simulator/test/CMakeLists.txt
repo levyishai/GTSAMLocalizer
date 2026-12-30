@@ -1,6 +1,7 @@
 add_executable(gtsamlocalizer_simulator_tests
         BatchFileScenarioTest.cpp
         EstimationScenarioTest.cpp
+        FieldOriginTest.cpp
         ScenarioTest.cpp
         SimulatorTest.cpp
         SmootherComparisonTest.cpp

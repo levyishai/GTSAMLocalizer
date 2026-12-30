@@ -24,12 +24,14 @@ import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.result.ReinitEvent;
 import com.levyishai.gtsamlocalizer.result.TagObservationStatistics;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Quaternion;
-import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.math.geometry.Transform3d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Translation3d;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Translation3d;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -127,6 +129,8 @@ public class DistinctValues {
             final double xMeters = values.nextDouble();
             config.swerveModuleLocations[i] = new Translation2d(xMeters, values.nextDouble());
         }
+        final double fieldCenterXMeters = values.nextDouble();
+        config.fieldCenter = new Pose2d(fieldCenterXMeters, values.nextDouble(), Rotation2d.PI);
         return config;
     }
 

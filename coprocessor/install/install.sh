@@ -32,7 +32,7 @@ service=gtsamlocalizer-coprocessor
 # A system without a library the program needs fails here, with nothing installed, and not in a service that restarts forever.
 if ! "$here/gtsamlocalizer-coprocessor" --version > /dev/null; then
     echo "The program does not start on this system, so nothing was installed. If the message above names libatomic.so.1, install it" \
-        "with: sudo apt-get install libatomic1. If it names a GLIBC or GLIBCXX version, the system is too old: it needs Debian 12 or" \
+        "with: sudo apt-get install libatomic1. If it names a GLIBC or GLIBCXX version, the system is too old: it needs Debian 13 or" \
         "Ubuntu 24.04, or newer." >&2
     exit 1
 fi

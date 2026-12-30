@@ -45,7 +45,7 @@ GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(MODULE_LOCAT
 List<OdometryStep> steps = stepBuilder.addSamples(
         modulePositions,       // SwerveModulePosition[sample][module]
         gyroYaws,              // Rotation2d[sample]
-        timestampsSeconds,     // double[sample], FPGA time
+        timestampsSeconds,     // double[sample], robot clock
         pitchDegrees,          // double[sample], or an empty array
         rollDegrees,           // double[sample], or an empty array
         horizontalAccelerationsG);  // double[sample], or an empty array

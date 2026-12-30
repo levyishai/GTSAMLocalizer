@@ -61,6 +61,20 @@ class TopFileTest(SiteTest):
         self.assertEqual(self.publish("2026.0.0-alpha-10"), ["latest=false"])
         self.assertEqual(self.version_at("GTSAMLocalizer.json"), "2026.0.0-alpha-10")
 
+    def test_the_next_seasons_pre_release_leaves_the_top(self):
+        for current in ["26.0.0-alpha-4", "2026.0.0-beta-1"]:
+            with self.subTest(current=current):
+                (self.site / "GTSAMLocalizer.json").unlink(missing_ok=True)
+                self.publish(current)
+                self.assertEqual(self.publish("2027.0.0-alpha-1"), ["latest=false"])
+                self.assertEqual(self.version_at("GTSAMLocalizer.json"), current)
+                self.assertEqual(self.version_at("vendordeps/2027/GTSAMLocalizer-prerelease.json"), "2027.0.0-alpha-1")
+
+    def test_pre_releases_whose_year_has_two_digits_are_of_the_same_season(self):
+        self.publish("26.0.0-alpha-4")
+        self.publish("2026.0.0-beta-1")
+        self.assertEqual(self.version_at("GTSAMLocalizer.json"), "2026.0.0-beta-1")
+
     def test_an_older_pre_release_leaves_the_top(self):
         self.publish("2026.0.0-beta-1")
         self.assertEqual(self.publish("2026.0.0-alpha-5"), ["latest=false"])
@@ -107,6 +121,11 @@ class MissingTopFileTest(SiteTest):
         self.publish_without_top("2026.0.0-alpha-2", "2026.0.0-alpha-10", "2026.0.0-alpha-3")
         self.assertEqual(self.publish(NEW_DEV), ["top=2026.0.0-alpha-10", "latest=false"])
         self.assertEqual(self.version_at("GTSAMLocalizer.json"), "2026.0.0-alpha-10")
+
+    def test_with_two_seasons_pre_releases_it_is_of_the_earlier_season(self):
+        self.publish_without_top("26.0.0-alpha-4", "2026.0.0-beta-1", "2027.0.0-alpha-1")
+        self.assertEqual(self.publish("2027.0.0-alpha-2"), ["top=2026.0.0-beta-1", "latest=false"])
+        self.assertEqual(self.version_at("GTSAMLocalizer.json"), "2026.0.0-beta-1")
 
     def test_with_a_full_release_it_is_the_newest_full_release(self):
         self.publish_without_top("2026.0.0", "2026.0.1", "2027.0.0-beta-1")

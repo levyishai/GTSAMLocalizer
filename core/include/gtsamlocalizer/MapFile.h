@@ -2,6 +2,8 @@
 
 #include "gtsamlocalizer/MapState.h"
 
+#include <gtsam/geometry/Pose2.h>
+
 #include <optional>
 #include <string>
 
@@ -30,9 +32,10 @@ namespace gtsamlocalizer {
         static std::optional<MapState> parse(const std::string &text, std::string &errorMessage);
 
         /**
-         * @return the map's tags in WPILib's AprilTagFieldLayout JSON format, which robot code and PhotonVision can load
+         * @param fieldCenter the field's center in the map's coordinates (LocalizerConfig's), which the layout's poses are written relative to
+         * @return the map's tags in the JSON format of WPILib's Field, which robot code and PhotonVision can load
          */
-        static std::string exportLayoutJson(const MapState &map, double fieldLengthMeters, double fieldWidthMeters);
+        static std::string exportLayoutJson(const MapState &map, double fieldLengthMeters, double fieldWidthMeters, const gtsam::Pose2 &fieldCenter);
 
         /**
          * Writes every quantity in a form to review and paste into robot code: mounts as robot-to-camera transforms (x, y, z, roll, pitch,

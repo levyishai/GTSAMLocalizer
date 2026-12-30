@@ -8,8 +8,10 @@ brackets where that reads better.
 Start from a field layout:
 
 ```java
-GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField));
+GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(Field.loadField(Fields.DEFAULT_FIELD));
 ```
+
+`Field` and `Fields` are WPILib's, in `org.wpilib.fields`.
 
 The C++ `LocalizerConfig` has the same fields with the same names (its recovery settings are a `LocalizerConfig::Reinit`).
 `OdometryStepConfig` is Java only.
@@ -22,6 +24,7 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | `tagEstimation` | tags fixed | Whether and how tag poses are learned; see [below](#tag-estimation). |
 | `cameras` | none | Each camera, by the ID its frames carry; see [below](#cameras). |
 | `fieldLengthMeters`, `fieldWidthMeters` | 16.541, 8.069 | The field's size; pose candidates outside it are not trusted. The defaults are the 2026 field's. |
+| `fieldCenter` | the origin | The field's center in the coordinates of the tags' poses, with x toward the blue alliance's wall; see [below](#the-fields-coordinates). |
 | `poseKeyRateHertz` | 50 | The rate of the time grid of robot poses the smoother estimates. Odometry connects them. |
 | `smootherLagSeconds` | 2.0 | How far back the smoother keeps poses. A frame captured before that is rejected. |
 | `relinearizeSkip` | 10 | How many smoother updates pass between checks for variables to relinearize. At least 1. |
@@ -33,6 +36,23 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | `planarTiltStandardDeviationRadians` | 0.001 | How much its roll and pitch may vary. |
 | `degradedAfterSeconds` | 1.5 | Health becomes DEGRADED after this long without an accepted frame. |
 | `lostAfterSeconds` | 5.0 | Health becomes LOST after this long without one. |
+
+### The field's coordinates
+
+Every pose the localizer takes and gives (tags, resets, pose candidates, results, maps) is in one set of coordinates: those of the tags
+in the config. With a layout from `Field.loadField`, they are WPILib 2027's: the origin is the field's center, x points at the blue
+alliance's wall, and z is up from the floor. The robot faces the red alliance at a heading of 180°.
+
+To use others, set the layout's origin before creating the config, and `createFromLayout` sets `fieldCenter` to match:
+
+```java
+Field field = Field.loadField(Fields.DEFAULT_FIELD);
+field.setOrigin(Field.OriginPosition.BLUE_ALLIANCE_WALL_RIGHT_SIDE);
+GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(field);
+```
+
+The localizer uses `fieldCenter` only to tell whether a pose candidate is on the field, and to write an exported layout relative to the
+center, as WPILib reads one. The cameras' pose solves must be in the same coordinates as the tags.
 
 ## Odometry
 

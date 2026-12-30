@@ -4,13 +4,14 @@ A robot localizer for FRC, built on [GTSAM](https://gtsam.org). It takes the raw
 and the pose resets robot code already makes, and estimates where the robot is on the field, with its uncertainty. It can
 also learn where a field's tags really are, and calibrate the cameras and the wheels.
 
-Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
+Robot code uses it through a WPILib vendordep: a Java API over a native library, for SystemCore and for simulation and log replay on
 Windows, Linux and macOS. A separate program can do the [solving on an ARM64 coprocessor](using/coprocessor.md) instead of the robot
 controller.
 
 > [!WARNING]
 > **Status: alpha, not yet verified on a robot.** Everything on this site is tested in simulation: a C++ simulator with injected
-> errors, PhotonVision's simulation, and the RoboRIO build under emulation. The localizer has not run on a real robot yet; the
+> errors, PhotonVision's simulation, and the SystemCore build on another ARM64 computer. The localizer has not run on a SystemCore or on
+> a real robot yet; the
 > [real-robot validation](results/real-robot.md) page will report it. Only parts of the odometry were also
 > [compared on real matches' logs](using/odometry.md#checked-on-recorded-matches).
 >

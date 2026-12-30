@@ -1,30 +1,30 @@
 {
     "fileName": "GTSAMLocalizer.json",
     "name": "GTSAMLocalizer",
-    "version": "26.0.0-alpha-4",
+    "version": "2027.0.0-alpha-1",
     "uuid": "48b67b2e-a792-40c1-8d33-1ba1eb10c03f",
-    "frcYear": "2026",
+    "wpilibVersion": "2027.1-1",
     "mavenUrls": [
         "https://levyishai.github.io/GTSAMLocalizer/repository/"
     ],
-    "jsonUrl": "https://levyishai.github.io/GTSAMLocalizer/vendordeps/26/GTSAMLocalizer-prerelease.json",
+    "jsonUrl": "https://levyishai.github.io/GTSAMLocalizer/vendordeps/2027/GTSAMLocalizer-prerelease.json",
     "javaDependencies": [
         {
             "groupId": "com.levyishai",
             "artifactId": "gtsamlocalizer-java",
-            "version": "26.0.0-alpha-4"
+            "version": "2027.0.0-alpha-1"
         }
     ],
     "jniDependencies": [
         {
             "groupId": "com.levyishai",
             "artifactId": "gtsamlocalizer-jni",
-            "version": "26.0.0-alpha-4",
+            "version": "2027.0.0-alpha-1",
             "isJar": false,
             "skipInvalidPlatforms": true,
             "validPlatforms": [
                 "windowsx86-64",
-                "linuxathena",
+                "linuxsystemcore",
                 "linuxx86-64",
                 "osxuniversal"
             ]

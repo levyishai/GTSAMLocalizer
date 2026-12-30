@@ -1,11 +1,11 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Transform3d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.kinematics.SwerveModulePosition;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +51,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
     private static OdometryStep createStep(OdometryStepConfig config, SwerveModulePosition[] start, SwerveModulePosition[] end,
                                            double gyroYawChangeRadians, double durationSeconds) {
         final List<OdometryStep> steps = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, config).addSamples(
-                new SwerveModulePosition[][]{start, end}, new Rotation2d[]{Rotation2d.kZero, new Rotation2d(gyroYawChangeRadians)},
+                new SwerveModulePosition[][]{start, end}, new Rotation2d[]{Rotation2d.ZERO, new Rotation2d(gyroYawChangeRadians)},
                 new double[]{0, durationSeconds}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
         assertEquals(1, steps.size());
         return steps.get(0);
@@ -63,7 +63,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
     private static SwerveModulePosition[] createSlippingPositions(double robotMeters, double slipMeters, int slippingModuleCount) {
         final SwerveModulePosition[] positions = createEqualPositions(robotMeters, 0);
         for (int i = 0; i < slippingModuleCount; i++)
-            positions[i] = new SwerveModulePosition(robotMeters + slipMeters, Rotation2d.kZero);
+            positions[i] = new SwerveModulePosition(robotMeters + slipMeters, Rotation2d.ZERO);
         return positions;
     }
 
@@ -351,7 +351,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
     private static SwerveModulePosition[] createModulePositionsWithoutSlip(SwerveModulePosition[] positions, int slippingModule,
                                                                          double slipMeters) {
         final SwerveModulePosition[] withoutSlip = positions.clone();
-        withoutSlip[slippingModule] = new SwerveModulePosition(positions[slippingModule].distanceMeters - slipMeters,
+        withoutSlip[slippingModule] = new SwerveModulePosition(positions[slippingModule].distance - slipMeters,
                 positions[slippingModule].angle);
         return withoutSlip;
     }
@@ -392,10 +392,10 @@ class GTSAMOdometryStepBuilderOptionsTest {
     @Test
     void slipRejectionStaysOutWithTwoModules() {
         final Translation2d[] twoModuleLocations = {MODULE_LOCATIONS[0], MODULE_LOCATIONS[1]};
-        final SwerveModulePosition[] start = {new SwerveModulePosition(0, Rotation2d.kZero), new SwerveModulePosition(0, Rotation2d.kZero)};
-        final SwerveModulePosition[] end = {new SwerveModulePosition(ROBOT_METERS + 0.002, Rotation2d.kZero),
-                new SwerveModulePosition(ROBOT_METERS, Rotation2d.kZero)};
-        final Rotation2d[] gyroYaws = {Rotation2d.kZero, Rotation2d.kZero};
+        final SwerveModulePosition[] start = {new SwerveModulePosition(0, Rotation2d.ZERO), new SwerveModulePosition(0, Rotation2d.ZERO)};
+        final SwerveModulePosition[] end = {new SwerveModulePosition(ROBOT_METERS + 0.002, Rotation2d.ZERO),
+                new SwerveModulePosition(ROBOT_METERS, Rotation2d.ZERO)};
+        final Rotation2d[] gyroYaws = {Rotation2d.ZERO, Rotation2d.ZERO};
         final double[] timestampsSeconds = {0, SLIP_STEP_SECONDS};
 
         final OdometryStep rejectingStep = new GTSAMOdometryStepBuilder(twoModuleLocations, createSlipRejectionConfig()).addSamples(
@@ -418,7 +418,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
         config.moduleSlipRejectionSpeedMetersPerSecond = 1e-200;
         final SwerveModulePosition[] start = createEqualPositions(0, 0);
         final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 1);
-        end[1] = new SwerveModulePosition(ROBOT_METERS + 0.001, Rotation2d.kZero);
+        end[1] = new SwerveModulePosition(ROBOT_METERS + 0.001, Rotation2d.ZERO);
 
         final OdometryStep step = createStep(config, start, end, 0, SLIP_STEP_SECONDS);
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include <Eigen/Eigenvalues>
 
@@ -254,5 +255,19 @@ namespace gtsamlocalizer::tools {
                 return std::nullopt;
         return gtsam::Pose3(gtsam::Rot3::Ypr(json.at("yaw").get<double>(), json.at("pitch").get<double>(), json.at("roll").get<double>()),
                             gtsam::Point3(json.at("x").get<double>(), json.at("y").get<double>(), json.at("z").get<double>()));
+    }
+
+    bool isSameFieldCenter(const gtsam::Pose2 &first, const gtsam::Pose2 &second) {
+        constexpr double MAXIMUM_DISTANCE_METERS = 0.5, MAXIMUM_ANGLE_RADIANS = 0.1;
+        const gtsam::Pose2 difference = first.between(second);
+        return difference.translation().norm() < MAXIMUM_DISTANCE_METERS && std::abs(difference.theta()) < MAXIMUM_ANGLE_RADIANS;
+    }
+
+    std::string formatFieldCenter(const gtsam::Pose2 &fieldCenter) {
+        constexpr double DEGREES_PER_RADIAN = 180 / 3.14159265358979323846;
+        char text[96];
+        std::snprintf(text, sizeof(text), "(%.2f, %.2f) m, %.0f deg", fieldCenter.x(), fieldCenter.y(),
+                      fieldCenter.theta() * DEGREES_PER_RADIAN);
+        return text;
     }
 }

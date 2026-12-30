@@ -2,6 +2,7 @@
 
 #include "AllCalibration.h"
 #include "Benchmark.h"
+#include "Calibration.h"
 #include "CamerasCalibration.h"
 #include "CommandLine.h"
 #include "ConfigOverrides.h"
@@ -125,6 +126,27 @@ namespace gtsamlocalizer::tools {
             std::optional<OdometryNoiseModel> odometryNoise;
         };
 
+        /**
+         * A calibration that uses the tags takes their poses from the first segment, so every segment must have them in the same
+         * coordinates: a 2026 batch file and a 2027 one do not.
+         */
+        bool checkFieldCenters(const Options &options, const Inputs &inputs, std::string &errorMessage) {
+            const std::set<Command> tagCommands = {Command::ROBOT, Command::CAMERAS, Command::TAGS, Command::ALL};
+            if (tagCommands.count(options.command.value()) == 0)
+                return true;
+            const gtsam::Pose2 &firstCenter = inputs.startConfigs.front().fieldCenter;
+            for (size_t i = 1; i < inputs.startConfigs.size(); i++) {
+                const gtsam::Pose2 &center = inputs.startConfigs[i].fieldCenter;
+                if (isSameFieldCenter(firstCenter, center))
+                    continue;
+                errorMessage = inputs.segments[i].name + " is in other field coordinates than " + inputs.segments.front().name +
+                               ": the field's center is at " + formatFieldCenter(center) + ", not at " + formatFieldCenter(firstCenter) +
+                               ". Calibrate them apart";
+                return false;
+            }
+            return true;
+        }
+
         bool loadInputs(const Options &options, Inputs &inputs, std::string &errorMessage) {
             for (size_t i = 0; i < options.batchFiles.size(); i++) {
                 for (size_t j = 0; j < i; j++) {
@@ -196,7 +218,7 @@ namespace gtsamlocalizer::tools {
                 errorMessage = "The batch files hold no localizer";
                 return false;
             }
-            return true;
+            return checkFieldCenters(options, inputs, errorMessage);
         }
 
         CalibrationSettings createSettings(const Options &options, const Inputs &inputs) {
@@ -323,19 +345,23 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * Writes the learned map as the localizer loads it, and as a WPILib field layout.
+         * Writes the learned map as the localizer loads it, in the batch file's coordinates, and as a WPILib 2027 field layout, whose format
+         * is always from the field's center.
          */
-        bool writeMapFiles(const Options &options, const MapState &map, double fieldLengthMeters, double fieldWidthMeters,
-                           std::vector<std::string> &writtenFiles) {
+        bool writeMapFiles(const Options &options, const TagsCalibrationResult &tags, std::vector<std::string> &writtenFiles) {
             const std::filesystem::path directory = getOutputDirectory(options);
             std::string errorMessage;
-            if (!writeResultFile(directory / "map.txt", MapFile::serialize(map), writtenFiles, errorMessage) ||
-                !writeResultFile(directory / "layout.json", MapFile::exportLayoutJson(map, fieldLengthMeters, fieldWidthMeters), writtenFiles,
-                                 errorMessage)) {
+            const std::string layout = MapFile::exportLayoutJson(tags.map, tags.fieldLengthMeters, tags.fieldWidthMeters, tags.fieldCenter);
+            if (!writeResultFile(directory / "map.txt", MapFile::serialize(tags.map), writtenFiles, errorMessage) ||
+                !writeResultFile(directory / "layout.json", layout, writtenFiles, errorMessage)) {
                 std::cerr << "error: " << errorMessage << "\n";
                 return false;
             }
             std::cout << "Wrote " << (directory / "map.txt").string() << " and " << (directory / "layout.json").string() << "\n";
+            if (!tags.fieldCenter.equals(gtsam::Pose2(), 0))
+                std::cout << "map.txt and the results are in the batch file's coordinates, where the field's center is at "
+                          << formatFieldCenter(tags.fieldCenter) << ". layout.json is in WPILib 2027's format, from the field's center: "
+                          << "WPILib 2026 does not load it\n";
             return true;
         }
 
@@ -348,7 +374,7 @@ namespace gtsamlocalizer::tools {
                 return 1;
             }
             const int exitCode = finish(options, "tags", toJson(result.value()), "\n" + formatTagsReport(result.value()), writtenFiles);
-            if (exitCode != 0 || !writeMapFiles(options, result->map, result->fieldLengthMeters, result->fieldWidthMeters, writtenFiles))
+            if (exitCode != 0 || !writeMapFiles(options, result.value(), writtenFiles))
                 return 1;
             return 0;
         }
@@ -368,8 +394,7 @@ namespace gtsamlocalizer::tools {
                 return 1;
             }
             const int exitCode = finish(options, "all", toJson(result.value()), "\n" + formatAllReport(result.value()), writtenFiles);
-            if (exitCode != 0 || !writeMapFiles(options, result->refinedTags.map, result->refinedTags.fieldLengthMeters,
-                                                result->refinedTags.fieldWidthMeters, writtenFiles))
+            if (exitCode != 0 || !writeMapFiles(options, result->refinedTags, writtenFiles))
                 return 1;
             return 0;
         }

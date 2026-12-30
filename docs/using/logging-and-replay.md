@@ -94,14 +94,15 @@ GTSAMLocalizer's pose stays on the robot; WPILib's estimator, fed with PhotonVis
 ## Two ways to replay
 
 **Replaying the logged results.** The default: the logged status is used as it is, and the robot code around the localizer replays
-exactly as it ran. Use it to debug robot code. It is exact: a status read back from the log is the logged one bit for bit, the poses in
-its result included.
+as it ran. Use it to debug robot code. A status read back from the log is the logged one bit for bit, the poses in its result included.
+What robot code computes from logged angles can differ in the last digits, about 1e-15: WPILib 2027's `Rotation2d` keeps an angle's
+cosine and sine, not the angle, so an angle read back from a log is not always the same to the last bit.
 
 **Solving again.** In a replay, a `GTSAMInlineRunner` can solve the logged batches again, with the same or other settings, next to the
 logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
 calibration on a real match before deploying it. It is close, not identical: a computer's build of the library differs from the
-robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
-asynchronous runner on a loaded robot may have dropped a late batch, or its frames, that a replay solves.
+robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), the logged
+angles can too, as above, and an asynchronous runner on a loaded robot may have dropped a late batch, or its frames, that a replay solves.
 
 ## Batch files
 

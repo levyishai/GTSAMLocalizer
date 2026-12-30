@@ -1,15 +1,15 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
-import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Transform3d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Twist2d;
-import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
-import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Twist2d;
+import org.wpilib.math.kinematics.SwerveDriveKinematics;
+import org.wpilib.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.util.MathUtil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -141,7 +141,7 @@ final class ReferenceOdometryStepBuilder {
         if (!Double.isFinite(gyroRotation.getCos()) || !Double.isFinite(gyroRotation.getSin()))
             return false;
         for (SwerveModulePosition position : wheelPositions) {
-            if (position == null || position.angle == null || !Double.isFinite(position.distanceMeters) ||
+            if (position == null || position.angle == null || !Double.isFinite(position.distance) ||
                     !Double.isFinite(position.angle.getCos()) || !Double.isFinite(position.angle.getSin()))
                 return false;
         }
@@ -159,13 +159,13 @@ final class ReferenceOdometryStepBuilder {
             gyroJumpCount++;
 
         final double yawChangeRadians = isGyroJump ? wheelTwist.dtheta : gyroYawChangeRadians;
-        final Pose2d endPose = Pose2d.kZero.exp(new Twist2d(wheelTwist.dx, wheelTwist.dy, yawChangeRadians));
+        final Pose2d endPose = Pose2d.ZERO.plus(new Twist2d(wheelTwist.dx, wheelTwist.dy, yawChangeRadians).exp());
         final boolean isCollision = timestampSeconds <= collisionEndTimestampSeconds;
         wasCollisionDetected |= isCollision;
         return new OdometryStep(
                 previousTimestampSeconds,
                 timestampSeconds,
-                new Transform3d(Pose3d.kZero, new Pose3d(endPose)),
+                new Transform3d(Pose3d.ZERO, new Pose3d(endPose)),
                 calculateStandardDeviations(
                         timestampSeconds - previousTimestampSeconds,
                         endPose.getTranslation().getNorm(),
@@ -195,7 +195,7 @@ final class ReferenceOdometryStepBuilder {
     private double calculateKinematicResidualMeters(Twist2d wheelTwist, SwerveModulePosition[] wheelPositions) {
         double squaredResidualSum = 0;
         for (int i = 0; i < moduleLocations.length; i++) {
-            final double distanceMeters = wheelPositions[i].distanceMeters - previousWheelPositions[i].distanceMeters;
+            final double distanceMeters = wheelPositions[i].distance - previousWheelPositions[i].distance;
             final Rotation2d angle = wheelPositions[i].angle;
             final double predictedXMeters = wheelTwist.dx - wheelTwist.dtheta * moduleLocations[i].getY();
             final double predictedYMeters = wheelTwist.dy + wheelTwist.dtheta * moduleLocations[i].getX();

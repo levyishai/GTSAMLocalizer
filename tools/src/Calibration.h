@@ -135,4 +135,15 @@ namespace gtsamlocalizer::tools {
     nlohmann::json toJson(const gtsam::Pose3 &pose);
 
     std::optional<gtsam::Pose3> readPoseJson(const nlohmann::json &json);
+
+    /**
+     * @return whether two configs' fieldCenter (LocalizerConfig) are of one coordinate system. The variants of one season's field differ by
+     * centimeters, so their centers do too; another origin moves the center by meters.
+     */
+    bool isSameFieldCenter(const gtsam::Pose2 &first, const gtsam::Pose2 &second);
+
+    /**
+     * @return a field center as text for a message, as "(8.27, 4.03) m, 180 deg"
+     */
+    std::string formatFieldCenter(const gtsam::Pose2 &fieldCenter);
 }

@@ -124,6 +124,7 @@ namespace gtsamlocalizer::tools {
         const LocalizerConfig &firstConfig = startConfigs.front();
         result.fieldLengthMeters = firstConfig.fieldLengthMeters;
         result.fieldWidthMeters = firstConfig.fieldWidthMeters;
+        result.fieldCenter = firstConfig.fieldCenter;
         const int referenceTagID = options.referenceTagID.value_or(firstConfig.tagEstimation.referenceTagID);
         if (options.gauge == TagGauge::REFERENCE_TAG && firstConfig.tags.count(referenceTagID) == 0) {
             errorMessage = "The reference tag " + std::to_string(referenceTagID) + " is not in the batch file's layout";
@@ -357,6 +358,7 @@ namespace gtsamlocalizer::tools {
                                               {"rmsPixelError", tag.statistics.rmsPixelError}}}});
         nlohmann::json json = {
                 {"tags", tags},
+                {"fieldCenter", {{"x", result.fieldCenter.x()}, {"y", result.fieldCenter.y()}, {"yaw", result.fieldCenter.theta()}}},
                 {"gauge", {{"gauge", result.tagEstimation.gauge == TagGauge::AVERAGE ? "AVERAGE" : "REFERENCE_TAG"},
                            {"referenceTagID", result.tagEstimation.referenceTagID},
                            {"referenceTagHold", result.tagEstimation.referenceTagHold == ReferenceTagHold::PLANAR_POSE ? "PLANAR_POSE" : "FULL_POSE"}}},

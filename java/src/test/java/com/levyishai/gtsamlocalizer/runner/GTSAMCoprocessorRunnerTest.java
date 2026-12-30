@@ -11,11 +11,11 @@ import com.levyishai.gtsamlocalizer.config.CameraConfig;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import edu.wpi.first.networktables.NetworkTableInstance;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.wpilib.networktables.NetworkTableInstance;
 
 import java.nio.file.Path;
 import java.util.ArrayList;

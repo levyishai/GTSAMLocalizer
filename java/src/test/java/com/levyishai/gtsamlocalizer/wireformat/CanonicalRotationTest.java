@@ -1,13 +1,13 @@
 package com.levyishai.gtsamlocalizer.wireformat;
 
 import com.levyishai.gtsamlocalizer.ResultBits;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Quaternion;
-import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.math.geometry.Translation3d;
-import edu.wpi.first.math.proto.Geometry3D.ProtobufPose3d;
-import edu.wpi.first.util.protobuf.ProtobufBuffer;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.math.geometry.proto.detail.ProtobufPose3d;
+import org.wpilib.util.protobuf.ProtobufBuffer;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;

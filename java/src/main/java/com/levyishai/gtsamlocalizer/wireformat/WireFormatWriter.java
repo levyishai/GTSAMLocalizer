@@ -1,8 +1,8 @@
 package com.levyishai.gtsamlocalizer.wireformat;
 
-import edu.wpi.first.math.geometry.Quaternion;
-import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.math.geometry.Translation3d;
+import org.wpilib.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;

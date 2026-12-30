@@ -1,10 +1,10 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.kinematics.SwerveModulePosition;
 
 import java.util.List;
 import java.util.Random;
@@ -182,7 +182,7 @@ class GTSAMOdometryStepBuilderReferenceTest {
             switch (random.nextInt(120)) {
                 case 0 -> timestampsSeconds[sampleIndex] = Double.NaN;
                 case 1 -> timestampsSeconds[sampleIndex] = timeSeconds - 3 * SAMPLE_SECONDS;
-                case 2 -> wheelPositions[sampleIndex][0] = new SwerveModulePosition(Double.NaN, Rotation2d.kZero);
+                case 2 -> wheelPositions[sampleIndex][0] = new SwerveModulePosition(Double.NaN, Rotation2d.ZERO);
                 case 3 -> gyroRotations[sampleIndex] = null;
                 default -> {
                 }

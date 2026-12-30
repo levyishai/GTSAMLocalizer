@@ -125,7 +125,7 @@ public class GTSAMLocalizer implements AutoCloseable {
     }
 
     /**
-     * @return the map's tag poses as WPILib AprilTagFieldLayout JSON, or an empty text when faulted
+     * @return the map's tag poses as WPILib Field JSON, or an empty text when faulted
      * @throws GTSAMLocalizerException if the localizer is closed
      */
     public synchronized String exportLayoutJson() {

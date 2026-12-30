@@ -46,8 +46,7 @@ The benchmark's report lists the loops over twice the median by which of these h
 
 | Controller | Time per loop |
 | --- | --- |
-| RoboRIO | Not yet available |
-| SystemCore | Not supported yet: the vendordep has no native library for it |
+| SystemCore | Not yet available |
 
 Nor is there a timing of the [coprocessor program](../using/coprocessor.md) on a coprocessor, or of the round trip to one.
 

@@ -4,7 +4,7 @@ A robot localizer for FRC, built on [GTSAM](https://gtsam.org). It takes the raw
 and pose resets, and estimates where the robot is, with its uncertainty. It can also learn where a field's tags really are,
 and calibrate the cameras and the wheels.
 
-Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and replay on
+Robot code uses it through a WPILib vendordep: a Java API over a native library, for SystemCore and for simulation and replay on
 Windows, Linux and macOS.
 A separate program can do the solving on an ARM64 coprocessor instead of the robot controller.
 
@@ -24,7 +24,7 @@ Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) sco
 
 > [!WARNING]
 > **Status: alpha, not yet verified on a robot.** Everything is tested in simulation: a C++ simulator with injected errors, PhotonVision's
-> simulation, and the RoboRIO build under emulation.
+> simulation, and the SystemCore build on another ARM64 computer with the system SystemCore's is made from.
 >
 > **Disclaimer:** This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily
 > tested in simulations - *USE AT YOUR OWN RISK*. Unfortunately I lack the time and perhaps the skills to do this solely myself. This is
@@ -32,14 +32,15 @@ Over two whole 90 s runs with the library's defaults, GTSAMLocalizer (green) sco
 
 ## Install
 
-In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of the newest release:
+In VS Code, **WPILib: Manage Vendor Libraries**, then **Install new library (online)**, with the address of the newest version for WPILib 2027,
+pre-releases included:
 
 ```
-https://levyishai.github.io/GTSAMLocalizer/GTSAMLocalizer.json
+https://levyishai.github.io/GTSAMLocalizer/vendordeps/2027/GTSAMLocalizer-prerelease.json
 ```
 
 To pin a version, use its own address, such as
-`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-26.0.0-alpha-4.json`. The newest commit of `main` is at
+`https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-2027.0.0-alpha-1.json`. The newest commit of `main` is at
 `https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json`, as a development build that only CI has tested. See
 [installation](https://levyishai.github.io/GTSAMLocalizer/getting-started/installation/).
 
@@ -67,7 +68,7 @@ To pin a version, use its own address, such as
 
 ## Building and testing
 
-**Windows** needs Visual Studio Build Tools 2022, CMake 3.24 or newer and WPILib 2026 (its JDK and RoboRIO toolchain). The first
+**Windows** needs Visual Studio Build Tools 2022, CMake 3.24 or newer and WPILib 2027 (its JDK 25). The first
 configure downloads GTSAM and GoogleTest.
 
 ```
@@ -78,7 +79,7 @@ cd java
 gradlew test
 ```
 
-**Linux and macOS** need a C++17 compiler, CMake 3.24 or newer, Ninja and a JDK. On macOS the preset is `macos` and the folder
+**Linux and macOS** need a C++17 compiler, CMake 3.24 or newer, Ninja and a JDK 25. On macOS the preset is `macos` and the folder
 `build/macos`.
 
 ```
@@ -94,10 +95,10 @@ The calibrator's tests are `build/linux/tools/test/gtsamlocalizer_tools_tests`. 
 minutes each on Windows only (`DESKTOP_TOOLS_TEST_FILTER` in the workflow).
 
 The Java tests run after the C++ ones, which write a simulator run that the Java tests replay through JNI. On Windows,
-`scripts/PublishLocal.ps1` also cross-builds the RoboRIO library (the `roborio-windows` preset) and publishes both to the local Maven
-repository (`~/.m2`).
+`scripts/PublishLocal.ps1` also cross-builds the SystemCore library (the `systemcore-windows` preset), with the SystemCore toolchain that
+WPILib 2027 installs, and publishes both to the local Maven repository (`~/.m2`).
 The `msvc-asan` preset runs everything under AddressSanitizer, and `msvc-checked` with assertions on and every Eigen value that was never
-set starting as NaN. `-DGTSAMLOCALIZER_ENABLE_LTO=ON` adds link-time optimization to GCC and Clang release builds; the RoboRIO and ARM64
+set starting as NaN. `-DGTSAMLOCALIZER_ENABLE_LTO=ON` adds link-time optimization to GCC and Clang release builds; the SystemCore and ARM64
 presets turn it on.
 
 The coprocessor program is built only when CMake is given WPILib's NetworkTables libraries, which a script fetches:
@@ -129,21 +130,23 @@ resets, kidnapped starts), and the tests check that the localizer recovers each 
 ## Releasing
 
 Raise the version in `version.txt` (`<year>.<minor>.<patch>`, with `-alpha-<n>`, `-beta-<n>` or `-rc-<n>` for a pre-release; a new
-season starts a new year, with that year's WPILib in `java/build.gradle`), merge to `main`, and push the tag `v<version>` on that commit.
+season starts a new year, with that year's WPILib in `java/build.gradle`), merge to `main`, or to the branch named after the version's year
+while the next season is prepared there, and push the tag `v<version>` on that commit.
 Keep a pre-release's number under 10: WPILib's check for updates compares it as text, so it does not offer `alpha-10` after `alpha-9`.
 
 ```
-git tag v2026.0.1
-git push origin v2026.0.1
+git tag v2027.0.1
+git push origin v2027.0.1
 ```
 
 CI builds and tests every platform, publishes the Maven repository and the vendordeps to the `gh-pages` branch, and makes a GitHub
 release, marked as a pre-release for `-alpha`, `-beta` and `-rc`, with the vendordep, the calibrator for Windows, Linux and macOS, the
 coprocessor program, the example projects, the licenses, their SHA-256 sums and build attestations. Its notes list the pull requests
 merged since the previous version, with their authors. A published version never changes: a tag whose version is already published fails,
-and release tags cannot be moved or deleted. A tag on a commit that is not on `main` fails too.
+and release tags cannot be moved or deleted. A tag on a commit that is on neither `main` nor the year's branch fails too, and one on
+the year's branch leaves the published documentation as it is.
 
-After the release, raise `version.txt` to the next version (`2026.0.1` after `2026.0.0`) in the next pull request, with the examples' vendordeps
+After the release, raise `version.txt` to the next version (`2027.0.1` after `2027.0.0`) in the next pull request, with the examples' vendordeps
 on the release (`scripts/update-example-vendordeps.py`). The development builds count their commits from the newest release, so only
 under a new version do they come after those before it, for WPILib's check for updates.
 
@@ -157,6 +160,9 @@ push, which waits for it.
 Every pull request runs all of it as a dry run, of a release and of the development build, and publishes nothing: the site it would
 publish is the `site-preview` artifact, the development release's files and notes the `dev-release-preview` artifact, and the run's
 summary page lists them.
+
+Before a tag, rehearse the release: `gh workflow run build-and-test.yml --ref <branch>` runs every build and test with the release's own
+version, and keeps the release's files and notes as the `release-preview` artifact.
 
 ## License
 

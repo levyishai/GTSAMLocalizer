@@ -57,7 +57,7 @@ namespace gtsamlocalizer {
 
     MessageLocalizer::MessageLocalizer(const LocalizerConfig &config, const std::optional<MapState> &map, std::vector<std::string> mapWarnings)
             : localizer(config, map), startMap(localizer.exportMap()), fieldLengthMeters(config.fieldLengthMeters),
-              fieldWidthMeters(config.fieldWidthMeters), warnings(std::move(mapWarnings)) {
+              fieldWidthMeters(config.fieldWidthMeters), fieldCenter(config.fieldCenter), warnings(std::move(mapWarnings)) {
         for (const std::string &warning : localizer.getConfigWarnings())
             warnings.push_back(warning);
     }
@@ -111,7 +111,7 @@ namespace gtsamlocalizer {
 
     std::string MessageLocalizer::exportLayoutJson() const {
         try {
-            return isFaulted() ? std::string() : MapFile::exportLayoutJson(localizer.exportMap(), fieldLengthMeters, fieldWidthMeters);
+            return isFaulted() ? std::string() : MapFile::exportLayoutJson(localizer.exportMap(), fieldLengthMeters, fieldWidthMeters, fieldCenter);
         } catch (...) {
             return {};
         }

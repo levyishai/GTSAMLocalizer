@@ -61,7 +61,7 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
     CompletableFuture<String> exportMap();
 
     /**
-     * @return the map's tags as WPILib AprilTagFieldLayout JSON, which AprilTagFieldLayout and PhotonVision can load, or an empty text when
+     * @return the map's tags as WPILib Field JSON, which Field and PhotonVision can load, or an empty text when
      * no localizer is running, it is faulted, or the export failed
      */
     CompletableFuture<String> exportLayoutJson();

@@ -40,20 +40,19 @@ Limelight there are two ways:
   `VisionIOLimelight`.
 
 > [!WARNING]
-> `VisionIOLimelight` has never run with a real Limelight. Limelight does not document the order of the corners, whether their pixels
-> are raw, the format of its calibration file, or whether every frame is published; the IO takes them from results and calibration files
-> that teams published. Its Javadoc lists each of these and how to check them. Do so before you trust the pose.
+> `VisionIOLimelight` has never run with a real Limelight. It reads WPILib's own Limelight driver, which does not document the order of
+> the corners, whether their pixels are raw, or whether every frame is published; the IO takes them from results that teams published.
+> Its Javadoc lists each of these and how to check them. Do so before you trust the pose.
 
-`VisionIOLimelight` gives a MegaTag 1 pose the largest ambiguity of the tags in its results, and counts a tag without one as fully
-ambiguous. With a LimelightOS version whose results have no ambiguity, single-tag MegaTag 1 poses are therefore not used, neither by the
-drive's own estimator nor to start or recover the localizer.
+It needs two things set up in the Limelight's web interface:
 
-It needs three things set up:
+1. The corners, turned on in the Output tab of every pipeline you use.
+2. A calibration of the camera. The Limelight sends it with every result, and without one of your own it sends a default, which is less
+   accurate.
 
-1. The JSON results and the corners, turned on in the Output tab of every pipeline you use.
-2. The camera's calibration file, made at the pipeline's resolution, in the robot project as
-   `src/main/deploy/limelight/<name>.cal`.
-3. The camera's pose on the robot in both places: the web interface, for the MegaTag poses, and `robotToCamera`, for the localizer.
+The camera's pose on the robot is set once, in robot code: the driver sends it to the Limelight, for the MegaTag poses. Cameras on
+SystemCore's USB ports, which SystemCore's own vision software runs, are read the same way, by the names in WPILib's `Limelight` class,
+such as `Limelight.SYSTEMCORE_USB0`. That has not been tried either.
 
 ## The mount
 
@@ -76,7 +75,7 @@ batch.addTagFrame(new TagFrame(cameraID, captureTimeSeconds, tags, robotToCamera
 
 ## Time
 
-Each frame carries its capture time, on the robot clock. PhotonVision's `result.getTimestampSeconds()` is that, in FPGA time, once its
+Each frame carries its capture time, on the robot clock. PhotonVision's `result.getTimestampSeconds()` is that, once its
 time sync with the robot runs, which it does by default. Two settings correct a camera's timing:
 
 | Setting | For | How to find it |

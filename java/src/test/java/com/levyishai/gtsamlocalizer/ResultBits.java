@@ -2,8 +2,8 @@ package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.proto.GTSAMLocalizerMessages.ProtobufGTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;

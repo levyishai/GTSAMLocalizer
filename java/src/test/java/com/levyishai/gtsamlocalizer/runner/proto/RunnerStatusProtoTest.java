@@ -22,10 +22,10 @@ import com.levyishai.gtsamlocalizer.runner.GTSAMInlineRunner;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import com.levyishai.gtsamlocalizer.wireformat.DistinctValues;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.util.protobuf.ProtobufBuffer;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.util.protobuf.ProtobufBuffer;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -73,7 +73,7 @@ class RunnerStatusProtoTest {
      * A result without a pose, a covariance, lists or a report, as the localizer's first results are.
      */
     private static GTSAMLocalizerResult createBareResult(Health health, List<FrameReport> frameReports, Optional<EstimationReport> report) {
-        return new GTSAMLocalizerResult(3, false, 0, Pose3d.kZero, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, health, 0, false, "",
+        return new GTSAMLocalizerResult(3, false, 0, Pose3d.ZERO, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, health, 0, false, "",
                 frameReports, List.of(), 0, report, NO_PROBLEMS, 0, 0);
     }
 
@@ -252,9 +252,9 @@ class RunnerStatusProtoTest {
         tagStatistics.put(5, new TagObservationStatistics(1, nan, positive, negative, -0.0, nan));
         final EstimationReport report = new EstimationReport(nan,
                 List.of(new QuantityEstimate(QuantityKind.CAMERA_MOUNT, 1, values, values, values, values, false)), tagStatistics);
-        final ReinitEvent event = new ReinitEvent(nan, false, true, Pose3d.kZero, Pose3d.kZero, positive, negative, 1, 1,
-                List.of(new PoseCandidate(0, nan, Pose3d.kZero, positive, 1)), false, 0, 0);
-        final GTSAMLocalizerResult result = new GTSAMLocalizerResult(1, true, nan, Pose3d.kZero, true, covariance, positive, negative, nan, -0.0,
+        final ReinitEvent event = new ReinitEvent(nan, false, true, Pose3d.ZERO, Pose3d.ZERO, positive, negative, 1, 1,
+                List.of(new PoseCandidate(0, nan, Pose3d.ZERO, positive, 1)), false, 0, 0);
+        final GTSAMLocalizerResult result = new GTSAMLocalizerResult(1, true, nan, Pose3d.ZERO, true, covariance, positive, negative, nan, -0.0,
                 Health.OK, nan, false, "", List.of(new FrameReport(0, nan, FrameDecision.REJECTED_CHI_SQUARE, positive, negative, nan, List.of(1))),
                 List.of(event), 1, Optional.of(report), NO_PROBLEMS, 0, 0);
         final RunnerStatus status = new RunnerStatus(result, false, false, 0, nan, positive, negative, 0, 0, FaultCode.NONE, "", "", false, false);
@@ -272,7 +272,7 @@ class RunnerStatusProtoTest {
      */
     @Test
     void extremeWholeNumbersRoundTrip() throws IOException {
-        final GTSAMLocalizerResult result = new GTSAMLocalizerResult(Long.MIN_VALUE, false, 0, Pose3d.kZero, false, Collections.nCopies(36, 0.0),
+        final GTSAMLocalizerResult result = new GTSAMLocalizerResult(Long.MIN_VALUE, false, 0, Pose3d.ZERO, false, Collections.nCopies(36, 0.0),
                 0, 0, 0, 0, Health.OK, 0, false, "", List.of(new FrameReport(Integer.MIN_VALUE, 0, FrameDecision.ACCEPTED, 0, 0, 0,
                 List.of(Integer.MAX_VALUE, Integer.MIN_VALUE, -1))), List.of(), Integer.MAX_VALUE, Optional.empty(),
                 new InputProblemCounts(Integer.MAX_VALUE, Integer.MIN_VALUE, -1, 0, 1, 2, 3), Long.MAX_VALUE, Long.MAX_VALUE - 1);
@@ -340,7 +340,7 @@ class RunnerStatusProtoTest {
         assertEquals("", status.faultMessage());
         assertEquals(Health.LOST, result.health());
         assertFalse(result.hasPose());
-        assertEquals(Pose3d.kZero, result.fieldToRobot());
+        assertEquals(Pose3d.ZERO, result.fieldToRobot());
         assertEquals(Collections.nCopies(36, 0.0), result.covariance());
         assertTrue(result.estimationReport().isEmpty());
     }
@@ -438,7 +438,7 @@ class RunnerStatusProtoTest {
 
         assertEquals("proto:gtsamlocalizer.proto.ProtobufRunnerStatus", RunnerStatus.proto.getTypeString());
         assertEquals("proto:gtsamlocalizer.proto.ProtobufGTSAMLocalizerResult", GTSAMLocalizerResult.proto.getTypeString());
-        assertEquals(List.of("proto:geometry3d.proto", "proto:gtsamlocalizer.proto"), schemaNames);
+        assertEquals(List.of("proto:wpi/math/protobuf/geometry3d.proto", "proto:gtsamlocalizer.proto"), schemaNames);
         assertEquals(RunnerStatus.class, RunnerStatus.proto.getTypeClass());
         assertEquals(GTSAMLocalizerResult.class, GTSAMLocalizerResult.proto.getTypeClass());
         assertTrue(RunnerStatus.proto.isImmutable());

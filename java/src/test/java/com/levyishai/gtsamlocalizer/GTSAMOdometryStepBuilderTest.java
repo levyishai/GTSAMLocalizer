@@ -1,10 +1,10 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.kinematics.SwerveModulePosition;
 
 import java.util.List;
 
@@ -37,7 +37,7 @@ class GTSAMOdometryStepBuilderTest {
     private static SwerveModulePosition[] createStraightPositions(double distanceMeters) {
         return createModulePositions(
                 new double[]{distanceMeters, distanceMeters, distanceMeters, distanceMeters},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero}
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO}
         );
     }
 
@@ -47,7 +47,7 @@ class GTSAMOdometryStepBuilderTest {
         final double[] timestamps = new double[sampleCount];
         for (int i = 0; i < sampleCount; i++) {
             positions[i] = createStraightPositions(i * STRAIGHT_STEP_METERS);
-            gyroRotations[i] = Rotation2d.kZero;
+            gyroRotations[i] = Rotation2d.ZERO;
             timestamps[i] = i * 0.02;
         }
         return builder.addSamples(positions, gyroRotations, timestamps, NO_SIGNAL, NO_SIGNAL, horizontalAccelerationsG);
@@ -80,7 +80,7 @@ class GTSAMOdometryStepBuilderTest {
         final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
 
         final List<OdometryStep> steps = builder.addSamples(new SwerveModulePosition[][]{start, end},
-                new Rotation2d[]{Rotation2d.kZero, new Rotation2d(yawChangeRadians)}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new Rotation2d[]{Rotation2d.ZERO, new Rotation2d(yawChangeRadians)}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(1, steps.size());
         assertEquals(0, builder.getLatestKinematicResidualMeters(), 1e-9);
@@ -108,7 +108,7 @@ class GTSAMOdometryStepBuilderTest {
         final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
 
         final List<OdometryStep> steps = builder.addSamples(new SwerveModulePosition[][]{start, end},
-                new Rotation2d[]{Rotation2d.kZero, new Rotation2d(gyroYawChangeRadians)}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new Rotation2d[]{Rotation2d.ZERO, new Rotation2d(gyroYawChangeRadians)}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(gyroYawChangeRadians, steps.get(0).motion().getRotation().getZ(), 1e-9);
         assertEquals(wheelScale * gyroYawChangeRadians, steps.get(0).wheelYawChangeRadians(), 1e-9);
@@ -120,11 +120,11 @@ class GTSAMOdometryStepBuilderTest {
         final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
         final SwerveModulePosition[] end = createModulePositions(
                 new double[]{0.03, STRAIGHT_STEP_METERS, STRAIGHT_STEP_METERS, STRAIGHT_STEP_METERS},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero}
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO}
         );
 
         final List<OdometryStep> steps = builder.addSamples(new SwerveModulePosition[][]{createStraightPositions(0), end},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertTrue(builder.getLatestKinematicResidualMeters() > 0.004, "residual " + builder.getLatestKinematicResidualMeters());
         final double slipStandardDeviationMeters =
@@ -142,7 +142,7 @@ class GTSAMOdometryStepBuilderTest {
 
         final List<OdometryStep> steps = builder.addSamples(
                 new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS)},
-                new Rotation2d[]{Rotation2d.kZero, new Rotation2d(gyroYawChangeRadians)}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new Rotation2d[]{Rotation2d.ZERO, new Rotation2d(gyroYawChangeRadians)}, new double[]{0, 0.02}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(gyroYawChangeRadians, builder.getLatestYawMismatchRadians(), 1e-9);
         assertEquals(gyroYawChangeRadians, steps.get(0).motion().getRotation().getZ(), 1e-9);
@@ -176,7 +176,7 @@ class GTSAMOdometryStepBuilderTest {
         for (int i = 0; i <= rateHertz; i++) {
             timestamps[i] = (double) i / rateHertz;
             positions[i] = createStraightPositions(2 * timestamps[i]);
-            positions[i][0].distanceMeters += 0.5 * timestamps[i];
+            positions[i][0].distance += 0.5 * timestamps[i];
             gyroRotations[i] = new Rotation2d(1.2 * timestamps[i]);
         }
         final List<OdometryStep> steps = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG)
@@ -196,7 +196,7 @@ class GTSAMOdometryStepBuilderTest {
 
         final List<OdometryStep> steps = builder.addSamples(
                 new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.fromDegrees(90)}, new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.fromDegrees(90)}, new double[]{0, STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(1, steps.size());
         assertEquals(0, steps.get(0).motion().getRotation().getZ(), 1e-9);
@@ -213,7 +213,7 @@ class GTSAMOdometryStepBuilderTest {
     @Test
     void smallGyroJumpAfterAResetTakesTheWheelsRotation() {
         final SwerveModulePosition[][] positions = {createStraightPositions(0), createStraightPositions(0.004), createStraightPositions(0.008)};
-        final Rotation2d[] gyroRotations = {Rotation2d.kZero, Rotation2d.kZero, Rotation2d.fromDegrees(10)};
+        final Rotation2d[] gyroRotations = {Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.fromDegrees(10)};
         final double[] timestamps = {1.0, 1.004, 1.008};
 
         final GTSAMOdometryStepBuilder resetBuilder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
@@ -240,7 +240,7 @@ class GTSAMOdometryStepBuilderTest {
         final List<OdometryStep> steps = builder.addSamples(
                 new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(0), createStraightPositions(0),
                         createStraightPositions(0)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.fromDegrees(0.6), Rotation2d.fromDegrees(2.6), Rotation2d.fromDegrees(3)},
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.fromDegrees(0.6), Rotation2d.fromDegrees(2.6), Rotation2d.fromDegrees(3)},
                 new double[]{1.0, 1.004, 1.008, 1.012}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(List.of(true, true, false), steps.stream().map(OdometryStep::isGyroJump).toList());
@@ -259,7 +259,7 @@ class GTSAMOdometryStepBuilderTest {
         builder.expectGyroJump(Double.NaN);
         builder.addSamples(
                 new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(0.004), createStraightPositions(0.008)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.fromDegrees(10)}, new double[]{1.0, 1.004, 1.008},
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.fromDegrees(10)}, new double[]{1.0, 1.004, 1.008},
                 NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(1, builder.getGyroJumpCount());
@@ -274,7 +274,7 @@ class GTSAMOdometryStepBuilderTest {
 
         final List<OdometryStep> steps = builder.addSamples(
                 new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(0.01), createStraightPositions(0.02)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero}, new double[]{0, 0, STEP_SECONDS},
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO}, new double[]{0, 0, STEP_SECONDS},
                 NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(1, steps.size());
@@ -312,7 +312,7 @@ class GTSAMOdometryStepBuilderTest {
 
         final List<OdometryStep> steps = builder.addSamples(
                 new SwerveModulePosition[][]{createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS)},
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero}, new double[]{0, 0.02}, new double[]{0, 0}, new double[]{0, tiltedDegrees},
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO}, new double[]{0, 0.02}, new double[]{0, 0}, new double[]{0, tiltedDegrees},
                 NO_SIGNAL);
 
         assertEquals(STRAIGHT_STEP_STANDARD_DEVIATION_METERS * CONFIG.collisionStandardDeviationFactor,
@@ -325,8 +325,8 @@ class GTSAMOdometryStepBuilderTest {
         final SwerveModulePosition[][] firstSample = {createStraightPositions(0)};
         final SwerveModulePosition[][] secondSample = {createStraightPositions(STRAIGHT_STEP_METERS)};
 
-        assertTrue(builder.addSamples(firstSample, new Rotation2d[]{Rotation2d.kZero}, new double[]{0}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).isEmpty());
-        final List<OdometryStep> steps = builder.addSamples(secondSample, new Rotation2d[]{Rotation2d.kZero}, new double[]{STEP_SECONDS},
+        assertTrue(builder.addSamples(firstSample, new Rotation2d[]{Rotation2d.ZERO}, new double[]{0}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL).isEmpty());
+        final List<OdometryStep> steps = builder.addSamples(secondSample, new Rotation2d[]{Rotation2d.ZERO}, new double[]{STEP_SECONDS},
                 NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
         assertEquals(1, steps.size());
         assertEquals(STRAIGHT_STEP_METERS, steps.get(0).motion().getX(), 1e-12);
@@ -340,12 +340,12 @@ class GTSAMOdometryStepBuilderTest {
     void theCallersPositionsMayBeUpdatedInPlace() {
         final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
         final SwerveModulePosition[] reusedPositions = createStraightPositions(0);
-        builder.addSamples(new SwerveModulePosition[][]{reusedPositions}, new Rotation2d[]{Rotation2d.kZero}, new double[]{0}, NO_SIGNAL, NO_SIGNAL,
+        builder.addSamples(new SwerveModulePosition[][]{reusedPositions}, new Rotation2d[]{Rotation2d.ZERO}, new double[]{0}, NO_SIGNAL, NO_SIGNAL,
                 NO_SIGNAL);
         for (final SwerveModulePosition position : reusedPositions)
-            position.distanceMeters = STRAIGHT_STEP_METERS;
+            position.distance = STRAIGHT_STEP_METERS;
 
-        final List<OdometryStep> steps = builder.addSamples(new SwerveModulePosition[][]{reusedPositions}, new Rotation2d[]{Rotation2d.kZero},
+        final List<OdometryStep> steps = builder.addSamples(new SwerveModulePosition[][]{reusedPositions}, new Rotation2d[]{Rotation2d.ZERO},
                 new double[]{STEP_SECONDS}, NO_SIGNAL, NO_SIGNAL, NO_SIGNAL);
 
         assertEquals(1, steps.size());
@@ -359,7 +359,7 @@ class GTSAMOdometryStepBuilderTest {
     void aSampleWithoutATimeIsSkipped() {
         final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
         final SwerveModulePosition[][] positions = {createStraightPositions(0), createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS)};
-        final Rotation2d[] gyroRotations = {Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero};
+        final Rotation2d[] gyroRotations = {Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO};
 
         final List<OdometryStep> steps = builder.addSamples(positions, gyroRotations, new double[]{Double.NaN, 0, STEP_SECONDS}, NO_SIGNAL,
                 NO_SIGNAL, NO_SIGNAL);
@@ -399,7 +399,7 @@ class GTSAMOdometryStepBuilderTest {
                         createStraightPositions(Double.NaN),
                         createStraightPositions(STRAIGHT_STEP_METERS)
                 },
-                new Rotation2d[]{Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero},
+                new Rotation2d[]{Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO, Rotation2d.ZERO},
                 new double[]{1.0, 0.2, 1.05, 1.1},
                 NO_SIGNAL,
                 NO_SIGNAL,

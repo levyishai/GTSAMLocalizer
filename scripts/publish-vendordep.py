@@ -7,8 +7,8 @@ The site keeps, for each FRC year (a version's first number):
 and every version's own file, vendordeps/GTSAMLocalizer-<version>.json, and GTSAMLocalizer.json at the top: the newest full release of the
 newest year, the address to install from. A file only moves forward: a 2026 fix released after 2027.0.0 leaves the top
 file at 2027.0.0.
-Until the first full release, the top file holds the newest pre-release instead, so the address works from the first version on. The
-first full release takes it, and from then on no pre-release replaces it, whatever its year: 2027.0.0-alpha-1 after 2026.0.0 leaves it
+Until the first full release, the top file holds the newest pre-release of the earliest year instead, so the address works from the first
+version on, and preparing the next season does not take it from robots of this one. The first full release takes it, and from then on no pre-release replaces it, whatever its year: 2027.0.0-alpha-1 after 2026.0.0 leaves it
 at 2026.0.0. A site without the top file gets it on any run, a development build's too, from the versions' own files by the same rules, so a
 site published before the top file held pre-releases has it from its next push on.
 
@@ -44,6 +44,12 @@ def parse_version(version):
         raise SystemExit(f"{version} is not a version: <year>.<minor>.<patch>, or with -alpha-<n>, -beta-<n> or -rc-<n>")
     major, minor, patch, stage, number = match.groups()
     return int(major), int(minor), int(patch), STAGE_RANKS[stage], int(number or 0)
+
+
+def read_season(version):
+    """A version's year, in four digits for the first pre-releases too."""
+    year = parse_version(version)[0]
+    return year if year >= 100 else 2000 + year
 
 
 def is_prerelease(version):
@@ -107,7 +113,7 @@ def rewrite_metadata(metadata, removed_versions):
 def restore_top_file(versions, top):
     """Writes the top file, if the site has none, from the versions' own files, and returns the version it took, or None.
 
-    By the top file's rules: the newest full release, or with none the newest pre-release; a development build never.
+    By the top file's rules: the newest full release, or with none the earliest year's newest pre-release; a development build never.
     """
     if top.exists():
         return None
@@ -117,9 +123,10 @@ def restore_top_file(versions, top):
         if VERSION_PATTERN.match(version) and file.name == f"GTSAMLocalizer-{version}.json":
             published[version] = file
     full_releases = [version for version in published if not is_prerelease(version)]
-    candidates = full_releases or list(published)
-    if not candidates:
+    if not published:
         return None
+    first_season = min(map(read_season, published))
+    candidates = full_releases or [version for version in published if read_season(version) == first_season]
     newest = max(candidates, key=parse_version)
     shutil.copyfile(published[newest], top)
     return newest
@@ -158,7 +165,7 @@ def main():
             # The first full release takes the top file from any pre-release, a later year's too.
             shutil.copyfile(vendordep, top)
             is_latest = True
-    elif not top_is_full_release:
+    elif top_version is None or (not top_is_full_release and read_season(top_version) >= read_season(version)):
         put_if_newer(vendordep, version, top)
     (site / ".nojekyll").touch()
     print(f"latest={'true' if is_latest else 'false'}")

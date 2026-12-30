@@ -3,7 +3,7 @@
 # - it exports exactly the JNI functions its source defines, so its GTSAM and Eigen never clash with WPILib's, and no function is missing;
 # - it needs only the system libraries every target has;
 # - it needs no newer glibc or libstdc++ than the target has.
-# readelf reads an ELF file of any processor; set READELF to use another one, such as the RoboRIO toolchain's on Windows.
+# readelf reads an ELF file of any processor; set READELF to use another one, such as the SystemCore toolchain's on Windows.
 # Usage: check-jni-library.sh <library> <JNI source file> <newest glibc version allowed> <newest libstdc++ (GLIBCXX) version allowed>
 set -euo pipefail
 library="$1"
@@ -31,7 +31,7 @@ fi
 
 needed=$(readelf -d -W "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u)
 echo "Needs: $(echo "$needed" | tr '\n' ' ')"
-unexpected=$(echo "$needed" | grep -v -E '^(libatomic\.so\.1|libm\.so\.6|libstdc\+\+\.so\.6|libgcc_s\.so\.1|libc\.so\.6|ld-linux.*\.so\.[0-9])$' || true)
+unexpected=$(echo "$needed" | grep -v -E '^(libm\.so\.6|libstdc\+\+\.so\.6|libgcc_s\.so\.1|libc\.so\.6|ld-linux.*\.so\.[0-9])$' || true)
 if [ -n "$unexpected" ]; then
     echo "It needs libraries the target may not have: $unexpected"
     exit 1

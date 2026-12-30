@@ -93,6 +93,28 @@ namespace gtsamlocalizer::tools {
             }
         }
 
+        /**
+         * Tags are only applied to a config in their own field coordinates. A result of a version before fieldCenter does not say which
+         * they are, which gets a note where they may be others.
+         */
+        void checkFieldCenter(const nlohmann::json &result, const LocalizerConfig &config, std::vector<std::string> &notes) {
+            if (!result.contains("fieldCenter")) {
+                if (config.fieldCenter.equals(gtsam::Pose2(), 0))
+                    notes.push_back("it does not say which field coordinates its tags are in, and a 2026 result's are from a corner of the "
+                                    "field, while the batch file's are from the field's center: check that they are the same");
+                return;
+            }
+            const nlohmann::json &json = result.at("fieldCenter");
+            if (!json.is_object() || !json.contains("x") || !json.contains("y") || !json.contains("yaw"))
+                throw ResultError("fieldCenter must be {x, y, yaw}");
+            const gtsam::Pose2 fieldCenter(readNumber(json.at("x"), "fieldCenter.x"), readNumber(json.at("y"), "fieldCenter.y"),
+                                           readNumber(json.at("yaw"), "fieldCenter.yaw"));
+            if (!isSameFieldCenter(fieldCenter, config.fieldCenter))
+                throw ResultError("its tags are in other field coordinates than the batch file's: the field's center is at " +
+                                  formatFieldCenter(fieldCenter) + " in the result, and at " + formatFieldCenter(config.fieldCenter) +
+                                  " in the batch file");
+        }
+
         void applyTags(const nlohmann::json &tags, LocalizerConfig &config, std::vector<std::string> &notes) {
             if (!tags.is_array())
                 throw ResultError("tags must be a list");
@@ -142,8 +164,10 @@ namespace gtsamlocalizer::tools {
                 else
                     changedConfig.odometryScale = odometryScale;
             }
-            if (result.contains("tags"))
+            if (result.contains("tags")) {
+                checkFieldCenter(result, changedConfig, changedNotes);
                 applyTags(result.at("tags"), changedConfig, changedNotes);
+            }
             if (result.contains("odometryNoise")) {
                 const OdometryNoiseModel before = changedNoise.value_or(OdometryNoiseModel());
                 OdometryNoiseModel model = before;

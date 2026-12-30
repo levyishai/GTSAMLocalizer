@@ -7,6 +7,8 @@
 using namespace gtsamlocalizer;
 
 namespace {
+    constexpr double PI = 3.14159265358979323846;
+
     MapState createMap() {
         MapState map;
         map.tags[3] = {gtsam::Pose3(gtsam::Rot3::Ypr(1.2345678901234567, 0.01, -0.02), gtsam::Point3(1.0 / 3, 2.5, 1.1)), 0.1651};
@@ -145,13 +147,38 @@ TEST(MapFileTest, applyMapReplacesOnlyWhatTheMapEstimated) {
     EXPECT_EQ(1.0, mappedConfig.odometryScale);
 }
 
-TEST(MapFileTest, layoutExportIsWpilibFieldLayoutJson) {
-    const std::string json = MapFile::exportLayoutJson(createMap(), 16.541, 8.069);
+TEST(MapFileTest, layoutExportIsWpilibFieldJson) {
+    const std::string json = MapFile::exportLayoutJson(createMap(), 16.541, 8.069, gtsam::Pose2());
 
     EXPECT_NE(std::string::npos, json.find("\"ID\": 3"));
     EXPECT_NE(std::string::npos, json.find("\"ID\": 8, \"pose\": {\"translation\": {\"x\": 12.27, \"y\": 3.43, \"z\": 1.12}"));
     EXPECT_NE(std::string::npos, json.find("\"quaternion\": {\"W\": "));
-    EXPECT_NE(std::string::npos, json.find("\"field\": {\"length\": 16.541, \"width\": 8.069}"));
+    EXPECT_NE(std::string::npos, json.find("\"field-dimensions\": {\"length\": 16.541, \"width\": 8.069}"));
+    for (const std::string key : {"name", "season", "game", "program", "field-tags"})
+        EXPECT_NE(std::string::npos, json.find("\"" + key + "\": ")) << key;
+}
+
+/**
+ * A map in coordinates that start at the blue alliance wall's right corner, as every map before 2027 is, is exported relative to the
+ * field's center with x toward the blue alliance, which is where WPILib reads a layout file's poses from.
+ */
+TEST(MapFileTest, layoutExportIsRelativeToTheFieldsCenter) {
+    const MapState map = createMap();
+    const double lengthMeters = 16.541, widthMeters = 8.069;
+    const gtsam::Pose3 fieldToTag = map.tags.at(8).fieldToTag;
+
+    const std::string json = MapFile::exportLayoutJson(map, lengthMeters, widthMeters, gtsam::Pose2(lengthMeters / 2, widthMeters / 2, PI));
+
+    const size_t tag = json.find("\"ID\": 8,");
+    ASSERT_NE(std::string::npos, tag);
+    const auto readNumber = [&](const std::string &key) {
+        return std::stod(json.substr(json.find("\"" + key + "\": ", tag) + key.size() + 4));
+    };
+    EXPECT_NEAR(lengthMeters / 2 - fieldToTag.x(), readNumber("x"), 1e-9);
+    EXPECT_NEAR(widthMeters / 2 - fieldToTag.y(), readNumber("y"), 1e-9);
+    EXPECT_NEAR(fieldToTag.z(), readNumber("z"), 1e-9);
+    const gtsam::Rot3 rotation = gtsam::Rot3::Quaternion(readNumber("W"), readNumber("X"), readNumber("Y"), readNumber("Z"));
+    EXPECT_TRUE(rotation.equals(gtsam::Rot3::Yaw(PI) * fieldToTag.rotation(), 1e-9));
 }
 
 TEST(MapFileTest, calibrationExportMarksEstimatedAndFixedQuantities) {

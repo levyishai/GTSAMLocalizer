@@ -1,14 +1,14 @@
 package com.levyishai.gtsamlocalizer;
 
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
-import edu.wpi.first.math.MathUtil;
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Transform3d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Twist2d;
-import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Twist2d;
+import org.wpilib.math.kinematics.SwerveModulePosition;
+import org.wpilib.math.util.MathUtil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -160,7 +160,7 @@ public class GTSAMOdometryStepBuilder {
         if (!Double.isFinite(gyroRotation.getCos()) || !Double.isFinite(gyroRotation.getSin()))
             return false;
         for (SwerveModulePosition position : wheelPositions) {
-            if (position == null || position.angle == null || !Double.isFinite(position.distanceMeters) ||
+            if (position == null || position.angle == null || !Double.isFinite(position.distance) ||
                     !Double.isFinite(position.angle.getCos()) || !Double.isFinite(position.angle.getSin()))
                 return false;
         }
@@ -184,13 +184,13 @@ public class GTSAMOdometryStepBuilder {
                 kinematics.calculateSlipRejectingTranslation(moduleDisplacements, gyroYawChangeRadians,
                         config.moduleSlipRejectionSpeedMetersPerSecond * durationSeconds) :
                 new Translation2d(wheelTwist.dx, wheelTwist.dy);
-        final Pose2d endPose = Pose2d.kZero.exp(new Twist2d(translation.getX(), translation.getY(), yawChangeRadians));
+        final Pose2d endPose = Pose2d.ZERO.plus(new Twist2d(translation.getX(), translation.getY(), yawChangeRadians).exp());
         final boolean isCollision = timestampSeconds <= collisionEndTimestampSeconds;
         wasCollisionDetected |= isCollision;
         return new OdometryStep(
                 previousTimestampSeconds,
                 timestampSeconds,
-                new Transform3d(Pose3d.kZero, new Pose3d(endPose)),
+                new Transform3d(Pose3d.ZERO, new Pose3d(endPose)),
                 calculateStandardDeviations(
                         durationSeconds,
                         endPose.getTranslation().getNorm(),
@@ -250,7 +250,7 @@ public class GTSAMOdometryStepBuilder {
         final SwerveModuleReading[] moduleReadings = new SwerveModuleReading[wheelPositions.length];
         for (int i = 0; i < wheelPositions.length; i++) {
             moduleReadings[i] = new SwerveModuleReading(
-                    wheelPositions[i].distanceMeters - previousWheelPositions[i].distanceMeters,
+                    wheelPositions[i].distance - previousWheelPositions[i].distance,
                     previousWheelPositions[i].angle.getRadians(),
                     wheelPositions[i].angle.getRadians()
             );

@@ -380,8 +380,9 @@ namespace {
     /**
      * @return a localizer that was reset to the pose and then driven for the given number of cycles at the given speed, without frames
      */
-    Localizer createDrivenLocalizer(const gtsam::Pose3 &startPose, double metersPerSecond, int64_t cycleCount) {
-        Localizer localizer(createConfig());
+    Localizer createDrivenLocalizer(const gtsam::Pose3 &startPose, double metersPerSecond, int64_t cycleCount,
+                                    const LocalizerConfig &config = createConfig()) {
+        Localizer localizer(config);
         CycleBatch firstBatch = createDrivingBatch(1, metersPerSecond);
         firstBatch.resets.push_back(createReset(0, startPose));
         localizer.process(firstBatch);
@@ -696,6 +697,35 @@ TEST(ReinitManagerTest, candidateThatJumpedFromItsCamerasPreviousOneIsNotTrusted
 }
 
 /**
+ * A pose outside the field is not trusted. The field lies around its center, wherever that is in the coordinates and however it is turned:
+ * by default the center is the origin, so half the field has negative coordinates.
+ */
+TEST(ReinitManagerTest, candidateOutsideTheFieldIsNotTrusted) {
+    const auto isReinitialized = [](const gtsam::Pose2 &fieldCenter, double x, double y) {
+        LocalizerConfig config = createConfig();
+        config.fieldCenter = fieldCenter;
+        const gtsam::Pose3 pose(gtsam::Rot3(), gtsam::Point3(x, y, 0));
+        Localizer localizer = createDrivenLocalizer(pose, 0, 325, config);
+        CycleBatch batch = createDrivingBatch(326, 0);
+        batch.poseCandidates = {createCandidate(0, 6.46, pose), createCandidate(0, 6.47, pose), createCandidate(1, 6.48, pose)};
+        batch.shouldReinit = true;
+        return !localizer.process(batch).reinitEvents.empty();
+    };
+    const LocalizerConfig config = createConfig();
+    const double halfLength = config.fieldLengthMeters / 2, halfWidth = config.fieldWidthMeters / 2;
+    const gtsam::Pose2 centered, fromTheBlueCorner(halfLength, halfWidth, 3.14159265358979323846), turned(0, 0, 3.14159265358979323846 / 2);
+
+    EXPECT_TRUE(isReinitialized(centered, -halfLength + 0.1, -halfWidth + 0.1));
+    EXPECT_TRUE(isReinitialized(centered, halfLength - 0.1, halfWidth - 0.1));
+    EXPECT_FALSE(isReinitialized(centered, halfLength + 0.1, 0));
+    EXPECT_FALSE(isReinitialized(centered, 0, -halfWidth - 0.1));
+    EXPECT_TRUE(isReinitialized(fromTheBlueCorner, 2 * halfLength - 0.1, 0.1));
+    EXPECT_FALSE(isReinitialized(fromTheBlueCorner, -0.1, 1));
+    EXPECT_TRUE(isReinitialized(turned, 0, halfLength - 0.1));
+    EXPECT_FALSE(isReinitialized(turned, halfLength - 0.1, 0));
+}
+
+/**
  * A camera that sends candidates without its corners skips the corner checks, so a single tag's flipped solution, which repeats frame after
  * frame and agrees with itself, is told apart only by its heading: it must not reinit the pose when its heading is far from the gyro's.
  */
@@ -884,6 +914,7 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
     const std::vector<InvalidValue> invalidValues = {
             {"fieldLengthMeters", [=](LocalizerConfig &config) { config.fieldLengthMeters = 0; }},
             {"fieldWidthMeters", [=](LocalizerConfig &config) { config.fieldWidthMeters = infinity; }},
+            {"fieldCenter", [=](LocalizerConfig &config) { config.fieldCenter = gtsam::Pose2(infinity, 0, 0); }},
             {"poseKeyRateHertz", [=](LocalizerConfig &config) { config.poseKeyRateHertz = -50; }},
             {"poseKeyRateHertz must be at most 250", [=](LocalizerConfig &config) { config.poseKeyRateHertz = 5000; }},
             {"smootherLagSeconds", [=](LocalizerConfig &config) { config.smootherLagSeconds = notANumber; }},

@@ -52,6 +52,7 @@ namespace gtsamlocalizer::tools {
         MapState map;
         double fieldLengthMeters = 0;
         double fieldWidthMeters = 0;
+        gtsam::Pose2 fieldCenter;
         std::vector<std::string> usedSegments;
         std::vector<std::string> excludedSegments;
         std::vector<std::string> warnings;

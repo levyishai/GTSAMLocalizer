@@ -23,9 +23,9 @@ import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.result.ReinitEvent;
 import com.levyishai.gtsamlocalizer.result.TagObservationStatistics;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Transform3d;
-import edu.wpi.first.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation2d;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -117,6 +117,7 @@ public final class WireFormat {
                 writer.writeDouble(moduleLocation.getX());
                 writer.writeDouble(moduleLocation.getY());
             }
+            writer.writeDoubles(new double[]{config.fieldCenter.getX(), config.fieldCenter.getY(), config.fieldCenter.getRotation().getRadians()});
         });
         return writer.toByteArray();
     }

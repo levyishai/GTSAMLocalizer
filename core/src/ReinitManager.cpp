@@ -215,7 +215,8 @@ namespace gtsamlocalizer {
     bool ReinitManager::isTrusted(const StoredCandidate &storedCandidate, const LocalizerCore &core) const {
         const PoseCandidate &candidate = storedCandidate.candidate;
         const gtsam::Point3 position = candidate.fieldToRobot.translation();
-        if (position.x() < 0 || position.x() > config.fieldLengthMeters || position.y() < 0 || position.y() > config.fieldWidthMeters)
+        const gtsam::Point2 centerToRobot = config.fieldCenter.transformTo(gtsam::Point2(position.x(), position.y()));
+        if (std::abs(centerToRobot.x()) > config.fieldLengthMeters / 2 || std::abs(centerToRobot.y()) > config.fieldWidthMeters / 2)
             return false;
         if (!storedCandidate.isPlausible)
             return false;

@@ -153,7 +153,7 @@ TEST(TagsCalibrationTest, theFieldIsLearnedWithTheAverageGauge) {
     const std::optional<MapState> map = MapFile::parse(MapFile::serialize(calibration.result.map), errorMessage);
     ASSERT_TRUE(map.has_value()) << errorMessage;
     EXPECT_GT(map->covariance.topRightCorner(6, map->covariance.cols() - 6).cwiseAbs().maxCoeff(), 0) << "how the tags' errors go together";
-    EXPECT_FALSE(MapFile::exportLayoutJson(calibration.result.map, 16.541, 8.069).empty());
+    EXPECT_FALSE(MapFile::exportLayoutJson(calibration.result.map, 16.541, 8.069, calibration.result.fieldCenter).empty());
     // One log: checked on its two halves, each learned alone and held out in turn.
     ASSERT_TRUE(calibration.result.validation.has_value());
     EXPECT_TRUE(calibration.result.validation->isConfirmed) << calibration.result.validation->confirmation;

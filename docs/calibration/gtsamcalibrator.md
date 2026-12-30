@@ -196,7 +196,9 @@ A field's tag map, for a robot whose cameras are calibrated. Every tag's whole p
 | `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default here, unlike the live config's `FULL_POSE`), or its whole pose. |
 
 Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
-(a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
+(a map the localizer loads) and `layout.json` (a WPILib 2027 field layout). `tags.json` and `map.txt` are in the
+batch file's coordinates, while `layout.json`'s format is always from the field's center: from a 2026 batch file the two differ, and WPILib
+2026 does not load `layout.json`. Batch files in different field coordinates, such as one of 2026 and one of 2027, are refused together.
 
 With several logs, each must cover the whole field: their results are combined one tag at a time, so what a log measured between its
 tags is lost, and logs of two halves of the field do not line up with each other. From one log, `map.txt` also holds the solve's joint
