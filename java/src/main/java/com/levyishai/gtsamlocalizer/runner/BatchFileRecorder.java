@@ -43,6 +43,13 @@ final class BatchFileRecorder implements AutoCloseable {
     }
 
     /**
+     * @return whether a file is being written, so a message is worth encoding for it
+     */
+    boolean isWriting() {
+        return writer != null;
+    }
+
+    /**
      * @return why the file could not be written, or an empty text
      */
     String getError() {

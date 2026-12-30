@@ -18,7 +18,6 @@ import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -34,8 +33,13 @@ import java.util.function.LongSupplier;
  * <ul>
  * <li>The status reports a stall while results do not come (the network or the coprocessor is down, or has not started yet).</li>
  * <li>The status reports a fault that {@link GTSAMFallbackPolicy} answers with a restart when the session cannot go on: the program
- * restarted, which lost the localizer's history, or it started so long after robot code that the session's first batches, the reset
- * among them, were dropped. The restart sends the config, the map and robot code's reset again.</li>
+ * restarted, which lost the localizer's history; the connection was down for so long that batches were lost, which a result that skips
+ * batches still waiting for theirs shows; or the program started so long after robot code that the session's first batches, the reset
+ * among them, were dropped. The restart sends the config, the map and robot code's reset again. Until robot code restarts the localizer,
+ * batches are dropped and the newest result stays the last one.</li>
+ * <li>While the backlog limit's number of batches wait for their results, submit drops the new batch's tag frames and pose candidates and
+ * keeps its odometry, resets and commands, as {@link GTSAMAsyncRunner} does.</li>
+ * <li>A batch goes to the program without the swerve modules' readings, which the localizer does not use; the batch file holds them.</li>
  * <li>A program of another library version never starts a localizer: the status reports {@link FaultCode#NATIVE_LIBRARY_UNAVAILABLE}
  * with both versions.</li>
  * <li>The solve times in the status are round trips: from submitting a batch to reading its result, with the network both ways and the
@@ -48,15 +52,15 @@ import java.util.function.LongSupplier;
  * <li>The batch file ({@link #startWritingBatches}) is written in {@link #submit}, on the thread that calls it, so on slow storage it can
  * hold up the robot's main loop.</li>
  * </ul>
- * Like the other runners, call every method from one thread, normally the robot's main loop. Each message the runner publishes flushes the
- * NetworkTables instance, so a batch leaves in the cycle it was submitted in.
+ * Like the other runners, call every method from one thread, normally the robot's main loop. The runner flushes the NetworkTables instance
+ * after what it publishes, so a batch leaves in the cycle it was submitted in.
  */
 public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
     /** The default name, which the program uses when started without --name. */
     public static final String DEFAULT_NAME = "localizer";
     /** The default time a batch may wait for its result before the status reports a stall. */
     public static final double DEFAULT_STALL_LIMIT_SECONDS = 0.5;
-    /** The default number of batches waiting for results above which the status reports an overload. */
+    /** The default backlog limit: 0.5 s of a 50 Hz loop. */
     public static final int DEFAULT_BACKLOG_LIMIT = 25;
     /** How long an export, an estimation report or the warnings wait for the program's answer before they give the answer without one. */
     public static final double REQUEST_TIMEOUT_SECONDS = 2.0;
@@ -107,12 +111,14 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
     private boolean hasProgramStartedSession = false;
     /** The run of the program that started the session; another one means the program restarted. */
     private long programInstanceID = 0;
-    /** Whether the session cannot go on, so its batches are dropped until robot code starts a new one. */
+    /** Whether the session cannot go on, so nothing of it is sent anymore, and its batches are dropped until robot code starts a new one. */
     private boolean isSessionLost = false;
     private FaultCode faultCode = FaultCode.NONE;
     private String faultMessage = "";
     private long nextRequestID = 1;
-    private long droppedBatchCount = 0;
+    private long
+            droppedVisionCycleCount = 0,
+            droppedBatchCount = 0;
     private boolean isClosed = false;
 
     private static String toText(byte[] payload) {
@@ -132,7 +138,8 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
      * @param instance          the robot's NetworkTables instance, normally {@code NetworkTableInstance.getDefault()}
      * @param name              the localizer's name, the program's --name, so one robot can run more than one
      * @param stallLimitSeconds how long a batch may wait for its result before the status reports a stall
-     * @param backlogLimit      how many batches may wait for their results before the status reports an overload
+     * @param backlogLimit      from this many batches waiting for their results on, submitted batches lose their tag frames and pose
+     *                          candidates; while more than this many wait, the status reports an overload
      * @param nanosecondClock   the clock that times the limits, in nanoseconds, such as {@code System::nanoTime}
      */
     public GTSAMCoprocessorRunner(NetworkTableInstance instance, String name, double stallLimitSeconds, int backlogLimit,
@@ -208,7 +215,7 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         final boolean isOverloaded = waitingBatches.size() > backlogLimit;
         final SolveTimeWindow.Statistics roundTrips = roundTripTimes.getStatistics();
         return new RunnerStatus(latestResult, isStalled, isOverloaded, waitingBatches.size(), roundTrips.meanSeconds(), roundTrips.p99Seconds(),
-                roundTrips.maximumSeconds(), 0, droppedBatchCount, faultCode, faultMessage, batchFile.getError(),
+                roundTrips.maximumSeconds(), droppedVisionCycleCount, droppedBatchCount, faultCode, faultMessage, batchFile.getError(),
                 latestSubmitReport.wasBatchDropped(), latestSubmitReport.wasVisionDropped());
     }
 
@@ -291,23 +298,31 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
     }
 
     /**
-     * Sends a batch to the program, or holds it until the program has started the session.
+     * Sends a batch to the program, or holds it until the program has started the session. When the program has fallen behind, the batch
+     * goes without its tag frames and pose candidates; the batches held for a program that has not started yet are no sign of that.
      */
     private SubmitReport sendOrHold(GTSAMCycleBatch batch) {
         if (isClosed || sessionID == 0 || isSessionLost)
             return dropBatch();
+        final boolean shouldDropVision = !isHoldingBatches() && waitingBatches.size() >= backlogLimit;
+        final GTSAMCycleBatch batchToSolve = shouldDropVision ? batch.createWithoutVision() : batch;
         final byte[] batchMessage;
         try {
-            batchMessage = WireFormat.encodeBatch(batch);
+            batchMessage = WireFormat.encodeBatchWithoutModuleReadings(batchToSolve);
         } catch (Throwable throwable) {
             setFault(FaultCode.UNEXPECTED_EXCEPTION, "A batch could not be encoded: " + throwable);
             return dropBatch();
         }
         if (isHoldingBatches() && heldBatches.size() >= MAXIMUM_HELD_BATCHES) {
+            // A localizer that started without its first batches would never get robot code's reset. The batches still waiting keep the
+            // status stalled, and once the program is there, a fault asks for a restart.
             giveUpSession();
             return dropBatch();
         }
-        batchFile.write(batchMessage);
+        if (batchFile.isWriting())
+            batchFile.write(WireFormat.encodeBatch(batchToSolve));
+        if (shouldDropVision)
+            droppedVisionCycleCount++;
         final byte[] message = CoprocessorMessages.encode(new CoprocessorMessages.Batch(sessionID, batchMessage));
         if (isHoldingBatches())
             heldBatches.addLast(message);
@@ -316,7 +331,7 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         waitingBatches.addLast(new WaitingBatch(batch.getCycleID(), nanosecondClock.getAsLong()));
         if (waitingBatches.size() > MAXIMUM_WAITING_BATCHES)
             waitingBatches.pollFirst();
-        return SubmitReport.TAKEN;
+        return new SubmitReport(shouldDropVision, false);
     }
 
     private SubmitReport dropBatch() {
@@ -333,8 +348,8 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
     }
 
     /**
-     * Gives up the session, because its first batches cannot all be kept: a localizer that started without them would never get robot
-     * code's reset. The batches still waiting keep the status stalled, and once the program is there, a fault asks for a restart.
+     * Gives up the session: what is held for the program is dropped, and nothing is sent anymore. Its requests are completed last, since
+     * that may run robot code that starts a new session.
      */
     private void giveUpSession() {
         isSessionLost = true;
@@ -369,15 +384,21 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
             reportLostSession("The coprocessor program restarted and lost the localizer's history; restart the localizer");
             return;
         }
+        // One run of the program publishes its states in order, so another session here means it dropped this one, not that it is old.
+        if (hasProgramStartedSession && state.sessionID() != sessionID) {
+            reportLostSession("The coprocessor program dropped the localizer for another robot program's, which uses the same localizer name; " +
+                    "restart the localizer");
+            return;
+        }
         // A session the program does not run yet is still on its way to it.
         if (sessionID == 0 || state.sessionID() != sessionID)
             return;
-        if (!state.startError().isEmpty())
-            setFault(FaultCode.CREATE_FAILED, state.startError());
-        else if (isSessionLost)
-            reportLostSession("The coprocessor program started after the localizer's first batches were dropped; restart the localizer");
         hasProgramStartedSession = true;
         programInstanceID = state.instanceID();
+        if (!state.startError().isEmpty())
+            reportCreationFailure(state.startError());
+        else if (isSessionLost)
+            reportLostSession("The coprocessor program started after the localizer's first batches were dropped; restart the localizer");
     }
 
     /**
@@ -392,10 +413,15 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
                 "); install the same version on both");
     }
 
+    private void reportCreationFailure(String message) {
+        setFault(FaultCode.CREATE_FAILED, message);
+        giveUpSession();
+    }
+
     private void reportLostSession(String message) {
-        isSessionLost = true;
         if (faultCode == FaultCode.NONE)
             setFault(FaultCode.NATIVE_CALL_FAILED, message);
+        giveUpSession();
     }
 
     /**
@@ -403,45 +429,56 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
      * the held requests.
      */
     private void sendHeldMessages() {
-        if (!hasProgramStartedSession)
+        if (!hasProgramStartedSession || (heldBatches.isEmpty() && heldRequests.isEmpty()))
             return;
         for (int i = 0; i < HELD_BATCHES_SENT_PER_STATUS && !heldBatches.isEmpty(); i++)
-            send(batchPublisher, heldBatches.pollFirst());
+            batchPublisher.set(heldBatches.pollFirst());
         while (heldBatches.isEmpty() && !heldRequests.isEmpty()) {
             final HeldRequest request = heldRequests.pollFirst();
-            sendRequest(request.kind(), request.future());
+            publishRequest(request.kind(), request.future());
         }
+        instance.flush();
     }
 
     private void readResults(long now) {
         for (TimestampedRaw value : resultSubscriber.readQueue()) {
-            final CoprocessorMessages.Result result = CoprocessorMessages.decodeResult(value.value).orElse(null);
-            if (result == null || result.sessionID() != sessionID || isSessionLost)
+            final CoprocessorMessages.Result message = CoprocessorMessages.decodeResult(value.value).orElse(null);
+            if (message == null || message.sessionID() != sessionID || isSessionLost)
                 continue;
+            final GTSAMLocalizerResult result;
             try {
-                latestResult = WireFormat.decodeResult(result.resultMessage());
+                result = WireFormat.decodeResult(message.resultMessage());
             } catch (RuntimeException exception) {
                 setFault(FaultCode.NATIVE_CALL_FAILED, "A result from the coprocessor could not be read: " + exception);
                 continue;
             }
-            if (latestResult.isCreationFault())
-                setFault(FaultCode.CREATE_FAILED, latestResult.faultMessage());
-            answerBatch(latestResult.cycleID(), now);
+            latestResult = result;
+            if (result.isCreationFault())
+                reportCreationFailure(result.faultMessage());
+            answerBatch(result.cycleID(), now);
         }
     }
 
     /**
-     * Takes the answered batch off the waiting ones, with those before it, whose results will not come anymore. A result of a batch that
-     * is not waiting changes nothing.
+     * Takes the answered batch off the waiting ones. The program answers every batch with a result of its own, in order, however far
+     * behind it is, and NetworkTables keeps that order. So a result that skips waiting batches proves that some of them, or their results,
+     * were lost, as when the connection was down: NetworkTables then sends only the newest value again. The localizer may lack their
+     * odometry, or a reset among them, so the session is given up. A result of a batch that is not waiting, such as one that comes twice,
+     * changes nothing.
      */
     private void answerBatch(long cycleID, long now) {
         if (!isWaiting(cycleID))
             return;
-        WaitingBatch answered;
-        do {
-            answered = waitingBatches.pollFirst();
-        } while (answered.cycleID() != cycleID);
-        roundTripTimes.add(secondsBetween(answered.sentNanos(), now));
+        long lostBatchCount = 0;
+        while (waitingBatches.peekFirst().cycleID() != cycleID) {
+            waitingBatches.pollFirst();
+            lostBatchCount++;
+        }
+        roundTripTimes.add(secondsBetween(waitingBatches.pollFirst().sentNanos(), now));
+        if (lostBatchCount > 0) {
+            droppedBatchCount += lostBatchCount;
+            reportLostSession(lostBatchCount + " batches or their results were lost on the way to or from the coprocessor; restart the localizer");
+        }
     }
 
     private boolean isWaiting(long cycleID) {
@@ -464,14 +501,12 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
     }
 
     private void giveUpOldRequests(long now) {
-        final Iterator<PendingRequest> requests = pendingRequests.values().iterator();
-        while (requests.hasNext()) {
-            final PendingRequest request = requests.next();
-            if (secondsBetween(request.sentNanos(), now) > REQUEST_TIMEOUT_SECONDS) {
-                request.future().complete(null);
-                requests.remove();
-            }
-        }
+        final List<PendingRequest> oldRequests = pendingRequests.values().stream()
+                .filter(request -> secondsBetween(request.sentNanos(), now) > REQUEST_TIMEOUT_SECONDS).toList();
+        // Completing a future runs the robot code that waits for it, which may make another request, so all are removed first.
+        pendingRequests.values().removeAll(oldRequests);
+        for (PendingRequest request : oldRequests)
+            request.future().complete(null);
     }
 
     /**
@@ -489,8 +524,10 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
             future.complete(null);
         else if (isHoldingBatches())
             heldRequests.addLast(new HeldRequest(kind, future));
-        else
-            sendRequest(kind, future);
+        else {
+            publishRequest(kind, future);
+            instance.flush();
+        }
         return future.thenApply(payload -> {
             if (payload == null)
                 return answerWithout;
@@ -502,10 +539,10 @@ public class GTSAMCoprocessorRunner implements GTSAMLocalizerRunner {
         });
     }
 
-    private void sendRequest(CoprocessorMessages.RequestKind kind, CompletableFuture<byte[]> future) {
+    private void publishRequest(CoprocessorMessages.RequestKind kind, CompletableFuture<byte[]> future) {
         final long requestID = nextRequestID++;
         pendingRequests.put(requestID, new PendingRequest(future, nanosecondClock.getAsLong()));
-        send(requestPublisher, CoprocessorMessages.encode(new CoprocessorMessages.Request(sessionID, requestID, kind)));
+        requestPublisher.set(CoprocessorMessages.encode(new CoprocessorMessages.Request(sessionID, requestID, kind)));
     }
 
     /**

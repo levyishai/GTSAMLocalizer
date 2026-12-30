@@ -126,9 +126,10 @@ cases; see [learning the field](learning.md).
 | `queueCapacity` | 50 | From this many waiting batches on, submitted batches are dropped whole, and the status reports an overload. A batch dropped here leaves its reset, reinitialization request and map freeze for the next batch the runner takes. |
 
 `GTSAMCoprocessorRunner`'s constructor takes `stallLimitSeconds` (0.5 by default: a stall once a batch has waited for its result longer
-than this) and `backlogLimit` (25 by default: an overload while more batches than this wait for their results; no frames are dropped
-there). See [solving on a coprocessor](coprocessor.md#when-something-goes-wrong). `GTSAMInlineRunner` has no limits: it solves each
-batch before `submit` returns.
+than this) and `backlogLimit` (25 by default: from this many batches waiting for their results on, a submitted batch loses its tag frames
+and pose candidates, and while more wait, the status reports an overload). See
+[solving on a coprocessor](coprocessor.md#when-something-goes-wrong). `GTSAMInlineRunner` has no limits: it solves each batch before
+`submit` returns.
 
 ## Odometry step builder
 
