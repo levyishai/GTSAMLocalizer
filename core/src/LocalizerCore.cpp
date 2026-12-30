@@ -166,9 +166,9 @@ namespace gtsamlocalizer {
 
         const gtsam::Matrix3 rotation = result.fieldToRobot.rotation().matrix();
         const gtsam::Matrix3 fieldTranslationCovariance = rotation * result.covariance.block<3, 3>(3, 3) * rotation.transpose();
-        result.fieldXStandardDeviationMeters = std::sqrt(std::max(0.0, fieldTranslationCovariance(0, 0)));
-        result.fieldYStandardDeviationMeters = std::sqrt(std::max(0.0, fieldTranslationCovariance(1, 1)));
-        result.headingStandardDeviationRadians = std::sqrt(std::max(0.0, result.covariance(2, 2)));
+        result.fieldXStandardDeviationMeters = std::sqrt(std::max(fieldTranslationCovariance(0, 0), 0.0));
+        result.fieldYStandardDeviationMeters = std::sqrt(std::max(fieldTranslationCovariance(1, 1), 0.0));
+        result.headingStandardDeviationRadians = std::sqrt(std::max(result.covariance(2, 2), 0.0));
 
         result.variableCount = smoother->getLinearizationPoint().size();
         result.factorCount = smoother->getFactors().nrFactors();
@@ -207,6 +207,16 @@ namespace gtsamlocalizer {
         if (secondsSinceLastAcceptedFrame < config.lostAfterSeconds)
             return Health::DEGRADED;
         return Health::LOST;
+    }
+
+    double LocalizerCore::getSecondsSinceLastAcceptedFrame() const {
+        if (!isCoreInitialized)
+            return 0;
+        return std::max(0.0, getCurrentTimeSeconds() - lastAcceptedFrameTimeSeconds);
+    }
+
+    int LocalizerCore::getContradictingFrameCount() const {
+        return contradictingFrameCount;
     }
 
     const OdometryChain &LocalizerCore::getOdometryChain() const {
@@ -348,6 +358,7 @@ namespace gtsamlocalizer {
         hasKeyCovariance = false;
         isKeyCovarianceStale = false;
         lastAcceptedFrameTimeSeconds = timeSeconds;
+        contradictingFrameCount = 0;
         isCoreInitialized = true;
     }
 
@@ -364,6 +375,7 @@ namespace gtsamlocalizer {
             const double lastKeyTimeSeconds = previous.getKeyTimeSeconds(previous.lastKeyIndex);
             initialize(lastKeyTimeSeconds, previous.lastKeyEstimate, previous.getPoseCovarianceAt(lastKeyTimeSeconds));
             lastAcceptedFrameTimeSeconds = previous.lastAcceptedFrameTimeSeconds;
+            contradictingFrameCount = previous.contradictingFrameCount;
             updateSmoother();
         }
         framesWaitingForOdometry = previous.framesWaitingForOdometry;
@@ -669,6 +681,7 @@ namespace gtsamlocalizer {
         report.chiSquareThreshold = ChiSquare::calculateQuantile(config.frameGateProbability, pixelValueCount);
         if (!(report.chiSquare <= report.chiSquareThreshold)) {
             report.decision = FrameDecision::REJECTED_CHI_SQUARE;
+            contradictingFrameCount++;
             return report;
         }
 
@@ -748,6 +761,7 @@ namespace gtsamlocalizer {
                                                    : (keyPose * measurementTemplate.keyToCapture * robotToCamera);
         recordTagObservations(knownTags, tagSqErrors, observationCameraPose, captureTimeSeconds);
         lastAcceptedFrameTimeSeconds = std::max(lastAcceptedFrameTimeSeconds, captureTimeSeconds);
+        contradictingFrameCount = 0;
         report.decision = FrameDecision::ACCEPTED;
         return report;
     }
@@ -885,11 +899,5 @@ namespace gtsamlocalizer {
 
     int64_t LocalizerCore::getKeyIndexAtOrBefore(double timeSeconds) const {
         return static_cast<int64_t>(std::floor(timeSeconds / keyPeriodSeconds + GRID_ROUNDING_TOLERANCE));
-    }
-
-    double LocalizerCore::getSecondsSinceLastAcceptedFrame() const {
-        if (!isCoreInitialized)
-            return 0;
-        return std::max(0.0, getCurrentTimeSeconds() - lastAcceptedFrameTimeSeconds);
     }
 }

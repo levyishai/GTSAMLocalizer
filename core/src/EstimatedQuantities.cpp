@@ -524,7 +524,7 @@ namespace gtsamlocalizer {
         estimate.startValue = toValueVector(key, startValues);
         const gtsam::Vector &priorSigmas = configPriorStandardDeviations.at(key);
         for (Eigen::Index i = 0; i < covariance.rows(); i++) {
-            const double standardDeviation = std::sqrt(std::max(0.0, covariance(i, i)));
+            const double standardDeviation = std::sqrt(std::max(covariance(i, i), 0.0));
             estimate.standardDeviations.push_back(standardDeviation);
             estimate.priorStandardDeviations.push_back(priorSigmas(i));
             if (standardDeviation < TIGHTENED_RATIO * priorSigmas(i))

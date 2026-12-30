@@ -1,5 +1,6 @@
 """Animates the docs-runs program's recovery run: a robot that starts without a reset finds itself from the pose candidates; then a collision
-moves it, its frames disagree with the pose and are rejected, the health drops to LOST, and the candidates bring the estimate back.
+moves it, its frames contradict the pose and are rejected, and about half a second later the candidates bring the estimate back. The video
+slows down around the collision, which is over too fast to see otherwise.
 
 python render_recovery.py <run folder> <out.mp4>
 """
@@ -12,6 +13,7 @@ import simulation
 import style
 
 TRAIL_SECONDS = 2.0
+SLOW_SPEED = 0.25
 CANDIDATE_SECONDS = 0.3
 
 
@@ -63,9 +65,9 @@ def main():
     errors.set_ylim(0, np.nanmax(run.error) * 100 * 1.15)
     errors.set_ylabel("position error (cm)")
     errors.tick_params(labelbottom=False)
-    for time, label in [(shift_time, "collision"), (recovery_time, "recovered")]:
+    for time, label, offset, alignment in [(shift_time, "collision", -0.2, "right"), (recovery_time, "recovered", 0.2, "left")]:
         errors.axvline(time, color=style.MUTED, linewidth=1, linestyle="--")
-        errors.text(time + 0.2, np.nanmax(run.error) * 100 * 1.07, label, color=style.MUTED, fontsize=10)
+        errors.text(time + offset, np.nanmax(run.error) * 100 * 1.07, label, color=style.MUTED, fontsize=10, ha=alignment)
     error_line, = errors.plot([], [], color=style.GTSAM, linewidth=1.8)
 
     health = figure.add_subplot(timeline[1], sharex=errors)
@@ -85,9 +87,10 @@ def main():
         if now < shift_time:
             return "Tracking: every frame is accepted."
         if now < recovery_time:
-            return (f"A collision moved the robot {shift_meters * 100:.0f} cm. Its frames disagree with the pose, so the gate rejects them, "
-                    "until the health is LOST.")
-        return "LOST after 5 s without an accepted frame: the pose candidates rebuilt the estimate, and the inputs since were replayed."
+            return (f"A collision moved the robot {shift_meters * 100:.0f} cm. Its frames contradict the pose, so the gate rejects them "
+                    "(slowed down).")
+        return (f"After {recovery_time - shift_time:.1f} s of that, the pose candidates rebuilt the estimate, and the inputs since were "
+                "replayed.")
 
     def draw(now):
         shown = times <= now
@@ -110,7 +113,11 @@ def main():
             simulation.set_curtain(curtain, now, times[-1])
         caption.set_text(describe(now))
 
-    style.save(figure, draw, simulation.frame_times(times[0], times[-1], arguments.speed), arguments.output, arguments.preview)
+    slow_start, slow_end = shift_time - 0.1, recovery_time + 0.4
+    frame_times = np.concatenate([simulation.frame_times(times[0], slow_start, arguments.speed),
+                                  simulation.frame_times(slow_start, slow_end, SLOW_SPEED),
+                                  simulation.frame_times(slow_end, times[-1], arguments.speed)])
+    style.save(figure, draw, frame_times, arguments.output, arguments.preview)
 
 
 if __name__ == "__main__":

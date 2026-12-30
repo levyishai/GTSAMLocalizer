@@ -160,7 +160,7 @@ namespace gtsamlocalizer {
                     std::vector<double> standardDeviations;
                     bool isTightened = false;
                     for (int i = offset; i < offset + dimension; i++) {
-                        standardDeviations.push_back(std::sqrt(std::max(0.0, map.covariance(i, i))));
+                        standardDeviations.push_back(std::sqrt(std::max(map.covariance(i, i), 0.0)));
                         isTightened = isTightened || standardDeviations.back() < TIGHTENED_RATIO * map.priorStandardDeviations(i);
                     }
                     return "\"estimated\": true, \"standardDeviations\": " + formatArrayJson(standardDeviations.data(), dimension) +

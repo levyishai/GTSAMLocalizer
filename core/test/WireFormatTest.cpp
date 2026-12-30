@@ -141,6 +141,7 @@ namespace {
         config.reinit.cooldownSeconds = values.nextDouble();
         config.reinit.positionStandardDeviationMeters = values.nextDouble();
         config.reinit.headingStandardDeviationRadians = values.nextDouble();
+        config.reinit.contradictionSeconds = values.nextDouble();
         for (int i = 0; i < 2; i++) {
             SwerveModuleLocation location;
             location.xMeters = values.nextDouble();
@@ -364,6 +365,8 @@ namespace {
 
     /** Where a message's record starts: after its type and format version. */
     constexpr size_t ROOT_RECORD_OFFSET = 3;
+    /** The reinitialization settings' record before contradictionSeconds, with its length: a boolean, an integer and 13 doubles. */
+    constexpr size_t OLDER_REINIT_RECORD_SIZE = 4 + 1 + 4 + 13 * 8;
     /** The bytes of a record's length, which come before its fields. */
     constexpr size_t RECORD_LENGTH_SIZE = 4;
 
@@ -545,8 +548,8 @@ TEST(WireFormatTest, fieldsAppendedByANewerWriterAreSkipped) {
 TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     const LocalizerConfig config = createDistinctConfig();
     const std::vector<uint8_t> original = WireFormat::encodeConfig(config);
-    // The reinit record: its length, a boolean, 13 doubles and an integer. The module locations: their count and two doubles each.
-    const size_t reinitRecordSize = 4 + 1 + 13 * 8 + 4;
+    // The reinit record, which has gained a double, and the module locations: their count and two doubles each.
+    const size_t reinitRecordSize = OLDER_REINIT_RECORD_SIZE + 8;
     const size_t moduleLocationsSize = 4 + config.swerveModuleLocations.size() * 2 * 8;
     const size_t missingSize = reinitRecordSize + moduleLocationsSize;
     std::vector<uint8_t> older(original.begin(), original.end() - static_cast<std::ptrdiff_t>(missingSize));
@@ -666,10 +669,16 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
     EXPECT_TRUE(batch->shouldReinit);
 
     EXPECT_TRUE(config->swerveModuleLocations.empty());
-    // Encoding it again gives the older bytes and an empty list of module locations: nothing else moved.
+    EXPECT_EQ(LocalizerConfig::Reinit().contradictionSeconds, config->reinit.contradictionSeconds);
+    // Encoding it again gives the older bytes, the setting added since at the end of the reinitialization's record, which the older file ends
+    // with, and an empty list of module locations: nothing else moved.
     std::vector<uint8_t> expectedConfig = olderConfig;
+    const std::vector<uint8_t> contradictionSeconds = {0, 0, 0, 0, 0, 0, 0xE0, 0x3F};
+    expectedConfig.insert(expectedConfig.end(), contradictionSeconds.begin(), contradictionSeconds.end());
     expectedConfig.insert(expectedConfig.end(), {0, 0, 0, 0});
-    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 4);
+    const size_t reinitRecordOffset = olderConfig.size() - OLDER_REINIT_RECORD_SIZE;
+    writeUint32(expectedConfig, reinitRecordOffset, readUint32(olderConfig, reinitRecordOffset) + 8);
+    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 12);
     EXPECT_EQ(expectedConfig, WireFormat::encodeConfig(config.value()));
 }
 
