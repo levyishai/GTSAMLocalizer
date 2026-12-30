@@ -227,8 +227,10 @@ over the same time.
 | Test | Setup | Result |
 | --- | --- | --- |
 | `kidnappedStartInitializesFromCandidates` | No reset at all. | A pose from the first agreeing candidates; 0.97 cm max from 3 s. |
-| `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | LOST after 5 s of rejected frames, then recovered; 0.80 cm max from 8 s after the collision. |
-| `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
+| `recoversQuicklyFromAPushTheOdometryDidNotSee` | The robot moved by 25 cm, 50 cm and 1 m, which odometry cannot see. | Recovered within 1.5 s; 0.59, 0.69 and 0.86 cm max after that. With the quick recovery off, 28 cm, 50 cm and 1.02 m over the same time. |
+| `aSingleMovedTagDoesNotStartAQuickRecovery` | A robot at rest in front of one tag, moved 40 cm from its layout pose. | The right pose held for 5 s, until LOST. |
+| `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | Recovered; 0.80 cm max from 8 s after the collision. |
+| `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off, the quick recovery off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
 | `wrongConfidentResetIsFixedOnceLost` | The same reset, no request. | Recovered once LOST; 0.52 cm max from 8 s. |
 | `wrongHeadingResetIsCorrectedByAReinit` | A reset 30°, 90° or 180° off in heading. | The heading corrected by the reinit; 0.54 cm max from 9 s, in all three. |
 | `flippedSingleTagCandidatesAreRejectedByTheGyroHeading` | A confident reset 2.2 m off; single-tag candidates only, 95% of them the tag's flipped solution. | Recovered with the true ones; 0.54 cm max from 9 s. |

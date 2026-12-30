@@ -19,6 +19,15 @@ namespace {
         return Simulation::run(scenario, Simulation::createLocalizerConfig(scenario));
     }
 
+    /**
+     * @return the scenario's config, with a recovery only once the localizer is LOST or asked to
+     */
+    LocalizerConfig createConfigWithoutQuickRecovery(const ScenarioConfig &scenario) {
+        LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+        config.reinit.contradictionSeconds = config.lostAfterSeconds;
+        return config;
+    }
+
     int countDecisions(const SimulationResult &result, FrameDecision decision) {
         const auto entry = result.frameDecisionCounts.find(decision);
         return entry == result.frameDecisionCounts.end() ? 0 : entry->second;
@@ -352,7 +361,7 @@ TEST(ReinitScenarioTest, wrongConfidentResetIsFixedByARequestedReinit) {
     scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0, 1.0, 0));
     scenario.reinitRequestTimesSeconds = {1.0};
 
-    const SimulationResult result = runScenario(scenario);
+    const SimulationResult result = Simulation::run(scenario, createConfigWithoutQuickRecovery(scenario));
     printSummary("wrong reset, requested reinit", result, 3.0);
 
     ASSERT_GE(result.reinitEvents.size(), 1u);
@@ -373,11 +382,65 @@ TEST(ReinitScenarioTest, wrongConfidentResetIsFixedOnceLost) {
     scenario.durationSeconds = 12;
     scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2.0, 1.0, 0));
 
-    const SimulationResult result = runScenario(scenario);
+    const SimulationResult result = Simulation::run(scenario, createConfigWithoutQuickRecovery(scenario));
     printSummary("wrong reset, lost", result, 8.0);
 
     ASSERT_GE(result.reinitEvents.size(), 1u);
     EXPECT_LT(result.calculateMaximumPositionErrorMeters(8.0), 0.08);
+}
+
+/**
+ * A push the odometry did not see leaves a confident pose that every frame contradicts. The localizer recovers in about a second. With the
+ * quick recovery off, it first waits until it is LOST.
+ */
+TEST(ReinitScenarioTest, recoversQuicklyFromAPushTheOdometryDidNotSee) {
+    const double pushTimeSeconds = 8.0;
+    for (const double pushMeters : {0.25, 0.5, 1.0}) {
+        ScenarioConfig scenario = Simulation::createDefaultScenario();
+        scenario.durationSeconds = 16;
+        scenario.shifts = {{pushTimeSeconds, pushMeters, 0, 0}};
+
+        const SimulationResult result = runScenario(scenario);
+        const SimulationResult waitingResult = Simulation::run(scenario, createConfigWithoutQuickRecovery(scenario));
+        printSummary("unseen push", result, pushTimeSeconds + 1.5);
+        printSummary("unseen push, waiting", waitingResult, pushTimeSeconds + 1.5);
+
+        ASSERT_EQ(1u, result.reinitEvents.size());
+        EXPECT_LT(result.reinitEvents.front().timeSeconds, pushTimeSeconds + 1.5);
+        EXPECT_LT(result.calculateMaximumPositionErrorMeters(pushTimeSeconds + 1.5), 0.08);
+        EXPECT_GT(waitingResult.calculateMaximumPositionErrorMeters(pushTimeSeconds + 1.5), 0.8 * pushMeters);
+    }
+}
+
+/**
+ * The robot stands in front of one tag that was moved by 40 cm, so every frame contradicts its right pose, and the candidates solved from
+ * the tag agree with each other. One tag is no reason for a quick recovery, so the pose holds until the localizer is LOST.
+ */
+TEST(ReinitScenarioTest, aSingleMovedTagDoesNotStartAQuickRecovery) {
+    const gtsam::Pose3 fieldToRobot(gtsam::Rot3::Yaw(PI), gtsam::Point3(2, 4, 0));
+    const gtsam::Pose3 tagShift(gtsam::Rot3(), gtsam::Point3(0, 0.4, 0));
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    scenario.trajectory = Trajectory::Config();
+    scenario.trajectory.centerXMeters = fieldToRobot.x();
+    scenario.trajectory.centerYMeters = fieldToRobot.y();
+    scenario.trajectory.amplitudeXMeters = scenario.trajectory.amplitudeYMeters = 0;
+    scenario.trajectory.headingAmplitudeRadians = scenario.trajectory.spinRadiansPerSecond = 0;
+    scenario.trajectory.initialHeadingRadians = PI;
+    const gtsam::Pose3 layoutPose(gtsam::Rot3(), gtsam::Point3(0, 4, 0.6));
+    scenario.trueLayout.tags = {{7, TagConfig()}};
+    scenario.trueLayout.tags.at(7).fieldToTag = tagShift * layoutPose;
+    scenario.areCandidatesSingleTag = true;
+    scenario.candidateError = fieldToRobot.inverse() * tagShift.inverse() * fieldToRobot;
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.tags.at(7).fieldToTag = layoutPose;
+
+    const SimulationResult result = Simulation::run(scenario, config);
+    printSummary("one moved tag", result, 1.0);
+
+    EXPECT_GT(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 100);
+    ASSERT_GE(result.reinitEvents.size(), 1u) << "the candidates are good enough for the recovery of a LOST localizer";
+    EXPECT_GE(result.reinitEvents.front().timeSeconds, config.lostAfterSeconds - 0.1);
 }
 
 TEST(ReinitScenarioTest, recoversAfterABlackoutWithDrift) {
@@ -433,7 +496,7 @@ TEST(ReinitScenarioTest, flippedSingleTagCandidatesDoNotMisleadAKidnappedStart) 
 
 /**
  * A confident reset with a wrong heading, such as the wrong alliance or a gyro that was not zeroed: frames disagree with the graph and are
- * rejected, so the localizer goes LOST, and the reinit must take the candidates' heading, since they disagree with the gyro persistently.
+ * rejected, and the one reinit must take the candidates' heading, since they disagree with the gyro persistently.
  * With lens distortion, such a reset used to fault the localizer.
  */
 TEST(ReinitScenarioTest, wrongHeadingResetIsCorrectedByAReinit) {
@@ -446,7 +509,7 @@ TEST(ReinitScenarioTest, wrongHeadingResetIsCorrectedByAReinit) {
         printSummary("heading off by " + std::to_string(static_cast<int>(headingErrorDegrees)) + " deg", result, 9.0);
 
         ASSERT_FALSE(result.records.back().isFaulted) << headingErrorDegrees;
-        ASSERT_GE(result.reinitEvents.size(), 1u) << headingErrorDegrees;
+        ASSERT_EQ(1u, result.reinitEvents.size()) << headingErrorDegrees;
         EXPECT_TRUE(result.reinitEvents[0].isHeadingCorrected) << headingErrorDegrees;
         EXPECT_LT(result.calculateMaximumPositionErrorMeters(9.0), 0.08) << headingErrorDegrees;
         EXPECT_LT(result.calculateMaximumHeadingErrorRadians(9.0), 2 * PI / 180) << headingErrorDegrees;

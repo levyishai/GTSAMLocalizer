@@ -14,7 +14,7 @@ flowchart TB
     F --> H[Smoother update]
     H --> I[Pose, covariance, health]
     A --> J[Candidates: recovery only]
-    J --> K{Lost, or asked to?}
+    J --> K{Lost, contradicted or asked to?}
     K -- yes --> M{Candidates agree?}
     M -- yes --> L[Rebuild from the candidates, replay the last seconds]
     L --> H
@@ -85,11 +85,13 @@ Robot code decides what to do with the health; [`GTSAMFallbackPolicy`](../using/
 ## 8. Recovery
 
 Pose candidates are camera pose solves robot code passes along, such as PhotonVision's multi-tag result. They never correct the estimate.
-They are used only to recover, when the localizer is LOST or robot code asks for it:
+They are used only to recover, when the localizer is LOST, when the frames keep contradicting its pose, or when robot code asks for it:
 
 - A candidate must be believable on its own: a multi-tag solve, or a single tag's with a low ambiguity whose heading agrees with the
   gyro; its tags must be close enough (5 m), and its own frame's corners must fit it.
 - Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°.
+- Before the localizer is LOST, they must also come from at least two different tags, and the frames must have contradicted the pose for
+  half a second, so one tag that was moved is not enough.
 - Then the estimate is rebuilt from their time, and the inputs since then, which the localizer keeps for five seconds, are replayed into
   it, so nothing since is lost.
 
@@ -100,7 +102,7 @@ after a wrong heading reset. A robot placed anywhere on the field finds itself t
 <figure>
 <video controls autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>
 <figcaption>Simulated: a collision moves the robot 58 cm, which odometry cannot see. The frames now disagree with the pose, so the gate
-rejects them; five seconds later the health is LOST, and the candidates rebuild the estimate.</figcaption>
+rejects them; about half a second later, the candidates rebuild the estimate.</figcaption>
 </figure>
 
 ## 9. What robot code reads

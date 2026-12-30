@@ -179,7 +179,8 @@ namespace gtsamlocalizer {
                                 {"reinit.singleTagHeadingToleranceRadians", reinit.singleTagHeadingToleranceRadians},
                                 {"reinit.headingCorrectionMinimumAngleRadians", reinit.headingCorrectionMinimumAngleRadians},
                                 {"reinit.headingCorrectionMinimumSpanSeconds", reinit.headingCorrectionMinimumSpanSeconds},
-                                {"reinit.cooldownSeconds", reinit.cooldownSeconds}}, isNotNanNonNegative, NON_NEGATIVE)});
+                                {"reinit.cooldownSeconds", reinit.cooldownSeconds},
+                                {"reinit.contradictionSeconds", reinit.contradictionSeconds}}, isNotNanNonNegative, NON_NEGATIVE)});
         }
 
         std::string findTagError(const LocalizerConfig &config) {

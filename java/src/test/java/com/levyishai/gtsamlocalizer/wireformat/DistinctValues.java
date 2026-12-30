@@ -121,6 +121,7 @@ public class DistinctValues {
         config.reinit.cooldownSeconds = values.nextDouble();
         config.reinit.positionStandardDeviationMeters = values.nextDouble();
         config.reinit.headingStandardDeviationRadians = values.nextDouble();
+        config.reinit.contradictionSeconds = values.nextDouble();
         config.swerveModuleLocations = new Translation2d[2];
         for (int i = 0; i < config.swerveModuleLocations.length; i++) {
             final double xMeters = values.nextDouble();

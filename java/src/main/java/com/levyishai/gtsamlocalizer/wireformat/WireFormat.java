@@ -234,7 +234,7 @@ public final class WireFormat {
             writer.writeDoubles(new double[]{reinit.maximumSingleTagAmbiguity, reinit.singleTagHeadingToleranceRadians,
                     reinit.maximumCandidateTagDistanceMeters, reinit.maximumCandidateReprojectionErrorPixels,
                     reinit.headingCorrectionMinimumAngleRadians, reinit.headingCorrectionMinimumSpanSeconds, reinit.cooldownSeconds,
-                    reinit.positionStandardDeviationMeters, reinit.headingStandardDeviationRadians});
+                    reinit.positionStandardDeviationMeters, reinit.headingStandardDeviationRadians, reinit.contradictionSeconds});
         });
     }
 

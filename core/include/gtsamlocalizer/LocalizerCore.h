@@ -77,6 +77,13 @@ namespace gtsamlocalizer {
 
         Health getHealth() const;
 
+        double getSecondsSinceLastAcceptedFrame() const;
+
+        /**
+         * @return how many frames the gate rejected for not fitting the pose since the last accepted frame, or since the graph started
+         */
+        int getContradictingFrameCount() const;
+
         const OdometryChain &getOdometryChain() const;
 
         /**
@@ -215,8 +222,6 @@ namespace gtsamlocalizer {
 
         int64_t getKeyIndexAtOrBefore(double timeSeconds) const;
 
-        double getSecondsSinceLastAcceptedFrame() const;
-
         const LocalizerConfig config;
         const double keyPeriodSeconds;
         const SmootherFactory smootherFactory;
@@ -249,5 +254,6 @@ namespace gtsamlocalizer {
         gtsam::Matrix6 keyCovariance = gtsam::Matrix6::Zero();
         double keyCovarianceTimeSeconds = 0;
         double lastAcceptedFrameTimeSeconds = 0;
+        int contradictingFrameCount = 0;
     };
 }
