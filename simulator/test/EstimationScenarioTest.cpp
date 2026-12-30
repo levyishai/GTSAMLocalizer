@@ -260,6 +260,26 @@ TEST(EstimationScenarioTest, learnFullWithTimingNoiseKeepsTheTagsOfAFrameTogethe
 }
 
 /**
+ * A tag's corners do not move in proportion to its pose, so an estimate far from where the solver linearized it is off by more than the
+ * noise explains. The solver therefore linearizes the learned tags again as they move, and a layout 10 cm and 5 degrees off is learned as
+ * well as a nearly right one.
+ */
+TEST(EstimationScenarioTest, learnFullIsAsAccurateFromALayoutFarOff) {
+    ScenarioConfig scenario = createLearningScenario(40);
+    const FieldLayout officialLayout = scenario.trueLayout;
+    scenario.trueLayout = perturbLayout(officialLayout, 0.10, 5 * DEGREES, 3);
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.tags = officialLayout.tags;
+    config.tagEstimation = TagEstimationConfig::createLearnFull();
+
+    const MapError error = compareLearnedMap(runChecked(scenario, config).finalEstimationReport, scenario.trueLayout);
+    printMapError("learn full, layout far off", error);
+
+    EXPECT_GE(error.tagCount, 6);
+    EXPECT_LT(error.rmsPositionErrorMeters, 0.0025);
+}
+
+/**
  * With the AVERAGE gauge, one tag 25 cm and 5 degrees from the layout is learned, and the rest of the map stays where it is.
  */
 TEST(EstimationScenarioTest, oneBadlyPlacedTagIsLearnedWithoutMovingTheOthers) {

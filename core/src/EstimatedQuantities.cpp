@@ -19,6 +19,8 @@ namespace gtsamlocalizer {
     namespace {
         /** A quantity counts as tightened when some standard deviation fell below this fraction of its prior's. */
         constexpr double TIGHTENED_RATIO = 0.5;
+        /** How far a tag or a mount may move before it is linearized again, in meters and radians. */
+        constexpr double POSE_RELINEARIZE_THRESHOLD = 0.01;
         const gtsam::Key ODOMETRY_SCALE_KEY = gtsam::symbol_shorthand::S(0);
 
         gtsam::Key getTagKey(int tagID) {
@@ -220,6 +222,15 @@ namespace gtsamlocalizer {
 
     FactorSlot<gtsam::Pose3> EstimatedQuantities::getTagSlot(int tagID) const {
         return isTagVariable(tagID) ? FactorSlot<gtsam::Pose3>::variable(getTagKey(tagID)) : FactorSlot<gtsam::Pose3>::constant(getTagPose(tagID));
+    }
+
+    void EstimatedQuantities::addRelinearizeThresholds(double defaultThreshold, gtsam::ISAM2ThresholdMap &thresholds) {
+        for (const gtsam::Key key : {getTagKey(0), getMountKey(0)})
+            thresholds[static_cast<char>(gtsam::Symbol(key).chr())] = gtsam::Vector6::Constant(POSE_RELINEARIZE_THRESHOLD);
+        thresholds[static_cast<char>(gtsam::Symbol(getIntrinsicsKey(0)).chr())] =
+                gtsam::Vector::Constant(CameraModel::INTRINSICS_DIMENSION, defaultThreshold);
+        for (const gtsam::Key key : {getTimeOffsetKey(0), ODOMETRY_SCALE_KEY})
+            thresholds[static_cast<char>(gtsam::Symbol(key).chr())] = gtsam::Vector1::Constant(defaultThreshold);
     }
 
     FactorSlot<gtsam::Pose3> EstimatedQuantities::getMountSlot(int cameraID) const {
