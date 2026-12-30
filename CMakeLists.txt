@@ -31,7 +31,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(GTSAMLOCALIZER_BUILD_TESTS "Build the core and simulator tests" ON)
 option(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER "Build everything with AddressSanitizer, to find memory errors" OFF)
 option(GTSAMLOCALIZER_ENABLE_ASSERTIONS "Keep assertions on in the library's own code and tests in release builds, for test runs" OFF)
-# Off by default, so the shipped RoboRIO library is linked as it always was until link-time optimization is timed on the hardware.
+# The presets of the RoboRIO library and the ARM64 coprocessor program turn it on: the code gets smaller, which suits those processors' small
+# instruction caches. It is off by default, since it makes every link slower.
 option(GTSAMLOCALIZER_ENABLE_LTO "Link-time optimization of the Release configuration (not RelWithDebInfo) with GCC or Clang" OFF)
 
 if(GTSAMLOCALIZER_ENABLE_ADDRESS_SANITIZER)
