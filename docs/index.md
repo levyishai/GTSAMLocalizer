@@ -32,7 +32,7 @@ GTSAMLocalizer works from the corners themselves, over the last two seconds of t
 | **The corners are the measurement** | Each corner is projected through the camera's full lens model (the 8-coefficient model PhotonVision calibrates) and weighted by its pixel noise, so nothing is tuned per tag count or distance. |
 | **The last two seconds, solved together** | Every corner from every camera in the window constrains the poses jointly. A late frame joins the pose at its capture time. |
 | **Bad detections are rejected or bounded** | Every frame passes a statistical gate that knows how sure the pose is, and every corner has a robust loss. |
-| **Recovers when lost** | Pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags within 5 m. |
+| **Recovers when lost** | The cameras' pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags within 5 m. |
 | **Learns the field and the robot** | Tag poses, camera mounts, lens calibrations, camera time offsets and the wheel scale can each be estimated, saved and loaded. |
 | **Deterministic** | The same inputs give the same outputs, so an AdvantageKit replay [reproduces a match exactly](using/logging-and-replay.md). |
 

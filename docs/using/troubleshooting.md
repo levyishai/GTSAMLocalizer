@@ -12,10 +12,15 @@ the platforms on the [installation](../getting-started/installation.md#requireme
 
 **The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration or a standard
 deviation of zero for something estimated, or the saved map holds values the localizer cannot use, such as a tag with an invalid pose.
-The fault message names the problem. A restart with the same config and map cannot fix it.
+The fault message names the problem. A restart with the same config and map cannot fix it. The localizer is created with the first batch, so
+the status right after `start` does not show it yet.
+
+**The status has `NATIVE_CALL_FAILED` or `UNEXPECTED_EXCEPTION`.** The solver failed, or a config or batch could not be handed to it. Start
+the runner again, with a reset. It should not happen: please [report it](#something-else) with the fault message.
 
 **A saved map seems to be ignored.** A map text that cannot be read is not a fault: the localizer starts from the config alone, and
-`runner.getWarnings()` says why. Read the warnings once after `start`, and log them.
+`runner.getWarnings()` says why. It returns a `CompletableFuture`: once after `start`, log what it gives with `thenAccept`, and never wait for
+it on the robot loop's thread.
 
 **With `GTSAMCoprocessorRunner`,** the faults and the stall each have their own cause: see
 [when something goes wrong](coprocessor.md#when-something-goes-wrong).
@@ -24,7 +29,7 @@ The fault message names the problem. A restart with the same config and map cann
 
 The localizer needs a first pose: a `PoseReset`, or pose candidates that agree (see [recovery](health-and-fallback.md#recovery)). Until
 then every frame is `REJECTED_NOT_INITIALIZED` and the health is LOST. Submit a reset at the start of autonomous, or pass the cameras'
-multi-tag solves as candidates.
+multi-tag solves as candidates. Single-tag solves alone cannot give a first pose (see [what a candidate needs](cameras.md#pose-candidates)).
 
 A reset the localizer cannot use is dropped, and `result.inputProblemCounts().resets()` counts it: one with a standard deviation of zero
 (all six must be above zero, also those of z, roll and pitch), or with a time that is older than the odometry the localizer keeps or more
@@ -57,6 +62,12 @@ the wheel scale is off. Calibrate the [wheel scale](../calibration/calibrating-a
 [odometry noise](../calibration/calibrating-a-robot.md#the-odometry-noise).
 
 **It lags in turns while one camera sees tags.** That camera's clock is off: measure its time offset with the calibrator.
+
+**It jumps back to the right place again and again while driving fast.** Each jump is a recovery, listed in `reinitEvents`. Many of them
+usually mean that the frames' times are far off, by some 50 ms or more: check the cameras' time sync and
+[time offsets](cameras.md#time).
+
+**It stays wrong and never recovers.** The localizer gets no [pose candidates](cameras.md#pose-candidates), or none it can trust.
 
 ## The runner falls behind
 

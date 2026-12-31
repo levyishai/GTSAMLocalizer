@@ -24,7 +24,7 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   replay too (`Localizer/WasCollisionDetected`). The simulated robot has no gyro IO, so it passes none.
 - **Maps**: the localizer starts from `src/main/deploy/gtsam/map.txt` when it exists, and the dashboard's `Localizer/Save Map` button
   saves what it learned (with `LocalizerConstants.SHOULD_LEARN_FIELD` set) to `gtsam/learned-map.txt` in the robot's operating
-  directory. The IO reads and writes the files, and logs the map it started from, so a replay touches no file. The tag poses being
+  directory. To use it, copy that file to `src/main/deploy/gtsam/map.txt` and deploy. The IO reads and writes the files, and logs the map it started from, so a replay touches no file. The tag poses being
   learned are logged as `Localizer/Map/TagPoses`, for AdvantageScope's 3D field, with their IDs and how far each has moved.
 - **Warnings**: the localizer's warnings about its config and map, such as a map it cannot read, are a logged input, and `Localizer`
   reports each one to the Driver Station, in a replay too.
@@ -35,7 +35,8 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
   those results under `Localizer/Resolved`, next to the logged ones: a way to try new settings on a real log. With
   `RESOLVE_BATCH_FILE_PATH` set, it also writes a batch file for `gtsamcalibrator`.
 - `Drive.getPose()` is the localizer's pose, brought forward to the newest odometry by `GTSAMSmartPoseProvider`, while
-  `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise. `Localizer/Pose` logs the pose brought forward
+  `GTSAMFallbackPolicy` says it is usable, and the template's estimator's otherwise. The fallback is optional, and most robots probably do
+  not need it. `Localizer/Pose` logs the pose brought forward
   whether it is used or not, so it lines up with `Odometry/Estimator` in AdvantageScope.
 - The dashboard's `Localizer/Use Localizer` switch turns the localizer's pose off, for the template's estimator alone. It is read
   through AdvantageKit's `LoggedNetworkBoolean`, so a replay sees the value the robot saw.

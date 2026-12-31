@@ -59,8 +59,8 @@ wrote.
 
 | Option | What it does |
 | --- | --- |
-| `--output <folder>` | Where the result and the report go. The default is `gtsamcalibrator-output` in the current folder; files of the same command there are replaced. |
-| `--apply <result.json>` | Applies an earlier command's result to the batches before solving, such as the `odometry` result to `cameras`, or a `robot` result to `tags`. May be given more than once; later files win. A camera the result did not calibrate and an odometry scale it did not confirm are skipped, with a note. |
+| `--output <folder>` | Where the result and the report go. The default is `gtsamcalibrator-output` in the current folder; files of the same command there are replaced. After a command that failed, a warning says when an earlier run's files are still there. |
+| `--apply <result.json>` | Applies an earlier command's result to the batches before solving, such as the `odometry` result to `cameras`, or a `robot` result to `tags`. May be given more than once; later files win. Only what the result estimated is applied. A camera it did not calibrate, and an odometry scale or an odometry noise it did not confirm, are skipped, with a note. |
 | `--priors <file>` | Changes priors and solver settings, by the Java config's field names, such as `{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}`. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused. |
 | `--lag <seconds>` | The smoother's window during the solves, at least 3 s. The default holds each whole log, so the batch solve at the end of each run uses all of it; a shorter window uses less memory on very long logs. |
 | `--maximum-tag-distance <m>` | Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has. |
@@ -72,12 +72,12 @@ Every value comes with its standard deviation and whether the data tightened it,
 
 The wheel scale: how much farther the robot really moves than its wheels report. Each stretch of turning in place (at least a quarter
 turn, moving less than 0.1 m/s) gives its own scale, from the gyro's yaw against the wheels'; steps that drive, collide or set the gyro
-are left out. It is confirmed with three or more turns in all, some each way, when the turns both ways agree. `robot` and `all` use it for
+are left out. It is confirmed with three or more stretches and three or more turns in all, some each way, when the turns both ways agree. `robot` and `all` use it for
 the cameras only when it is confirmed.
 
 | Option | What it does |
 | --- | --- |
-| `--fit-noise` | Also fits the odometry noise formula. The logs need driving with tags in view, calibrated cameras (`--apply` a `cameras` or `robot` result) and tags where the config says they are. At home, use `robot --fit-noise` instead. |
+| `--fit-noise` | Also fits the [odometry noise formula](calibrating-a-robot.md#the-odometry-noise). Optional; most teams can skip it. The translation's floor and value per square root of a meter are not recommended below the library's defaults. The logs need driving with tags in view, calibrated cameras (`--apply` a `cameras` or `robot` result) and tags where the config says they are. At home, use `robot --fit-noise` instead. |
 
 Result: `odometry.json`, with the odometry scale, its standard deviation, the turns behind it, and the wheel radius factor.
 
@@ -160,7 +160,8 @@ Each camera's mount and time offset, against one trusted tag whose height, roll 
 field. In stages: the mounts, then the time offsets with the mounts fixed, then a short joint solve. Each stage is kept, per camera,
 only if the trusted tag's residuals did not get worse and the data tightened the values. Other tags in view are estimated as free tags;
 one that no calibrated camera sees is left out of the result. The solve starts from a [pose candidate](../using/cameras.md#pose-candidates)
-of a frame that sees the trusted tag, so the logs must hold one.
+of a frame that sees the trusted tag, so the logs must hold one: a multi-tag solve, or a single tag's with an ambiguity under 0.15. The
+robot code may have solved it with the tag at another height than `--tag-height`.
 
 | Option | What it does |
 | --- | --- |
@@ -181,7 +182,7 @@ standard deviations are along the camera's own axes, in the order roll, pitch, y
 
 | Option | What it does |
 | --- | --- |
-| `--fit-noise` | After the cameras, fits the odometry noise formula against them, then calibrates the cameras again with the fitted noise, while that changes them by more than half a standard deviation (at most three passes). |
+| `--fit-noise` | After the cameras, fits the odometry noise formula against them, then calibrates the cameras again with the fitted noise, while that changes them by more than half a standard deviation (at most three passes). A noise that is not confirmed is reported, and not used. |
 
 Result: `robot.json`, with both results; `--apply` takes it as one file.
 
@@ -194,6 +195,10 @@ A field's tag map, for a robot whose cameras are calibrated. Every tag's whole p
 | `--gauge <average\|reference>` | What pins the map: the layout's average (the default), or one reference tag. |
 | `--tag <id>` | The reference tag (default: the config's). |
 | `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default here, unlike the live config's `FULL_POSE`), or its whole pose. |
+
+A tag the logs hardly saw keeps its layout pose in every result file: one whose angle is known to worse than 1.5° (one standard deviation),
+or whose position to worse than 2 cm beyond what all tags share through the gauge. The report says where the logs put it. A tag that is
+clearly away from its layout pose keeps its estimate.
 
 Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
 (a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
