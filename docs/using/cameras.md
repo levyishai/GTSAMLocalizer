@@ -134,8 +134,9 @@ passes pose candidates: the localizer checks a candidate against its frame's tag
 ## Pose candidates
 
 A camera's own pose solve, such as PhotonVision's multi-tag result, can be passed as a `PoseCandidate`. Candidates never correct the
-pose; they are used only for [recovery](../understanding/how-it-works.md#8-recovery), when the localizer is lost or at startup without
-a reset.
+pose; they are used only for [recovery](../understanding/how-it-works.md#8-recovery), when the pose is wrong or lost or at startup without
+a reset, and by [`gtsamcalibrator`](../calibration/calibrating-a-robot.md) to start from. Pass them: without them the localizer cannot
+recover.
 
 ```java
 result.getMultiTagResult().ifPresent(multiTag -> {
@@ -145,5 +146,25 @@ result.getMultiTagResult().ifPresent(multiTag -> {
 });
 ```
 
-A single tag's solve can be a candidate too, with its ambiguity and a tag count of 1; it is trusted only when its ambiguity is low and its
-heading agrees with the gyro.
+A frame with one tag has no multi-tag result. Its solve can be a candidate too, with its ambiguity and a tag count of 1:
+
+```java
+if (result.getMultiTagResult().isEmpty()) {
+    for (PhotonTrackedTarget target : result.getTargets()) {
+        Optional<Pose3d> fieldToTag = fieldLayout.getTagPose(target.getFiducialId());
+        // PhotonVision gives an ambiguity below zero when it has no solve.
+        if (fieldToTag.isEmpty() || target.getPoseAmbiguity() < 0)
+            continue;
+        Pose3d fieldToRobot = fieldToTag.get().plus(target.getBestCameraToTarget().inverse()).plus(robotToCamera.inverse());
+        batch.addPoseCandidate(new PoseCandidate(cameraID, result.getTimestampSeconds(), fieldToRobot, target.getPoseAmbiguity(), 1));
+    }
+}
+```
+
+What the localizer asks of them, with the [defaults](configuration.md#recovery):
+
+- **To start without a reset, it needs multi-tag candidates.** A single tag's is trusted only when its ambiguity is under 0.2 and its
+  heading is within 10° of the gyro's, and before the first pose there is no heading to compare with.
+- Three candidates within one second must agree to 10 cm and 2°, or two from different cameras.
+- Each one's camera must be within 5 m of the tags it saw, on average, and the frame's corners must fit the candidate. Pass a candidate in
+  the same batch as its frame, so this can be checked.

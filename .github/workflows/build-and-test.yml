@@ -1026,6 +1026,18 @@ jobs:
             java/build/jni-zips/*.zip
             release/*
 
+      # If the GitHub release then fails, it is made by hand from these: files packed again would not be the ones attested.
+      - name: Keep the release's files
+        if: env.IS_RELEASE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          retention-days: 30
+          path: |
+            release
+            release-notes.md
+          if-no-files-found: error
+
       # After everything that can fail, since a version on the site cannot be published again: only the GitHub release comes later, which
       # can also be made by hand.
       #

@@ -1,7 +1,7 @@
 # Health, uncertainty and fallback
 
-Every result says how sure the localizer is, and the library has ready-made helpers to fall back to another estimator and to read the
-pose at the right time.
+Every result says how sure the localizer is, and the library has ready-made helpers to read the pose at the right time and, for teams that
+want one, to fall back to another estimator.
 
 ## Health
 
@@ -9,9 +9,12 @@ pose at the right time.
 | --- | --- | --- |
 | `OK` | Frames are being accepted. | Use the pose. |
 | `DEGRADED` | No frame accepted for 1.5 s: the pose rides on odometry, and its uncertainty grows. | Usually still fine for driving; look at the standard deviations before precise actions. |
-| `LOST` | No frame accepted for 5 s, or no pose yet. | Use another pose source. The localizer recovers by itself when cameras see tags again (see [recovery](#recovery)). |
+| `LOST` | No frame accepted for 5 s, or no pose yet. | Do not rely on the pose for precise actions: it still follows odometry, with its error growing. The localizer recovers when cameras see tags again and robot code passes [pose candidates](cameras.md#pose-candidates) (see [recovery](#recovery)). |
 
-The thresholds are `degradedAfterSeconds` and `lostAfterSeconds`. `result.secondsSinceLastAcceptedFrame()` gives the time directly.
+The thresholds are `degradedAfterSeconds` and `lostAfterSeconds`. `result.secondsSinceLastAcceptedFrame()` gives the time directly. It also
+starts again at a reset and at a recovery, and it is 0 while there is no pose.
+
+With no camera connected, or none that sees a tag, the localizer goes on with odometry alone, as any pose estimator does.
 
 ## Uncertainty
 
@@ -36,7 +39,13 @@ the first frame after it pulls the pose back in. In this run the true position s
 
 ## Fallback
 
-Keep another pose estimator running, such as WPILib's `SwerveDrivePoseEstimator` or the drivetrain's own, so falling back is instant.
+Optional, and most robots probably do not need it: the localizer as the only pose estimator is the normal setup. Without tags it follows
+odometry, and it [recovers](#recovery) from a wrong pose, so a second estimator helps only when the solver itself stops: a fault, or a
+processor too busy to keep up. For a cautious team, or one that solves on a [coprocessor](coprocessor.md), whose connection can also
+fail, the library can switch between two estimators. Until the library has been [verified on a robot](../results/real-robot.md), keeping
+one is a sensible precaution.
+
+Keep the other pose estimator running, such as WPILib's `SwerveDrivePoseEstimator` or the drivetrain's own, so falling back is instant.
 `GTSAMFallbackPolicy` decides each loop which pose to use:
 
 ```java
@@ -90,7 +99,8 @@ Optional<Pose3d> poseAtCapture = poseProvider.getPoseAt(status.latestResult(), c
 ```
 
 `getNewestPose` gives the pose at the newest odometry; `getPoseAt` at any recent time, such as when a game piece camera captured a frame.
-After a reset, until a result that includes it arrives, poses start from the reset. The provider uses only the values it is given, so it
+After a reset, until a result that includes it arrives, poses start from the reset, so give the provider the reset in the loop that makes
+it. The provider uses only the values it is given, so it
 works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread. If the config has an
 [`odometryScale`](odometry.md#the-wheel-scale), give it to the provider too: `new GTSAMSmartPoseProvider(1.0, config.odometryScale)`.
 
@@ -101,13 +111,26 @@ The history before it is discarded, so the localizer cannot be pulled back to th
 pose measured by placing the robot by eye is good to a few centimeters, not millimeters, and a reset that claims more than it knows
 holds the localizer to a wrong pose until frames overrule it.
 
+Two things a reset is not for:
+
+- **"I do not know where the robot is".** A reset with huge standard deviations still says where the robot probably is, and from a pose far
+  off, the frames may never be accepted. Submit no reset instead, and let the localizer find itself from
+  [pose candidates](cameras.md#pose-candidates).
+- **Repeating a pose the localizer already has.** Every reset counts as a new measurement. Resetting to the localizer's own pose, or to
+  another estimator's, many times a second while the [tags are being learned](learning.md) slowly moves the whole learned map.
+
 ## Recovery
 
 When the localizer is LOST, or when a batch calls `requestReinit()` (from a button, say), it rebuilds the estimate from pose candidates
 that agree ([how](../understanding/how-it-works.md#8-recovery); [passing candidates](cameras.md#pose-candidates)). The same path gives
 a first pose to a localizer started without a reset. Each recovery is in the result's `reinitEvents`, with the candidates that agreed.
 
+**Without pose candidates there is no recovery:** a localizer with a wrong pose, or one started without a reset, then stays LOST until robot
+code submits a reset.
+
 A push or a wrong reset can leave a pose that is wrong and still confident: every frame then contradicts it, and is rejected. The localizer
-does not wait until it is LOST there. After half a second of it (`contradictionSeconds`), it recovers as soon as agreeing candidates come
-from at least two different tags. A single tag that was moved contradicts the pose in the same way, so with only one tag in sight it waits
-until it is LOST. Robot code sees the pose jump back, and the event in `reinitEvents`.
+does not wait until it is LOST there. After half a second of it (`contradictionSeconds`) and at least five such frames, it recovers as soon
+as agreeing candidates come from at least two different tags. That is usually within a second, also after a reset to the other alliance's
+side of the field; a heading far off can take about two, since the candidates have to disagree with the gyro for a while first. A single
+tag that was moved contradicts the pose in the same way, so with only one tag in sight it waits until it is LOST. Robot code sees the pose
+jump back, and the event in `reinitEvents`.

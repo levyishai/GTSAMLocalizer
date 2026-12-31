@@ -28,7 +28,7 @@ hide in both. Unless a test says otherwise:
 | --- | --- |
 | Robot path | A sweeping figure across the field at up to about 3 m/s, turning and spinning all the while. |
 | Cameras | Four, one near each corner of the robot, facing outward and tilted 20° up; 1280×800, 30 frames a second, 35 ms latency with 10 ms of jitter, 0.5 px corner noise, tags up to 6 m. The localizer is told 1 px. |
-| Odometry | 250 Hz; noise of 2% of each step's length; reported to the localizer as 1.5 times the real noise. |
+| Odometry | 250 Hz; every step has its own random error of 0.2 mm and 2% of its length. Random errors mostly cancel, so over 10 m or more this is a drift of only 0.1 to 0.3% of the distance, much less than a real swerve's. The tests about drift add a wheel radius error, a slip or a collision. Reported to the localizer as 1.5 times the real noise. |
 | Pose candidates | One per frame, with 3 cm and 0.6° of noise. |
 
 **PhotonVision's simulation** runs a WPILib robot project with GTSAMLocalizer beside WPILib's `SwerveDrivePoseEstimator`, which gets
@@ -250,6 +250,7 @@ over the same time.
 | --- | --- | --- |
 | `kidnappedStartInitializesFromCandidates` | No reset at all. | A pose from the first agreeing candidates; 0.97 cm max from 3 s. |
 | `recoversQuicklyFromAPushTheOdometryDidNotSee` | The robot moved by 25 cm, 50 cm and 1 m, which odometry cannot see. | Recovered within 1.5 s; 0.59, 0.69 and 0.86 cm max after that. With the quick recovery off, 28 cm, 50 cm and 1.02 m over the same time. |
+| `recoversQuicklyFromAResetToTheOtherAlliancesSide` | A confident reset to the same place on the other alliance's side, half a turn off. | Recovered after 0.52 s. |
 | `aSingleMovedTagDoesNotStartAQuickRecovery` | A robot at rest in front of one tag, moved 40 cm from its layout pose. | The right pose held for 5 s, until LOST. |
 | `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | Recovered; 0.80 cm max from 8 s after the collision. |
 | `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off, the quick recovery off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
@@ -332,7 +333,7 @@ the start mounts are 2.2 cm and 1.9° off.
 | `theFieldIsLearnedWithTheAverageGauge` | `tags`, on a field 3.4 cm RMS off its layout. | 0.5 mm RMS, once the whole map is moved onto the real field. |
 | `theFieldIsLearnedWithAReferenceTag` | The same, with a reference tag. | 2.8 mm RMS, as it is. |
 | `everythingIsCalibratedFromFieldLogs` | `all`, on field logs: the tags a few centimeters off, every mount off, one camera 8 ms late, wheels 2% long. | 31 tags to 2.7 mm RMS; every mount to 0.6 mm and 0.027°; every time offset to 0.53 ms. The 4 cameras and 7 tags estimated on both halves confirmed; the other 24 tags not checked, as only one half estimated them well. |
-| `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | The translation floor, the value per square root of a meter, the residual gain and the collision factor within 0.6 of their standard deviations (14%); the rotation floor 35% high (1.6 standard deviations) and the value per square root of a radian half its true one (1.2 standard deviations), which trade off with each other; the useless gain dropped. |
+| `theFormulaIsRecoveredAndAUselessSignalIsDropped` | `--fit-noise`, on 5 minutes of odometry whose real noise follows the formula with known values; started half again too large, and with a gain for a signal that does not matter. | The translation floor, the value per square root of a meter, the residual gain and the collision factor within 0.6 of their standard deviations (14%); the rotation floor 35% high (1.6 standard deviations) and the value per square root of a radian half its true one (1.2 standard deviations), which trade off with each other; the useless gain dropped. The recommended value per square root of a meter is then the library's default, which is above the fitted one. |
 | `valuesFittedAtOneOdometryRateDescribeAnother` | `--fit-noise` on 3 minutes of the same odometry at 250 Hz, then its values used for 3 minutes at 50 Hz. | The mean squared error at 50 Hz is 0.73 to 0.84 of the one the values predict (1 when they are right; under 1 when they are too large), over windows of 0.5, 1 and 2 s. |
 
 ### Calibrating a camera's mount
@@ -357,13 +358,16 @@ calibrated one (green), against the detected corners (blue).</figcaption>
 
 ## What simulation does not model
 
-- **Lenses:** the simulated cameras follow their lens model exactly. A real calibration has its own error, which the localizer can only
+- **Lenses:** the simulated cameras follow their lens model exactly, and the C++ simulator's default lens is 70° wide with little
+  distortion. A real calibration has its own error, which the localizer can only
   absorb as noise or [estimate](../using/learning.md).
 - **Detection:** corner noise is Gaussian. Motion blur, rolling shutter, exposure, glare and partly hidden tags are not simulated.
 - **Timing:** timestamps are exact except where a run says otherwise, and a camera's time offset is a constant; real clocks can
   drift. PhotonVision's simulation has a timestamp artifact of its own (see
   [PhotonVision's simulated timestamps](#photonvisions-simulated-timestamps)).
 - **The robot and the floor:** the floor is flat, odometry's errors follow simple models, and the slips and collisions are injected
-  ones. Real wheels scrub, skid and bounce in ways no test here reproduces.
+  ones. Real wheels scrub, skid and bounce in ways no test here reproduces. In the C++ simulator the wheels are far better than real ones
+  unless a test adds an error, and its default drive is gentle (under 2 m/s² and 1.2 rad/s), so timing errors cost less there than in
+  a match.
 - **The field:** the tags are rigid and flat, and nothing blocks the view except the field's own walls in PhotonVision's simulation.
 - **Compute:** a simulated run is not slowed by the robot controller; see [performance](performance.md).
