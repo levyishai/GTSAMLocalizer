@@ -16,8 +16,11 @@ namespace gtsamlocalizer::tools {
         /** The fields a camera and a tag of a result have: a misspelled one is refused, not skipped as if it were not there. */
         const std::set<std::string> CAMERA_FIELDS = {"id", "isCalibrated", "notCalibratedReason", "robotToCamera", "timeOffsetSeconds", "intrinsics",
                                                      "residualRmsPixels", "coverage", "stages", "validation"};
-        const std::set<std::string> TAG_FIELDS = {"id", "value", "start", "estimated", "held", "standardDeviations", "tightened",
+        const std::set<std::string> TAG_FIELDS = {"id", "value", "start", "estimated", "held", "keptAtLayout", "standardDeviations", "tightened",
                                                   "deviationFromLayoutMeters", "deviationFromLayoutRadians", "flagged", "observations"};
+
+        /** Values this close are the same one, written and read again. */
+        constexpr double SAME_VALUE_TOLERANCE = 1e-6;
 
         void requireKnownFields(const nlohmann::json &json, const std::set<std::string> &fields, const std::string &path) {
             for (const auto &[name, value] : json.items())
@@ -61,6 +64,20 @@ namespace gtsamlocalizer::tools {
             return CameraModel::createIntrinsics(cameraMatrix, distortionCoefficients);
         }
 
+        /**
+         * A result also holds the values its solve took as given. The batch file's may be newer, such as a lens calibrated again since, so
+         * only what the solve estimated is applied.
+         *
+         * @return whether the value was estimated, or does not say; if not, a note is added when it differs from the config's
+         */
+        bool isEstimated(const nlohmann::json &quantity, bool isSameAsConfig, const std::string &name, std::vector<std::string> &notes) {
+            if (!quantity.contains("estimated") || quantity.at("estimated").get<bool>())
+                return true;
+            if (!isSameAsConfig)
+                notes.push_back(name + " was not estimated in that result, so the batch file's own stays");
+            return false;
+        }
+
         void applyCameras(const nlohmann::json &cameras, LocalizerConfig &config, std::vector<std::string> &notes) {
             if (!cameras.is_array())
                 throw ResultError("cameras must be a list");
@@ -84,12 +101,20 @@ namespace gtsamlocalizer::tools {
                 if (camera.contains("robotToCamera"))
                     configCamera->second.robotToCamera = readPose(requireValue(camera.at("robotToCamera"), path + ".robotToCamera"),
                                                                   path + ".robotToCamera.value");
-                if (camera.contains("timeOffsetSeconds"))
-                    configCamera->second.timeOffsetSeconds = readNumber(requireValue(camera.at("timeOffsetSeconds"), path + ".timeOffsetSeconds"),
-                                                                        path + ".timeOffsetSeconds.value");
-                if (camera.contains("intrinsics"))
-                    configCamera->second.intrinsics = readIntrinsics(requireValue(camera.at("intrinsics"), path + ".intrinsics"),
-                                                                     path + ".intrinsics.value");
+                if (camera.contains("timeOffsetSeconds")) {
+                    const nlohmann::json &timeOffset = camera.at("timeOffsetSeconds");
+                    const double seconds = readNumber(requireValue(timeOffset, path + ".timeOffsetSeconds"), path + ".timeOffsetSeconds.value");
+                    if (isEstimated(timeOffset, std::abs(seconds - configCamera->second.timeOffsetSeconds) < SAME_VALUE_TOLERANCE, path + "'s time offset",
+                                    notes))
+                        configCamera->second.timeOffsetSeconds = seconds;
+                }
+                if (camera.contains("intrinsics")) {
+                    const nlohmann::json &intrinsicsJson = camera.at("intrinsics");
+                    const auto intrinsics = readIntrinsics(requireValue(intrinsicsJson, path + ".intrinsics"), path + ".intrinsics.value");
+                    if (isEstimated(intrinsicsJson, (intrinsics - configCamera->second.intrinsics).cwiseAbs().maxCoeff() < SAME_VALUE_TOLERANCE,
+                                    path + "'s lens calibration", notes))
+                        configCamera->second.intrinsics = intrinsics;
+                }
             }
         }
 
@@ -144,7 +169,11 @@ namespace gtsamlocalizer::tools {
             }
             if (result.contains("tags"))
                 applyTags(result.at("tags"), changedConfig, changedNotes);
-            if (result.contains("odometryNoise")) {
+            const bool isNoiseUnconfirmed = result.contains("noiseFit") && result.at("noiseFit").is_object() &&
+                                            result.at("noiseFit").contains("confirmed") && !result.at("noiseFit").at("confirmed").get<bool>();
+            if (result.contains("odometryNoise") && isNoiseUnconfirmed) {
+                changedNotes.push_back("odometryNoise is not confirmed, so the steps keep the noise they were logged with");
+            } else if (result.contains("odometryNoise")) {
                 const OdometryNoiseModel before = changedNoise.value_or(OdometryNoiseModel());
                 OdometryNoiseModel model = before;
                 if (!model.readJson(result.at("odometryNoise"), errorMessage))

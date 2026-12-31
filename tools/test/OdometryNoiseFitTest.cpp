@@ -145,6 +145,12 @@ namespace gtsamlocalizer::tools::test {
         for (const NoiseFitRow &row : result->translationByLength)
             EXPECT_NEAR(row.normalizedSquaredError, 1, 0.3) << row.label;
         EXPECT_TRUE(result->isConfirmed) << result->confirmation;
+        // The real noise per meter is below the library's default, which leaves room for slips: the fit finds it, and recommends the default.
+        const NoiseCoefficient &perMeter = findCoefficient(result.value(), "translationStandardDeviationMetersPerSquareRootMeter");
+        EXPECT_TRUE(perMeter.isRaisedToDefault);
+        EXPECT_NEAR(result->fittedModel.translationStandardDeviationMetersPerSquareRootMeter, 0.01, 0.005);
+        EXPECT_EQ(result->model.translationStandardDeviationMetersPerSquareRootMeter,
+                  OdometryNoiseModel().translationStandardDeviationMetersPerSquareRootMeter);
         // Every value, for the robot code: the kept ones as they started.
         const nlohmann::json values = toNoiseValuesJson(result.value());
         EXPECT_NEAR(values.at("kinematicResidualSpeedGainSquareRootSeconds").get<double>(), findCoefficient(result.value(), "kinematicResidualSpeedGainSquareRootSeconds").value, 1e-12);
@@ -169,7 +175,7 @@ namespace gtsamlocalizer::tools::test {
 
         const std::optional<NoiseFitResult> fast = fitAtRate(250, std::nullopt);
         ASSERT_TRUE(fast.has_value());
-        const std::optional<NoiseFitResult> slow = fitAtRate(50, fast->model);
+        const std::optional<NoiseFitResult> slow = fitAtRate(50, fast->fittedModel);
         ASSERT_TRUE(slow.has_value());
 
         for (const NoiseFitRow &row : slow->translationByLength) {

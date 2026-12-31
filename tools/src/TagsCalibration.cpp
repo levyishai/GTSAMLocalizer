@@ -13,12 +13,19 @@ namespace gtsamlocalizer::tools {
         constexpr double DEGREES_PER_RADIAN = 180 / PI;
 
         /**
+         * @param firstIndex 0 for the rotation's axes, 3 for the translation's
+         */
+        double getLargestVariance(const gtsam::Matrix &covariance, int firstIndex) {
+            return std::max(0.0, covariance.block<3, 3>(firstIndex, firstIndex).diagonal().maxCoeff());
+        }
+
+        /**
          * @return whether a tag is far enough from its layout pose to be reported: it was tightened, and its distance or its angle from the
          * layout is past the option's threshold and past three of its own standard deviations
          */
         bool isFlagged(const TagCalibration &tag, const gtsam::Matrix &covariance, const TagsOptions &options) {
-            const double translationStandardDeviation = std::sqrt(std::max(0.0, covariance.block<3, 3>(3, 3).diagonal().maxCoeff()));
-            const double rotationStandardDeviation = std::sqrt(std::max(0.0, covariance.block<3, 3>(0, 0).diagonal().maxCoeff()));
+            const double translationStandardDeviation = std::sqrt(getLargestVariance(covariance, 3));
+            const double rotationStandardDeviation = std::sqrt(getLargestVariance(covariance, 0));
             return tag.isTightened &&
                    ((tag.deviationMeters > options.flagDistanceMeters && tag.deviationMeters > 3 * translationStandardDeviation) ||
                     (tag.deviationRadians > options.flagAngleRadians && tag.deviationRadians > 3 * rotationStandardDeviation));
@@ -174,6 +181,8 @@ namespace gtsamlocalizer::tools {
         if (options.gauge == TagGauge::REFERENCE_TAG && options.referenceTagHold == ReferenceTagHold::FULL_POSE)
             heldTag = std::pair(referenceTagID, firstConfig.tags.at(referenceTagID).fieldToTag);
         fillTagsResult(firstConfig, estimates, statistics, lastMap.value(), options, heldTag, result);
+        if (options.shouldKeepUncertainTagsAtLayout)
+            keepUncertainTagsAtLayout(result);
         if (!options.shouldValidate)
             return result;
 
@@ -285,6 +294,54 @@ namespace gtsamlocalizer::tools {
         }
     }
 
+    void keepUncertainTagsAtLayout(TagsCalibrationResult &tags) {
+        const TagEstimationConfig layoutErrors = TagEstimationConfig::createLearn();
+        const auto isEstimate = [](const TagCalibration &tag) { return tag.isSeen && !tag.isHeld && tag.covariance.has_value(); };
+        // The whole map's place and direction are uncertain too. The best placed tag shows by how much, and a direction error moves a tag more
+        // the farther it is from that tag.
+        double sharedPositionVariance = INFINITY, sharedAngleVariance = INFINITY;
+        gtsam::Point3 bestPlacedTag(0, 0, 0);
+        for (const auto &[tagID, tag] : tags.tags) {
+            if (!isEstimate(tag))
+                continue;
+            sharedAngleVariance = std::min(sharedAngleVariance, getLargestVariance(tag.covariance.value(), 0));
+            const double positionVariance = getLargestVariance(tag.covariance.value(), 3);
+            if (positionVariance < sharedPositionVariance) {
+                sharedPositionVariance = positionVariance;
+                bestPlacedTag = tag.value.translation();
+            }
+        }
+        std::vector<std::pair<QuantityKind, int>> estimatedQuantities;
+        std::vector<double> priorStandardDeviations;
+        Eigen::Index offset = 0;
+        for (const std::pair<QuantityKind, int> &quantity : tags.map.estimatedQuantities) {
+            const int dimension = MapState::getDimension(quantity.first);
+            const auto tag = tags.tags.find(quantity.second);
+            bool isKept = false;
+            if (quantity.first == QuantityKind::TAG_POSE && tag != tags.tags.end() && isEstimate(tag->second) && !tag->second.isFlagged) {
+                const gtsam::Matrix &covariance = tag->second.covariance.value();
+                const double distanceSquared = (tag->second.value.translation() - bestPlacedTag).squaredNorm();
+                const double ownPositionVariance = getLargestVariance(covariance, 3) - sharedPositionVariance - sharedAngleVariance * distanceSquared;
+                isKept = ownPositionVariance > std::pow(layoutErrors.priorPositionStandardDeviationMeters, 2) ||
+                         getLargestVariance(covariance, 0) > std::pow(layoutErrors.priorAngleStandardDeviationRadians, 2);
+            }
+            if (isKept) {
+                tag->second.isKeptAtLayout = true;
+                tag->second.value = tag->second.start;
+                tags.map.tags[quantity.second].fieldToTag = tag->second.start;
+            } else {
+                estimatedQuantities.push_back(quantity);
+                for (int i = 0; i < dimension; i++)
+                    priorStandardDeviations.push_back(tags.map.priorStandardDeviations(offset + i));
+            }
+            offset += dimension;
+        }
+        tags.map.covariance = selectCovariance(tags.map, estimatedQuantities);
+        tags.map.estimatedQuantities = estimatedQuantities;
+        tags.map.priorStandardDeviations = Eigen::Map<const gtsam::Vector>(priorStandardDeviations.data(),
+                                                                           static_cast<Eigen::Index>(priorStandardDeviations.size()));
+    }
+
     std::string formatTagsReport(const TagsCalibrationResult &result) {
         std::ostringstream out;
         out << "Tags, pinned by " << (result.tagEstimation.gauge == TagGauge::AVERAGE
@@ -297,7 +354,7 @@ namespace gtsamlocalizer::tools {
             out << "  left out: " << excluded << "\n";
         out << "Prior of every tag, around its start: " << format("%.3f", result.tagEstimation.priorPositionStandardDeviationMeters) << " m, "
             << format("%.2f", result.tagEstimation.priorAngleStandardDeviationRadians * DEGREES_PER_RADIAN) << " deg\n";
-        std::vector<int> unseen, notTightened, flagged;
+        std::vector<int> unseen, keptAtLayout, notTightened, flagged;
         for (const auto &[tagID, tag] : result.tags) {
             if (tag.isHeld) {
                 char line[320];
@@ -313,6 +370,17 @@ namespace gtsamlocalizer::tools {
                 continue;
             }
             char line[320];
+            if (tag.isKeptAtLayout) {
+                keptAtLayout.push_back(tagID);
+                std::snprintf(line, sizeof(line), "  tag %2d: %s, KEPT AT THE LAYOUT: %d frames, %.1f to %.1f m, place it only to +/- %.0f mm and %.1f deg "
+                                                  "(%.1f mm and %.2f deg from the layout)\n",
+                              tagID, formatPose(tag.value).c_str(), tag.statistics.frameCount, tag.statistics.minimumDistanceMeters,
+                              tag.statistics.maximumDistanceMeters, std::sqrt(getLargestVariance(tag.covariance.value(), 3)) * 1000,
+                              std::sqrt(getLargestVariance(tag.covariance.value(), 0)) * DEGREES_PER_RADIAN, tag.deviationMeters * 1000,
+                              tag.deviationRadians * DEGREES_PER_RADIAN);
+                out << line;
+                continue;
+            }
             std::snprintf(line, sizeof(line), "  tag %2d: %s, %.1f mm and %.2f deg from the layout, %d frames, %.1f to %.1f m, %.0f to %.0f deg%s%s\n",
                           tagID, formatPose(tag.value).c_str(), tag.deviationMeters * 1000, tag.deviationRadians * DEGREES_PER_RADIAN,
                           tag.statistics.frameCount, tag.statistics.minimumDistanceMeters, tag.statistics.maximumDistanceMeters,
@@ -333,6 +401,8 @@ namespace gtsamlocalizer::tools {
             out << "\n";
         };
         listTags("Never seen (left at the layout)", unseen);
+        listTags("Kept at the layout (seen too little to place them better than the layout does: drive past them slowly, close and from both sides)",
+                 keptAtLayout);
         listTags("Not tightened (seen too little, from too far, or from one angle: do not trust them for long shots)", notTightened);
         listTags("Flagged (check them with a tape measure)", flagged);
         if (result.validation.has_value())
@@ -346,7 +416,7 @@ namespace gtsamlocalizer::tools {
         nlohmann::json tags = nlohmann::json::array();
         for (const auto &[tagID, tag] : result.tags)
             tags.push_back({{"id", tagID}, {"value", toJson(tag.value)}, {"start", toJson(tag.start)}, {"estimated", tag.isSeen},
-                            {"held", tag.isHeld},
+                            {"held", tag.isHeld}, {"keptAtLayout", tag.isKeptAtLayout},
                             {"standardDeviations", toStandardDeviationsJson(tag.covariance)}, {"tightened", tag.isTightened},
                             {"deviationFromLayoutMeters", tag.deviationMeters}, {"deviationFromLayoutRadians", tag.deviationRadians},
                             {"flagged", tag.isFlagged},
