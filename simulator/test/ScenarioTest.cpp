@@ -1,3 +1,4 @@
+#include "gtsamlocalizer/Localizer.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <gtest/gtest.h>
@@ -719,6 +720,45 @@ TEST(GyroTiltScenarioTest, framesOnBumpsAreUsedWithTheGyrosTilt) {
 }
 
 /**
+ * The tilt sits between the robot's pose and the camera's mount, so it goes with everything that changes a camera's place or time: a time
+ * offset and noisy timestamps, while the robot tilts at up to 120 degrees per second, and a camera whose pose comes with each frame.
+ */
+TEST(GyroTiltScenarioTest, theTiltGoesWithTimeOffsetsTimingNoiseAndMovingCameras) {
+    ScenarioConfig scenario = createBumpScenario();
+    scenario.shouldRecordBatches = true;
+    for (SimulatedCamera::Config &camera : scenario.cameras) {
+        camera.clockOffsetSeconds = 0.03;
+        camera.captureTimeStandardDeviationSeconds = 0.004;
+    }
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.gyroTilt.isEnabled = true;
+    for (auto &[cameraID, camera] : config.cameras) {
+        camera.timeOffsetSeconds = 0.03;
+        camera.captureTimeStandardDeviationSeconds = 0.004;
+    }
+
+    const SimulationResult result = Simulation::run(scenario, config);
+    printSummary("bumps, 30 ms offset, 4 ms timing noise", result, 1.0);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.015);
+    // The tilt changes at a steady rate over the offset only roughly, so a frame in a hundred taken in the middle of a bump does not fit.
+    EXPECT_LT(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 30);
+
+    // The same batches, with every camera's pose in its frames and a wrong mount in the config, give the same poses.
+    LocalizerConfig movingConfig = config;
+    for (auto &[cameraID, camera] : movingConfig.cameras)
+        camera.robotToCamera = gtsam::Pose3();
+    Localizer localizer(movingConfig);
+    CycleResult last;
+    for (CycleBatch batch : result.batches) {
+        for (TagFrame &frame : batch.tagFrames)
+            frame.robotToCamera = config.cameras.at(frame.cameraID).robotToCamera;
+        last = localizer.process(batch);
+    }
+    EXPECT_TRUE(gtsam::assert_equal(result.cycleResults.back().fieldToRobot, last.fieldToRobot, 1e-9));
+}
+
+/**
  * A gyro whose level is off tilts the cameras by that on the flat floor too. The tags show it, since a pose's roll and pitch are held only
  * as tightly as the gyro's are trusted.
  */
@@ -759,6 +799,7 @@ TEST(GyroTiltScenarioTest, recoversWhileTheRobotStandsOnARamp) {
     ramp.startTimeSeconds = -4;
     ramp.durationSeconds = 32;
     ramp.peakPitchRadians = 15 * PI / 180;
+    ramp.peakHeightMeters = 0.15;
     scenario.bumps.push_back(ramp);
 
     const SimulationResult withTilt = runWithGyroTilt(scenario, true);

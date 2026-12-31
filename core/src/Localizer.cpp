@@ -348,6 +348,10 @@ namespace gtsamlocalizer {
         }
     }
 
+    gtsam::Rot3 Localizer::getTiltAt(double timeSeconds) const {
+        return isLocalizerFaulted ? gtsam::Rot3() : core->getTilt(timeSeconds);
+    }
+
     bool Localizer::isFaulted() const {
         return isLocalizerFaulted;
     }
@@ -384,9 +388,9 @@ namespace gtsamlocalizer {
                                "pixels. Calibrate the mounts first, then learn the tags.");
         if (areTagsEstimated && isAnyIntrinsicsEstimated)
             warnings.push_back("Tags and intrinsics are both estimated, and they trade off. Calibrate the intrinsics first, then learn the tags.");
-        if (areTagsEstimated && config.gyroTilt.isEnabled)
-            warnings.push_back("The tags are estimated while the gyro's tilt is on, which holds the robot to the floor less tightly, and the floor "
-                               "is what keeps the learned tags level. Learn the tags on the flat part of the field with gyroTilt off.");
+        if ((areTagsEstimated || isAnyMountEstimated) && config.gyroTilt.isEnabled)
+            warnings.push_back("Tags or camera mounts are estimated while the gyro's tilt is on, which holds the robot to the floor less tightly, "
+                               "and the floor is what keeps them level. Estimate them on the flat part of the field with gyroTilt off.");
         if (config.reinit.isEnabled && config.reinit.rewindBufferSeconds < config.reinit.candidateWindowSeconds)
             warnings.push_back("reinit.rewindBufferSeconds is below reinit.candidateWindowSeconds, so a recovery can start from a pose older than "
                                "the odometry kept for it, and miss the robot's motion in between.");
@@ -500,6 +504,8 @@ namespace gtsamlocalizer {
             limitedStep.standardDeviations = limitStandardDeviations(limitedStep.standardDeviations);
             validBatch.odometry.push_back(std::move(limitedStep));
             lastOdometryEndTimeSeconds = step.endTimeSeconds;
+            lastGyroRollRadians = step.gyroRollRadians;
+            lastGyroPitchRadians = step.gyroPitchRadians;
             hasOdometry = true;
         };
         for (const OdometryStep &step : batch.odometry) {
@@ -617,6 +623,8 @@ namespace gtsamlocalizer {
         step.standardDeviations.z = config.getFloorHeightStandardDeviationMeters();
         step.standardDeviations.roll = config.getFloorTiltStandardDeviationRadians();
         step.standardDeviations.pitch = config.getFloorTiltStandardDeviationRadians();
+        step.gyroRollRadians = lastGyroRollRadians;
+        step.gyroPitchRadians = lastGyroPitchRadians;
         step.standardDeviations = limitStandardDeviations(step.standardDeviations);
         return step;
     }

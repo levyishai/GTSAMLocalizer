@@ -14,7 +14,7 @@ package com.levyishai.gtsamlocalizer.config;
 public class GyroTiltConfig {
     /** Whether the gyro's roll and pitch tilt the cameras. */
     public boolean isEnabled = false;
-    /** How much the robot's height may vary, as a standard deviation in meters: about how high its center rises on the field's ramps. */
+    /** How much the robot's height may vary, as a standard deviation in meters. Two or three times this still fits. */
     public double heightStandardDeviationMeters = 0.05;
     /** How far the gyro's roll and pitch may be from the robot's real ones, as a standard deviation in radians. */
     public double tiltStandardDeviationRadians = Math.toRadians(1);

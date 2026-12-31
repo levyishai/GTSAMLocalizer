@@ -216,6 +216,7 @@ From `simulator/test/ScenarioTest.cpp`, on the default scenario:
 | `poseStaysOnTheFloor` | Odometry that reports noisy height, roll and pitch. | Every pose within 5 mm of the floor and 0.3° of level. |
 | `framesOnBumpsAreUsedWithTheGyrosTilt` | 20 s with a bump every 3 s, each tilting the robot by up to 15° along it and 6° across it and raising it by 8 cm, with the [gyro's tilt](../using/odometry.md#ramps-and-bumps) on. | 0.25 cm RMS, 0.7 cm max, and none of 1,470 frames rejected. With the setting off, 314 frames are rejected. |
 | `aGyroThatReadsHalfADegreeOffCostsLittle` | The gyro's tilt on, on a flat floor, with its roll and pitch both 0.5° off. | 0.27 cm RMS, and no frame rejected. |
+| `theTiltGoesWithTimeOffsetsTimingNoiseAndMovingCameras` | The same bumps, with cameras 30 ms late and 4 ms of noise on their timestamps, both modeled. | 0.48 cm RMS, 1.9 cm max; 17 of 1,466 frames rejected. |
 | `sameInputsGiveIdenticalResults` | The same run twice, with a reinit in it. | Bit-identical poses, covariances and frame decisions. |
 
 ## Uncertainty
@@ -254,7 +255,7 @@ over the same time.
 | `recoversQuicklyFromAPushTheOdometryDidNotSee` | The robot moved by 25 cm, 50 cm and 1 m, which odometry cannot see. | Recovered within 1.5 s; 0.59, 0.69 and 0.86 cm max after that. With the quick recovery off, 28 cm, 50 cm and 1.02 m over the same time. |
 | `recoversQuicklyFromAResetToTheOtherAlliancesSide` | A confident reset to the same place on the other alliance's side, half a turn off. | Recovered after 0.52 s. |
 | `aSingleMovedTagDoesNotStartAQuickRecovery` | A robot at rest in front of one tag, moved 40 cm from its layout pose. | The right pose held for 5 s, until LOST. |
-| `recoversWhileTheRobotStandsOnARamp` | A reset 2.2 m off, with the robot standing on a ramp of up to 15° and the gyro's tilt on. | Recovered; 1.1 cm max from 3 s. With the setting off, no recovery on the ramp. |
+| `recoversWhileTheRobotStandsOnARamp` | A reset 2.2 m off, with the robot on a ramp of up to 15°, up to 13 cm above the floor, and the gyro's tilt on. | Recovered; 1.7 cm max from 3 s. With the setting off, no recovery on the ramp. |
 | `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | Recovered; 0.80 cm max from 8 s after the collision. |
 | `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off, the quick recovery off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
 | `wrongConfidentResetIsFixedOnceLost` | The same reset, no request. | Recovered once LOST; 0.52 cm max from 8 s. |

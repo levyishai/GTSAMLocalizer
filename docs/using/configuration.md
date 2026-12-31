@@ -56,7 +56,7 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | Field | Default | What it does |
 | --- | --- | --- |
 | `isEnabled` | false | Whether the cameras tilt with the robot, by the roll and pitch each odometry step carries. |
-| `heightStandardDeviationMeters` | 0.05 | How much the robot's height may vary, instead of `planarHeightStandardDeviationMeters`: about how high its center rises on a ramp. |
+| `heightStandardDeviationMeters` | 0.05 | How much the robot's height may vary, instead of `planarHeightStandardDeviationMeters`. A robot whose center rises by two or three times this on a ramp still fits. |
 | `tiltStandardDeviationRadians` | 0.0175 (1°) | How far the gyro's roll and pitch may be from the real ones, instead of `planarTiltStandardDeviationRadians`. |
 
 ## Input limits

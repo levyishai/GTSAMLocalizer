@@ -13,6 +13,8 @@ namespace gtsamlocalizer {
         constexpr double SAME_CAPTURE_TOLERANCE_SECONDS = 1e-6;
         /** The pose is contradicted only by this many rejected frames, so a few bad images while no other tag is seen are not enough. */
         constexpr int MINIMUM_CONTRADICTING_FRAMES = 5;
+        /** With the gyro's tilt, how high a candidate may stand above the floor, in standard deviations of the height. */
+        constexpr double MAXIMUM_HEIGHT_STANDARD_DEVIATIONS = 3;
 
         double calculateAngleDifferenceRadians(double firstRadians, double secondRadians) {
             return std::abs(std::remainder(firstRadians - secondRadians, 2 * 3.14159265358979323846));
@@ -225,8 +227,11 @@ namespace gtsamlocalizer {
             const std::optional<double> meanTagDistanceMeters = core.calculateMeanTagDistanceMeters(storedCandidate.frame.value(), candidate.fieldToRobot);
             if (!meanTagDistanceMeters.has_value() || meanTagDistanceMeters.value() > config.reinit.maximumCandidateTagDistanceMeters)
                 return false;
+            // On a ramp the robot stands above the floor, as high as its candidate says within what the height may vary by.
+            const double maximumHeightMeters = config.gyroTilt.isEnabled ? MAXIMUM_HEIGHT_STANDARD_DEVIATIONS * config.gyroTilt.heightStandardDeviationMeters : 0;
+            const double heightMeters = std::clamp(candidate.fieldToRobot.z(), -maximumHeightMeters, maximumHeightMeters);
             const gtsam::Pose3 poseOnTheFloor(gtsam::Rot3::Yaw(candidate.fieldToRobot.rotation().yaw()),
-                                              gtsam::Point3(candidate.fieldToRobot.x(), candidate.fieldToRobot.y(), 0));
+                                              gtsam::Point3(candidate.fieldToRobot.x(), candidate.fieldToRobot.y(), heightMeters));
             const std::optional<double> reprojectionErrorPixels = core.calculateReprojectionErrorPixels(
                     storedCandidate.frame.value(), poseOnTheFloor * gtsam::Pose3(core.getTilt(candidate.timeSeconds), gtsam::Point3(0, 0, 0)));
             if (!reprojectionErrorPixels.has_value() || reprojectionErrorPixels.value() > config.reinit.maximumCandidateReprojectionErrorPixels)

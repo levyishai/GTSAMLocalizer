@@ -116,6 +116,14 @@ TEST(OdometryChainTest, tiltIsInterpolatedBetweenTheStepsEnds) {
     EXPECT_TRUE(gtsam::assert_equal(gtsam::Rot3::Ypr(0, -0.1, 0.2), chain.getTilt(0.15), 1e-12));
     EXPECT_TRUE(gtsam::assert_equal(gtsam::Rot3(), chain.getTilt(0.3), 1e-12)) << "a step without a tilt";
 
+    // A negative pitch lifts the nose, and a positive roll lifts the left side.
+    OdometryChain climbingChain;
+    ASSERT_TRUE(climbingChain.add(createTiltedStep(0.0, 0, -0.2)));
+    EXPECT_NEAR(std::sin(0.2), climbingChain.getTilt(0.1).rotate(gtsam::Point3(1, 0, 0)).z(), 1e-12);
+    OdometryChain leaningChain;
+    ASSERT_TRUE(leaningChain.add(createTiltedStep(0.0, 0.2, 0)));
+    EXPECT_NEAR(std::sin(0.2), leaningChain.getTilt(0.1).rotate(gtsam::Point3(0, 1, 0)).z(), 1e-12);
+
     OdometryChain rollingChain;
     for (int i = 0; i < 4; i++)
         ASSERT_TRUE(rollingChain.add(createTiltedStep(0.1 * i, 0.05 * (i + 1), 0)));

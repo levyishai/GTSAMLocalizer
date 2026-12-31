@@ -101,16 +101,20 @@ on a flat field it adds nothing but the gyro's own errors.
 - **The gyro's level:** on a flat floor, the gyro should read within about half a degree of zero, facing in any direction. A gyro that
   reads more is mounted at an angle its settings do not know: run the mount calibration in Phoenix Tuner X for a Pigeon 2.
 - **The pose stays on the floor:** `fieldToRobot` is still where the robot is on the flat field. Its height, roll and pitch are what is
-  left over, a few centimeters and about a degree at most, and not the robot's tilt.
-- **What else changes:** the pose is held to the floor less tightly, so the tags can show how high the robot stands, and correct a gyro
-  that is a little off. `heightStandardDeviationMeters` and `tiltStandardDeviationRadians` in the
-  [configuration reference](configuration.md#the-gyros-tilt) say how much; the defaults suit ramps of about 15 cm.
-- **Learning the tags:** [learn the field](learning.md) on its flat part with the setting off, since the floor is what keeps a learned
-  map level.
+  left over, usually a few centimeters and a degree or less. They are not the robot's tilt or its height on a ramp: without a new frame
+  the height returns to zero within about a tenth of a second.
+- **The distance on a ramp:** the wheels measure along the ramp, which at 15° is 3.4% longer than the floor under it. The localizer does
+  not correct that, and the tags do: on a ramp of half a meter it is under 2 cm.
+- **What else changes:** the pose is held to the floor less tightly, on flat floor too, so that the robot's height on a ramp, or a gyro
+  that is a little off, does not push the position. `heightStandardDeviationMeters` and `tiltStandardDeviationRadians` in the
+  [configuration reference](configuration.md#the-gyros-tilt) say how much.
+- **Calibrating:** the floor is what keeps estimated tags and mounts level, so learn the field on its flat part with the setting off; with
+  it on, the localizer warns. The commands of `gtsamcalibrator` that calibrate turn it off by themselves.
 - **Do not tilt the cameras twice:** a camera whose pose robot code sends with every frame must send it relative to the robot, without
   the robot's own tilt.
 
-Every step carries the gyro's roll and pitch, also with the setting off, so a batch file recorded without it can be solved again with it.
+Every step carries the gyro's roll and pitch, also with the setting off, so a batch file recorded without it can be solved
+again with it: give `gtsamcalibrator benchmark` a `--priors` file with `{"gyroTilt": {"isEnabled": true}}`.
 
 A steep ramp also passes the step builder's `collisionTiltThresholdDegrees`, so the wheels are trusted less while the robot is on it.
 

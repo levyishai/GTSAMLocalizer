@@ -143,3 +143,73 @@ TEST(SegmentRunTest, anEvaluationNeedsAWindowLongerThanItsDelay) {
     EXPECT_TRUE(result.isFaulted);
     EXPECT_NE(std::string::npos, result.faultMessage.find("must be longer than")) << result.faultMessage;
 }
+
+/**
+ * A calibration holds the robot to the flat floor whatever its config did in a match, and leaves a config that already does as it is.
+ */
+TEST(SegmentRunTest, aCalibrationHoldsTheRobotStrictlyToTheFloor) {
+    LocalizerConfig strict;
+    strict.planarTiltStandardDeviationRadians = 0.0005;
+    EXPECT_FALSE(holdStrictlyToTheFloor(strict));
+    EXPECT_DOUBLE_EQ(0.0005, strict.getFloorTiltStandardDeviationRadians());
+
+    LocalizerConfig tilting;
+    tilting.gyroTilt.isEnabled = true;
+    LocalizerConfig loose;
+    loose.planarHeightStandardDeviationMeters = 0.05;
+    loose.planarTiltStandardDeviationRadians = 0.02;
+    for (LocalizerConfig config : {tilting, loose}) {
+        EXPECT_TRUE(holdStrictlyToTheFloor(config));
+        EXPECT_FALSE(config.gyroTilt.isEnabled);
+        EXPECT_DOUBLE_EQ(LocalizerConfig().planarHeightStandardDeviationMeters, config.getFloorHeightStandardDeviationMeters());
+        EXPECT_DOUBLE_EQ(LocalizerConfig().planarTiltStandardDeviationRadians, config.getFloorTiltStandardDeviationRadians());
+    }
+}
+
+/**
+ * A batch file whose robot drove over bumps, recorded with the gyro's tilt off, solved again with it on: the residuals and the sightings
+ * place each camera on the tilted robot, as the localizer did.
+ */
+TEST(SegmentRunTest, evaluationTiltsTheCamerasWithTheGyrosTilt) {
+    simulator::ScenarioConfig scenario = createHomeScenario(20);
+    for (double startTimeSeconds = 3; startTimeSeconds < 18; startTimeSeconds += 3) {
+        simulator::ScenarioConfig::Bump bump;
+        bump.startTimeSeconds = startTimeSeconds;
+        bump.durationSeconds = 1.5;
+        bump.peakPitchRadians = 12 * DEGREES;
+        scenario.bumps.push_back(bump);
+    }
+    LocalizerConfig config = createTrustedTagConfig(scenario);
+    const LogSegment segment = createSegment(simulator::Simulation::run(scenario, config), config, "bumps");
+    RunOptions options;
+    options.shouldEvaluate = true;
+    options.shouldRecordFrames = true;
+    options.sightingTagIDs = {3};
+    const gtsam::Pose3 trueTag = scenario.trueLayout.tags.at(3).fieldToTag;
+
+    config.gyroTilt.isEnabled = true;
+    const RunResult result = runSegment(segment, config, options);
+
+    ASSERT_GT(result.residuals.size(), 100u);
+    for (const TagResidual &residual : result.residuals)
+        for (const double errorPixels : residual.errorsPixels)
+            ASSERT_LT(std::abs(errorPixels), 15) << "at " << residual.captureTimeSeconds << " s";
+    ASSERT_GT(result.sightings.size(), 50u);
+    for (const TagSighting &sighting : result.sightings) {
+        // The tag's center, seen from the camera's place in the sighting, lies on the ray through its corners' middle.
+        const gtsam::Point3 inCamera = (sighting.fieldToRobot * sighting.robotToCamera).transformTo(trueTag.translation());
+        const CameraConfig &camera = config.cameras.at(sighting.cameraID);
+        double middleYPixels = 0;
+        for (int corner = 0; corner < 4; corner++)
+            middleYPixels += sighting.tag.cornersPixels[corner * 2 + 1] / 4;
+        if (std::abs(middleYPixels - camera.intrinsics(3)) > 150 || std::abs(inCamera.y() / inCamera.x()) > 0.3)
+            continue;
+        ASSERT_NEAR(middleYPixels, camera.intrinsics(3) - camera.intrinsics(1) * inCamera.z() / inCamera.x(), 30)
+                << "at " << sighting.captureTimeSeconds << " s";
+    }
+    ASSERT_FALSE(result.frames.empty());
+    double largestTiltRadians = 0;
+    for (const FrameSample &sample : result.frames)
+        largestTiltRadians = std::max(largestTiltRadians, gtsam::Rot3::Logmap(sample.tilt.rotation()).norm());
+    EXPECT_NEAR(12 * DEGREES, largestTiltRadians, 1 * DEGREES);
+}

@@ -23,6 +23,7 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
         "odometryScalePriorStandardDeviation": 0.02,
         "smootherLagSeconds": 12,
         "relinearizeSkip": 3,
+        "gyroTilt": {"isEnabled": true, "heightStandardDeviationMeters": 0.1},
         "tagEstimation": {"gauge": "REFERENCE_TAG", "referenceTagID": 31, "referenceTagHold": "PLANAR_POSE",
                           "priorPositionStandardDeviationMeters": 0.05},
         "cameras": {
@@ -39,6 +40,9 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
     EXPECT_DOUBLE_EQ(0.02, config.odometryScalePriorStandardDeviation);
     EXPECT_DOUBLE_EQ(12, config.smootherLagSeconds);
     EXPECT_EQ(3, config.relinearizeSkip);
+    EXPECT_TRUE(config.gyroTilt.isEnabled);
+    EXPECT_DOUBLE_EQ(0.1, config.gyroTilt.heightStandardDeviationMeters);
+    EXPECT_DOUBLE_EQ(LocalizerConfig().gyroTilt.tiltStandardDeviationRadians, config.gyroTilt.tiltStandardDeviationRadians);
     EXPECT_EQ(TagGauge::REFERENCE_TAG, config.tagEstimation.gauge);
     EXPECT_EQ(31, config.tagEstimation.referenceTagID);
     EXPECT_EQ(ReferenceTagHold::PLANAR_POSE, config.tagEstimation.referenceTagHold);
@@ -68,6 +72,8 @@ TEST(ConfigOverridesTest, mistakesAreRefusedAndChangeNothing) {
             {R"({"huberThreshold": "3"})", "huberThreshold must be a number"},
             {R"({"relinearizeSkip": 2.5})", "relinearizeSkip must be an integer"},
             {R"({"relinearizeSkip": 0})", "relinearizeSkip must be 1 or more"},
+            {R"({"gyroTilt": {"isEnabled": 1}})", "gyroTilt.isEnabled must be true or false"},
+            {R"({"gyroTilt": {"tiltStandardDeviationRadians": 0}})", "gyroTilt.tiltStandardDeviationRadians must be above zero"},
             {R"({"tagEstimation": {"mode": "ESTIMATE"}})", "tagEstimation.mode"},
             {R"({"smootherLagSeconds": 3})", "use --lag"},
             {R"({"tagEstimation": {"gauge": "AVERAGE"}})", "use --gauge"},

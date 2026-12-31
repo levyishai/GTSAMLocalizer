@@ -7,6 +7,7 @@
 #include "gtsamlocalizer/ReinitManager.h"
 
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,6 +47,12 @@ namespace gtsamlocalizer {
          * @return the robot's pose at an earlier time inside the smoother's window, or nothing
          */
         std::optional<gtsam::Pose3> getPoseAt(double timeSeconds) const;
+
+        /**
+         * @return the tilt a camera's pose has at an earlier time on top of the robot's pose, by the gyro: a camera is at the robot's pose,
+         * times this, times its mount. Level without LocalizerConfig::GyroTilt::isEnabled, or at a time the odometry does not cover
+         */
+        gtsam::Rot3 getTiltAt(double timeSeconds) const;
 
         bool isFaulted() const;
 
@@ -148,6 +155,9 @@ namespace gtsamlocalizer {
         std::deque<CycleBatch> rewindBuffer;
         InputProblemCounts inputProblemCounts;
         double lastOdometryEndTimeSeconds = 0;
+        /** The gyro's roll and pitch of the newest step, which a bridged gap keeps. */
+        double lastGyroRollRadians = std::numeric_limits<double>::quiet_NaN();
+        double lastGyroPitchRadians = std::numeric_limits<double>::quiet_NaN();
         bool hasOdometry = false;
         /**
          * A reset that cannot be placed yet: it arrived before any odometry, or while a step far away in time waited to show whether the

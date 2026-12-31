@@ -87,14 +87,46 @@ TEST(LocalizerTest, estimationSwitchesAreValidatedAndTradeOffsAreWarnedAbout) {
     EXPECT_TRUE(Localizer(createConfig()).getConfigWarnings().empty());
 }
 
-TEST(LocalizerTest, learningTheTagsWithTheGyrosTiltIsWarnedAbout) {
-    LocalizerConfig config;
+/**
+ * The gyro's tilt is there at any time the odometry covers, and a bridged gap keeps the one before it, since a robot on a ramp is still
+ * there after a CAN dropout. With the setting off the cameras are level.
+ */
+TEST(LocalizerTest, theGyrosTiltIsKeptAcrossAnOdometryGap) {
+    const auto createTiltedBatch = [](int64_t cycleID) {
+        CycleBatch batch = createDrivingBatch(cycleID, 1);
+        for (OdometryStep &step : batch.odometry) {
+            step.gyroRollRadians = 0.05;
+            step.gyroPitchRadians = -0.2;
+        }
+        return batch;
+    };
+    for (const bool isEnabled : {true, false}) {
+        LocalizerConfig config = createConfig();
+        config.gyroTilt.isEnabled = isEnabled;
+        Localizer localizer(config);
+        for (const int64_t cycle : {1, 2, 3, 13, 14})
+            localizer.process(createTiltedBatch(cycle));
+
+        const gtsam::Rot3 expected = isEnabled ? gtsam::Rot3::Ypr(0, -0.2, 0.05) : gtsam::Rot3();
+        for (const double timeSeconds : {0.05, 0.15, 0.27})
+            EXPECT_TRUE(gtsam::assert_equal(expected, localizer.getTiltAt(timeSeconds), 1e-9)) << timeSeconds << " s";
+    }
+}
+
+TEST(LocalizerTest, estimatingTagsOrMountsWithTheGyrosTiltIsWarnedAbout) {
+    LocalizerConfig config = createConfig();
     config.gyroTilt.isEnabled = true;
     EXPECT_TRUE(Localizer(config).getConfigWarnings().empty());
 
-    config.tagEstimation.mode = EstimationMode::ESTIMATED;
-    ASSERT_EQ(1u, Localizer(config).getConfigWarnings().size());
-    EXPECT_NE(std::string::npos, Localizer(config).getConfigWarnings().front().find("gyroTilt"));
+    LocalizerConfig tagsConfig = config;
+    tagsConfig.tagEstimation.mode = EstimationMode::ESTIMATED;
+    LocalizerConfig mountConfig = config;
+    mountConfig.cameras[0].mountMode = EstimationMode::ESTIMATED;
+    for (const LocalizerConfig &estimatingConfig : {tagsConfig, mountConfig}) {
+        const std::vector<std::string> warnings = Localizer(estimatingConfig).getConfigWarnings();
+        ASSERT_EQ(1u, warnings.size());
+        EXPECT_NE(std::string::npos, warnings.front().find("gyroTilt"));
+    }
 }
 
 TEST(LocalizerTest, aRewindBufferShorterThanTheCandidateWindowIsWarnedAbout) {

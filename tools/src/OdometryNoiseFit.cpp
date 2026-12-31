@@ -344,7 +344,7 @@ namespace gtsamlocalizer::tools {
             const auto camera = config.cameras.find(sample.frame.cameraID);
             if (camera == config.cameras.end())
                 return std::nullopt;
-            const gtsam::Pose3 robotToCamera = sample.frame.robotToCamera.value_or(camera->second.robotToCamera);
+            const gtsam::Pose3 robotToCamera = sample.tilt * sample.frame.robotToCamera.value_or(camera->second.robotToCamera);
             ReprojectionFactor::Measurement measurement;
             measurement.maximumNormalizedRadius = CameraModel::calculateMaximumNormalizedRadius(camera->second.intrinsics);
 
