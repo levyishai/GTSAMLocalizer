@@ -23,6 +23,8 @@ namespace gtsamlocalizer::tools {
         double flagAngleRadians = 2 * 3.14159265358979323846 / 180;
         /** Whether the map is checked on logs it was not fitted on (see TagsCalibrationResult::validation). */
         bool shouldValidate = true;
+        /** Whether a tag the logs place worse than a layout does keeps its layout pose in the result (see keepUncertainTagsAtLayout). */
+        bool shouldKeepUncertainTagsAtLayout = true;
     };
 
     struct TagCalibration {
@@ -38,6 +40,8 @@ namespace gtsamlocalizer::tools {
          */
         bool isHeld = false;
         bool isTightened = false;
+        /** Whether its value is the layout's pose, since the logs place it worse than a layout does. The deviations are the estimate's. */
+        bool isKeptAtLayout = false;
         TagObservationStatistics statistics;
         double deviationMeters = 0;
         double deviationRadians = 0;
@@ -92,6 +96,15 @@ namespace gtsamlocalizer::tools {
      * recomputed against the aligned deviations.
      */
     void alignToLayoutAverage(TagsCalibrationResult &tags, const TagsOptions &options);
+
+    /**
+     * Puts the tags the logs hardly saw back at their layout poses, in the result and in its map, which then has them as not estimated. A
+     * tag seen in a few frames from far away can come out much farther off than a layout usually is, and layout.json, which robot code and
+     * PhotonVision load, cannot say how uncertain a pose is. A tag counts as hardly seen when its angle, or its position beyond what every
+     * tag shares through the whole map's place and direction, is known worse than a layout is usually right (createLearn()'s priors). A tag
+     * that is clearly away from its layout pose keeps its estimate.
+     */
+    void keepUncertainTagsAtLayout(TagsCalibrationResult &tags);
 
     std::string formatTagsReport(const TagsCalibrationResult &result);
 

@@ -73,6 +73,37 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
+         * @return the frame's error from the pose at the height that fits the corners best, by Newton steps on the height alone
+         */
+        double calculateFrameRmsPixelsAtAnyHeight(const TagFrame &frame, const gtsam::Pose3 &fieldToRobot, const LocalizerConfig &config) {
+            constexpr double STEP_METERS = 0.01;
+            constexpr int MAXIMUM_ITERATIONS = 10;
+            const auto calculateSquaredError = [&](double heightMeters) {
+                const gtsam::Pose3 pose(fieldToRobot.rotation(), fieldToRobot.translation() + gtsam::Point3(0, 0, heightMeters));
+                const double rmsPixels = calculateFrameRmsPixels(frame, pose, config);
+                return rmsPixels * rmsPixels;
+            };
+            double heightMeters = 0, best = calculateSquaredError(0);
+            for (int i = 0; i < MAXIMUM_ITERATIONS; i++) {
+                const double above = calculateSquaredError(heightMeters + STEP_METERS), below = calculateSquaredError(heightMeters - STEP_METERS);
+                const double curvature = above - 2 * best + below;
+                if (!(curvature > 0))
+                    break;
+                const double nextMeters = heightMeters - 0.5 * STEP_METERS * (above - below) / curvature;
+                const double next = calculateSquaredError(nextMeters);
+                if (!(next < best))
+                    break;
+                heightMeters = nextMeters;
+                best = next;
+            }
+            return std::sqrt(best);
+        }
+
+        /**
+         * A candidate may be at any height. The robot code solved it against its own layout, so when the tag hangs lower or higher than there,
+         * as a tag at home does, the solve puts the robot that much above or below the floor. The rest of the pose is right, and has to fit
+         * the frame as it is: its tilt is not taken out for the check, since it holds the error of the start mount.
+         *
          * @return a reset at the first candidate of the batch that can be trusted to start from: a multi-tag solve, or a single tag's with a
          * low ambiguity, whose own frame in the batch agrees with it
          */
@@ -84,11 +115,12 @@ namespace gtsamlocalizer::tools {
                     return tagFrame.cameraID == candidate.cameraID && std::abs(tagFrame.captureTimeSeconds - candidate.timeSeconds) < 1e-6;
                 });
                 if (frame == batch.tagFrames.end() ||
-                    !(calculateFrameRmsPixels(*frame, candidate.fieldToRobot, config) <= MAXIMUM_START_CANDIDATE_ERROR_PIXELS))
+                    !(calculateFrameRmsPixelsAtAnyHeight(*frame, candidate.fieldToRobot, config) <= MAXIMUM_START_CANDIDATE_ERROR_PIXELS))
                     continue;
                 PoseReset reset;
                 reset.timeSeconds = candidate.timeSeconds;
-                reset.fieldToRobot = candidate.fieldToRobot;
+                reset.fieldToRobot = gtsam::Pose3(gtsam::Rot3::Yaw(candidate.fieldToRobot.rotation().yaw()),
+                                                  gtsam::Point3(candidate.fieldToRobot.x(), candidate.fieldToRobot.y(), 0));
                 reset.standardDeviations = options.startResetStandardDeviations;
                 return reset;
             }

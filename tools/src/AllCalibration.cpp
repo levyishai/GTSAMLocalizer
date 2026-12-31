@@ -293,7 +293,8 @@ namespace gtsamlocalizer::tools {
         MapValidation validateStagedJointly(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &startConfigs,
                                             const std::vector<FoldEstimates> &segmentEstimates, const CamerasOptions &trustedTagOptions,
                                             const TagsOptions &stagedTagsOptions, const CamerasOptions &camerasOptions,
-                                            const CalibrationSettings &settings, std::ostream &log) {
+                                            const std::pair<int, gtsam::Pose3> &heldTrustedTag, const CalibrationSettings &settings,
+                                            std::ostream &log) {
             std::vector<size_t> usedIndices;
             for (size_t index = 0; index < segments.size(); index++)
                 if (segmentEstimates[index].isUsable)
@@ -307,7 +308,12 @@ namespace gtsamlocalizer::tools {
                 foldEstimates.push_back(calibrateFoldAlone(folds.segments[fold], startConfigs[folds.segmentIndices[fold]], trustedTagOptions,
                                                            stagedTagsOptions, camerasOptions, settings));
             }
-            return validateMap(folds, foldEstimates, startConfigs, settings, log);
+            // The folds' values are around the trusted tag as it was given, which may not be the layout's pose.
+            std::vector<LocalizerConfig> comparedConfigs = startConfigs;
+            for (LocalizerConfig &config : comparedConfigs)
+                if (config.tags.count(heldTrustedTag.first) > 0)
+                    config.tags.at(heldTrustedTag.first).fieldToTag = heldTrustedTag.second;
+            return validateMap(folds, foldEstimates, comparedConfigs, settings, log);
         }
     }
 
@@ -342,6 +348,7 @@ namespace gtsamlocalizer::tools {
         trustedTagOptions.shouldValidate = false;
         TagsOptions stagedTagsOptions = tagsOptions;
         stagedTagsOptions.shouldValidate = false;
+        stagedTagsOptions.shouldKeepUncertainTagsAtLayout = false;
         std::optional<CamerasCalibrationResult> cameras = calibrateCameras(segments, startConfigs, trustedTagOptions, settings, log, errorMessage);
         if (!cameras.has_value())
             return std::nullopt;
@@ -364,12 +371,14 @@ namespace gtsamlocalizer::tools {
                           camerasOptions.minimumFrameCount, false, heldTrustedTag, log, result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
         result.validation = validateStagedJointly(segments, startConfigs, segmentEstimates, trustedTagOptions, stagedTagsOptions, camerasOptions,
-                                                  settings, log);
+                                                  heldTrustedTag.value(), settings, log);
         // The tags were solved with the trusted tag held; on the average gauge, the map is put back where that gauge pins it.
         result.refinedTags.tagEstimation = result.tags.tagEstimation;
         result.refinedTags.map.tagEstimation = result.tags.tagEstimation;
         if (tagsOptions.gauge == TagGauge::AVERAGE)
             alignToLayoutAverage(result.refinedTags, tagsOptions);
+        if (tagsOptions.shouldKeepUncertainTagsAtLayout)
+            keepUncertainTagsAtLayout(result.refinedTags);
         for (auto &[cameraID, camera] : result.refinedCameras.cameras) {
             const CameraCalibration &staged = result.cameras.cameras.at(cameraID);
             camera.startMount = startConfigs.front().cameras.at(cameraID).robotToCamera;
@@ -427,6 +436,8 @@ namespace gtsamlocalizer::tools {
                           camerasOptions.minimumFrameCount, true, heldTag, log, result.refinedCameras, result.refinedTags, segmentEstimates, errorMessage))
             return std::nullopt;
         result.validation = validateJointly(segments, configs, startConfigs, segmentEstimates, settings, log);
+        if (tagsOptions.shouldKeepUncertainTagsAtLayout)
+            keepUncertainTagsAtLayout(result.refinedTags);
         result.cameras = result.refinedCameras;
         result.tags = result.refinedTags;
         return result;

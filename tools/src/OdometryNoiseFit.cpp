@@ -1049,6 +1049,23 @@ namespace gtsamlocalizer::tools {
             return text;
         }
 
+        /**
+         * @return the model with the translation's floor and value per square root of a meter at least the library's defaults, which are larger
+         * than the random errors the fit measures (see fitOdometryNoise); the coefficients raised are marked
+         */
+        OdometryNoiseModel raiseToDefaults(OdometryNoiseModel model, std::vector<NoiseCoefficient> &coefficients) {
+            const Parameters defaults = toParameters(OdometryNoiseModel());
+            Parameters parameters = toParameters(model);
+            for (const size_t parameter : {FLOOR, PER_METER}) {
+                if (parameters[parameter] >= defaults[parameter])
+                    continue;
+                parameters[parameter] = defaults[parameter];
+                coefficients[parameter].value = std::sqrt(defaults[parameter]);
+                coefficients[parameter].isRaisedToDefault = true;
+            }
+            return toModel(parameters);
+        }
+
         const char *describeDecision(NoiseCoefficient::Decision decision) {
             switch (decision) {
                 case NoiseCoefficient::Decision::FITTED:
@@ -1195,7 +1212,8 @@ namespace gtsamlocalizer::tools {
         result.coefficients = decidedFit.coefficients;
         const Parameters finalStandardDeviations = toStandardDeviations(
                 calculateParameterCovariance(activeWindows, finalFit.parameters, isFinalFree, NoiseSource::FORMULA), isFinalFree);
-        result.model = toModel(finalFit.parameters);
+        result.fittedModel = toModel(finalFit.parameters);
+        result.model = raiseToDefaults(result.fittedModel, result.coefficients);
         result.fixNoiseFactor = std::sqrt(std::max(0.0, finalFit.parameters[FIX_FACTOR]));
         result.fixNoiseFactorStandardDeviation = result.fixNoiseFactor > 0 ? finalStandardDeviations[FIX_FACTOR] / (2 * result.fixNoiseFactor) : NAN;
 
@@ -1311,11 +1329,17 @@ namespace gtsamlocalizer::tools {
             out << line << describeDecision(coefficient.decision);
             if (coefficient.isUncertain)
                 out << " (uncertain alone: it trades off with the other values)";
+            if (coefficient.isRaisedToDefault)
+                out << " (raised to the library's default)";
             if (coefficient.isSignal && std::isfinite(coefficient.pValue))
                 out << " (" << (coefficient.pValue < SIGNAL_P_VALUE ? "helped" : "did not clearly help") << ", p = "
                     << formatNumber(coefficient.pValue) << ")";
             out << "\n";
         }
+        if (std::any_of(result.coefficients.begin(), result.coefficients.end(), [](const NoiseCoefficient &coefficient) { return coefficient.isRaisedToDefault; }))
+            out << "\n  Raised to the library's default: the fit measures only errors that are random from step to step. A slip pushes many steps the\n"
+                   "  same way, partly without a signal, and with a lower value the localizer would follow the wheels too far where tags are weak.\n"
+                   "  The comparisons below are of the fitted values.\n";
         out << "\n  Predicted against actual error, per axis. The ratio is the mean squared error in predicted standard deviations: 1 when the\n"
                "  prediction is right, above 1 when the noise is underestimated.\n";
         out << "  windows                      count   odometry   with fixes   actual   ratio   ratio with the start values\n";
@@ -1366,7 +1390,8 @@ namespace gtsamlocalizer::tools {
         for (const NoiseCoefficient &coefficient : result.coefficients) {
             nlohmann::json json = {{"name", coefficient.name}, {"start", coefficient.startValue}, {"fitted", coefficient.fittedValue},
                                    {"standardDeviation", coefficient.standardDeviation}, {"decision", getDecisionName(coefficient.decision)},
-                                   {"isUncertain", coefficient.isUncertain}, {"value", coefficient.value}};
+                                   {"isUncertain", coefficient.isUncertain}, {"raisedToDefault", coefficient.isRaisedToDefault},
+                                   {"value", coefficient.value}};
             if (coefficient.isSignal) {
                 json["likelihoodRatio"] = coefficient.likelihoodRatio;
                 json["pValue"] = coefficient.pValue;
