@@ -163,7 +163,8 @@ public class RobotContainer {
     // GTSAMLocalizer: dashboard buttons that save the learned map and every estimated quantity,
     // such as the learned camera mounts
     SmartDashboard.putData(
-        "Localizer/Save Map", Commands.runOnce(drive::saveLocalizerMap).ignoringDisable(true));
+        "Localizer/Save Layout",
+        Commands.runOnce(drive::saveLocalizerLayout).ignoringDisable(true));
     SmartDashboard.putData(
         "Localizer/Save Calibration",
         Commands.runOnce(drive::saveLocalizerCalibration).ignoringDisable(true));
@@ -180,13 +181,10 @@ public class RobotContainer {
     return LocalizerConstants.SHOULD_USE_COPROCESSOR
         ? new LocalizerIOCoprocessor(
             NetworkTableInstance.getDefault(),
-            LocalizerConstants.MAP_PATH,
-            LocalizerConstants.SAVED_MAP_PATH,
+            LocalizerConstants.SAVED_LAYOUT_PATH,
             LocalizerConstants.SAVED_CALIBRATION_PATH)
         : new LocalizerIOReal(
-            LocalizerConstants.MAP_PATH,
-            LocalizerConstants.SAVED_MAP_PATH,
-            LocalizerConstants.SAVED_CALIBRATION_PATH);
+            LocalizerConstants.SAVED_LAYOUT_PATH, LocalizerConstants.SAVED_CALIBRATION_PATH);
   }
 
   /**

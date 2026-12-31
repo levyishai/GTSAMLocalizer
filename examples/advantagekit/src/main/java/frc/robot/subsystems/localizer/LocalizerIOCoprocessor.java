@@ -21,12 +21,11 @@ import java.nio.file.Path;
 public class LocalizerIOCoprocessor extends LocalizerIORunner {
   /**
    * @param instance the robot's NetworkTables instance, normally NetworkTableInstance.getDefault()
-   * @param mapPath the saved map to start from, if the file exists
-   * @param savedMapPath where to save the learned map
+   * @param savedLayoutPath where to save the learned tags, as a WPILib field layout
    * @param savedCalibrationPath where to save every estimated quantity, as JSON
    */
   public LocalizerIOCoprocessor(
-      NetworkTableInstance instance, Path mapPath, Path savedMapPath, Path savedCalibrationPath) {
-    super(new GTSAMCoprocessorRunner(instance), mapPath, savedMapPath, savedCalibrationPath);
+      NetworkTableInstance instance, Path savedLayoutPath, Path savedCalibrationPath) {
+    super(new GTSAMCoprocessorRunner(instance), savedLayoutPath, savedCalibrationPath);
   }
 }

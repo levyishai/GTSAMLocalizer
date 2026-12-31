@@ -255,7 +255,7 @@ namespace gtsamlocalizer::tools {
         map.tagEstimation = result.tagEstimation;
         const std::string mapError = map.findError();
         if (!mapError.empty())
-            result.warnings.push_back("The learned map is not consistent (" + mapError + "), so map.txt may not load");
+            result.warnings.push_back("The learned map is not consistent (" + mapError + "), so map.txt (--map) may not load");
         result.map = map;
         result.priors = {{"tagEstimation", {{"priorPositionStandardDeviationMeters", result.tagEstimation.priorPositionStandardDeviationMeters},
                                             {"priorAngleStandardDeviationRadians", result.tagEstimation.priorAngleStandardDeviationRadians}}}};

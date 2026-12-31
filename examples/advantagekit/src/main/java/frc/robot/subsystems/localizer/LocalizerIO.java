@@ -16,12 +16,7 @@ public interface LocalizerIO {
   public static class LocalizerIOInputs {
     /** The runner's status, with the newest result. A protobuf input needs a value to start as. */
     public RunnerStatus status = RunnerStatus.EMPTY;
-    /** The map the localizer started from. */
-    public String mapText = "";
-    /**
-     * What the running localizer warned about since it started: a map file or text that cannot be
-     * read, and settings that work against each other.
-     */
+    /** What the running localizer warned about: settings that work against each other. */
     public String[] warnings = new String[0];
   }
 
@@ -32,11 +27,10 @@ public interface LocalizerIO {
   public default void submit(GTSAMCycleBatch batch) {}
 
   /**
-   * Saves what the localizer has learned as a map file, once every batch handed over so far is
-   * solved. Nothing reads the file back in the same run, so a replay, which saves nothing, runs the
-   * same.
+   * Saves the learned tags as a WPILib field layout, once every batch handed over so far is solved.
+   * Nothing reads the file back in the same run, so a replay, which saves nothing, runs the same.
    */
-  public default void saveMap() {}
+  public default void saveLayout() {}
 
   /**
    * Saves every estimated quantity's start value, estimate and standard deviations, such as the

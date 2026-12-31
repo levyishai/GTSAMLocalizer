@@ -32,8 +32,8 @@ is slower than a laptop; by how much has not been measured (see [below](#on-a-ro
   end. An estimated tag or camera is tied to every pose that saw it, so an update reaches much further back. The smoother is then
   updated at most every `estimationUpdateIntervalSeconds` (0.1 s) instead of every loop, which is why one estimated camera's mean is
   below a match's while its 99th percentile is above it. Learning the whole field costs the most time and memory, which is why it is
-  meant for practice and calibration, not matches: load the learned map with the tags fixed for a match (see
-  [learning](../using/learning.md#saving-and-loading-a-map)). While learning, each update keeps the part of the factorization that
+  meant for practice and calibration, not matches: use the learned layout with the tags fixed for a match (see
+  [learning](../using/learning.md#using-the-learned-field)). While learning, each update keeps the part of the factorization that
   holds the tags and folds only its new rows into it; with GTSAM's own elimination, which factors all of it again, the same log
   took about three times as long, in the mean, the 99th percentile and the maximum, measured in turns.
 - **The covariance**, computed every 0.1 s (`covarianceIntervalSeconds`): the costliest of the slow loops while learning.

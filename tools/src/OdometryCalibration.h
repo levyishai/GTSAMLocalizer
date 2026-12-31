@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LogSegment.h"
+#include "RobotCode.h"
 
 #include <nlohmann/json.hpp>
 
@@ -58,6 +59,11 @@ namespace gtsamlocalizer::tools {
      * @return the segment's stretches of turning in place, as the odometry calibration takes them
      */
     std::vector<SpinStretch> findSpinStretches(const LogSegment &segment);
+
+    /**
+     * @return the scale as a Java line for the library's GTSAMLocalizerConfig
+     */
+    std::vector<RobotCode> createRobotCode(const OdometryCalibrationResult &result);
 
     std::string formatOdometryReport(const OdometryCalibrationResult &result);
 

@@ -187,7 +187,8 @@ namespace gtsamlocalizer::tools {
                             return std::string("must be planar or full");
                         return std::string();
                     }}},
-                    {"from-scratch", {{Command::ALL}, setFlag(&Options::isFromScratch), false}}
+                    {"from-scratch", {{Command::ALL}, setFlag(&Options::isFromScratch), false}},
+                    {"map", {{Command::TAGS, Command::ALL}, setFlag(&Options::shouldWriteMap), false}}
             };
             return specifications;
         }
@@ -370,14 +371,14 @@ The logs: drive past every tag from several distances and angles, slowly. Tags s
 layout pose and are reported as not tightened. With several logs, each must cover the whole field: their results are combined one tag at a
 time, so what a log measured between its tags is lost, and logs of two halves of the field do not line up with each other.
 
-Result: tags.json (every tag's start pose, estimate and standard deviation, and its deviation from the layout, with large ones flagged),
-map.txt (a map the localizer loads, as from saveMap) and layout.json (a WPILib AprilTag field layout that robot code and PhotonVision load).
-From one log, map.txt also holds how the tags' errors go together, so a localizer that goes on learning from it knows the distances between
-tags better than each tag's place.
+Result: tags.json (every tag's start pose, estimate and standard deviation, and its deviation from the layout, with large ones flagged)
+and layout.json (the learned tags as a WPILib AprilTag field layout, which robot code and PhotonVision load).
 
   --gauge <average|reference>   How the map is pinned (default average).
   --tag <id>                    The reference tag (default: the config's).
   --hold <planar|full>          What the reference tag holds (default planar).
+  --map                         Also writes map.txt, the library's own map: with how sure each tag is, for a localizer that goes on
+                                learning from it on the robot. A localizer with fixed tags needs only layout.json.
 )";
 
         const char *const ALL_HELP = R"(gtsamcalibrator all [options] <batch files...>
@@ -391,9 +392,9 @@ is then moved in x, y and yaw to where that gauge pins it.
   --from-scratch   Frees everything at once instead, from the batch file's values, with wide priors. Quantities that trade off against
                    each other (camera pitch against tag height, for one) are reported as a warning; prefer the staged run.
   --tag, --tag-height, --tag-roll, --tag-pitch, --refine-intrinsics, --keep-time-offsets   As for cameras.
-  --gauge, --hold                                                     As for tags.
+  --gauge, --hold, --map                                              As for tags.
 
-Result (all.json, map.txt, layout.json): everything, as the other commands write it.
+Result (all.json, layout.json): everything, as the other commands write it.
 )";
 
         const char *const BENCHMARK_HELP = R"(gtsamcalibrator benchmark [options] <batch files...>

@@ -11,8 +11,9 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Runs the localizer on the caller's thread: submit solves the batch before it returns, so its result is in the status at once, and the
- * status never reports a stall or an overload. Use it when solves fit comfortably in the loop, and to solve logged batches again in a
- * replay, where the results then do not depend on timing.
+ * status never reports a stall or an overload. Use it to solve logged batches again in a replay, where the results then do not depend on
+ * timing, and on a robot only when solves fit comfortably in the loop. Do not learn tags or cameras with it on a robot: those solves are
+ * slower, and need more stack than the main thread may have, while {@link GTSAMAsyncRunner}'s thread has enough.
  */
 public class GTSAMInlineRunner implements GTSAMLocalizerRunner {
     private final LocalizerWorker worker = new LocalizerWorker();

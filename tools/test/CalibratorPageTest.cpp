@@ -4,6 +4,7 @@
 #include "Commands.h"
 #include "HttpClient.h"
 #include "HttpServer.h"
+#include "LargeStack.h"
 #include "TestOutput.h"
 #include "ToolScenarios.h"
 
@@ -230,8 +231,50 @@ TEST(CalibratorPageTest, theRealCommandWritesItsResultsAndListsThem) {
     }
     EXPECT_EQ((std::vector<std::string>{"cameras-report.txt", "cameras.json"}), names);
     const nlohmann::json viewed = parse(page.handle(createRequest("GET", "/api/file", "", {{"path", job.at("files")[1].get<std::string>()}})));
-    EXPECT_TRUE(nlohmann::json::accept(viewed.at("text").get<std::string>()));
+    const nlohmann::json result = nlohmann::json::parse(viewed.at("text").get<std::string>(), nullptr, false);
+    ASSERT_FALSE(result.is_discarded());
     EXPECT_EQ(403, getStatus(page, createRequest("GET", "/api/file", "", {{"path", batchFile}}))) << "a file the command read, not wrote";
+
+    // What the page's copy buttons give: each camera's mount, with its time offset when the log was enough to find it, as the report prints
+    // them.
+    const nlohmann::json &robotCode = result.at("robotCode");
+    ASSERT_EQ(robotConfig.cameras.size(), robotCode.size()) << output;
+    for (size_t i = 0; i < robotCode.size(); i++) {
+        const nlohmann::json &lines = robotCode[i], &camera = result.at("cameras")[i];
+        const std::string code = lines.at("code").get<std::string>();
+        EXPECT_EQ("camera " + std::to_string(camera.at("id").get<int>()), lines.at("name").get<std::string>());
+        EXPECT_NE(std::string::npos, code.find("cameraConfig.robotToCamera = new Transform3d(")) << code;
+        EXPECT_EQ(camera.at("timeOffsetSeconds").at("estimated").get<bool>(), code.find("cameraConfig.timeOffsetSeconds = ") != std::string::npos) << code;
+        EXPECT_NE(std::string::npos, output.find(code)) << "the report has the same lines";
+        EXPECT_EQ(lines.at("confirmed").get<bool>(), lines.at("unconfirmedReason").get<std::string>().empty());
+    }
+}
+
+/**
+ * The learned tags are written as a field layout. The library's own map is for a localizer that goes on learning, so it is written only when
+ * asked for.
+ */
+TEST(CalibratorPageTest, theMapIsWrittenOnlyWhenAskedFor) {
+    const simulator::ScenarioConfig scenario = createFieldScenario(20);
+    const LocalizerConfig robotConfig = simulator::Simulation::createLocalizerConfig(simulator::Simulation::createDefaultScenario());
+    const std::string batchFile = writeBatchFile(createSegment(simulator::Simulation::run(scenario, robotConfig), robotConfig, "field"),
+                                                 "field.batches");
+    const auto runTags = [&](const std::vector<std::string> &options) {
+        const std::filesystem::path outputFolder = createEmptyFolder("page-map");
+        std::vector<std::string> arguments = {"tags", batchFile, "--output", outputFolder.string()};
+        arguments.insert(arguments.end(), options.begin(), options.end());
+        std::vector<std::string> writtenFiles;
+        EXPECT_EQ(0, runOnLargeStack([&] { return runCommandLine(arguments, writtenFiles); }));
+        std::vector<std::string> names;
+        for (const std::filesystem::directory_entry &file : std::filesystem::directory_iterator(outputFolder))
+            names.push_back(file.path().filename().string());
+        std::sort(names.begin(), names.end());
+        EXPECT_EQ(names.size(), writtenFiles.size());
+        return names;
+    };
+
+    EXPECT_EQ((std::vector<std::string>{"layout.json", "tags-report.txt", "tags.json"}), runTags({}));
+    EXPECT_EQ((std::vector<std::string>{"layout.json", "map.txt", "tags-report.txt", "tags.json"}), runTags({"--map"}));
 }
 
 TEST(CalibratorPageTest, onlyTheFilesTheLastCommandWroteAreShownAndRevealed) {

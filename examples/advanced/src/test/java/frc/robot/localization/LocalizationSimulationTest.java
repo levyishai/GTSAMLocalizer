@@ -58,14 +58,14 @@ class LocalizationSimulationTest {
                 localization.update();
                 final SwerveDriveState state = drivetrain.getState();
                 wheelOdometry.update(state.RawHeading, state.ModulePositions);
-                if (Double.isNaN(secondsUntilFound) && localization.getLocalizerPose().isPresent())
+                if (Double.isNaN(secondsUntilFound) && localization.getPose().isPresent())
                     secondsUntilFound = timeSeconds;
                 Thread.sleep(LOOP_PERIOD_MILLISECONDS);
             }
             drivetrain.setControl(new SwerveRequest.Idle());
 
             final Pose2d truePose = simulation.getTruePose();
-            final double localizerErrorMeters = localization.getLocalizerPose().orElseThrow().getTranslation().getDistance(truePose.getTranslation());
+            final double localizerErrorMeters = localization.getPose().orElseThrow().getTranslation().getDistance(truePose.getTranslation());
             final double wheelErrorMeters = wheelOdometry.getPoseMeters().getTranslation().getDistance(truePose.getTranslation());
             System.out.printf("found after %.2f s; at the end, the localizer is %.3f m from the true pose and the wheels alone %.3f m%n",
                     secondsUntilFound, localizerErrorMeters, wheelErrorMeters);

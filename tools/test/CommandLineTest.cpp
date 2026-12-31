@@ -51,6 +51,7 @@ TEST(CommandLineTest, anOptionOfAnotherCommandIsRefused) {
     EXPECT_NE(std::string::npos, errorMessage.find("odometry has no option --refine-intrinsics")) << errorMessage;
     EXPECT_FALSE(parse({"inspect", "log.batches", "--lag", "3"}, errorMessage).has_value());
     EXPECT_FALSE(parse({"tags", "log.batches", "--fit-noise"}, errorMessage).has_value());
+    EXPECT_FALSE(parse({"cameras", "log.batches", "--map"}, errorMessage).has_value());
 }
 
 TEST(CommandLineTest, wrongValuesAreRefused) {
@@ -175,8 +176,8 @@ TEST(CommandLineTest, everyCommandsHelpNamesItsOptions) {
             {Command::CAMERAS, {"--tag ", "--tag-height", "--tag-roll", "--tag-pitch", "--refine-intrinsics", "--keep-time-offsets", "--ignore-other-tags",
                                  "--apply"}},
             {Command::ROBOT, {"--fit-noise", "--tag-height", "--keep-time-offsets", "--ignore-other-tags", "--apply"}},
-            {Command::TAGS, {"--gauge", "--hold", "--tag ", "--apply"}},
-            {Command::ALL, {"--from-scratch", "--gauge", "--hold", "--tag-height", "--refine-intrinsics", "--keep-time-offsets"}},
+            {Command::TAGS, {"--gauge", "--hold", "--tag ", "--map", "--apply"}},
+            {Command::ALL, {"--from-scratch", "--gauge", "--hold", "--map", "--tag-height", "--refine-intrinsics", "--keep-time-offsets"}},
             {Command::BENCHMARK, {"--output", "--priors", "--apply", "--lag", "--maximum-tag-distance"}},
             {Command::INSPECT, {"--maximum-tag-distance"}}
     };

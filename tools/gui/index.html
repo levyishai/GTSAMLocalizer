@@ -45,10 +45,15 @@ button:disabled { opacity: 0.55; cursor: default; }
 .flag { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
 .flag input { margin-top: 3px; }
 .cli { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--chip); border-radius: 6px; padding: 8px; word-break: break-all; }
-.status { font-weight: 600; margin: 0 0 8px; }
+.status { font-weight: 600; margin: 10px 0 0; }
 .status.ok { color: var(--ok); } .status.bad { color: var(--bad); } .status.running { color: var(--warn); }
 pre.console { background: var(--console); color: var(--console-text); border-radius: 8px; padding: 10px 12px; margin: 0; height: 52vh; overflow: auto; font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
 pre.console .err { color: #ff8a80; }
+.code-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.code-item .row b { flex: 1; }
+.code-item pre { margin: 8px 0 0; font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.code-item .help { font-size: 12.5px; }
+.code-item .unconfirmed { color: var(--warn); font-size: 12.5px; margin: 4px 0 0; }
 .files li button { font-size: 12.5px; padding: 3px 8px; }
 dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); width: min(720px, 92vw); padding: 14px; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
@@ -89,13 +94,17 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
       <h2>4. Run</h2>
       <div class="cli" id="cli"></div>
       <div class="row" style="margin-top:10px"><button class="primary" id="run">Run</button><span class="muted" id="run-hint"></span></div>
+      <p class="status" id="status">Not run yet.</p>
+    </section>
+    <section id="robot-code" hidden>
+      <div class="row"><h2 style="flex:1;margin:0">For the robot code</h2><button class="primary" id="copy-all">Copy all</button></div>
+      <div id="robot-code-items"></div>
     </section>
     <section>
-      <p class="status" id="status">Not run yet.</p>
       <pre class="console" id="console"></pre>
     </section>
     <section id="results" hidden>
-      <h2>Results</h2>
+      <h2>Files</h2>
       <ul class="list files" id="files"></ul>
       <pre class="console" id="viewer" hidden style="height:36vh"></pre>
     </section>
@@ -236,6 +245,7 @@ async function run() {
   const args = buildArguments();
   $("console").replaceChildren();
   $("results").hidden = true;
+  $("robot-code").hidden = true;
   $("viewer").hidden = true;
   state.running = true;
   state.since = 0;
@@ -263,6 +273,7 @@ async function poll() {
     setStatus(meaning, job.exitCode === 0 ? "ok" : "bad");
     renderCli();
     showFiles(job.files || []);
+    await showRobotCode(job.files || []);
   } catch (error) {
     setStatus("Lost the calibrator: " + error.message + " (is its window still open?)", "bad");
     state.running = false;
@@ -282,6 +293,98 @@ function showFiles(files) {
   ])));
 }
 
+function getFileName(path) { return path.split(/[\\/]/).pop(); }
+
+async function readFile(path) { return (await api("/api/file?path=" + encodeURIComponent(path))).text; }
+
+/** The lines to copy, with the reason above them when their values are not confirmed: it goes along into the robot code. */
+function getCopiedText(item) {
+  const lines = item.code.split("\n").filter((line) => line).map((line) => line.trim());
+  return ["// " + item.name + (item.confirmed ? "" : ", " + item.unconfirmedReason), ...lines].join("\n") + "\n";
+}
+
+/** Shows what a finished command measured, in pieces that belong together, each with a button that copies it, and the learned field layout. */
+async function showRobotCode(files) {
+  const resultPath = files.find((file) => /^(odometry|cameras|robot|tags|all)\.json$/.test(getFileName(file)));
+  if (!resultPath) return;
+  let result;
+  try { result = JSON.parse(await readFile(resultPath)); } catch (ignored) { return; } // the report and the files are there all the same
+  const items = result.robotCode || [];
+  const layoutPath = files.find((file) => getFileName(file) === "layout.json");
+  if (items.length === 0 && !layoutPath) return;
+  const cards = items.map((item) => createCodeCard(item.name, item.confirmed ? "" : item.unconfirmedReason, item.note, item.code.trimEnd().replace(/^ {4}/gm, ""),
+    createActionButton("Copy", "Copied", () => copyText(getCopiedText(item)))));
+  if (layoutPath) {
+    const validation = result.validation || {};
+    cards.push(createCodeCard("field layout", validation.confirmed === false ? validation.confirmation : "",
+      "The learned tags as a WPILib field layout. Load it in the robot code and in PhotonVision, so everything uses the same tags.", "",
+      createActionButton("Save layout…", "Saved", async () => saveText("layout.json", await readFile(layoutPath)))));
+  }
+  $("robot-code-items").replaceChildren(...cards);
+  $("copy-all").hidden = items.length < 2;
+  $("copy-all").onclick = () => runAction($("copy-all"), "Copy all", "Copied", () => copyText(items.map(getCopiedText).join("\n")));
+  $("robot-code").hidden = false;
+}
+
+function createCodeCard(name, unconfirmedReason, note, code, button) {
+  const card = element("div", { class: "code-item" }, [element("div", { class: "row" }, [element("b", { text: name[0].toUpperCase() + name.slice(1) }), button])]);
+  if (unconfirmedReason) card.append(element("p", { class: "unconfirmed", text: "Not ready to use: " + unconfirmedReason }));
+  if (note) card.append(element("div", { class: "help muted", text: note }));
+  if (code) card.append(element("pre", { text: code }));
+  return card;
+}
+
+function createActionButton(label, doneLabel, action) {
+  const button = element("button", { text: label });
+  button.addEventListener("click", () => runAction(button, label, doneLabel, action));
+  return button;
+}
+
+async function runAction(button, label, doneLabel, action) {
+  try {
+    if (await action() === false) return; // cancelled
+    button.textContent = doneLabel;
+  } catch (error) {
+    button.textContent = "Failed: " + error.message;
+  }
+  setTimeout(() => { button.textContent = label; }, 2000);
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch (ignored) {} // a browser that does not allow it here
+  const area = element("textarea", { style: "position:fixed;opacity:0" });
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  const isCopied = document.execCommand("copy");
+  area.remove();
+  if (!isCopied) throw new Error("the browser does not allow copying");
+}
+
+/** Asks where to save the file, in browsers that can; the others put it with their downloads. */
+async function saveText(name, text) {
+  if (window.showSaveFilePicker) {
+    let handle;
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "WPILib field layout", accept: { "application/json": [".json"] } }] });
+    } catch (error) {
+      if (error.name === "AbortError") return false;
+      throw error;
+    }
+    const file = await handle.createWritable();
+    await file.write(text);
+    await file.close();
+    return true;
+  }
+  const address = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = element("a", { href: address, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(address), 1000);
+  return true;
+}
+
 function showInViewer(text) {
   const viewer = $("viewer");
   viewer.hidden = false;
@@ -291,8 +394,7 @@ function showInViewer(text) {
 
 async function view(path) {
   try {
-    const file = await api("/api/file?path=" + encodeURIComponent(path));
-    let text = file.text;
+    let text = await readFile(path);
     if (path.toLowerCase().endsWith(".json")) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (ignored) {} }
     showInViewer(text);
   } catch (error) {

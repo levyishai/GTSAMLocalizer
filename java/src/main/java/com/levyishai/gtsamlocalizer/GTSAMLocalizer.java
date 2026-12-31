@@ -64,9 +64,9 @@ public class GTSAMLocalizer implements AutoCloseable {
      * message.
      *
      * @param config  the settings, copied, so later changes to them have no effect
-     * @param mapText a saved map's text to start from, as {@link #exportMap()} returns it, or an empty text for none. Its values replace
-     *                the config's, and each quantity estimated again starts from what the map learned. A map that cannot be read is
-     *                ignored, with a warning in {@link #getWarnings()}
+     * @param mapText an empty text, to start from the config. Only a localizer that goes on learning from an earlier run needs a map's text,
+     *                as {@link #exportMap()} returns it: its values replace the config's, and each quantity estimated again starts from
+     *                what the map learned. A map that cannot be read is ignored, with a warning in {@link #getWarnings()}
      * @throws GTSAMLocalizerException if the native library cannot be loaded
      */
     public GTSAMLocalizer(GTSAMLocalizerConfig config, String mapText) {
@@ -116,6 +116,7 @@ public class GTSAMLocalizer implements AutoCloseable {
     /**
      * Exports the map: every tag pose, camera mount, camera intrinsics, camera time offset and the odometry scale, with the uncertainty of
      * the estimated ones. After {@link GTSAMCycleBatch#freezeMap()}, it is the map as it was frozen. Exporting changes nothing in the localizer.
+     * A map is for a later localizer that goes on learning; to use the learned tags as they are, use {@link #exportLayoutJson()}.
      *
      * @return the map's text, to save and pass to a later localizer, or an empty text when faulted
      * @throws GTSAMLocalizerException if the localizer is closed

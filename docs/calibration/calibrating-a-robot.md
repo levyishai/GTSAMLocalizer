@@ -156,8 +156,9 @@ Drive past every tag from several distances and angles, slowly, twice through. I
 field, since their results are combined one tag at a time; logs of two halves do not line up with each other.
 
 The map is pinned by the average of the layout's tags (`--gauge average`, the default), or by one tag whose pose you measured
-(`--gauge reference --tag 7`; see [gauges](../using/learning.md#gauges)). The result is `tags.json`, a `map.txt` the localizer loads
-(`runner.start(config, mapText)`) and a `layout.json` that robot code and PhotonVision load. Tags that moved clearly from the layout are
+(`--gauge reference --tag 7`; see [gauges](../using/learning.md#gauges)). The result is `tags.json`, and `layout.json`:
+the learned tags as a WPILib field layout. [Use it](../using/learning.md#using-the-learned-field) in the robot code and in PhotonVision
+in place of the official one. Tags that moved clearly from the layout are
 flagged, to check with a tape measure. Tags the logs hardly saw stay at their layout poses, and the report lists them: drive past those
 slowly, close and from both sides, and run it again.
 

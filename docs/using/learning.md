@@ -20,7 +20,7 @@ at once and checks the result on data it was not fitted on. Live learning is for
 
 | Mode | Setting | When |
 | --- | --- | --- |
-| Match | Tags `FIXED`, with a learned map loaded | Matches: nothing moves the map. |
+| Match | Tags `FIXED`, at their poses in the learned layout | Matches: nothing moves the tags. |
 | Learn | `TagEstimationConfig.createLearn()`: priors of 2 cm and 1.5° | A field whose layout is close to right. |
 | Learn everything | `TagEstimationConfig.createLearnFull()`: priors of 10 cm and 5°, wide enough for a badly placed tag to move; a reference tag holds only its x, y and yaw | A field whose tags may be far off. The cameras must be calibrated and `FIXED`. |
 
@@ -51,51 +51,55 @@ Moving every tag and the robot together changes nothing the cameras see, so some
   (`referenceTagHold`), and the rest of the map is placed relative to it. Use a tag whose pose you measured: half a degree of error in
   that one tag turns the whole map, about 7 cm at 8 m.
 
-## Saving and loading a map
+## Using the learned field
 
-A learned map carries over from practice into matches:
+What was learned in practice is saved as a WPILib field layout, the file every part of the robot code already reads. The offline
+[`gtsamcalibrator tags`](../calibration/gtsamcalibrator.md#tags) writes one from a log, and a running localizer exports one:
 
 ```java
-// After practice: save what was learned. The callback runs once the map is ready: on the solver's thread with GTSAMAsyncRunner,
-// and inside getStatus(), on the robot loop, with GTSAMCoprocessorRunner.
-runner.exportMap().thenAccept(mapText -> {
+// After practice. The callback runs once the layout is ready: on the solver's thread with GTSAMAsyncRunner, and inside getStatus(), on
+// the robot loop, with GTSAMCoprocessorRunner.
+runner.exportLayoutJson().thenAccept(layoutJson -> {
     // An empty text means no localizer is running, it is faulted, or the export got no answer: keep the file that is there.
-    if (mapText.isEmpty())
+    if (layoutJson.isEmpty())
         return;
     try {
-        Files.writeString(Filesystem.getOperatingDirectory().toPath().resolve("learned-map.txt"), mapText);
+        Files.writeString(Filesystem.getOperatingDirectory().toPath().resolve("learned-layout.json"), layoutJson);
     } catch (IOException exception) {
-        DriverStation.reportWarning("The map cannot be saved: " + exception, false);
+        DriverStation.reportWarning("The layout cannot be saved: " + exception, false);
     }
 });
-
-// Before a match: load it (from a copy in src/main/deploy, say), with the tags FIXED.
-config.tagEstimation = new TagEstimationConfig();
-String mapText = "";                         // without a map, the localizer starts from the layout
-try {
-    mapText = Files.readString(Filesystem.getDeployDirectory().toPath().resolve("map.txt"));
-} catch (IOException exception) {
-    DriverStation.reportWarning("The map cannot be read: " + exception, false);
-}
-runner.start(config, mapText);
 ```
 
-`exportMap` returns a `CompletableFuture`, since the solver's thread produces the map. The library never reads or writes a map file
-itself: robot code does, and should log the map text it loaded, so a replay loads the same map. The
-[advanced example](../getting-started/examples.md#advanced) does both, and the
-[AdvantageKit example](../getting-started/examples.md#advantagekit) does both behind its IO layer, with the map text as a logged
-input. `GTSAMLocalizer.calculateMapHash(mapText)` gives
-a short hash to log.
+Copy the file into `src/main/deploy`, and use it in place of the official layout, with the tags `FIXED`:
 
-After starting with a map, read the warnings: a map text that cannot be read is ignored, the localizer starts from the config's tags, and
-only the warnings say so. Like the exports, `runner.getWarnings()` returns a `CompletableFuture`, so handle it with `thenAccept`; never
-wait for one on the robot loop's thread.
+```java
+AprilTagFieldLayout fieldLayout = new AprilTagFieldLayout(Filesystem.getDeployDirectory().toPath().resolve("layout.json"));
+GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
+```
 
-Two more exports are for people:
+Give the same file to PhotonVision, and use the same `fieldLayout` in the rest of the robot code, such as for aiming, so everything
+agrees on where the tags are. The [advanced](../getting-started/examples.md#advanced) and [AdvantageKit](../getting-started/examples.md#advantagekit) examples
+save the layout from a dashboard button and load it when it is in the deploy folder.
 
-- `runner.exportLayoutJson()`: the learned tags as a WPILib `AprilTagFieldLayout` JSON, which robot code and PhotonVision load.
-- `runner.exportCalibrationJson()`: every estimated quantity with its start value, its estimate, its standard deviation, and whether the
-  data actually pinned it down.
+`runner.exportCalibrationJson()` is for people: every estimated quantity with its start value, its estimate, its standard deviation, and
+whether the data actually pinned it down.
+
+### Going on learning from an earlier run
+
+A layout holds where the tags are, not how sure the localizer is of each. That is all fixed tags need. A localizer that starts from a layout
+and learns again takes every tag as equally uncertain. To carry the certainty over as well, there is the library's own map text:
+`runner.exportMap()` gives it, `gtsamcalibrator` writes it as `map.txt` with `--map`, and `runner.start(config, mapText)` starts from it.
+Most teams never need it: pass `""`.
+
+- The map's values replace the config's: the tag poses, and also the camera mounts, lens calibrations, time offsets and wheel scale it
+  was saved with. So a mount corrected in the robot code later has no effect until the map is learned again.
+- A map text that cannot be read is ignored: the localizer starts from the config's tags, and `runner.getWarnings()` says so. It returns a
+  `CompletableFuture`, so handle it with `thenAccept`; never wait for one on the robot loop's thread.
+- The library reads and writes no map file itself. Robot code does, and should log the text it loaded, so a replay starts from the same
+  map. `GTSAMLocalizer.calculateMapHash(mapText)` gives a short hash of it.
+
+### Freezing
 
 `batch.freezeMap()` stops learning mid-run and keeps the pose: everything learned so far becomes fixed.
 

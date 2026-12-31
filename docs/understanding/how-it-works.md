@@ -49,9 +49,11 @@ count less along the direction a timing error would move its corners.
 
 Before a frame joins the graph, its corners are predicted from the current estimate and compared with the detected ones. The comparison
 accounts for how sure the pose is right now: right after a reset, when the pose is uncertain, a frame that disagrees by many pixels can
-still be right; when the pose is sure, the same disagreement is a blunder. A frame whose disagreement chance alone would produce less
-than once in a thousand frames is rejected, and its report says so. Each frame's report (accepted, or rejected and why) is in the
-result.
+still be right; when the pose is sure, the same disagreement is a blunder.
+
+Even a good frame disagrees with the pose a little, because detected corners are never exact. The localizer works out how rare a
+disagreement this large would be for a good frame. If fewer than one good frame in a thousand would disagree this much, the frame is
+rejected, and its report says why. Each frame's report, accepted or rejected, is in the result.
 
 This is what stops a flipped detection, a misread tag ID or a reflection from moving the pose.
 

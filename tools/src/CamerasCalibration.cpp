@@ -886,46 +886,15 @@ namespace gtsamlocalizer::tools {
             return text;
         }
 
-        /**
-         * @param unconfirmedReason why no camera is confirmed, when the cameras were checked together with something else
-         * @return each calibrated camera's values as Java lines for the library's CameraConfig: the mount as the WPILib Transform3d robot
-         * code passes on, and the time offset and the intrinsics only when they were estimated. A camera that is not confirmed says so.
-         */
         std::string formatCamerasRobotCode(const CamerasCalibrationResult &result, const std::string &unconfirmedReason) {
-            std::ostringstream out;
-            bool hasCalibratedCamera = false;
-            for (const auto &[cameraID, camera] : result.cameras) {
-                if (!camera.isCalibrated)
-                    continue;
-                if (!hasCalibratedCamera)
-                    out << "\nFor the robot code, ready to paste (cameraConfig is the camera's CameraConfig; the Transform3d is its robot-to-camera "
-                           "transform wherever the robot code keeps it):\n";
-                hasCalibratedCamera = true;
-                out << "    // camera " << cameraID;
-                if (!unconfirmedReason.empty())
-                    out << ", " << unconfirmedReason;
-                else if (!result.validation.empty() && !camera.isConfirmed)
-                    out << ", " << camera.confirmation;
-                char line[400];
-                std::snprintf(line, sizeof(line),
-                              "\n    cameraConfig.robotToCamera = new Transform3d(new Translation3d(%.6f, %.6f, %.6f), "
-                              "new Rotation3d(%.6f, %.6f, %.6f));\n", camera.mount.x(), camera.mount.y(), camera.mount.z(),
-                              camera.mount.rotation().roll(), camera.mount.rotation().pitch(), camera.mount.rotation().yaw());
-                out << line;
-                if (camera.timeOffsetStandardDeviationSeconds.has_value()) {
-                    std::snprintf(line, sizeof(line), "    cameraConfig.timeOffsetSeconds = %.6f;\n", camera.timeOffsetSeconds);
-                    out << line;
-                }
-                if (camera.intrinsicsCovariance.has_value()) {
-                    out << "    cameraConfig.intrinsics = new double[]{";
-                    for (Eigen::Index i = 0; i < camera.intrinsics.size(); i++) {
-                        std::snprintf(line, sizeof(line), "%s%.9g", i == 0 ? "" : ", ", camera.intrinsics(i));
-                        out << line;
-                    }
-                    out << "};\n";
-                }
-            }
-            return out.str();
+            const std::vector<RobotCode> cameras = createRobotCode(result, unconfirmedReason);
+            if (cameras.empty())
+                return "";
+            std::string text = "\nFor the robot code, ready to paste (cameraConfig is the camera's CameraConfig; the Transform3d is its robot-to-camera "
+                               "transform wherever the robot code keeps it):\n";
+            for (const RobotCode &camera : cameras)
+                text += "    // " + camera.name + (camera.unconfirmedReason.empty() ? "" : ", " + camera.unconfirmedReason) + "\n" + camera.code;
+            return text;
         }
 
         /**
@@ -976,6 +945,40 @@ namespace gtsamlocalizer::tools {
             return std::nullopt;
         }
         return CamerasCalibrator(segments, startConfigs, options, settings, log).calibrate(errorMessage);
+    }
+
+    std::vector<RobotCode> createRobotCode(const CamerasCalibrationResult &result, const std::string &unconfirmedReason) {
+        std::vector<RobotCode> robotCode;
+        for (const auto &[cameraID, camera] : result.cameras) {
+            if (!camera.isCalibrated)
+                continue;
+            RobotCode lines;
+            lines.name = "camera " + std::to_string(cameraID);
+            if (!unconfirmedReason.empty())
+                lines.unconfirmedReason = unconfirmedReason;
+            else if (!result.validation.empty() && !camera.isConfirmed)
+                lines.unconfirmedReason = camera.confirmation;
+            char line[400];
+            std::snprintf(line, sizeof(line),
+                          "    cameraConfig.robotToCamera = new Transform3d(new Translation3d(%.6f, %.6f, %.6f), "
+                          "new Rotation3d(%.6f, %.6f, %.6f));\n", camera.mount.x(), camera.mount.y(), camera.mount.z(),
+                          camera.mount.rotation().roll(), camera.mount.rotation().pitch(), camera.mount.rotation().yaw());
+            lines.code = line;
+            if (camera.timeOffsetStandardDeviationSeconds.has_value()) {
+                std::snprintf(line, sizeof(line), "    cameraConfig.timeOffsetSeconds = %.6f;\n", camera.timeOffsetSeconds);
+                lines.code += line;
+            }
+            if (camera.intrinsicsCovariance.has_value()) {
+                lines.code += "    cameraConfig.intrinsics = new double[]{";
+                for (Eigen::Index i = 0; i < camera.intrinsics.size(); i++) {
+                    std::snprintf(line, sizeof(line), "%s%.9g", i == 0 ? "" : ", ", camera.intrinsics(i));
+                    lines.code += line;
+                }
+                lines.code += "};\n";
+            }
+            robotCode.push_back(lines);
+        }
+        return robotCode;
     }
 
     std::string formatCamerasReport(const CamerasCalibrationResult &result, bool shouldPrintRobotCode, const std::string &unconfirmedReason) {
@@ -1097,6 +1100,7 @@ namespace gtsamlocalizer::tools {
                 {"against", result.heldTagCount > 0 ? nlohmann::json({{"heldTags", result.heldTagCount}})
                                                      : nlohmann::json({{"trustedTag", result.trustedTagID}, {"pose", toJson(result.trustedTagPose)}})},
                 {"cameras", cameras},
+                {"robotCode", toJson(createRobotCode(result))},
                 {"otherTags", otherTags},
                 {"segments", {{"used", result.usedSegments}, {"leftOut", result.excludedSegments}}},
                 {"priors", result.priors},

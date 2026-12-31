@@ -35,7 +35,7 @@ class LocalizerTest {
   private static class RecordingIO implements LocalizerIO {
     private final List<GTSAMCycleBatch> batches = new ArrayList<>();
     private final List<Integer> startedCameraCounts = new ArrayList<>();
-    private int savedMapCount = 0;
+    private int savedLayoutCount = 0;
     private int savedCalibrationCount = 0;
 
     @Override
@@ -49,8 +49,8 @@ class LocalizerTest {
     }
 
     @Override
-    public void saveMap() {
-      savedMapCount++;
+    public void saveLayout() {
+      savedLayoutCount++;
     }
 
     @Override
@@ -108,6 +108,7 @@ class LocalizerTest {
             io,
             MODULE_LOCATIONS,
             new Transform3d[] {VisionConstants.robotToCamera0, VisionConstants.robotToCamera1},
+            new double[] {0, 0},
             VisionConstants.aprilTagLayout);
     localizer.addCameraInputs(0, createCalibratedCameraInputs());
     localizer.resetPose(Pose2d.kZero);
@@ -139,9 +140,9 @@ class LocalizerTest {
   void savingGoesThroughTheIO() {
     final RecordingIO io = new RecordingIO();
     final Localizer localizer = createStartedLocalizer(io);
-    localizer.saveMap();
+    localizer.saveLayout();
     localizer.saveCalibration();
-    assertEquals(1, io.savedMapCount);
+    assertEquals(1, io.savedLayoutCount);
     assertEquals(1, io.savedCalibrationCount);
   }
 
@@ -152,6 +153,7 @@ class LocalizerTest {
             io,
             MODULE_LOCATIONS,
             new Transform3d[] {VisionConstants.robotToCamera0},
+            new double[] {0},
             VisionConstants.aprilTagLayout);
     localizer.addCameraInputs(0, createCalibratedCameraInputs());
     return localizer;
