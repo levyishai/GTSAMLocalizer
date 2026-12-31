@@ -413,6 +413,26 @@ TEST(ReinitScenarioTest, recoversQuicklyFromAPushTheOdometryDidNotSee) {
 }
 
 /**
+ * A confident reset to the other alliance's side has the cameras see tags where the pose puts them behind the robot. Those frames contradict
+ * the pose as much as tags at the wrong place in the image do, so the localizer does not wait until it is LOST.
+ */
+TEST(ReinitScenarioTest, recoversQuicklyFromAResetToTheOtherAlliancesSide) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    const gtsam::Pose3 trueStartPose = Trajectory(scenario.trajectory, {}).getTruePose(scenario.resets[0].timeSeconds);
+    const gtsam::Pose3 otherSide(gtsam::Rot3::Yaw(PI), gtsam::Point3(scenario.trueLayout.lengthMeters, scenario.trueLayout.widthMeters, 0));
+    scenario.resets[0].error = trueStartPose.inverse() * otherSide * trueStartPose;
+
+    const SimulationResult result = runScenario(scenario);
+    printSummary("reset to the other side", result, 1.5);
+
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    std::printf("[reset to the other side] recovered after %.2f s\n", result.reinitEvents.front().timeSeconds);
+    EXPECT_LT(result.reinitEvents.front().timeSeconds, 1.0);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(1.5), 0.08);
+}
+
+/**
  * The robot stands in front of one tag that was moved by 40 cm, so every frame contradicts its right pose, and the candidates solved from
  * the tag agree with each other. One tag is no reason for a quick recovery, so the pose holds until the localizer is LOST.
  */
