@@ -44,6 +44,7 @@ import frc.robot.subsystems.Drivetrain;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
@@ -171,6 +172,9 @@ public class Localization {
             return;
         }
         setReset(robotPose);
+        // Code that resets and then reads the pose in the same loop, as a path follower does, gets the new one.
+        if (isUsingLocalizer)
+            localizerPose = Optional.of(robotPose);
     }
 
     /**
@@ -220,6 +224,13 @@ public class Localization {
      * code starts, and the cameras are part of the config a localizer is created from. What it learned since the start is then learned again.
      */
     private void startWithReadyCameras() {
+        final long readyCameraCount = Arrays.stream(LocalizationConstants.CAMERAS).filter(LocalizationCamera::hasCalibration).count();
+        final boolean hasEveryCamera = readyCameraCount == LocalizationConstants.CAMERAS.length;
+        final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
+        final int startedCameraCount = config == null ? 0 : config.cameras.size();
+        if (readyCameraCount <= startedCameraCount || (!hasEveryCamera && !hasTimedOut))
+            return;
+
         final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD_LAYOUT);
         // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
         newConfig.swerveModuleLocations = drivetrain.getModuleLocations();
@@ -237,12 +248,6 @@ public class Localization {
                 cameraConfig.timeOffsetMode = EstimationMode.ESTIMATED;
             }
         }
-        final boolean hasEveryCamera = newConfig.cameras.size() == LocalizationConstants.CAMERAS.length;
-        final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
-        final int startedCameraCount = config == null ? 0 : config.cameras.size();
-        if (newConfig.cameras.size() <= startedCameraCount || (!hasEveryCamera && !hasTimedOut))
-            return;
-
         if (!hasEveryCamera)
             DriverStation.reportWarning("GTSAMLocalizer starts with the cameras " + newConfig.cameras.keySet() + " of " +
                     LocalizationConstants.CAMERAS.length + "; the others have not reported a calibration", false);

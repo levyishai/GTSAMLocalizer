@@ -119,6 +119,45 @@ class GTSAMSmartPoseProviderTest {
         assertEquals(1, poseProvider.getNewestPose(newerResult).orElseThrow().getY(), 1e-9);
     }
 
+    private static GTSAMLocalizerResult createResult(long cycleID, boolean hasPose, double poseTimeSeconds, Pose3d fieldToRobot) {
+        return new GTSAMLocalizerResult(cycleID, hasPose, poseTimeSeconds, fieldToRobot, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK,
+                0, false, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+    }
+
+    /**
+     * A reset stamped now is ahead of the newest odometry, so the result of its own cycle still has the pose from before it. The provider keeps
+     * to the reset until a result's pose is at the reset's time.
+     */
+    @Test
+    void aResetAheadOfTheOdometryHoldsUntilAResultIncludesIt() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addReset(10, new PoseReset(1.005, new Pose3d(5, 1, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        final Pose3d oldPose = new Pose3d(2, 3, 0, new Rotation3d());
+
+        assertEquals(5, poseProvider.getNewestPose(createResult(9, true, 0.98, oldPose)).orElseThrow().getX(), 1e-9);
+        assertEquals(5, poseProvider.getNewestPose(createResult(10, true, 1, oldPose)).orElseThrow().getX(), 1e-9);
+        for (int i = 0; i < 5; i++)
+            poseProvider.addOdometry(new OdometryStep(1 + i * STEP_SECONDS, 1 + (i + 1) * STEP_SECONDS,
+                    new Transform3d(STEP_SECONDS, 0, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+        assertEquals(5.015, poseProvider.getNewestPose(createResult(10, true, 1, oldPose)).orElseThrow().getX(), 1e-9);
+        assertEquals(6, poseProvider.getNewestPose(createResult(11, true, 1.02, new Pose3d(6, 1, 0, new Rotation3d()))).orElseThrow().getX(), 1e-9);
+    }
+
+    /**
+     * Before the first pose, a result without one may only mean that the reset is still waiting for the odometry. Later it means that there is
+     * no pose, and so does a fault.
+     */
+    @Test
+    void aResultWithoutAPoseEndsAResetsHoldOnlyLater() {
+        final GTSAMSmartPoseProvider poseProvider = createPoseProvider(1, 0);
+        poseProvider.addReset(10, new PoseReset(0.9, new Pose3d(5, 1, 0, new Rotation3d()), STANDARD_DEVIATIONS));
+
+        assertEquals(5.1, poseProvider.getNewestPose(createResult(10, false, 0, new Pose3d())).orElseThrow().getX(), 1e-9);
+        for (int i = 0; i < 50; i++)
+            poseProvider.addOdometry(new OdometryStep(1 + i * STEP_SECONDS, 1 + (i + 1) * STEP_SECONDS, new Transform3d(), STANDARD_DEVIATIONS));
+        assertTrue(poseProvider.getNewestPose(createResult(11, false, 0, new Pose3d())).isEmpty());
+    }
+
     @Test
     void oldStepsAreForgotten() {
         final GTSAMSmartPoseProvider poseProvider = new GTSAMSmartPoseProvider(0.1);
