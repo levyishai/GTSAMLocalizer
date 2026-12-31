@@ -601,6 +601,8 @@ namespace gtsamlocalizer {
                 const Eigen::Vector3d opt1(-pCam1.y(), -pCam1.z(), pCam1.x());
                 if (!CameraModel::canProject(opt0, maxRadius) || !CameraModel::canProject(opt1, maxRadius)) {
                     report.decision = FrameDecision::REJECTED_OUT_OF_VIEW;
+                    // The camera sees a tag where the pose says it cannot, as after a reset to the other alliance's side.
+                    contradictingFrameCount++;
                     return report;
                 }
                 Eigen::Vector2d pix0, pix1;
@@ -876,7 +878,10 @@ namespace gtsamlocalizer {
      * Only when that key is before the odometry's start is the next one used.
      */
     int64_t LocalizerCore::getFirstKeyIndex(double resetTimeSeconds) const {
-        const int64_t keyIndex = getKeyIndexAtOrBefore(resetTimeSeconds);
+        int64_t keyIndex = getKeyIndexAtOrBefore(resetTimeSeconds);
+        // The key's time may be above a reset time on the grid by a rounding error, and the newest odometry, which ends there, not reach it.
+        if (getKeyTimeSeconds(keyIndex) > resetTimeSeconds)
+            keyIndex--;
         return odometryChain.covers(getKeyTimeSeconds(keyIndex)) ? keyIndex : keyIndex + 1;
     }
 

@@ -10,6 +10,8 @@ import com.levyishai.gtsamlocalizer.config.CameraConfig;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
+import com.levyishai.gtsamlocalizer.result.Health;
+import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
 import com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
@@ -24,6 +26,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.subsystems.Drivetrain;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
@@ -58,6 +61,7 @@ public class Localization {
     private int startedCameraCount = 0;
     private boolean wasResetBeforeStart = false;
     private GTSAMLocalizerResult latestResult = null;
+    private boolean hasFault = false;
 
     /**
      * @param drivetrain the drivetrain, whose telemetry callback this takes over to read the odometry at its full rate
@@ -110,11 +114,19 @@ public class Localization {
     }
 
     /**
-     * @return the newest result's pose, or nothing before there is one. With the asynchronous runner it is a loop or more old when it is
-     * read, about 6 cm at 3 m/s; GTSAMSmartPoseProvider (see the advanced example) brings it forward to the newest odometry.
+     * @return the newest result's pose; nothing before there is one, or after a fault. With the asynchronous runner it is a loop or more old
+     * when it is read, about 6 cm at 3 m/s; GTSAMSmartPoseProvider (see the advanced example) brings it forward to the newest odometry. While
+     * no camera sees a tag, the pose follows the wheels and the gyro, so check {@link #getHealth} before relying on it for an accurate shot.
      */
     public Optional<Pose2d> getPose() {
-        return latestResult != null && latestResult.hasPose() ? Optional.of(latestResult.fieldToRobot().toPose2d()) : Optional.empty();
+        return latestResult != null && latestResult.hasPose() && !hasFault ? Optional.of(latestResult.fieldToRobot().toPose2d()) : Optional.empty();
+    }
+
+    /**
+     * @return the newest result's health, or LOST before there is a result and after a fault
+     */
+    public Health getHealth() {
+        return latestResult == null || hasFault ? Health.LOST : latestResult.health();
     }
 
     /**
@@ -135,6 +147,12 @@ public class Localization {
      * part of the config a localizer is created from.
      */
     private void startWithReadyCameras() {
+        final long readyCameraCount = Arrays.stream(LocalizationConstants.CAMERAS).filter(LocalizationCamera::hasCalibration).count();
+        final boolean hasEveryCamera = readyCameraCount == LocalizationConstants.CAMERAS.length;
+        final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
+        if (readyCameraCount <= startedCameraCount || (!hasEveryCamera && !hasTimedOut))
+            return;
+
         final GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(LocalizationConstants.FIELD_LAYOUT);
         // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
         config.swerveModuleLocations = drivetrain.getModuleLocations();
@@ -142,11 +160,6 @@ public class Localization {
             final Optional<CameraConfig> cameraConfig = camera.createConfig();
             cameraConfig.ifPresent(value -> config.cameras.put(camera.getCameraID(), value));
         }
-        final boolean hasEveryCamera = config.cameras.size() == LocalizationConstants.CAMERAS.length;
-        final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
-        if (config.cameras.size() <= startedCameraCount || (!hasEveryCamera && !hasTimedOut))
-            return;
-
         if (!hasEveryCamera)
             DriverStation.reportWarning("GTSAMLocalizer starts with the cameras " + config.cameras.keySet() + " of " +
                     LocalizationConstants.CAMERAS.length + "; the others have not reported a calibration", false);
@@ -161,8 +174,8 @@ public class Localization {
      * robot since a reset made before the first start.
      */
     private void setResetToKnownPose() {
-        if (latestResult != null && latestResult.hasPose()) {
-            setReset(latestResult.fieldToRobot().toPose2d(), latestResult.poseTimeSeconds());
+        if (getPose().isPresent()) {
+            setReset(getPose().get(), latestResult.poseTimeSeconds());
         } else if (wasResetBeforeStart) {
             final SwerveDriveState state = drivetrain.getState();
             setReset(state.Pose, state.Timestamp + fpgaMinusPhoenixSeconds);
@@ -189,8 +202,9 @@ public class Localization {
 
     private void readResult(RunnerStatus status) {
         latestResult = status.latestResult();
+        hasFault = status.faultCode() != FaultCode.NONE;
         getPose().ifPresent(field::setRobotPose);
-        SmartDashboard.putString("Localization/Health", latestResult == null ? "NO RESULT" : latestResult.health().name());
+        SmartDashboard.putString("Localization/Health", getHealth().name());
         SmartDashboard.putString("Localization/Fault", status.faultCode().name());
     }
 }

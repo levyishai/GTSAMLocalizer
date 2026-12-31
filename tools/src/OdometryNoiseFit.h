@@ -40,8 +40,13 @@ namespace gtsamlocalizer::tools {
          * noise are better known together than alone. */
         bool isUncertain = false;
         Decision decision = Decision::KEPT_NOT_FITTED;
-        /** The result's value: the fitted one refitted with the kept and dropped values held, or the kept or dropped one. */
+        /** The result's value: the fitted one refitted with the kept and dropped values held, or the kept or dropped one, or the default. */
         double value = 0;
+        /**
+         * Whether the value is the library's default, since the fit's or the start's was below it. Only the translation's floor and value per
+         * square root of a meter are raised (see fitOdometryNoise).
+         */
+        bool isRaisedToDefault = false;
         /** Signals only: twice the log-likelihood gained by the signal over dropping it, and its p-value. */
         double likelihoodRatio = NAN;
         double pValue = NAN;
@@ -67,8 +72,10 @@ namespace gtsamlocalizer::tools {
         OdometryNoiseModel startModel;
         bool isStartFromSteps = false;
         std::string startDescription;
-        /** The recommended values. */
+        /** The recommended values: the fitted ones, with the translation's floor and value per meter raised to the defaults. */
         OdometryNoiseModel model;
+        /** The fitted values as they are, which the report's comparisons and the check are of. */
+        OdometryNoiseModel fittedModel;
         std::vector<NoiseCoefficient> coefficients;
         /** How much more the camera fixes scatter than their pixel noise predicts (fitted with the odometry noise), and its uncertainty. */
         double fixNoiseFactor = NAN;
@@ -105,6 +112,10 @@ namespace gtsamlocalizer::tools {
      * step, and the fixes' from their own, times a factor fitted with the formula's values, so the fixes' real noise needs no guess. The
      * values come from the maximum likelihood of the windows' errors; each quality signal is tested by the likelihood it adds, and the
      * result is checked on halves of the logs (10 s blocks, in turn) that it was not fitted on.
+     * <p>
+     * The likelihood takes the steps' errors as independent, so it measures only errors that are random from step to step. A slip pushes many
+     * steps the same way, and part of it raises no signal, which the library's default values for a drive without a signal leave room for.
+     * The recommended translation floor and value per square root of a meter are therefore never below the defaults.
      *
      * @param configs   the calibrated configs, one per segment: the cameras, the odometry scale and the tags, which must all be where they
      *                  really are (the fixes trust every tag they have)

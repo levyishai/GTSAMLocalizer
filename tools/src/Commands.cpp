@@ -468,6 +468,17 @@ namespace gtsamlocalizer::tools {
             return 1;
         }
 
+        /**
+         * A command that failed leaves the result of an earlier run in the output folder, where it looks like this run's.
+         */
+        void warnAboutEarlierResult(const Options &options, const std::vector<std::string> &writtenFiles) {
+            std::error_code error;
+            const std::filesystem::path result =
+                    std::filesystem::absolute(getOutputDirectory(options) / (std::string(getCommandName(options.command.value())) + ".json"), error);
+            if (!error && std::find(writtenFiles.begin(), writtenFiles.end(), result.string()) == writtenFiles.end() && std::filesystem::exists(result, error))
+                std::cerr << "warning: " << result.string() << " and the files beside it are from an earlier run, not from this one\n";
+        }
+
         int parseAndRun(const std::vector<std::string> &arguments, std::vector<std::string> &writtenFiles) {
             std::string errorMessage;
             const std::optional<Options> options = parseCommandLine(arguments, errorMessage);
@@ -479,7 +490,10 @@ namespace gtsamlocalizer::tools {
                 std::cout << getHelpText(options->command);
                 return 0;
             }
-            return runCommand(options.value(), writtenFiles);
+            const int exitCode = runCommand(options.value(), writtenFiles);
+            if (exitCode != 0)
+                warnAboutEarlierResult(options.value(), writtenFiles);
+            return exitCode;
         }
     }
 
