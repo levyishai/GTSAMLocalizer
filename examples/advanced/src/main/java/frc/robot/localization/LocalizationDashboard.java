@@ -4,7 +4,6 @@ import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
-import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation3d;
@@ -31,11 +30,11 @@ class LocalizationDashboard {
         SmartDashboard.putData("Localization/Field", field);
     }
 
-    void publish(Optional<Pose2d> pose, Health health, FaultCode faultCode) {
+    void publish(Optional<Pose2d> pose, Health health, String faultMessage) {
         pose.ifPresent(field::setRobotPose);
         pose.ifPresent(posePublisher::set);
         SmartDashboard.putString("Localization/Health", health.name());
-        SmartDashboard.putString("Localization/Fault", faultCode.name());
+        SmartDashboard.putString("Localization/Fault", faultMessage);
     }
 
     /**
@@ -43,7 +42,8 @@ class LocalizationDashboard {
      * interval, and the published poses stay in between.
      */
     void publishLearnedTags(GTSAMLocalizerResult result) {
-        result.estimationReport().map(LocalizationDashboard::getTagPoses).filter(tagPoses -> tagPoses.length > 0).ifPresent(learnedTagPosesPublisher::set);
+        result.estimationReport().map(LocalizationDashboard::getTagPoses).filter(tagPoses -> tagPoses.length > 0)
+                .ifPresent(learnedTagPosesPublisher::set);
     }
 
     private static Pose3d[] getTagPoses(EstimationReport report) {

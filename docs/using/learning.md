@@ -71,10 +71,10 @@ runner.exportLayoutJson().thenAccept(layoutJson -> {
 });
 ```
 
-Copy the file into `src/main/deploy`, and use it in place of the official layout, with the tags `FIXED`:
+Copy the file to `src/main/deploy/gtsam/layout.json`, and use it in place of the official layout, with the tags `FIXED`:
 
 ```java
-AprilTagFieldLayout fieldLayout = new AprilTagFieldLayout(Filesystem.getDeployDirectory().toPath().resolve("layout.json"));
+AprilTagFieldLayout fieldLayout = new AprilTagFieldLayout(Filesystem.getDeployDirectory().toPath().resolve("gtsam/layout.json"));
 GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
 ```
 

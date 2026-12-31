@@ -11,6 +11,7 @@ import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.runner.FaultCode;
 import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
 import com.levyishai.gtsamlocalizer.runner.GTSAMCoprocessorRunner;
+import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
 import com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner;
 import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import edu.wpi.first.math.geometry.Pose2d;
@@ -33,30 +34,36 @@ import java.util.concurrent.CompletableFuture;
 public class Localization {
     private final Drivetrain drivetrain;
     private final OdometryReader odometryReader;
-    private final GTSAMLocalizerRunner runner = createRunner();
+    private final GTSAMLocalizerRunner runner;
     private final GTSAMSmartPoseProvider poseProvider =
             new GTSAMSmartPoseProvider(LocalizationConstants.POSE_HISTORY_SECONDS, LocalizationConstants.ODOMETRY_SCALE);
     private final LocalizationDashboard dashboard = new LocalizationDashboard();
+    /** Says when a localizer that faulted is worth starting again. Its choice between two pose estimators is not used: there is only one. */
+    private final GTSAMFallbackPolicy restartPolicy = new GTSAMFallbackPolicy();
     private final double creationTimeSeconds = Timer.getFPGATimestamp();
     /** The running localizer's config, or null before the first start. */
     private GTSAMLocalizerConfig config = null;
     /** The running localizer's warnings, until they are reported. */
     private CompletableFuture<List<String>> runnerWarnings = null;
-    private int restartCount = 0;
     private long cycleID = 0;
     private final List<OdometryStep> stepsForNextBatch = new ArrayList<>();
     private PoseReset resetForNextBatch = null;
     private boolean wasResetBeforeStart = false;
+    private RunnerStatus status = RunnerStatus.EMPTY;
     /** The newest result of a localizer that works: a faulted one leaves it, so its pose can start the next localizer. */
     private GTSAMLocalizerResult latestResult = null;
-    private FaultCode faultCode = FaultCode.NONE;
     private Optional<Pose2d> pose = Optional.empty();
 
     /**
      * @param drivetrain the drivetrain, whose telemetry callback this takes over to read the odometry at its full rate
      */
     public Localization(Drivetrain drivetrain) {
+        this(drivetrain, createRunner());
+    }
+
+    Localization(Drivetrain drivetrain, GTSAMLocalizerRunner runner) {
         this.drivetrain = drivetrain;
+        this.runner = runner;
         this.odometryReader = new OdometryReader(drivetrain);
         new LearnedValuesSaver(runner);
     }
@@ -68,7 +75,7 @@ public class Localization {
         odometryReader.updateClockDifference();
         takeOdometrySteps();
         if (hasStarted())
-            readStatus(runner.getStatus());
+            readStatus();
         startWhenNeeded();
 
         // The batch is made every loop, also before the localizer starts, so the cameras' old frames do not pile up.
@@ -76,7 +83,7 @@ public class Localization {
         if (hasStarted())
             runner.submit(batch);
         cycleID++;
-        dashboard.publish(pose, getHealth(), faultCode);
+        dashboard.publish(pose, getHealth(), getFaultMessage());
     }
 
     /**
@@ -98,18 +105,19 @@ public class Localization {
     }
 
     /**
-     * @return the robot's pose, brought forward to the newest odometry, or nothing before the localizer has one. While no camera sees a tag, it
-     * follows the wheels and the gyro, so check {@link #getHealth} before relying on it for an accurate shot.
+     * @return the robot's pose, brought forward to the newest odometry, or nothing before the localizer has one and once it has given none for
+     * {@link LocalizationConstants#POSE_HISTORY_SECONDS}. While no camera sees a tag, it follows the wheels and the gyro, so check
+     * {@link #getHealth} before relying on it for an accurate shot.
      */
     public Optional<Pose2d> getPose() {
         return pose;
     }
 
     /**
-     * @return the newest result's health, or LOST before there is a result and after a fault
+     * @return the newest result's health, or LOST before there is a result, after a fault, and while the solver gives no new results
      */
     public Health getHealth() {
-        return latestResult == null || faultCode != FaultCode.NONE ? Health.LOST : latestResult.health();
+        return latestResult == null || isFaulted() || status.isStalled() ? Health.LOST : latestResult.health();
     }
 
     private static GTSAMLocalizerRunner createRunner() {
@@ -127,14 +135,27 @@ public class Localization {
         }
     }
 
-    private void readStatus(RunnerStatus status) {
-        faultCode = status.faultCode();
-        if (faultCode == FaultCode.NONE)
+    private void readStatus() {
+        status = runner.getStatus();
+        if (!isFaulted())
             latestResult = status.latestResult();
         pose = poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d);
         reportRunnerWarnings();
         if (LocalizationConstants.SHOULD_LEARN_FIELD && latestResult != null)
             dashboard.publishLearnedTags(latestResult);
+    }
+
+    /**
+     * @return whether the localizer stopped: a failure inside the solver comes as a faulted result, and any other as the runner's fault code
+     */
+    private boolean isFaulted() {
+        return status.faultCode() != FaultCode.NONE || (status.latestResult() != null && status.latestResult().isFaulted());
+    }
+
+    private String getFaultMessage() {
+        if (status.faultCode() != FaultCode.NONE)
+            return status.faultCode() + ": " + status.faultMessage();
+        return isFaulted() ? status.latestResult().faultMessage() : "";
     }
 
     /**
@@ -150,12 +171,12 @@ public class Localization {
     }
 
     private void startWhenNeeded() {
+        final boolean shouldRestart = hasStarted() && restartPolicy.update(true, status).shouldRestart();
         if (shouldStartWithReadyCameras()) {
             config = LocalizerConfigFactory.createConfig(drivetrain.getModuleLocations());
             reportMissingCameras();
             start();
-        } else if (shouldRestartAfterFault()) {
-            restartCount++;
+        } else if (shouldRestart) {
             start();
         }
     }
@@ -179,20 +200,11 @@ public class Localization {
     }
 
     /**
-     * @return whether the localizer faulted in a way that starting it again can fix, which a missing native library and a wrong config are not
-     */
-    private boolean shouldRestartAfterFault() {
-        return (faultCode == FaultCode.NATIVE_CALL_FAILED || faultCode == FaultCode.UNEXPECTED_EXCEPTION) &&
-                restartCount < LocalizationConstants.MAXIMUM_RESTARTS;
-    }
-
-    /**
      * Starts a localizer from the config, at the pose the robot is known to be at.
      */
     private void start() {
         runner.start(config, "");
         runnerWarnings = runner.getWarnings();
-        faultCode = FaultCode.NONE;
         if (resetForNextBatch == null)
             createKnownPoseReset().ifPresent(this::setReset);
     }

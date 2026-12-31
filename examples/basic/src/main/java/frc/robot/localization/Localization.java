@@ -96,7 +96,7 @@ public class Localization {
      */
     public void resetPose(Pose2d robotPose) {
         if (startedCameraCount == 0) {
-            // Before the localizer starts, the drivetrain's own odometry carries the reset forward (see startWithReadyCameras).
+            // Before the localizer starts, the drivetrain's own odometry carries the reset forward (see setResetToKnownPose).
             wasResetBeforeStart = true;
             return;
         }

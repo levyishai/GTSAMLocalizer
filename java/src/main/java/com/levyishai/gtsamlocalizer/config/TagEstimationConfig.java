@@ -2,8 +2,8 @@ package com.levyishai.gtsamlocalizer.config;
 
 /**
  * Whether and how tag poses are estimated, to learn a field whose tags are not exactly where the layout says. The presets
- * {@link #createLearn()} and {@link #createLearnFull()} cover the usual cases. To use a learned map without changing it, keep
- * {@link EstimationMode#FIXED} and pass the map to the localizer.
+ * {@link #createLearn()} and {@link #createLearnFull()} cover the usual cases. To use what was learned without changing it, make
+ * the config from the learned field layout and keep {@link EstimationMode#FIXED}.
  */
 public class TagEstimationConfig {
     /** Whether tag poses are estimated. */

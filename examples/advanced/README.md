@@ -19,8 +19,8 @@ Everything in the [basic example](../basic/), and what a competition robot needs
 - **The pose**: `Localization.getPose()` is the localizer's, and `Localization.getHealth()` says how far to rely on it. There is no second
   estimator, which most robots probably do not need; the documentation's
   [fallback section](https://levyishai.github.io/GTSAMLocalizer/using/health-and-fallback/#fallback) shows how to keep one.
-- **Faults**: a localizer that faulted is started again, at most twice, at the pose the robot had. `Localization/Health` and
-  `Localization/Fault` are on the dashboard, and the localizer's warnings about its config go to the Driver Station.
+- **Faults**: a localizer that faulted is started again, normally at most twice, at the pose the robot had. `Localization/Health` and
+  the reason of a fault, `Localization/Fault`, are on the dashboard, and the localizer's warnings about its config go to the Driver Station.
 - **Quality signals**: the Pigeon's pitch, roll and acceleration go to the step builder, so collisions and tipping are flagged.
 - **The pose now**: `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
 - **Learning the field**: with `LocalizationConstants.SHOULD_LEARN_FIELD` set, the localizer learns where the field's tags really are, and

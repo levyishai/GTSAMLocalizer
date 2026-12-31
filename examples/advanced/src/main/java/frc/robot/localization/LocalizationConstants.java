@@ -69,8 +69,6 @@ public class LocalizationConstants {
     static final Path SAVED_LAYOUT_PATH = Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("learned-layout.json");
     /** Where the dashboard's save button writes every estimated quantity, as JSON. */
     static final Path SAVED_CALIBRATION_PATH = Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("calibration.json");
-    /** How many times a localizer that faulted is started again. */
-    static final int MAXIMUM_RESTARTS = 2;
 
     private static AprilTagFieldLayout loadFieldLayout() {
         if (Files.exists(LEARNED_LAYOUT_PATH)) {
