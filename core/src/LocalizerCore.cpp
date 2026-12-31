@@ -59,9 +59,26 @@ namespace gtsamlocalizer {
             };
         }
 
-        gtsam::ISAM2Params createSmootherParameters(int relinearizeSkip) {
+        /**
+         * iSAM2 linearizes a variable again only when its estimate has moved by more than a threshold, in the variable's own units. Its one
+         * threshold for everything lets a tag or a mount being learned stay linearized up to 10 cm and 6 degrees away from its estimate, so
+         * these two get a finer one.
+         *
+         * @param defaultThreshold the threshold of everything else
+         * @return the thresholds, by the character of the variables' keys
+         */
+        gtsam::ISAM2ThresholdMap createRelinearizeThresholds(double defaultThreshold) {
+            gtsam::ISAM2ThresholdMap thresholds;
+            thresholds[OrderedFixedLagSmoother::POSE_SYMBOL] = gtsam::Vector6::Constant(defaultThreshold);
+            EstimatedQuantities::addRelinearizeThresholds(defaultThreshold, thresholds);
+            return thresholds;
+        }
+
+        gtsam::ISAM2Params createSmootherParameters(int relinearizeSkip, bool hasEstimatedQuantities) {
             gtsam::ISAM2Params parameters;
             parameters.relinearizeSkip = relinearizeSkip;
+            if (hasEstimatedQuantities)
+                parameters.relinearizeThreshold = createRelinearizeThresholds(std::get<double>(parameters.relinearizeThreshold));
             // Reuses the slots of removed factors, so the factor list does not grow during a long run.
             parameters.findUnusedFactorSlots = true;
             // QR instead of Cholesky: GTSAM's Cholesky rejects a pivot far below its diagonal entry, which a very uncertain reset chained
@@ -334,7 +351,7 @@ namespace gtsamlocalizer {
         const int configuredSkip = config.relinearizeSkip;
         const int relinearizeSkip = quantities.hasVariables() ? std::max(1, static_cast<int>(std::lround(
                 configuredSkip * keyPeriodSeconds / std::max(keyPeriodSeconds, config.estimationUpdateIntervalSeconds)))) : configuredSkip;
-        const gtsam::ISAM2Params smootherParameters = createSmootherParameters(relinearizeSkip);
+        const gtsam::ISAM2Params smootherParameters = createSmootherParameters(relinearizeSkip, quantities.hasVariables());
         smoother = smootherFactory ? smootherFactory(config.smootherLagSeconds, smootherParameters)
                                    : std::make_unique<OrderedFixedLagSmoother>(config.smootherLagSeconds, smootherParameters);
         hasUpdatedSmoother = false;

@@ -76,6 +76,12 @@ namespace gtsamlocalizer {
         const gtsam::KeyVector &getKeys() const;
 
         /**
+         * Adds how far each kind of quantity may move from the point it is linearized at before the smoother linearizes it again: 1 cm and
+         * 0.01 radians for tags and mounts, whose reprojection curves with their pose, and the default for the others.
+         */
+        static void addRelinearizeThresholds(double defaultThreshold, gtsam::ISAM2ThresholdMap &thresholds);
+
+        /**
          * Adds every variable, with its prior, to a new smoother's first update. The smoother keeps them from then on: they are not poses,
          * so they never leave its window.
          */

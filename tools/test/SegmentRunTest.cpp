@@ -31,11 +31,11 @@ namespace {
 }
 
 /**
- * The live smoother relinearizes a variable only after it moved far, so a mount estimated from two centimeters and two degrees off stops
- * short of the optimum. The batch solve at the end of a tool's run converges further: here one camera alone, the others fixed, against
- * the one tag.
+ * The batch solve at the end of a tool's run starts from the smoother's answer and converges on the whole log. A mount that started two
+ * centimeters and two degrees off is linearized again as it moves, so the smoother already ends close to that: here one camera alone, the
+ * others fixed, against the one tag.
  */
-TEST(SegmentRunTest, theBatchSolveAtTheEndConvergesWhereTheSmootherStopsShort) {
+TEST(SegmentRunTest, theBatchSolveAtTheEndAgreesWithTheSmoother) {
     const simulator::ScenarioConfig scenario = createHomeScenario(60);
     const int cameraID = 3;
     const gtsam::Pose3 trueMount = scenario.cameras[cameraID].robotToCamera;
@@ -58,8 +58,11 @@ TEST(SegmentRunTest, theBatchSolveAtTheEndConvergesWhereTheSmootherStopsShort) {
     std::printf("[segment run] mount error: smoother %.2f mm, %.3f deg; batch solve %.2f mm, %.3f deg\n",
                 smootherError.translation().norm() * 1000, gtsam::Rot3::Logmap(smootherError.rotation()).norm() / DEGREES,
                 refinedError.translation().norm() * 1000, gtsam::Rot3::Logmap(refinedError.rotation()).norm() / DEGREES);
-    EXPECT_LT(refinedError.translation().norm(), 0.7 * smootherError.translation().norm());
-    EXPECT_LT(gtsam::Rot3::Logmap(refinedError.rotation()).norm(), gtsam::Rot3::Logmap(smootherError.rotation()).norm());
+    for (const gtsam::Pose3 &error : {smootherError, refinedError}) {
+        EXPECT_LT(error.translation().norm(), 0.002);
+        EXPECT_LT(gtsam::Rot3::Logmap(error.rotation()).norm(), 0.2 * DEGREES);
+    }
+    EXPECT_LT(smootherError.between(refinedError).translation().norm(), 0.0005);
     EXPECT_GT(refinedRun.map.covariance.rows(), 0);
 }
 
