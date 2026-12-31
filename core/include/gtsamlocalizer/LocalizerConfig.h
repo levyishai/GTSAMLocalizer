@@ -190,6 +190,28 @@ namespace gtsamlocalizer {
         double planarHeightStandardDeviationMeters = 0.001;
         double planarTiltStandardDeviationRadians = 0.001;
 
+        /**
+         * For a field with ramps or bumps: the cameras tilt with the robot, by the roll and pitch the gyro read (OdometryStep::gyroRollRadians
+         * and gyroPitchRadians). The robot's pose stays the one on the flat floor. It is held there less tightly than without, by these
+         * standard deviations instead of the two above: the tags show how high the robot stands, and what the gyro's tilt is wrong by.
+         */
+        struct GyroTilt {
+            bool isEnabled = false;
+            double heightStandardDeviationMeters = 0.05;
+            double tiltStandardDeviationRadians = 3.14159265358979323846 / 180;
+        };
+        GyroTilt gyroTilt;
+
+        /** @return how much a pose's height may vary, with the gyro's tilt used or not */
+        double getFloorHeightStandardDeviationMeters() const {
+            return gyroTilt.isEnabled ? gyroTilt.heightStandardDeviationMeters : planarHeightStandardDeviationMeters;
+        }
+
+        /** @return how much a pose's roll and pitch may vary, with the gyro's tilt used or not */
+        double getFloorTiltStandardDeviationRadians() const {
+            return gyroTilt.isEnabled ? gyroTilt.tiltStandardDeviationRadians : planarTiltStandardDeviationRadians;
+        }
+
         /** Health becomes DEGRADED after this long without an accepted tag frame, and LOST after the second limit. */
         double degradedAfterSeconds = 1.5;
         double lostAfterSeconds = 5.0;

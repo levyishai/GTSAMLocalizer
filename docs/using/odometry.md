@@ -46,8 +46,8 @@ List<OdometryStep> steps = stepBuilder.addSamples(
         modulePositions,       // SwerveModulePosition[sample][module]
         gyroYaws,              // Rotation2d[sample]
         timestampsSeconds,     // double[sample], FPGA time
-        pitchDegrees,          // double[sample], or an empty array
-        rollDegrees,           // double[sample], or an empty array
+        pitchDegrees,          // double[sample], positive with the nose down, or an empty array
+        rollDegrees,           // double[sample], positive leaning to the right, or an empty array
         horizontalAccelerationsG);  // double[sample], or an empty array
 ```
 
@@ -80,6 +80,39 @@ Before setting the gyro, call `stepBuilder.expectGyroJump(timestampSeconds)`: fo
 degree in one step is then taken as the jump. Without the call only a large mismatch is, so a gyro moved by a few degrees reaches the
 localizer as a real turn, and its heading is off by that much until tags correct it. Robot code that never sets the gyro, and keeps the
 heading as an offset instead, does not need it.
+
+## Ramps and bumps
+
+On a ramp the robot's cameras tilt with it, by 15° on a steep one. The localizer takes the robot as level unless it is told otherwise,
+so what the cameras see there does not fit its pose: the frames are rejected, or move the pose, while the wheels slip the most. On a
+field with ramps or bumps, turn on the gyro's tilt:
+
+```java
+config.gyroTilt.isEnabled = true;
+```
+
+The cameras then tilt with the robot, by the roll and pitch the gyro read at each frame's capture time. It is off by default, since
+on a flat field it adds nothing but the gyro's own errors.
+
+- **What it needs:** the gyro's pitch and roll in every call of the step builder, as in the example above. A step made without the
+  builder takes them as its last two values, in radians. A step without them counts as level.
+- **The signs:** WPILib's. With the robot's nose lifted, the pitch must be negative; with its left side lifted, the roll must be
+  positive. A Pigeon 2 reports them this way once its mount pose is set; for a gyro that does not, turn the values around first.
+- **The gyro's level:** on a flat floor, the gyro should read within about half a degree of zero, facing in any direction. A gyro that
+  reads more is mounted at an angle its settings do not know: run the mount calibration in Phoenix Tuner X for a Pigeon 2.
+- **The pose stays on the floor:** `fieldToRobot` is still where the robot is on the flat field. Its height, roll and pitch are what is
+  left over, a few centimeters and about a degree at most, and not the robot's tilt.
+- **What else changes:** the pose is held to the floor less tightly, so the tags can show how high the robot stands, and correct a gyro
+  that is a little off. `heightStandardDeviationMeters` and `tiltStandardDeviationRadians` in the
+  [configuration reference](configuration.md#the-gyros-tilt) say how much; the defaults suit ramps of about 15 cm.
+- **Learning the tags:** [learn the field](learning.md) on its flat part with the setting off, since the floor is what keeps a learned
+  map level.
+- **Do not tilt the cameras twice:** a camera whose pose robot code sends with every frame must send it relative to the robot, without
+  the robot's own tilt.
+
+Every step carries the gyro's roll and pitch, also with the setting off, so a batch file recorded without it can be solved again with it.
+
+A steep ramp also passes the step builder's `collisionTiltThresholdDegrees`, so the wheels are trusted less while the robot is on it.
 
 ## The noise formula
 
@@ -207,7 +240,7 @@ What they cost, with four modules:
 
 | Where | Cost |
 | --- | --- |
-| Each step, in every batch message, except to a coprocessor, and in the batch file | 108 bytes on a step of 142: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
+| Each step, in every batch message, except to a coprocessor, and in the batch file | 108 bytes on a step of 158: 12 for the gyro's reading and the count, 24 per module. At 250 steps a second 27 kB a second and 1.6 MB a minute; at 50 steps a second 5.4 kB a second and 0.3 MB a minute. |
 | The step builder, in the robot program | 248 bytes per step in 7 short-lived objects, of the 1.7 kB the builder allocates per step in all (measured on a desktop JVM, one sample per call). |
 | The localizer, where it reads the message | Nothing allocated: it checks the readings' bytes and reads past them. `GTSAMCoprocessorRunner` leaves them out of what it sends. |
 

@@ -79,8 +79,8 @@ namespace gtsamlocalizer {
               smootherFactory(std::move(smootherFactory)),
               quantities(carryOver.has_value() ? EstimatedQuantities(config, std::move(carryOver.value())) : EstimatedQuantities(config)),
               planarNoise(gtsam::noiseModel::Diagonal::Sigmas(
-                      gtsam::Vector3(config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians,
-                                     config.planarTiltStandardDeviationRadians))) {
+                      gtsam::Vector3(config.getFloorHeightStandardDeviationMeters(), config.getFloorTiltStandardDeviationRadians(),
+                                     config.getFloorTiltStandardDeviationRadians()))) {
         // The corners in the tag frame (x out of the face, y left, z up), in PhotonLib's TargetModel order: point 0 is at
         // (0, -size / 2, -size / 2), which a camera facing the tag sees at the bottom left, and the rest go counter-clockwise in the image.
         for (const auto &[tagID, tagConfig] : config.tags)
@@ -425,6 +425,12 @@ namespace gtsamlocalizer {
         return scaleMotion(odometryChain.getMotion(fromTimeSeconds, toTimeSeconds));
     }
 
+    gtsam::Rot3 LocalizerCore::getTilt(double timeSeconds) const {
+        if (!config.gyroTilt.isEnabled || !odometryChain.covers(timeSeconds))
+            return gtsam::Rot3();
+        return odometryChain.getTilt(timeSeconds);
+    }
+
     void LocalizerCore::addPosesUpToLatestOdometry() {
         const double latestTimeSeconds = odometryChain.getLatestTimeSeconds();
 
@@ -524,6 +530,14 @@ namespace gtsamlocalizer {
         if (isTimeVar || timeOffsetSeconds != 0.0 || hasCaptureTimeNoise) {
             measurementTemplate.captureVelocity = odometryChain.getVelocity(captureTimeSeconds, CAPTURE_VELOCITY_HALF_WINDOW_SECONDS);
             measurementTemplate.captureVelocity.tail<3>() *= quantities.getOdometryScale();
+        }
+        // The camera is mounted on the tilted robot, so the motion to the capture ends at it. The velocity is then the tilted robot's too,
+        // Exp(v dt) T = T Exp(Ad(T^-1) v dt), and gains the tilt's own change.
+        if (config.gyroTilt.isEnabled) {
+            const gtsam::Pose3 tilt(getTilt(captureTimeSeconds), gtsam::Point3(0, 0, 0));
+            measurementTemplate.keyToCapture = measurementTemplate.keyToCapture * tilt;
+            measurementTemplate.captureVelocity = tilt.inverse().AdjointMap() * measurementTemplate.captureVelocity;
+            measurementTemplate.captureVelocity.head<3>() += odometryChain.getTiltVelocity(captureTimeSeconds, CAPTURE_VELOCITY_HALF_WINDOW_SECONDS);
         }
         measurementTemplate.maximumNormalizedRadius = cameraMaximumNormalizedRadii.at(frame.cameraID);
 

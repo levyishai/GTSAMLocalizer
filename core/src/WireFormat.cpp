@@ -491,6 +491,23 @@ namespace gtsamlocalizer {
             return reinit;
         }
 
+        void writeGyroTilt(Writer &writer, const LocalizerConfig::GyroTilt &gyroTilt) {
+            writer.writeRecord([&] {
+                writer.writeBool(gyroTilt.isEnabled);
+                writer.writeDouble(gyroTilt.heightStandardDeviationMeters);
+                writer.writeDouble(gyroTilt.tiltStandardDeviationRadians);
+            });
+        }
+
+        LocalizerConfig::GyroTilt readGyroTilt(Reader &parent) {
+            Reader reader = parent.readRecord(false);
+            LocalizerConfig::GyroTilt gyroTilt;
+            gyroTilt.isEnabled = reader.readBool(gyroTilt.isEnabled);
+            gyroTilt.heightStandardDeviationMeters = reader.readDouble(gyroTilt.heightStandardDeviationMeters);
+            gyroTilt.tiltStandardDeviationRadians = reader.readDouble(gyroTilt.tiltStandardDeviationRadians);
+            return gyroTilt;
+        }
+
         /**
          * @return the config's plain numbers, in the order they are written and read
          */
@@ -833,6 +850,7 @@ namespace gtsamlocalizer {
                 writer.writeDouble(*value);
             writeReinit(writer, config.reinit);
             writeModuleLocations(writer, config.swerveModuleLocations);
+            writeGyroTilt(writer, config.gyroTilt);
         });
         return writer.takeBytes();
     }
@@ -865,6 +883,7 @@ namespace gtsamlocalizer {
                 *value = reader.readDouble(*value);
             config.reinit = readReinit(reader);
             config.swerveModuleLocations = readModuleLocations(reader);
+            config.gyroTilt = readGyroTilt(reader);
             return config;
         });
     }
@@ -901,6 +920,8 @@ namespace gtsamlocalizer {
                     writer.writeBool(step.isGyroJump);
                     writer.writeDouble(step.gyroYawChangeRadians);
                     writeModuleReadings(writer, step.moduleReadings);
+                    writer.writeDouble(step.gyroRollRadians);
+                    writer.writeDouble(step.gyroPitchRadians);
                 });
             }
             writer.writeCount(batch.resets.size());
@@ -950,6 +971,8 @@ namespace gtsamlocalizer {
                         step.moduleReadings = readModuleReadings(stepReader);
                     else
                         skipModuleReadings(stepReader);
+                    step.gyroRollRadians = stepReader.readDouble(step.gyroRollRadians);
+                    step.gyroPitchRadians = stepReader.readDouble(step.gyroPitchRadians);
                     batch.odometry.push_back(std::move(step));
                 }
                 const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);

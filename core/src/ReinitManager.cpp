@@ -227,7 +227,8 @@ namespace gtsamlocalizer {
                 return false;
             const gtsam::Pose3 poseOnTheFloor(gtsam::Rot3::Yaw(candidate.fieldToRobot.rotation().yaw()),
                                               gtsam::Point3(candidate.fieldToRobot.x(), candidate.fieldToRobot.y(), 0));
-            const std::optional<double> reprojectionErrorPixels = core.calculateReprojectionErrorPixels(storedCandidate.frame.value(), poseOnTheFloor);
+            const std::optional<double> reprojectionErrorPixels = core.calculateReprojectionErrorPixels(
+                    storedCandidate.frame.value(), poseOnTheFloor * gtsam::Pose3(core.getTilt(candidate.timeSeconds), gtsam::Point3(0, 0, 0)));
             if (!reprojectionErrorPixels.has_value() || reprojectionErrorPixels.value() > config.reinit.maximumCandidateReprojectionErrorPixels)
                 return false;
         }

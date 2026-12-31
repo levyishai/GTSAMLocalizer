@@ -54,11 +54,29 @@ namespace gtsamlocalizer {
         gtsam::Vector6 getVelocity(double timeSeconds, double halfWindowSeconds) const;
 
         /**
+         * @return the robot's tilt at a time the steps cover, as its gyro read it: the rotation from the robot standing level to the tilted
+         * one, with the same heading. Each step gives the tilt at its end, and between them it is interpolated. A step without a tilt
+         * counts as level
+         */
+        gtsam::Rot3 getTilt(double timeSeconds) const;
+
+        /**
+         * @return how fast the tilt changes, averaged over the window around the time as {@link #getVelocity} is, as an angular velocity in
+         * the tilted robot's frame, in radians per second
+         */
+        gtsam::Vector3 getTiltVelocity(double timeSeconds, double halfWindowSeconds) const;
+
+        /**
          * Removes the steps that end before the given time.
          */
         void removeStepsBefore(double timeSeconds);
 
     private:
+        struct RollAndPitch {
+            double rollRadians = 0;
+            double pitchRadians = 0;
+        };
+
         struct Step {
             double startTimeSeconds;
             double endTimeSeconds;
@@ -66,6 +84,8 @@ namespace gtsamlocalizer {
             gtsam::Matrix6 inverseAdjoint;
             gtsam::Vector6 twist;
             gtsam::Matrix6 covariance;
+            RollAndPitch startTilt;
+            RollAndPitch endTilt;
         };
 
         /**

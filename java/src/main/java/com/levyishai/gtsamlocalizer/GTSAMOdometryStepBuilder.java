@@ -26,7 +26,8 @@ import java.util.List;
  * </ul>
  * Every step carries these signals too, so the offline tools can fit the formula's values and calibrate the wheel scale. It also carries
  * what the gyro and each module read over the step, for the offline tools that calibrate the modules, so any log a robot has can be
- * used for that; the localizer uses neither. {@link OdometryStepConfig#shouldRecordModuleReadings} leaves the modules' readings out.
+ * used for that; the localizer uses neither. The gyro's roll and pitch, when they are given, tilt the cameras with
+ * {@link com.levyishai.gtsamlocalizer.config.GyroTiltConfig#isEnabled}. {@link OdometryStepConfig#shouldRecordModuleReadings} leaves the modules' readings out.
  * <p>
  * The step's rotation comes from the gyro, like WPILib's swerve odometry, except on a gyro jump: when the gyro is set (as a pose reset
  * usually does), the step across the jump takes its rotation from the wheels instead, with a larger uncertainty, so the jump never reaches
@@ -71,8 +72,10 @@ public class GTSAMOdometryStepBuilder {
      * @param wheelPositions           the module positions of each sample
      * @param gyroRotations            the gyro's yaw at each sample
      * @param timestampsSeconds        the time of each sample, on the robot clock
-     * @param pitchDegrees             the gyro's pitch at each sample, or an empty array when unknown
-     * @param rollDegrees              the gyro's roll at each sample, or an empty array when unknown
+     * @param pitchDegrees             the robot's pitch at each sample, from its gyro, positive when its nose points down, or an empty array
+     *                                 when unknown
+     * @param rollDegrees              the robot's roll at each sample, from its gyro, positive when it leans to its right, or an empty array
+     *                                 when unknown
      * @param horizontalAccelerationsG the gyro's horizontal acceleration magnitude at each sample, in g, or an empty array when unknown
      * @return the steps, in time order
      */
@@ -89,7 +92,8 @@ public class GTSAMOdometryStepBuilder {
             if (isCollision(i, pitchDegrees, rollDegrees, horizontalAccelerationsG))
                 collisionEndTimestampSeconds = Math.max(collisionEndTimestampSeconds, timestampsSeconds[i] + config.collisionHoldSeconds);
             if (previousWheelPositions != null)
-                steps.add(createStep(wheelPositions[i], gyroRotations[i], timestampsSeconds[i]));
+                steps.add(createStep(wheelPositions[i], gyroRotations[i], timestampsSeconds[i], getRadians(rollDegrees, i),
+                        getRadians(pitchDegrees, i)));
             previousWheelPositions = copy(wheelPositions[i]);
             previousGyroRotation = gyroRotations[i];
             previousTimestampSeconds = timestampsSeconds[i];
@@ -167,7 +171,8 @@ public class GTSAMOdometryStepBuilder {
         return true;
     }
 
-    private OdometryStep createStep(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds) {
+    private OdometryStep createStep(SwerveModulePosition[] wheelPositions, Rotation2d gyroRotation, double timestampSeconds,
+                                    double gyroRollRadians, double gyroPitchRadians) {
         final SwerveModulePosition[] moduleDisplacements = calculateModuleDisplacements(wheelPositions);
         final Twist2d wheelTwist = kinematics.fitChassisTwist(moduleDisplacements);
         final double gyroYawChangeRadians = MathUtil.angleModulus(gyroRotation.minus(previousGyroRotation).getRadians());
@@ -205,7 +210,9 @@ public class GTSAMOdometryStepBuilder {
                 isCollision,
                 isGyroJump,
                 gyroYawChangeRadians,
-                config.shouldRecordModuleReadings ? createModuleReadings(wheelPositions) : List.of()
+                config.shouldRecordModuleReadings ? createModuleReadings(wheelPositions) : List.of(),
+                gyroRollRadians,
+                gyroPitchRadians
         );
     }
 
@@ -262,6 +269,10 @@ public class GTSAMOdometryStepBuilder {
         return isAbove(pitchDegrees, sampleIndex, config.collisionTiltThresholdDegrees) ||
                 isAbove(rollDegrees, sampleIndex, config.collisionTiltThresholdDegrees) ||
                 isAbove(horizontalAccelerationsG, sampleIndex, config.collisionHorizontalAccelerationThresholdG);
+    }
+
+    private double getRadians(double[] valuesDegrees, int index) {
+        return valuesDegrees != null && index < valuesDegrees.length ? Math.toRadians(valuesDegrees[index]) : Double.NaN;
     }
 
     private boolean isAbove(double[] values, int index, double threshold) {

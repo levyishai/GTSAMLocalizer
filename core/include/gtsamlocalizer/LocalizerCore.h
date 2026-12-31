@@ -154,6 +154,12 @@ namespace gtsamlocalizer {
         gtsam::Pose3 getMotion(double fromTimeSeconds, double toTimeSeconds) const;
 
         /**
+         * @return the robot's tilt at a time, by its gyro, which turns the cameras and not the robot's pose: the rotation from the pose to
+         * the tilted robot. Level without LocalizerConfig::GyroTilt::isEnabled, or at a time the odometry does not cover
+         */
+        gtsam::Rot3 getTilt(double timeSeconds) const;
+
+        /**
          * @return the estimation report now, whatever the report interval
          */
         EstimationReport createEstimationReport() const;

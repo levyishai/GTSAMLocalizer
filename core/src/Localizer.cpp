@@ -30,6 +30,8 @@ namespace gtsamlocalizer {
         constexpr size_t MAXIMUM_REWIND_BUFFER_BATCHES = 1000;
         /** A cycle time is used only up to this long after the LOST time past the newest odometry. */
         constexpr double CYCLE_TIME_MARGIN_SECONDS = 1.0;
+        /** With the gyro's tilt, how long a robot takes to climb about as high as its height may vary: the front half of a bump at speed. */
+        constexpr double HEIGHT_CHANGE_SECONDS = 0.2;
         /** How far ahead of the newest odometry a reset may be stamped: enough for one given late in a slow robot loop. */
         constexpr double MAXIMUM_RESET_WAIT_SECONDS = 0.5;
         /** Above this the poses are closer together than any odometry, and only cost time. */
@@ -122,6 +124,8 @@ namespace gtsamlocalizer {
                                 {"smootherLagSeconds", config.smootherLagSeconds},
                                 {"planarHeightStandardDeviationMeters", config.planarHeightStandardDeviationMeters},
                                 {"planarTiltStandardDeviationRadians", config.planarTiltStandardDeviationRadians},
+                                {"gyroTilt.heightStandardDeviationMeters", config.gyroTilt.heightStandardDeviationMeters},
+                                {"gyroTilt.tiltStandardDeviationRadians", config.gyroTilt.tiltStandardDeviationRadians},
                                 {"minimumStandardDeviation", config.minimumStandardDeviation},
                                 // The speeds give a bridged gap its standard deviations, so they must be finite.
                                 {"maximumSpeedMetersPerSecond", config.maximumSpeedMetersPerSecond},
@@ -380,6 +384,9 @@ namespace gtsamlocalizer {
                                "pixels. Calibrate the mounts first, then learn the tags.");
         if (areTagsEstimated && isAnyIntrinsicsEstimated)
             warnings.push_back("Tags and intrinsics are both estimated, and they trade off. Calibrate the intrinsics first, then learn the tags.");
+        if (areTagsEstimated && config.gyroTilt.isEnabled)
+            warnings.push_back("The tags are estimated while the gyro's tilt is on, which holds the robot to the floor less tightly, and the floor "
+                               "is what keeps the learned tags level. Learn the tags on the flat part of the field with gyroTilt off.");
         if (config.reinit.isEnabled && config.reinit.rewindBufferSeconds < config.reinit.candidateWindowSeconds)
             warnings.push_back("reinit.rewindBufferSeconds is below reinit.candidateWindowSeconds, so a recovery can start from a pose older than "
                                "the odometry kept for it, and miss the robot's motion in between.");
@@ -484,6 +491,11 @@ namespace gtsamlocalizer {
                 limitedStep.standardDeviations.y = std::hypot(step.standardDeviations.y, lostMotion.y);
                 limitedStep.standardDeviations.yaw = std::hypot(step.standardDeviations.yaw, lostMotion.yaw);
                 droppedOverlapSeconds = 0;
+            }
+            // The wheels do not measure a climb, so while the height is free, a step says that it may have changed.
+            if (config.gyroTilt.isEnabled) {
+                limitedStep.standardDeviations.z = std::hypot(step.standardDeviations.z, config.gyroTilt.heightStandardDeviationMeters *
+                        std::sqrt((step.endTimeSeconds - step.startTimeSeconds) / HEIGHT_CHANGE_SECONDS));
             }
             limitedStep.standardDeviations = limitStandardDeviations(limitedStep.standardDeviations);
             validBatch.odometry.push_back(std::move(limitedStep));
@@ -602,9 +614,9 @@ namespace gtsamlocalizer {
         step.standardDeviations.x = config.maximumSpeedMetersPerSecond * gapSeconds;
         step.standardDeviations.y = config.maximumSpeedMetersPerSecond * gapSeconds;
         step.standardDeviations.yaw = config.maximumAngularSpeedRadiansPerSecond * gapSeconds;
-        step.standardDeviations.z = config.planarHeightStandardDeviationMeters;
-        step.standardDeviations.roll = config.planarTiltStandardDeviationRadians;
-        step.standardDeviations.pitch = config.planarTiltStandardDeviationRadians;
+        step.standardDeviations.z = config.getFloorHeightStandardDeviationMeters();
+        step.standardDeviations.roll = config.getFloorTiltStandardDeviationRadians();
+        step.standardDeviations.pitch = config.getFloorTiltStandardDeviationRadians();
         step.standardDeviations = limitStandardDeviations(step.standardDeviations);
         return step;
     }
@@ -688,9 +700,9 @@ namespace gtsamlocalizer {
         reset.fieldToRobot = decision.fieldToRobot;
         reset.standardDeviations.x = config.reinit.positionStandardDeviationMeters;
         reset.standardDeviations.y = config.reinit.positionStandardDeviationMeters;
-        reset.standardDeviations.z = config.planarHeightStandardDeviationMeters;
-        reset.standardDeviations.roll = config.planarTiltStandardDeviationRadians;
-        reset.standardDeviations.pitch = config.planarTiltStandardDeviationRadians;
+        reset.standardDeviations.z = config.getFloorHeightStandardDeviationMeters();
+        reset.standardDeviations.roll = config.getFloorTiltStandardDeviationRadians();
+        reset.standardDeviations.pitch = config.getFloorTiltStandardDeviationRadians();
         reset.standardDeviations.yaw = config.reinit.headingStandardDeviationRadians;
 
         // What the old graph learned about tags and cameras carries over. It already holds the buffered frames, which the replay adds

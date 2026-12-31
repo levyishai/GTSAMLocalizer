@@ -87,6 +87,16 @@ TEST(LocalizerTest, estimationSwitchesAreValidatedAndTradeOffsAreWarnedAbout) {
     EXPECT_TRUE(Localizer(createConfig()).getConfigWarnings().empty());
 }
 
+TEST(LocalizerTest, learningTheTagsWithTheGyrosTiltIsWarnedAbout) {
+    LocalizerConfig config;
+    config.gyroTilt.isEnabled = true;
+    EXPECT_TRUE(Localizer(config).getConfigWarnings().empty());
+
+    config.tagEstimation.mode = EstimationMode::ESTIMATED;
+    ASSERT_EQ(1u, Localizer(config).getConfigWarnings().size());
+    EXPECT_NE(std::string::npos, Localizer(config).getConfigWarnings().front().find("gyroTilt"));
+}
+
 TEST(LocalizerTest, aRewindBufferShorterThanTheCandidateWindowIsWarnedAbout) {
     LocalizerConfig config = createConfig();
     config.reinit.rewindBufferSeconds = 0.5 * config.reinit.candidateWindowSeconds;
@@ -916,6 +926,8 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
             {"degradedAfterSeconds must be below lostAfterSeconds", [=](LocalizerConfig &config) { config.lostAfterSeconds = config.degradedAfterSeconds; }},
             {"maximumFrameWaitSeconds", [=](LocalizerConfig &config) { config.maximumFrameWaitSeconds = infinity; }},
             {"planarTiltStandardDeviationRadians", [=](LocalizerConfig &config) { config.planarTiltStandardDeviationRadians = 0; }},
+            {"gyroTilt.heightStandardDeviationMeters", [=](LocalizerConfig &config) { config.gyroTilt.heightStandardDeviationMeters = 0; }},
+            {"gyroTilt.tiltStandardDeviationRadians", [=](LocalizerConfig &config) { config.gyroTilt.tiltStandardDeviationRadians = NAN; }},
             {"minimumStandardDeviation", [=](LocalizerConfig &config) { config.minimumStandardDeviation = 0; }},
             {"minimumStandardDeviation must be at least 1e-9", [=](LocalizerConfig &config) { config.minimumStandardDeviation = 1e-200; }},
             {"maximumStandardDeviation", [=](LocalizerConfig &config) { config.maximumStandardDeviation = notANumber; }},

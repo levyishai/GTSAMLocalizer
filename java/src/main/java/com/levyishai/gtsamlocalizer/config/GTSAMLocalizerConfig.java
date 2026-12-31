@@ -58,6 +58,8 @@ public class GTSAMLocalizerConfig {
     public double planarHeightStandardDeviationMeters = 0.001;
     /** The flat floor: how much the robot's roll and pitch may vary, as a standard deviation in radians. */
     public double planarTiltStandardDeviationRadians = 0.001;
+    /** Tilting the cameras with the robot, by the gyro's roll and pitch, for a field with ramps or bumps. Off by default. */
+    public GyroTiltConfig gyroTilt = new GyroTiltConfig();
     /** Health becomes DEGRADED after this long without an accepted tag frame, in seconds. */
     public double degradedAfterSeconds = 1.5;
     /** Health becomes LOST after this long without an accepted tag frame, in seconds. */

@@ -667,3 +667,106 @@ TEST(SoakTest, DISABLED_LongSoakTenMinutes) {
     EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.03);
     EXPECT_LT(result.cycleResults.back().variableCount, 200u);
 }
+
+namespace {
+    /**
+     * @return a robot that drives over a bump every 3 s, each tilting it by up to 15 degrees along its heading and some across it, and
+     * raising its center by 8 cm
+     */
+    ScenarioConfig createBumpScenario() {
+        ScenarioConfig scenario = Simulation::createDefaultScenario();
+        scenario.durationSeconds = 20;
+        for (double startTimeSeconds = 3; startTimeSeconds < 19; startTimeSeconds += 3) {
+            ScenarioConfig::Bump bump;
+            bump.startTimeSeconds = startTimeSeconds;
+            bump.durationSeconds = 0.8;
+            bump.peakPitchRadians = 15 * PI / 180;
+            bump.peakRollRadians = (scenario.bumps.size() % 2 == 0 ? 6 : -6) * PI / 180;
+            bump.peakHeightMeters = 0.08;
+            scenario.bumps.push_back(bump);
+        }
+        return scenario;
+    }
+
+    SimulationResult runWithGyroTilt(const ScenarioConfig &scenario, bool isGyroTiltEnabled) {
+        LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+        config.gyroTilt.isEnabled = isGyroTiltEnabled;
+        return Simulation::run(scenario, config);
+    }
+}
+
+/**
+ * On a bump the cameras tilt and rise with the robot. With the gyro's tilt every frame taken there fits the pose; without, they contradict
+ * it, and the pose is left to the wheels.
+ */
+TEST(GyroTiltScenarioTest, framesOnBumpsAreUsedWithTheGyrosTilt) {
+    const ScenarioConfig scenario = createBumpScenario();
+
+    const SimulationResult withTilt = runWithGyroTilt(scenario, true);
+    const SimulationResult withoutTilt = runWithGyroTilt(scenario, false);
+    printSummary("bumps, gyro tilt", withTilt, 1.0);
+    printSummary("bumps, no gyro tilt", withoutTilt, 1.0);
+
+    EXPECT_LT(withTilt.calculateRmsPositionErrorMeters(1.0), 0.01);
+    EXPECT_LT(withTilt.calculateMaximumPositionErrorMeters(1.0), 0.02);
+    EXPECT_LT(countDecisions(withTilt, FrameDecision::REJECTED_CHI_SQUARE), 10);
+    EXPECT_GT(countDecisions(withoutTilt, FrameDecision::REJECTED_CHI_SQUARE), 100);
+    EXPECT_TRUE(withTilt.reinitEvents.empty());
+    for (const CycleRecord &record : withTilt.records) {
+        ASSERT_LT(std::abs(record.estimatedPose.z()), 0.15) << "the pose stays the one on the floor, at " << record.timeSeconds;
+        ASSERT_LT(gtsam::Rot3::Logmap(gtsam::Rot3::Yaw(-record.estimatedPose.rotation().yaw()) * record.estimatedPose.rotation()).norm(), 3 * PI / 180);
+    }
+}
+
+/**
+ * A gyro whose level is off tilts the cameras by that on the flat floor too. The tags show it, since a pose's roll and pitch are held only
+ * as tightly as the gyro's are trusted.
+ */
+TEST(GyroTiltScenarioTest, aGyroThatReadsHalfADegreeOffCostsLittle) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.gyroTiltErrorRadians = 0.5 * PI / 180;
+
+    const SimulationResult result = runWithGyroTilt(scenario, true);
+    printSummary("gyro tilt off by 0.5 deg", result, 1.0);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.01);
+    EXPECT_LT(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 10);
+    EXPECT_TRUE(result.reinitEvents.empty());
+}
+
+/**
+ * Steps that carry no tilt count as level, so the setting is safe with odometry that does not know it.
+ */
+TEST(GyroTiltScenarioTest, stepsWithoutATiltCountAsLevel) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.isGyroTiltReported = false;
+
+    const SimulationResult result = runWithGyroTilt(scenario, true);
+    printSummary("no tilt reported", result, 1.0);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.01);
+}
+
+/**
+ * The recovery checks each candidate against its own frame's corners from a pose on the floor, which must be tilted as the robot was: a
+ * robot that loses its pose on a ramp is found while it still stands on it.
+ */
+TEST(GyroTiltScenarioTest, recoversWhileTheRobotStandsOnARamp) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 1, 0));
+    ScenarioConfig::Bump ramp;
+    ramp.startTimeSeconds = -4;
+    ramp.durationSeconds = 32;
+    ramp.peakPitchRadians = 15 * PI / 180;
+    scenario.bumps.push_back(ramp);
+
+    const SimulationResult withTilt = runWithGyroTilt(scenario, true);
+    const SimulationResult withoutTilt = runWithGyroTilt(scenario, false);
+    printSummary("recovery on a ramp, gyro tilt", withTilt, 3.0);
+    printSummary("recovery on a ramp, no gyro tilt", withoutTilt, 3.0);
+
+    ASSERT_FALSE(withTilt.reinitEvents.empty());
+    EXPECT_TRUE(withoutTilt.reinitEvents.empty());
+    EXPECT_LT(withTilt.calculateMaximumPositionErrorMeters(3.0), 0.05);
+}

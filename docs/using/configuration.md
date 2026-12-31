@@ -11,7 +11,7 @@ Start from a field layout:
 GTSAMLocalizerConfig config = GTSAMLocalizerConfig.createFromLayout(AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField));
 ```
 
-The C++ `LocalizerConfig` has the same fields with the same names (its recovery settings are a `LocalizerConfig::Reinit`).
+The C++ `LocalizerConfig` has the same fields with the same names (its recovery settings are a `LocalizerConfig::Reinit`, and its gyro tilt a `LocalizerConfig::GyroTilt`).
 `OdometryStepConfig` is Java only.
 
 ## The field and the solver
@@ -31,6 +31,7 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | `maximumFrameWaitSeconds` | 0.1 | A frame captured up to this long after the newest odometry waits for it; a later one is rejected. |
 | `planarHeightStandardDeviationMeters` | 0.001 | How much the robot's height may vary: the flat floor. |
 | `planarTiltStandardDeviationRadians` | 0.001 | How much its roll and pitch may vary. |
+| `gyroTilt` | off | Whether the cameras tilt with the robot by the gyro's roll and pitch, for ramps and bumps; see [below](#the-gyros-tilt). |
 | `degradedAfterSeconds` | 1.5 | Health becomes DEGRADED after this long without an accepted frame. |
 | `lostAfterSeconds` | 5.0 | Health becomes LOST after this long without one. |
 
@@ -47,6 +48,16 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | `maximumSpeedMetersPerSecond` | 6.0 | The robot's top speed, for bridging gaps. |
 | `maximumAngularSpeedRadiansPerSecond` | 12.57 (4π) | Its top turn rate, for bridging gaps. |
 | `swerveModuleLocations` | none | The swerve modules' locations relative to the robot's center, in the order of the wheel positions. The localizer does not use them: a batch file carries them in its config, for the offline tools that calibrate the modules from the steps' [raw readings](odometry.md#the-raw-readings). |
+
+## The gyro's tilt
+
+`GyroTiltConfig`, in `config.gyroTilt`: for a field with [ramps or bumps](odometry.md#ramps-and-bumps).
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `isEnabled` | false | Whether the cameras tilt with the robot, by the roll and pitch each odometry step carries. |
+| `heightStandardDeviationMeters` | 0.05 | How much the robot's height may vary, instead of `planarHeightStandardDeviationMeters`: about how high its center rises on a ramp. |
+| `tiltStandardDeviationRadians` | 0.0175 (1°) | How far the gyro's roll and pitch may be from the real ones, instead of `planarTiltStandardDeviationRadians`. |
 
 ## Input limits
 

@@ -32,7 +32,8 @@ uncertainty; after a longer jump in its clock the localizer has no pose until th
 The robot's pose is an unknown every 20 ms (a time grid at `poseKeyRateHertz`, 50 Hz), whatever rate the odometry arrives at. The
 odometry steps between two grid poses are composed into one motion, with its uncertainty growing step by step, and that motion is the
 factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the
-floor does not move that way and the sensors see those directions poorly.
+floor does not move that way and the sensors see those directions poorly. On a field with ramps, the cameras can be
+[tilted with the robot by its gyro](../using/odometry.md#ramps-and-bumps), while the pose itself stays on the floor.
 
 The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Older poses are folded into a single factor on what remains
 (the oldest pose in the window, and any estimated quantity they saw).
