@@ -215,6 +215,10 @@ namespace gtsamlocalizer {
         return std::max(0.0, getCurrentTimeSeconds() - lastAcceptedFrameTimeSeconds);
     }
 
+    double LocalizerCore::getLastAcceptedFrameTimeSeconds() const {
+        return lastAcceptedFrameTimeSeconds;
+    }
+
     int LocalizerCore::getContradictingFrameCount() const {
         return contradictingFrameCount;
     }

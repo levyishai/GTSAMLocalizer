@@ -80,6 +80,11 @@ namespace gtsamlocalizer {
         double getSecondsSinceLastAcceptedFrame() const;
 
         /**
+         * @return the capture time of the newest accepted frame, or the time the graph started when it has accepted none since
+         */
+        double getLastAcceptedFrameTimeSeconds() const;
+
+        /**
          * @return how many frames the gate rejected for not fitting the pose since the last accepted frame, or since the graph started
          */
         int getContradictingFrameCount() const;

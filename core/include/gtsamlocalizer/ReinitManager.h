@@ -73,8 +73,26 @@ namespace gtsamlocalizer {
 
         /**
          * Finds the largest set of candidates that agree with one another, after moving every candidate to the reference time with odometry.
+         *
+         * @param candidates             the candidates, moved
+         * @param odometryDistanceMeters how far the odometry moved each one, when the odometry is in doubt: two candidates may then differ by
+         *                               the difference of theirs too, and the less one was moved, the more it counts in the set's pose.
+         *                               Empty when the odometry is trusted
          */
-        static AgreeingSet findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const LocalizerConfig::Reinit &config);
+        static AgreeingSet findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const std::vector<double> &odometryDistanceMeters,
+                                                  const LocalizerConfig::Reinit &config);
+
+        /**
+         * @return whether the candidate's heading fits the graph's, which comes from the gyro, so it is not a single tag's flipped solution.
+         * True for a candidate of several tags, and when there is no graph pose
+         */
+        bool isHeadingPlausible(const PoseCandidate &candidate, const LocalizerCore &core) const;
+
+        /**
+         * A tag's direction and distance are measured far better than its rotation, which a single tag's candidate takes the robot's heading
+         * from. This turns such a candidate around its tag until its heading is the graph's, which comes from the gyro.
+         */
+        void turnToGraphHeading(StoredCandidate &storedCandidate, const LocalizerCore &core) const;
 
         bool isTrusted(const StoredCandidate &storedCandidate, const LocalizerCore &core) const;
 

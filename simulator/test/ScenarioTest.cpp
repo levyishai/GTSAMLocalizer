@@ -434,10 +434,11 @@ TEST(ReinitScenarioTest, recoversQuicklyFromAResetToTheOtherAlliancesSide) {
 }
 
 /**
- * The robot stands in front of one tag that was moved by 40 cm, so every frame contradicts its right pose, and the candidates solved from
- * the tag agree with each other. One tag is no reason for a quick recovery, so the pose holds until the localizer is LOST.
+ * The robot stands in front of one tag that was moved by 40 cm, so every frame contradicts its pose, and the candidates solved from the tag
+ * agree with each other. A robot that was pushed while it sees one tag looks just the same, and that is the common case in a match, so the
+ * pose moves to where the tag says it is, once and quickly.
  */
-TEST(ReinitScenarioTest, aSingleMovedTagDoesNotStartAQuickRecovery) {
+TEST(ReinitScenarioTest, oneTagThatKeepsContradictingThePoseMovesIt) {
     const gtsam::Pose3 fieldToRobot(gtsam::Rot3::Yaw(PI), gtsam::Point3(2, 4, 0));
     const gtsam::Pose3 tagShift(gtsam::Rot3(), gtsam::Point3(0, 0.4, 0));
     ScenarioConfig scenario = Simulation::createDefaultScenario();
@@ -459,9 +460,9 @@ TEST(ReinitScenarioTest, aSingleMovedTagDoesNotStartAQuickRecovery) {
     const SimulationResult result = Simulation::run(scenario, config);
     printSummary("one moved tag", result, 1.0);
 
-    EXPECT_GT(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 100);
-    ASSERT_GE(result.reinitEvents.size(), 1u) << "the candidates are good enough for the recovery of a LOST localizer";
-    EXPECT_GE(result.reinitEvents.front().timeSeconds, config.lostAfterSeconds - 0.1);
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    EXPECT_LT(result.reinitEvents.front().timeSeconds, 1.0);
+    EXPECT_NEAR(result.reinitEvents.front().distanceMeters, 0.4, 0.05);
 }
 
 TEST(ReinitScenarioTest, recoversAfterABlackoutWithDrift) {
@@ -558,15 +559,43 @@ TEST(ReinitScenarioTest, flippedSingleTagCandidatesAreRejectedByTheGyroHeading) 
 }
 
 /**
- * Without a gyro heading nothing tells a single tag's two solutions apart, and flipped solutions repeat and agree with each other, so single-tag
- * candidates alone must not start the graph: it stays LOST rather than lock onto a flipped pose.
+ * Without a gyro heading nothing tells a single tag's two solutions apart, and flipped solutions repeat and agree with each other. Those of
+ * different tags are in different places though, so single-tag candidates start the graph only once those of two tags agree, and at the
+ * right pose.
  */
-TEST(ReinitScenarioTest, singleTagCandidatesAloneCannotStartAKidnappedRobot) {
+TEST(ReinitScenarioTest, singleTagCandidatesOfDifferentTagsStartAKidnappedRobot) {
+    for (const double flippedProbability : {0.0, 0.5, 0.7}) {
+        ScenarioConfig scenario = Simulation::createDefaultScenario();
+        scenario.durationSeconds = 8;
+        scenario.resets.clear();
+        scenario.areCandidatesSingleTag = true;
+        scenario.flippedSingleTagCandidateProbability = flippedProbability;
+
+        const SimulationResult result = runScenario(scenario);
+
+        ASSERT_EQ(1u, result.reinitEvents.size()) << flippedProbability;
+        EXPECT_FALSE(result.reinitEvents.front().hadPreviousPose);
+        EXPECT_LT(result.calculateMaximumPositionErrorMeters(result.reinitEvents.front().timeSeconds + 1), 0.08) << flippedProbability;
+    }
+}
+
+/**
+ * One tag's candidates agree with each other even when all of them are flipped, so a robot that has no pose and sees one tag stays LOST.
+ */
+TEST(ReinitScenarioTest, singleTagCandidatesOfOneTagCannotStartAKidnappedRobot) {
+    const gtsam::Pose3 fieldToRobot(gtsam::Rot3::Yaw(PI), gtsam::Point3(2, 4, 0));
     ScenarioConfig scenario = Simulation::createDefaultScenario();
-    scenario.durationSeconds = 8;
+    scenario.durationSeconds = 4;
     scenario.resets.clear();
+    scenario.trajectory = Trajectory::Config();
+    scenario.trajectory.centerXMeters = fieldToRobot.x();
+    scenario.trajectory.centerYMeters = fieldToRobot.y();
+    scenario.trajectory.amplitudeXMeters = scenario.trajectory.amplitudeYMeters = 0;
+    scenario.trajectory.headingAmplitudeRadians = scenario.trajectory.spinRadiansPerSecond = 0;
+    scenario.trajectory.initialHeadingRadians = PI;
+    scenario.trueLayout.tags = {{7, TagConfig()}};
+    scenario.trueLayout.tags.at(7).fieldToTag = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(0, 4, 0.6));
     scenario.areCandidatesSingleTag = true;
-    scenario.flippedSingleTagCandidateProbability = 0.7;
 
     const SimulationResult result = runScenario(scenario);
 
