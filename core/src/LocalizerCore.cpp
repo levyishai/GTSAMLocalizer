@@ -878,7 +878,10 @@ namespace gtsamlocalizer {
      * Only when that key is before the odometry's start is the next one used.
      */
     int64_t LocalizerCore::getFirstKeyIndex(double resetTimeSeconds) const {
-        const int64_t keyIndex = getKeyIndexAtOrBefore(resetTimeSeconds);
+        int64_t keyIndex = getKeyIndexAtOrBefore(resetTimeSeconds);
+        // The key's time may be above a reset time on the grid by a rounding error, and the newest odometry, which ends there, not reach it.
+        if (getKeyTimeSeconds(keyIndex) > resetTimeSeconds)
+            keyIndex--;
         return odometryChain.covers(getKeyTimeSeconds(keyIndex)) ? keyIndex : keyIndex + 1;
     }
 

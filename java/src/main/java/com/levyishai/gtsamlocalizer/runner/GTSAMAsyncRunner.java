@@ -7,6 +7,7 @@ import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.wireformat.WireFormat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -284,13 +285,19 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         waitingBatchCount.decrementAndGet();
     }
 
-    private void dropQueuedBatches() {
-        jobs.removeIf(job -> {
-            if (!job.isBatch())
-                return false;
-            job.cancel();
-            return true;
-        });
+    /**
+     * Takes every waiting job out of the queue first: a job is then either here or with the solver thread, never with both, so no batch is
+     * released twice. The jobs that are not batches go back in their order; nothing else is added meanwhile, since adding needs this lock.
+     */
+    private synchronized void dropQueuedBatches() {
+        final List<Job> waitingJobs = new ArrayList<>();
+        jobs.drainTo(waitingJobs);
+        for (Job job : waitingJobs) {
+            if (job.isBatch())
+                job.cancel();
+            else
+                jobs.add(job);
+        }
     }
 
     private void runJobs() {

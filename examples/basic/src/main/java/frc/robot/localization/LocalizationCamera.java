@@ -45,6 +45,13 @@ public class LocalizationCamera {
     }
 
     /**
+     * @return whether PhotonVision has reported the camera's calibration
+     */
+    public boolean hasCalibration() {
+        return photonCamera.getCameraMatrix().isPresent() && photonCamera.getDistCoeffs().isPresent();
+    }
+
+    /**
      * @return the camera's config, once PhotonVision has reported the camera's calibration
      */
     public Optional<CameraConfig> createConfig() {
@@ -76,6 +83,23 @@ public class LocalizationCamera {
                 final Pose3d fieldToRobot = fieldToCamera.plus(robotToCamera.inverse());
                 batch.addPoseCandidate(new PoseCandidate(cameraID, result.getTimestampSeconds(), fieldToRobot, 0, multiTag.fiducialIDsUsed.size()));
             });
+            if (result.getMultiTagResult().isEmpty())
+                addSingleTagCandidate(result, batch);
+        }
+    }
+
+    /**
+     * Adds a single tag's pose solve, for a frame that has no multi-tag solve. The localizer trusts it only when its ambiguity is low and its
+     * heading agrees with the gyro's, and gtsamcalibrator starts from one when only one tag hangs at home.
+     */
+    private void addSingleTagCandidate(PhotonPipelineResult result, GTSAMCycleBatch batch) {
+        for (PhotonTrackedTarget target : result.getTargets()) {
+            final Optional<Pose3d> fieldToTag = LocalizationConstants.FIELD_LAYOUT.getTagPose(target.getFiducialId());
+            // PhotonVision gives an ambiguity below zero when it has no solve.
+            if (fieldToTag.isEmpty() || target.getPoseAmbiguity() < 0)
+                continue;
+            final Pose3d fieldToRobot = fieldToTag.get().plus(target.getBestCameraToTarget().inverse()).plus(robotToCamera.inverse());
+            batch.addPoseCandidate(new PoseCandidate(cameraID, result.getTimestampSeconds(), fieldToRobot, target.getPoseAmbiguity(), 1));
         }
     }
 

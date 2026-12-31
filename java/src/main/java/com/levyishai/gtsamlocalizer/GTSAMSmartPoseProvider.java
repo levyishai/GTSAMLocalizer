@@ -18,8 +18,9 @@ import java.util.Optional;
  * applies it backwards for an earlier time, such as when a camera frame was captured. A pose at an earlier time is the newest estimate
  * moved back with odometry, not a re-solved past pose.
  * <p>
- * After a reset, results solved before it still describe the old pose for a loop or two, so until a result from the reset's cycle or later
- * arrives, poses start from the reset instead.
+ * After a reset, results solved before it still describe the old pose for a loop or two, so poses start from the reset instead until a
+ * result includes it: one from the reset's cycle or later, whose pose is at the reset's time or later. A reset stamped with the current
+ * time is a little ahead of the newest odometry, and the localizer applies it once the odometry reaches it.
  * <p>
  * It uses only the values it is given, never the native solver, so it works the same with every runner and in an AdvantageKit replay. Give
  * it the same odometry steps and resets that go into the batches, from the robot loop's thread. It is not thread-safe.
@@ -27,6 +28,11 @@ import java.util.Optional;
 public class GTSAMSmartPoseProvider {
     /** Steps overlapping by less than this are treated as following each other, matching C++ OdometryChain. */
     private static final double TIME_TOLERANCE_SECONDS = 1e-4;
+    /**
+     * How long after its time a reset may still be waiting to be applied while no result has a pose: the solver is a few loops behind at
+     * most. After that, a result without a pose means that there is none.
+     */
+    private static final double MAXIMUM_PENDING_RESET_SECONDS = 0.2;
 
     private final List<OdometryStep> steps = new ArrayList<>();
     private final double historySeconds;
@@ -91,7 +97,7 @@ public class GTSAMSmartPoseProvider {
     }
 
     /**
-     * Records a reset added to a batch: until a result of that batch's cycle or later arrives, poses start from the reset. A reset whose
+     * Records a reset added to a batch: until a result that includes it arrives, poses start from the reset. A reset whose
      * time or pose is not finite is ignored, and so is one older than the newest recorded reset: one of an earlier cycle, or of the same
      * cycle with an earlier time.
      *
@@ -132,11 +138,27 @@ public class GTSAMSmartPoseProvider {
     public Optional<Pose3d> getPoseAt(GTSAMLocalizerResult result, double timeSeconds) {
         if (!Double.isFinite(timeSeconds))
             return Optional.empty();
-        if (newestReset != null && (result == null || result.cycleID() < newestResetCycleID))
-            return movePose(newestReset.fieldToRobot(), newestReset.timeSeconds(), timeSeconds);
+        if (newestReset != null && !includesNewestReset(result))
+            return movePose(newestReset.fieldToRobot(), getNewestResetTimeSeconds(), timeSeconds);
         if (result == null || !result.hasPose())
             return Optional.empty();
         return movePose(result.fieldToRobot(), result.poseTimeSeconds(), timeSeconds);
+    }
+
+    private boolean includesNewestReset(GTSAMLocalizerResult result) {
+        if (result == null || result.cycleID() < newestResetCycleID)
+            return false;
+        if (result.hasPose())
+            return result.poseTimeSeconds() >= newestReset.timeSeconds() - TIME_TOLERANCE_SECONDS;
+        return result.isFaulted() || steps.isEmpty() ||
+                getNewestStep().endTimeSeconds() > newestReset.timeSeconds() + MAXIMUM_PENDING_RESET_SECONDS;
+    }
+
+    /**
+     * @return the newest reset's time, or the newest odometry time for a reset ahead of it: no motion since the reset is known yet
+     */
+    private double getNewestResetTimeSeconds() {
+        return steps.isEmpty() ? newestReset.timeSeconds() : Math.min(newestReset.timeSeconds(), getNewestStep().endTimeSeconds());
     }
 
     private boolean isOlderThanNewestReset(long cycleID, PoseReset reset) {
