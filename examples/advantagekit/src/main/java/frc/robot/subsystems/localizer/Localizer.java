@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.littletonrobotics.junction.Logger;
@@ -227,6 +228,10 @@ public class Localizer {
       return;
     }
     setReset(robotPose);
+    // Code that resets and then reads the pose in the same loop, as PathPlanner does, gets the new one.
+    if (usablePose.isPresent()) {
+      usablePose = Optional.of(robotPose);
+    }
   }
 
   /** Returns the localizer's pose, brought forward to the newest odometry, while it is usable. */
@@ -261,6 +266,16 @@ public class Localizer {
    * is created from. What it learned since the start is then learned again.
    */
   private void startWithReadyCameras(double timeSeconds, Pose2d estimatorPose) {
+    final long readyCameraCount = Arrays.stream(cameraMatrices).filter(Objects::nonNull).count();
+    final boolean hasEveryCamera = readyCameraCount == robotToCameras.length;
+    final boolean hasTimedOut =
+        timeSeconds - firstUpdateTimeSeconds
+            > LocalizerConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
+    final int startedCameraCount = config == null ? 0 : config.cameras.size();
+    if (readyCameraCount <= startedCameraCount || (!hasEveryCamera && !hasTimedOut)) {
+      return;
+    }
+
     final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
     // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
     newConfig.swerveModuleLocations = moduleLocations;
@@ -282,15 +297,6 @@ public class Localizer {
       }
       newConfig.cameras.put(camera, cameraConfig);
     }
-    final boolean hasEveryCamera = newConfig.cameras.size() == robotToCameras.length;
-    final boolean hasTimedOut =
-        timeSeconds - firstUpdateTimeSeconds
-            > LocalizerConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
-    final int startedCameraCount = config == null ? 0 : config.cameras.size();
-    if (newConfig.cameras.size() <= startedCameraCount || (!hasEveryCamera && !hasTimedOut)) {
-      return;
-    }
-
     if (!hasEveryCamera) {
       DriverStation.reportWarning(
           "GTSAMLocalizer starts with the cameras "

@@ -575,6 +575,21 @@ TEST(LocalizerTest, resetAheadOfTheOdometryWaitsForIt) {
 }
 
 /**
+ * A reset at the newest odometry's own time is applied in the same batch, also where rounding puts the 50 Hz pose key a hair after that time.
+ */
+TEST(LocalizerTest, resetAtTheNewestOdometrysTimeIsAppliedAtOnce) {
+    Localizer localizer = createDrivenLocalizer(gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(3, 2, 0)), 0, 50);
+    for (int64_t cycle = 51; cycle <= 250; cycle++) {
+        const double x = cycle % 2 == 0 ? 6 : 9;
+        CycleBatch batch = createDrivingBatch(cycle, 0);
+        batch.resets.push_back(createReset(batch.odometry.back().endTimeSeconds, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(x, 3, 0))));
+        const CycleResult result = localizer.process(batch);
+        ASSERT_TRUE(result.hasPose) << cycle;
+        ASSERT_NEAR(x, result.fieldToRobot.x(), 1e-3) << cycle;
+    }
+}
+
+/**
  * A reset stamped far ahead of the odometry has a wrong time. Kept, it would move the pose by surprise once the odometry reached it.
  */
 TEST(LocalizerTest, resetFarAheadOfTheOdometryIsDroppedAndCounted) {
