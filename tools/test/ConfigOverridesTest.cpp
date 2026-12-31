@@ -29,7 +29,7 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
         "cameras": {
             "all": {"mountPriorStandardDeviations": {"x": 0.03, "yaw": 0.07}, "timeOffsetPriorStandardDeviationSeconds": 0.01,
                     "captureTimeStandardDeviationSeconds": 0.004},
-            "3": {"timeOffsetPriorStandardDeviationSeconds": 0.02, "pixelStandardDeviation": 0.5, "captureTimeStandardDeviationSeconds": 0,
+            "3": {"timeOffsetPriorStandardDeviationSeconds": 0.02, "pixelStandardDeviation": 0.5, "tagShiftStandardDeviationPixels": 6, "captureTimeStandardDeviationSeconds": 0,
                   "intrinsicsPriorStandardDeviations": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}
         }
     })");
@@ -55,6 +55,8 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
     EXPECT_DOUBLE_EQ(0.01, config.cameras.at(0).timeOffsetPriorStandardDeviationSeconds);
     EXPECT_DOUBLE_EQ(0.02, config.cameras.at(3).timeOffsetPriorStandardDeviationSeconds) << "a named camera comes after all";
     EXPECT_DOUBLE_EQ(0.5, config.cameras.at(3).pixelStandardDeviation);
+    EXPECT_DOUBLE_EQ(6, config.cameras.at(3).tagShiftStandardDeviationPixels);
+    EXPECT_DOUBLE_EQ(CameraConfig().tagShiftStandardDeviationPixels, config.cameras.at(0).tagShiftStandardDeviationPixels);
     EXPECT_DOUBLE_EQ(0.004, config.cameras.at(0).captureTimeStandardDeviationSeconds);
     EXPECT_DOUBLE_EQ(0, config.cameras.at(3).captureTimeStandardDeviationSeconds) << "zero, for exact timestamps, is a value";
     EXPECT_DOUBLE_EQ(12, config.cameras.at(3).intrinsicsPriorStandardDeviations(11));

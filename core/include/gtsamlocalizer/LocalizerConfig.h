@@ -115,6 +115,12 @@ namespace gtsamlocalizer {
          * default, trusts the timestamps exactly; a timing noise set where there is none costs the frames information on every fast turn.
          */
         double captureTimeStandardDeviationSeconds = 0;
+        /**
+         * How far a whole tag may be shifted in this camera's picture, all four corners alike, as a standard deviation in pixels along each
+         * axis: a tag a little off its place, a camera pointed a little off, a robot that leans. Unlike the corners' own noise it does not
+         * average out over the corners. Zero for none.
+         */
+        double tagShiftStandardDeviationPixels = 0;
 
         EstimationMode mountMode = EstimationMode::FIXED;
         EstimationMode intrinsicsMode = EstimationMode::FIXED;

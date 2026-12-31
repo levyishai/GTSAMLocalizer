@@ -584,6 +584,11 @@ namespace gtsamlocalizer {
         double utu = 0.0;
         double utr = 0.0;
         double totalSqError = 0.0;
+        // A tag's shift, in units of the corners' own noise: the inverse of the corners' covariance along one axis, I + b^2 1 1^T, is
+        // I - b^2 / (1 + 4 b^2) 1 1^T, so the sums over the tag's four corners take that part back from the sums of the products.
+        const double relativeTagShiftVariance = std::pow(camera.tagShiftStandardDeviationPixels / camera.pixelStandardDeviation, 2);
+        const double tagShiftCut = relativeTagShiftVariance / (1.0 + 4.0 * relativeTagShiftVariance);
+        double whitenedSqError = 0.0;
 
         const bool needsPixelVelocity = isTimeVar || hasCaptureTimeNoise;
         const gtsam::Vector6 cameraVelocity = needsPixelVelocity
@@ -608,6 +613,9 @@ namespace gtsamlocalizer {
             const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
 
             double tagSqErr = 0.0;
+            Eigen::Matrix<double, 2, 6> summedH = Eigen::Matrix<double, 2, 6>::Zero();
+            Eigen::Vector2d summedResidual = Eigen::Vector2d::Zero();
+            Eigen::Vector2d summedTimeDerivative = Eigen::Vector2d::Zero();
             for (int pair = 0; pair < 4; pair += 2) {
                 const Eigen::Vector3d pCam0 = Rct * cornersInTag[pair] + tct;
                 const Eigen::Vector3d pCam1 = Rct * cornersInTag[pair + 1] + tct;
@@ -647,6 +655,9 @@ namespace gtsamlocalizer {
                             utu += pixelByTime.squaredNorm();
                             utr += pixelByTime.dot(res);
                         }
+                        summedH += H;
+                        summedResidual += res;
+                        summedTimeDerivative += pixelByTime;
                         return;
                     }
 
@@ -669,6 +680,15 @@ namespace gtsamlocalizer {
             }
             tagSqErrors[tagIndex] = tagSqErr;
             totalSqError += tagSqErr;
+            whitenedSqError += tagSqErr;
+            if (isOnlyPoseUncertain && tagShiftCut > 0.0) {
+                HtH.noalias() -= tagShiftCut * summedH.transpose() * summedH;
+                Htr.noalias() -= tagShiftCut * summedH.transpose() * summedResidual;
+                Htu.noalias() -= tagShiftCut * summedH.transpose() * summedTimeDerivative;
+                utu -= tagShiftCut * summedTimeDerivative.squaredNorm();
+                utr -= tagShiftCut * summedTimeDerivative.dot(summedResidual);
+                whitenedSqError -= tagShiftCut * summedResidual.squaredNorm();
+            }
         }
 
         if (isOnlyPoseUncertain) {
@@ -681,10 +701,10 @@ namespace gtsamlocalizer {
                 GtG << HtH, Htu, Htu.transpose(), utu;
                 Eigen::Matrix<double, 7, 1> Gtr;
                 Gtr << Htr, utr;
-                report.chiSquare = ChiSquare::calculateWoodburyStatistic<7>(GtG, Gtr, totalSqError, covariance,
+                report.chiSquare = ChiSquare::calculateWoodburyStatistic<7>(GtG, Gtr, whitenedSqError, covariance,
                                                                             camera.pixelStandardDeviation);
             } else {
-                report.chiSquare = ChiSquare::calculateWoodburyStatistic<6>(HtH, Htr, totalSqError, poseCovariance,
+                report.chiSquare = ChiSquare::calculateWoodburyStatistic<6>(HtH, Htr, whitenedSqError, poseCovariance,
                                                                             camera.pixelStandardDeviation);
             }
         } else {
@@ -702,7 +722,7 @@ namespace gtsamlocalizer {
         }
 
         const BatchedReprojectionFactor::Noise noise{camera.pixelStandardDeviation, config.huberThreshold,
-                                                     camera.captureTimeStandardDeviationSeconds};
+                                                     camera.captureTimeStandardDeviationSeconds, camera.tagShiftStandardDeviationPixels};
         if (hasCaptureTimeNoise && hasVariableTag) {
             // Every tag in the frame shares the same shutter instant, so when timestamps are uncertain all known tags (estimated and
             // fixed) go into one factor to eliminate that single capture-time error jointly.
@@ -800,6 +820,14 @@ namespace gtsamlocalizer {
         Eigen::MatrixXd innovationCovariance(residualsByPose.rows(), residualsByPose.rows());
         innovationCovariance.noalias() = (residualsByPose * getGatePoseCovariance(keyTimeSeconds)) * residualsByPose.transpose();
         innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+        const double tagShiftVariance = camera.tagShiftStandardDeviationPixels * camera.tagShiftStandardDeviationPixels;
+        if (tagShiftVariance > 0) {
+            // Corners of one tag share its shift along each axis, and a tag's rows are its corners' x and y in turn.
+            for (Eigen::Index firstRow = 0; firstRow < innovationCovariance.rows(); firstRow += 8)
+                for (Eigen::Index row = 0; row < 8; row++)
+                    for (Eigen::Index column = row % 2; column < 8; column += 2)
+                        innovationCovariance(firstRow + row, firstRow + column) += tagShiftVariance;
+        }
         if (hasVariableTag) {
             for (size_t tagIndex = 0; tagIndex < tags.size(); tagIndex++) {
                 const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tags[tagIndex]->tagID);

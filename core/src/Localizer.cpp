@@ -239,6 +239,9 @@ namespace gtsamlocalizer {
             if (!isFiniteNonNegative(camera.captureTimeStandardDeviationSeconds) ||
                 !isFinite(camera.captureTimeStandardDeviationSeconds * camera.captureTimeStandardDeviationSeconds))
                 return cameraName + " needs a finite non-negative capture time standard deviation";
+            if (!isFiniteNonNegative(camera.tagShiftStandardDeviationPixels) ||
+                !isFinite(camera.tagShiftStandardDeviationPixels * camera.tagShiftStandardDeviationPixels))
+                return cameraName + " needs a finite non-negative tag shift standard deviation";
             return "";
         }
 

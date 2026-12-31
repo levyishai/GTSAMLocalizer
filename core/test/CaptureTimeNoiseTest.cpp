@@ -911,3 +911,148 @@ TEST(CaptureTimeNoiseTest, frameOfLearnedTagsIsOneFactorWithTimingNoise) {
 
     EXPECT_EQ(countFactorsAfterAFrameOfTwoTags(0) - 1, countFactorsAfterAFrameOfTwoTags(0.01));
 }
+
+namespace {
+    constexpr double TAG_SHIFT_STANDARD_DEVIATION_PIXELS = 6;
+
+    BatchedReprojectionFactor createTagShiftFactor(const TurningFrame &frame, double tagShiftStandardDeviationPixels,
+                                                   double captureTimeStandardDeviationSeconds, double huberThreshold) {
+        return BatchedReprojectionFactor(POSE_KEY, frame.keyToCapture, frame.captureVelocity, CameraModel::MAXIMUM_NORMALIZED_RADIUS,
+                                         {1.5, huberThreshold, captureTimeStandardDeviationSeconds, tagShiftStandardDeviationPixels},
+                                         FactorSlot<gtsam::Pose3>::constant(gtsam::Pose3()),
+                                         FactorSlot<gtsam::Pose3>::constant(frame.robotToCamera),
+                                         FactorSlot<CameraModel::Intrinsics>::constant(createIntrinsics()), FactorSlot<double>::constant(0),
+                                         frame.corners);
+    }
+
+    /**
+     * @return the frame's residuals in pixels, predicted minus detected, x and y of each corner in turn, with the capture moved by a time
+     */
+    gtsam::Vector calculateResidualsPixels(const TurningFrame &frame, const gtsam::Pose3 &fieldToKeyRobot, double timingErrorSeconds) {
+        const CameraModel cameraModel(createIntrinsics());
+        const gtsam::Pose3 fieldToCamera = fieldToKeyRobot * frame.keyToCapture * gtsam::Pose3::Expmap(frame.captureVelocity * timingErrorSeconds) *
+                                           frame.robotToCamera;
+        gtsam::Vector residuals(static_cast<Eigen::Index>(frame.corners.size() * 2));
+        for (size_t corner = 0; corner < frame.corners.size(); corner++) {
+            const gtsam::Point3 inCamera = fieldToCamera.transformTo(gtsam::Point3(frame.corners[corner].point));
+            residuals.segment<2>(static_cast<Eigen::Index>(corner * 2)) =
+                    cameraModel.project(Eigen::Vector3d(-inCamera.y(), -inCamera.z(), inCamera.x())) - frame.corners[corner].pixel;
+        }
+        return residuals;
+    }
+}
+
+/**
+ * The factor must hold the information of the corners' whole covariance, written out: their own noise, the shift the four corners of a tag
+ * share along each axis, and the frame's timing error. One, two and five tags cover the factor's ways of storing its rows.
+ */
+TEST(TagShiftNoiseTest, informationIsThatOfTheCornersWholeCovariance) {
+    for (const double captureTimeStandardDeviationSeconds : {0.0, 0.004}) {
+        for (const size_t cornerCount : {4, 8, 20}) {
+            const TurningFrame frame(cornerCount);
+            const gtsam::Values values = frame.createValues(0);
+            const gtsam::Pose3 pose = values.at<gtsam::Pose3>(POSE_KEY);
+            const std::function<gtsam::Vector(const gtsam::Pose3 &)> residualsAt = [&](const gtsam::Pose3 &at) {
+                return calculateResidualsPixels(frame, at, 0);
+            };
+            const gtsam::Matrix byPose = gtsam::numericalDerivative11<gtsam::Vector, gtsam::Pose3>(residualsAt, pose, 1e-6);
+            const gtsam::Vector byTime = (calculateResidualsPixels(frame, pose, 1e-6) - calculateResidualsPixels(frame, pose, -1e-6)) / 2e-6;
+            const Eigen::Index rowCount = byPose.rows();
+            Eigen::MatrixXd covariance = 1.5 * 1.5 * Eigen::MatrixXd::Identity(rowCount, rowCount) +
+                                         std::pow(captureTimeStandardDeviationSeconds, 2) * byTime * byTime.transpose();
+            for (Eigen::Index row = 0; row < rowCount; row++)
+                for (Eigen::Index column = 0; column < rowCount; column++)
+                    if (row / 8 == column / 8 && row % 2 == column % 2)
+                        covariance(row, column) += std::pow(TAG_SHIFT_STANDARD_DEVIATION_PIXELS, 2);
+            Eigen::MatrixXd rows(rowCount, 7);
+            rows << byPose, -residualsAt(pose);
+            const Eigen::MatrixXd expected = rows.transpose() * covariance.inverse() * rows;
+
+            const BatchedReprojectionFactor factor = createTagShiftFactor(frame, TAG_SHIFT_STANDARD_DEVIATION_PIXELS,
+                                                                          captureTimeStandardDeviationSeconds, 1e6);
+            const Eigen::MatrixXd actual = factor.linearize(values)->augmentedInformation();
+
+            EXPECT_LT((actual - expected).topRows(6).norm(), 1e-5 * expected.topRows(6).norm()) << cornerCount << " corners";
+            EXPECT_NEAR(0.5 * expected(6, 6), factor.error(values), 1e-6 * expected(6, 6)) << cornerCount << " corners";
+        }
+    }
+}
+
+/**
+ * With corners past the Huber threshold too, the linearized factor must have the gradient of the error, or the smoother would settle
+ * beside the least error. With timing noise it is within 2 %, since linearize() leaves out how the image velocities change with the pose.
+ */
+TEST(TagShiftNoiseTest, linearizeHasTheGradientOfErrorWithAnOutlier) {
+    for (const double captureTimeStandardDeviationSeconds : {0.0, 0.004}) {
+        for (const size_t cornerCount : {4, 8, 20}) {
+            TurningFrame frame(cornerCount);
+            frame.corners[1].pixel += Eigen::Vector2d(25, -14);
+            const gtsam::Values values = frame.createValues(0);
+            const BatchedReprojectionFactor factor = createTagShiftFactor(frame, TAG_SHIFT_STANDARD_DEVIATION_PIXELS,
+                                                                          captureTimeStandardDeviationSeconds, 1.345);
+            const std::function<double(const gtsam::Pose3 &)> errorAt = [&](const gtsam::Pose3 &at) {
+                gtsam::Values moved = values;
+                moved.update(POSE_KEY, at);
+                return factor.error(moved);
+            };
+            const gtsam::Vector expected = gtsam::numericalGradient<gtsam::Pose3>(errorAt, values.at<gtsam::Pose3>(POSE_KEY), 1e-6);
+
+            const Eigen::MatrixXd information = factor.linearize(values)->augmentedInformation();
+
+            EXPECT_LT((expected + information.topRightCorner(6, 1)).norm(), (captureTimeStandardDeviationSeconds > 0 ? 2e-2 : 1e-4) * expected.norm())
+                                << cornerCount << " corners";
+        }
+    }
+}
+
+/**
+ * A whole tag moved by a few pixels says little with a tag shift, while a tag seen larger or smaller still says as much as before.
+ */
+TEST(TagShiftNoiseTest, theTagsSizeKeepsItsSayAndItsPlaceLosesIt) {
+    const auto calculateErrorAfter = [](double tagShiftStandardDeviationPixels, bool isGrown) {
+        TurningFrame frame(4, 0);
+        gtsam::Values values;
+        values.insert(POSE_KEY, frame.fieldToKeyRobot);
+        Eigen::Vector2d middle = Eigen::Vector2d::Zero();
+        for (const BatchedReprojectionFactor::Corner &corner : frame.corners)
+            middle += corner.pixel / 4;
+        for (BatchedReprojectionFactor::Corner &corner : frame.corners)
+            corner.pixel += isGrown ? Eigen::Vector2d(6 * (corner.pixel - middle).normalized()) : Eigen::Vector2d(6, 0);
+        return createTagShiftFactor(frame, tagShiftStandardDeviationPixels, 0, 1e6).error(values);
+    };
+
+    EXPECT_LT(calculateErrorAfter(TAG_SHIFT_STANDARD_DEVIATION_PIXELS, false), 0.05 * calculateErrorAfter(0, false));
+    EXPECT_GT(calculateErrorAfter(TAG_SHIFT_STANDARD_DEVIATION_PIXELS, true), 0.9 * calculateErrorAfter(0, true));
+}
+
+/**
+ * The two forms of the gate, from the sums over the corners and from the frame's full covariance, must both add the shift.
+ */
+TEST(TagShiftNoiseTest, bothGateFormsGiveTheSameChiSquareAndAcceptAShiftedFrame) {
+    for (const double captureTimeStandardDeviationSeconds : {0.0, 0.002}) {
+        const auto gate = [&](double tagShiftStandardDeviationPixels, EstimationMode mountMode) {
+            LocalizerConfig config = createTurningConfig(captureTimeStandardDeviationSeconds, mountMode);
+            config.cameras.at(0).tagShiftStandardDeviationPixels = tagShiftStandardDeviationPixels;
+            return gateLateFrame(config);
+        };
+        const FrameReport woodbury = gate(8, EstimationMode::FIXED);
+        const FrameReport dense = gate(8, EstimationMode::ESTIMATED);
+
+        EXPECT_NEAR(woodbury.chiSquare, dense.chiSquare, 1e-5 * woodbury.chiSquare);
+        EXPECT_EQ(FrameDecision::ACCEPTED, woodbury.decision);
+        EXPECT_LT(woodbury.chiSquare, 0.5 * gate(0, EstimationMode::FIXED).chiSquare);
+        EXPECT_EQ(gate(0, EstimationMode::FIXED).rmsPixelError, woodbury.rmsPixelError) << "the reported error is the pixels' own";
+    }
+}
+
+TEST(TagShiftNoiseTest, badTagShiftsAreRefused) {
+    const TurningFrame frame(8);
+    for (const double tagShiftStandardDeviationPixels : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        EXPECT_THROW(createTagShiftFactor(frame, tagShiftStandardDeviationPixels, 0, 1.345), std::invalid_argument);
+        LocalizerConfig config = createTurningConfig(0, EstimationMode::FIXED);
+        config.cameras.at(0).tagShiftStandardDeviationPixels = tagShiftStandardDeviationPixels;
+        const Localizer localizer(config);
+        EXPECT_NE(std::string::npos, localizer.getFaultMessage().find("tag shift")) << localizer.getFaultMessage();
+    }
+    EXPECT_THROW(createTagShiftFactor(TurningFrame(3), 6, 0, 1.345), std::invalid_argument) << "a tag without its four corners";
+}

@@ -99,6 +99,7 @@ namespace {
             camera.intrinsicsPriorStandardDeviations = values.nextIntrinsics();
             camera.timeOffsetPriorStandardDeviationSeconds = values.nextDouble();
             camera.captureTimeStandardDeviationSeconds = values.nextDouble();
+            camera.tagShiftStandardDeviationPixels = values.nextDouble();
             config.cameras[cameraID] = camera;
         }
         config.fieldLengthMeters = values.nextDouble();
@@ -686,16 +687,30 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
     EXPECT_FALSE(config->gyroTilt.isEnabled);
     EXPECT_EQ(LocalizerConfig::Reinit().contradictionSeconds, config->reinit.contradictionSeconds);
     // Encoding it again gives the older bytes, the setting added since at the end of the reinitialization's record, which the older file ends
-    // with, an empty list of module locations, and the gyro tilt's record at its defaults: nothing else moved.
+    // with, an empty list of module locations, the gyro tilt's record at its defaults, and a tag shift of zero at the end of each camera's
+    // record: nothing else moved. The cameras are followed by an integer, the config's 24 plain numbers and the reinitialization's record.
     std::vector<uint8_t> expectedConfig = olderConfig;
+    LocalizerConfig oneCamera;
+    oneCamera.cameras[0] = CameraConfig();
+    const size_t olderCameraSize = WireFormat::encodeConfig(oneCamera).size() - WireFormat::encodeConfig(LocalizerConfig()).size() - 8;
+    size_t cameraEnd = olderConfig.size() - OLDER_REINIT_RECORD_SIZE - 24 * 8 - 4;
+    for (size_t camera = 0; camera < config->cameras.size(); camera++) {
+        const size_t cameraOffset = cameraEnd - olderCameraSize;
+        ASSERT_EQ(olderCameraSize - RECORD_LENGTH_SIZE, readUint32(olderConfig, cameraOffset));
+        writeUint32(expectedConfig, cameraOffset, static_cast<uint32_t>(olderCameraSize - RECORD_LENGTH_SIZE + 8));
+        expectedConfig.insert(expectedConfig.begin() + static_cast<std::ptrdiff_t>(cameraEnd), 8, 0);
+        cameraEnd = cameraOffset;
+    }
+    const size_t tagShiftsSize = 8 * config->cameras.size();
     const std::vector<uint8_t> contradictionSeconds = {0, 0, 0, 0, 0, 0, 0xE0, 0x3F};
     expectedConfig.insert(expectedConfig.end(), contradictionSeconds.begin(), contradictionSeconds.end());
     expectedConfig.insert(expectedConfig.end(), {0, 0, 0, 0});
     const std::vector<uint8_t> defaultConfig = WireFormat::encodeConfig(LocalizerConfig());
     expectedConfig.insert(expectedConfig.end(), defaultConfig.end() - GYRO_TILT_RECORD_SIZE, defaultConfig.end());
     const size_t reinitRecordOffset = olderConfig.size() - OLDER_REINIT_RECORD_SIZE;
-    writeUint32(expectedConfig, reinitRecordOffset, readUint32(olderConfig, reinitRecordOffset) + 8);
-    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 12 + GYRO_TILT_RECORD_SIZE);
+    writeUint32(expectedConfig, reinitRecordOffset + tagShiftsSize, readUint32(olderConfig, reinitRecordOffset) + 8);
+    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, static_cast<uint32_t>(readUint32(olderConfig, ROOT_RECORD_OFFSET) + 12 +
+                                                                          GYRO_TILT_RECORD_SIZE + tagShiftsSize));
     EXPECT_EQ(expectedConfig, WireFormat::encodeConfig(config.value()));
 }
 

@@ -87,6 +87,8 @@ namespace gtsamlocalizer::tools {
                     camera.pixelStandardDeviation = readPositiveNumber(value, fieldPath);
                 } else if (name == "captureTimeStandardDeviationSeconds") {
                     camera.captureTimeStandardDeviationSeconds = readNonNegativeNumber(value, fieldPath);
+                } else if (name == "tagShiftStandardDeviationPixels") {
+                    camera.tagShiftStandardDeviationPixels = readNonNegativeNumber(value, fieldPath);
                 } else if (name == "timeOffsetPriorStandardDeviationSeconds") {
                     camera.timeOffsetPriorStandardDeviationSeconds = readPositiveNumber(value, fieldPath);
                 } else if (name == "mountPriorStandardDeviations") {

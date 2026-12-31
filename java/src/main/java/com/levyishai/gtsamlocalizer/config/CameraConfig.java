@@ -33,6 +33,12 @@ public class CameraConfig {
      * every fast turn. Its scale is milliseconds: 0.005 is 5 ms.
      */
     public double captureTimeStandardDeviationSeconds = 0;
+    /**
+     * How far a whole tag may be shifted in this camera's picture, all four corners alike, as a standard deviation in pixels along each axis.
+     * A tag a little off its place on the field, a camera pointed a little off and a leaning robot all do that, and it does not average out
+     * over the corners as their own noise ({@link #pixelStandardDeviation}) does. Zero for none.
+     */
+    public double tagShiftStandardDeviationPixels = 0;
     /** Whether the camera's pose on the robot ({@link #robotToCamera}) is estimated. */
     public EstimationMode mountMode = EstimationMode.FIXED;
     /** Whether the lens model ({@link #intrinsics}) is estimated. */
