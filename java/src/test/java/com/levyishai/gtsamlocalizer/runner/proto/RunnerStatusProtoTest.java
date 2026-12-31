@@ -74,7 +74,7 @@ class RunnerStatusProtoTest {
      */
     private static GTSAMLocalizerResult createBareResult(Health health, List<FrameReport> frameReports, Optional<EstimationReport> report) {
         return new GTSAMLocalizerResult(3, false, 0, Pose3d.kZero, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, health, 0, false, "",
-                frameReports, List.of(), 0, report, NO_PROBLEMS, 0, 0);
+                frameReports, List.of(), 0, report, NO_PROBLEMS, 0, 0, List.of());
     }
 
     /**
@@ -89,7 +89,8 @@ class RunnerStatusProtoTest {
                 !result.hasCovariance(), result.covariance(), result.covarianceAgeSeconds(), result.fieldXStandardDeviationMeters(),
                 result.fieldYStandardDeviationMeters(), result.headingStandardDeviationRadians(), result.health(),
                 result.secondsSinceLastAcceptedFrame(), !result.isFaulted(), result.faultMessage(), result.frameReports(), events,
-                result.reinitCount(), result.estimationReport(), result.inputProblemCounts(), result.variableCount(), result.factorCount());
+                result.reinitCount(), result.estimationReport(), result.inputProblemCounts(), result.variableCount(), result.factorCount(),
+                result.turnedCameras());
     }
 
     private static List<FrameReport> createFrameReports(int reportCount, int tagCount) {
@@ -256,7 +257,7 @@ class RunnerStatusProtoTest {
                 List.of(new PoseCandidate(0, nan, Pose3d.kZero, positive, 1)), false, 0, 0);
         final GTSAMLocalizerResult result = new GTSAMLocalizerResult(1, true, nan, Pose3d.kZero, true, covariance, positive, negative, nan, -0.0,
                 Health.OK, nan, false, "", List.of(new FrameReport(0, nan, FrameDecision.REJECTED_CHI_SQUARE, positive, negative, nan, List.of(1))),
-                List.of(event), 1, Optional.of(report), NO_PROBLEMS, 0, 0);
+                List.of(event), 1, Optional.of(report), NO_PROBLEMS, 0, 0, List.of());
         final RunnerStatus status = new RunnerStatus(result, false, false, 0, nan, positive, negative, 0, 0, FaultCode.NONE, "", "", false, false);
 
         final RunnerStatus unpacked = roundTrip(status);
@@ -275,7 +276,7 @@ class RunnerStatusProtoTest {
         final GTSAMLocalizerResult result = new GTSAMLocalizerResult(Long.MIN_VALUE, false, 0, Pose3d.kZero, false, Collections.nCopies(36, 0.0),
                 0, 0, 0, 0, Health.OK, 0, false, "", List.of(new FrameReport(Integer.MIN_VALUE, 0, FrameDecision.ACCEPTED, 0, 0, 0,
                 List.of(Integer.MAX_VALUE, Integer.MIN_VALUE, -1))), List.of(), Integer.MAX_VALUE, Optional.empty(),
-                new InputProblemCounts(Integer.MAX_VALUE, Integer.MIN_VALUE, -1, 0, 1, 2, 3), Long.MAX_VALUE, Long.MAX_VALUE - 1);
+                new InputProblemCounts(Integer.MAX_VALUE, Integer.MIN_VALUE, -1, 0, 1, 2, 3), Long.MAX_VALUE, Long.MAX_VALUE - 1, List.of());
         final RunnerStatus status = new RunnerStatus(result, false, false, Integer.MAX_VALUE, 0, 0, 0, Long.MAX_VALUE, Long.MIN_VALUE, FaultCode.NONE,
                 "", "", false, false);
 
@@ -289,7 +290,7 @@ class RunnerStatusProtoTest {
     void aTiltedPoseRoundTrips() throws IOException {
         final Pose3d pose = new Pose3d(1.25, -2.5, 0.125, new Rotation3d(0.1, -0.2, 2.9));
         final GTSAMLocalizerResult result = new GTSAMLocalizerResult(1, true, 2, pose, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK,
-                0, false, "", List.of(), List.of(), 0, Optional.empty(), NO_PROBLEMS, 0, 0);
+                0, false, "", List.of(), List.of(), 0, Optional.empty(), NO_PROBLEMS, 0, 0, List.of());
 
         final Pose3d unpacked = roundTrip(result).fieldToRobot();
 

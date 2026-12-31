@@ -42,6 +42,9 @@ import java.util.Optional;
  * @param inputProblemCounts              the input problems since the localizer was created
  * @param variableCount                   the number of variables in the smoother, a measure of the solver's load
  * @param factorCount                     the number of factors in the smoother
+ * @param turnedCameras                   the cameras that are turned on their mounts now, compared with how they were before; empty when none
+ *                                        is, or when the config turns the check off. The localizer uses their frames as before: what to do
+ *                                        about them is up to robot code
  */
 public record GTSAMLocalizerResult(long cycleID, boolean hasPose, double poseTimeSeconds, Pose3d fieldToRobot, boolean hasCovariance,
                                    List<Double> covariance, double covarianceAgeSeconds, double fieldXStandardDeviationMeters,
@@ -49,7 +52,7 @@ public record GTSAMLocalizerResult(long cycleID, boolean hasPose, double poseTim
                                    double secondsSinceLastAcceptedFrame, boolean isFaulted, String faultMessage,
                                    List<FrameReport> frameReports, List<ReinitEvent> reinitEvents, int reinitCount,
                                    Optional<EstimationReport> estimationReport, InputProblemCounts inputProblemCounts, long variableCount,
-                                   long factorCount) implements ProtobufSerializable {
+                                   long factorCount, List<TurnedCamera> turnedCameras) implements ProtobufSerializable {
     /** The covariance's number of rows and of columns. */
     public static final int COVARIANCE_SIZE = 6;
     /** The result as a WPILib protobuf type. */

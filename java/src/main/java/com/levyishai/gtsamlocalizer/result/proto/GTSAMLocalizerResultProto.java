@@ -8,6 +8,7 @@ import com.levyishai.gtsamlocalizer.proto.GTSAMLocalizerMessages.ProtobufHealth;
 import com.levyishai.gtsamlocalizer.proto.GTSAMLocalizerMessages.ProtobufInputProblemCounts;
 import com.levyishai.gtsamlocalizer.proto.GTSAMLocalizerMessages.ProtobufPoseCandidate;
 import com.levyishai.gtsamlocalizer.proto.GTSAMLocalizerMessages.ProtobufReinitEvent;
+import com.levyishai.gtsamlocalizer.proto.GTSAMLocalizerMessages.ProtobufTurnedCamera;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.FrameDecision;
 import com.levyishai.gtsamlocalizer.result.FrameReport;
@@ -15,6 +16,7 @@ import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.result.InputProblemCounts;
 import com.levyishai.gtsamlocalizer.result.ReinitEvent;
+import com.levyishai.gtsamlocalizer.result.TurnedCamera;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.util.protobuf.Protobuf;
 import us.hebi.quickbuf.Descriptors.Descriptor;
@@ -71,7 +73,8 @@ public class GTSAMLocalizerResultProto implements Protobuf<GTSAMLocalizerResult,
                 message.getHeadingStandardDeviationRadians(), health, message.getSecondsSinceLastAcceptedFrame(),
                 message.getIsFaulted(), message.getFaultMessage(), unpackFrameReports(message.getFrameReports()),
                 unpackReinitEvents(message.getReinitEvents()), message.getReinitCount(), estimationReport,
-                unpackInputProblemCounts(message.getInputProblemCounts()), message.getVariableCount(), message.getFactorCount());
+                unpackInputProblemCounts(message.getInputProblemCounts()), message.getVariableCount(), message.getFactorCount(),
+                unpackTurnedCameras(message.getTurnedCameras()));
     }
 
     @Override
@@ -101,6 +104,8 @@ public class GTSAMLocalizerResultProto implements Protobuf<GTSAMLocalizerResult,
             packReinitEvent(message.getMutableReinitEvents().next(), event);
         result.estimationReport().ifPresent(report -> EstimationReportProto.pack(message.getMutableEstimationReport(), report));
         packInputProblemCounts(message.getMutableInputProblemCounts(), result.inputProblemCounts());
+        for (TurnedCamera camera : result.turnedCameras())
+            message.getMutableTurnedCameras().next().setCameraId(camera.cameraID()).setTurnRadians(camera.turnRadians());
     }
 
     private static Pose3d unpackPose(boolean hasPose, edu.wpi.first.math.proto.Geometry3D.ProtobufPose3d message) {
@@ -185,6 +190,13 @@ public class GTSAMLocalizerResultProto implements Protobuf<GTSAMLocalizerResult,
                 .setAmbiguity(candidate.ambiguity())
                 .setTagCount(candidate.tagCount());
         Pose3d.proto.pack(message.getMutableFieldToRobot(), candidate.fieldToRobot());
+    }
+
+    private static List<TurnedCamera> unpackTurnedCameras(RepeatedMessage<ProtobufTurnedCamera> messages) {
+        final List<TurnedCamera> cameras = new ArrayList<>(messages.length());
+        for (ProtobufTurnedCamera message : messages)
+            cameras.add(new TurnedCamera(message.getCameraId(), message.getTurnRadians()));
+        return Collections.unmodifiableList(cameras);
     }
 
     private static InputProblemCounts unpackInputProblemCounts(ProtobufInputProblemCounts message) {

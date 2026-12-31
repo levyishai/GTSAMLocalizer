@@ -2,6 +2,7 @@ add_library(gtsamlocalizer_core STATIC
         src/BatchFile.cpp
         src/BatchedReprojectionFactor.cpp
         src/BayesTreeCovariance.cpp
+        src/CameraCheck.cpp
         src/CameraModel.cpp
         src/ChiSquare.cpp
         src/CoprocessorProgram.cpp

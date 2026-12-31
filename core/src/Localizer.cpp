@@ -273,6 +273,8 @@ namespace gtsamlocalizer {
             core = map.has_value() ? std::make_unique<LocalizerCore>(this->config, EstimatedQuantities(this->config, map.value()).createCarryOver(nullptr))
                                    : std::make_unique<LocalizerCore>(this->config);
             reinitManager = std::make_unique<ReinitManager>(this->config);
+            if (this->config.isCameraCheckEnabled)
+                cameraCheck = std::make_unique<CameraCheck>(this->config);
         } catch (const std::exception &exception) {
             enterFault("The localizer could not be created: " + getFirstLine(exception.what()));
         } catch (...) {
@@ -315,6 +317,10 @@ namespace gtsamlocalizer {
                 }
 
                 core->fillResult(result);
+                if (cameraCheck != nullptr) {
+                    cameraCheck->process(validBatch, result);
+                    result.turnedCameras = cameraCheck->getTurnedCameras();
+                }
             } catch (const std::exception &exception) {
                 enterFault("The solver failed: " + getFirstLine(exception.what()));
             } catch (...) {
@@ -620,6 +626,8 @@ namespace gtsamlocalizer {
         core = std::make_unique<LocalizerCore>(config, core->createCarryOver());
         reinitManager = std::make_unique<ReinitManager>(config);
         rewindBuffer.clear();
+        if (cameraCheck != nullptr)
+            cameraCheck->startOver();
     }
 
     bool Localizer::isValid(const OdometryStep &step) const {

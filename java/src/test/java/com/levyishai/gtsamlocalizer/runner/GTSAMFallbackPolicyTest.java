@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GTSAMFallbackPolicyTest {
     private static RunnerStatus createStatus(Health health, boolean isFaulted, boolean isStalled, boolean isOverloaded, FaultCode faultCode) {
         final GTSAMLocalizerResult result = new GTSAMLocalizerResult(1, true, 0, new Pose3d(), false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, health, 0,
-                isFaulted, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+                isFaulted, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0, List.of());
         return new RunnerStatus(result, isStalled, isOverloaded, 0, 0, 0, 0, 0, 0, faultCode, "", "", false, false);
     }
 

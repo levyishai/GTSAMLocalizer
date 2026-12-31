@@ -148,6 +148,7 @@ namespace {
             location.yMeters = values.nextDouble();
             config.swerveModuleLocations.push_back(location);
         }
+        config.isCameraCheckEnabled = false;
         return config;
     }
 
@@ -292,6 +293,12 @@ namespace {
         result.inputProblemCounts.odometryTimeJumps = values.nextInt();
         result.variableCount = 5000000001ULL;
         result.factorCount = 7;
+        for (int i = 0; i < 2; i++) {
+            TurnedCamera camera;
+            camera.cameraID = values.nextInt();
+            camera.turnRadians = values.nextDouble();
+            result.turnedCameras.push_back(camera);
+        }
         return result;
     }
 
@@ -542,8 +549,8 @@ TEST(WireFormatTest, fieldsAppendedByANewerWriterAreSkipped) {
 }
 
 /**
- * Fields an older writer did not write get their defaults, so new code reads old logs. Here the config's last two fields, the reinit
- * settings and the swerve module locations, are missing.
+ * Fields an older writer did not write get their defaults, so new code reads old logs. Here the config's last three fields, the reinit
+ * settings, the swerve module locations and the camera check's switch, are missing.
  */
 TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     const LocalizerConfig config = createDistinctConfig();
@@ -551,7 +558,7 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     // The reinit record, which has gained a double, and the module locations: their count and two doubles each.
     const size_t reinitRecordSize = OLDER_REINIT_RECORD_SIZE + 8;
     const size_t moduleLocationsSize = 4 + config.swerveModuleLocations.size() * 2 * 8;
-    const size_t missingSize = reinitRecordSize + moduleLocationsSize;
+    const size_t missingSize = reinitRecordSize + moduleLocationsSize + 1;
     std::vector<uint8_t> older(original.begin(), original.end() - static_cast<std::ptrdiff_t>(missingSize));
     writeUint32(older, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - static_cast<uint32_t>(missingSize));
     std::string errorMessage;
@@ -562,6 +569,7 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     LocalizerConfig expected = config;
     expected.reinit = LocalizerConfig::Reinit();
     expected.swerveModuleLocations.clear();
+    expected.isCameraCheckEnabled = true;
     EXPECT_EQ(WireFormat::encodeConfig(expected), WireFormat::encodeConfig(decoded.value()));
 }
 
@@ -671,14 +679,14 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
     EXPECT_TRUE(config->swerveModuleLocations.empty());
     EXPECT_EQ(LocalizerConfig::Reinit().contradictionSeconds, config->reinit.contradictionSeconds);
     // Encoding it again gives the older bytes, the setting added since at the end of the reinitialization's record, which the older file ends
-    // with, and an empty list of module locations: nothing else moved.
+    // with, an empty list of module locations, and the camera check on: nothing else moved.
     std::vector<uint8_t> expectedConfig = olderConfig;
     const std::vector<uint8_t> contradictionSeconds = {0, 0, 0, 0, 0, 0, 0xE0, 0x3F};
     expectedConfig.insert(expectedConfig.end(), contradictionSeconds.begin(), contradictionSeconds.end());
-    expectedConfig.insert(expectedConfig.end(), {0, 0, 0, 0});
+    expectedConfig.insert(expectedConfig.end(), {0, 0, 0, 0, 1});
     const size_t reinitRecordOffset = olderConfig.size() - OLDER_REINIT_RECORD_SIZE;
     writeUint32(expectedConfig, reinitRecordOffset, readUint32(olderConfig, reinitRecordOffset) + 8);
-    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 12);
+    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 13);
     EXPECT_EQ(expectedConfig, WireFormat::encodeConfig(config.value()));
 }
 

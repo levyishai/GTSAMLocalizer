@@ -24,6 +24,7 @@ import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.result.ReinitEvent;
 import com.levyishai.gtsamlocalizer.result.TagObservationStatistics;
+import com.levyishai.gtsamlocalizer.result.TurnedCamera;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Quaternion;
 import edu.wpi.first.math.geometry.Rotation3d;
@@ -127,6 +128,7 @@ public class DistinctValues {
             final double xMeters = values.nextDouble();
             config.swerveModuleLocations[i] = new Translation2d(xMeters, values.nextDouble());
         }
+        config.isCameraCheckEnabled = false;
         return config;
     }
 
@@ -213,10 +215,12 @@ public class DistinctValues {
         }
         final InputProblemCounts inputProblemCounts = new InputProblemCounts(values.nextInt(), values.nextInt(), values.nextInt(), values.nextInt(),
                 values.nextInt(), values.nextInt(), values.nextInt());
+        final List<TurnedCamera> turnedCameras = List.of(new TurnedCamera(values.nextInt(), values.nextDouble()),
+                new TurnedCamera(values.nextInt(), values.nextDouble()));
         return new GTSAMLocalizerResult(-987654321098L, true, poseTimeSeconds, fieldToRobot, false, covariance, covarianceAgeSeconds,
                 fieldXStandardDeviationMeters, fieldYStandardDeviationMeters, headingStandardDeviationRadians, Health.DEGRADED,
                 secondsSinceLastAcceptedFrame, true, "A fault, with UTF-8: é", frameReports, List.of(event), reinitCount,
-                Optional.of(new EstimationReport(reportTimeSeconds, quantities, tagStatistics)), inputProblemCounts, 5000000001L, 7);
+                Optional.of(new EstimationReport(reportTimeSeconds, quantities, tagStatistics)), inputProblemCounts, 5000000001L, 7, turnedCameras);
     }
 
     private double nextDouble() {

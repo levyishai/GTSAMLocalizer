@@ -46,6 +46,7 @@ Everything in the basic example, and:
 - **Maps:** the localizer starts from a map in the deploy folder when there is one, and with `SHOULD_LEARN_FIELD` a dashboard button
   saves what it learned, and the tag poses being learned are published for AdvantageScope's 3D field.
 - **Warnings:** the localizer's warnings about its config and map, such as a map it cannot read, are reported to the Driver Station.
+- **A camera that was hit:** a dashboard alert names cameras that are [turned on their mounts](../using/cameras.md#a-camera-that-was-hit).
 - **Camera mounts:** with `SHOULD_LEARN_CAMERA_MOUNTS`, the localizer learns every camera's mount and time offset as the robot drives,
   and a dashboard button saves them as JSON (see [learning a camera's mount](../using/learning.md#learning-a-cameras-mount)).
 - **A coprocessor:** with `SHOULD_USE_COPROCESSOR`, an ARM64 coprocessor running the coprocessor program solves instead of the robot

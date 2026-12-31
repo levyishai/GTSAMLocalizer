@@ -401,7 +401,7 @@ class RunnerTest {
     void invalidMapDoesNotTriggerFallbackRestarts() {
         final GTSAMLocalizerResult invalidMapResult = new GTSAMLocalizerResult(1, false, 0, new Pose3d(), false, Collections.nCopies(36, 0.0),
                 0, 0, 0, 0, Health.LOST, 0, true, "Invalid map: tag 8 has an invalid pose", List.of(), List.of(), 0, Optional.empty(),
-                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0, List.of());
         final RunnerStatus status = new RunnerStatus(invalidMapResult, false, false, 0, 0, 0, 0, 0, 0, FaultCode.NONE, "", "", false, false);
         final GTSAMFallbackPolicy policy = new GTSAMFallbackPolicy();
 

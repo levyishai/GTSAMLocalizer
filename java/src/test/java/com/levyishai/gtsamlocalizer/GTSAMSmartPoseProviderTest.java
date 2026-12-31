@@ -22,7 +22,7 @@ class GTSAMSmartPoseProviderTest {
 
     private static GTSAMLocalizerResult createResult(boolean hasPose, double poseTimeSeconds, Pose3d fieldToRobot) {
         return new GTSAMLocalizerResult(1, hasPose, poseTimeSeconds, fieldToRobot, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0,
-                false, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+                false, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0, List.of());
     }
 
     /**
@@ -108,10 +108,10 @@ class GTSAMSmartPoseProviderTest {
         poseProvider.addReset(10, new PoseReset(0.8, new Pose3d(5, 1, 0, new Rotation3d()), STANDARD_DEVIATIONS));
         final GTSAMLocalizerResult olderResult = new GTSAMLocalizerResult(9, true, 0.5, new Pose3d(2, 3, 0, new Rotation3d()), false,
                 Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0, false, "", List.of(), List.of(), 0, Optional.empty(),
-                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0, List.of());
         final GTSAMLocalizerResult newerResult = new GTSAMLocalizerResult(10, true, 0.9, new Pose3d(5.1, 1, 0, new Rotation3d()), false,
                 Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK, 0, false, "", List.of(), List.of(), 0, Optional.empty(),
-                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+                new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0, List.of());
 
         assertEquals(5.2, poseProvider.getNewestPose(olderResult).orElseThrow().getX(), 1e-9);
         assertEquals(5.2, poseProvider.getNewestPose(null).orElseThrow().getX(), 1e-9);
@@ -121,7 +121,7 @@ class GTSAMSmartPoseProviderTest {
 
     private static GTSAMLocalizerResult createResult(long cycleID, boolean hasPose, double poseTimeSeconds, Pose3d fieldToRobot) {
         return new GTSAMLocalizerResult(cycleID, hasPose, poseTimeSeconds, fieldToRobot, false, Collections.nCopies(36, 0.0), 0, 0, 0, 0, Health.OK,
-                0, false, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0);
+                0, false, "", List.of(), List.of(), 0, Optional.empty(), new InputProblemCounts(0, 0, 0, 0, 0, 0, 0), 0, 0, List.of());
     }
 
     /**

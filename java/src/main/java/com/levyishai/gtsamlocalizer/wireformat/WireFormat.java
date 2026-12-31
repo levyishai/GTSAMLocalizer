@@ -23,6 +23,7 @@ import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.result.ReinitEvent;
 import com.levyishai.gtsamlocalizer.result.TagObservationStatistics;
+import com.levyishai.gtsamlocalizer.result.TurnedCamera;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
@@ -71,6 +72,7 @@ public final class WireFormat {
     private static final int FRAME_REPORT_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + 4 * DOUBLE_SIZE + 1 + COUNT_SIZE;
     private static final int REINIT_EVENT_SIZE = RECORD_LENGTH_SIZE + 3 * DOUBLE_SIZE + 3 + 2 * POSE_SIZE + 4 * INT32_SIZE + COUNT_SIZE;
     private static final int QUANTITY_SIZE = RECORD_LENGTH_SIZE + 1 + INT32_SIZE + 4 * COUNT_SIZE + 1;
+    private static final int TURNED_CAMERA_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + DOUBLE_SIZE;
     private static final int TAG_STATISTICS_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 5 * DOUBLE_SIZE;
 
     private WireFormat() {
@@ -117,6 +119,7 @@ public final class WireFormat {
                 writer.writeDouble(moduleLocation.getX());
                 writer.writeDouble(moduleLocation.getY());
             }
+            writer.writeBool(config.isCameraCheckEnabled);
         });
         return writer.toByteArray();
     }
@@ -338,10 +341,16 @@ public final class WireFormat {
         final long factorCount = reader.readInt64(0);
         if (variableCount < 0 || factorCount < 0)
             throw new WireFormatException("Variable or factor count exceeds signed 64-bit range");
+        final int turnedCameraCount = reader.readCount(TURNED_CAMERA_SIZE);
+        final List<TurnedCamera> turnedCameras = new ArrayList<>(turnedCameraCount);
+        for (int i = 0; i < turnedCameraCount; i++) {
+            final WireFormatReader cameraReader = reader.readRecord(true);
+            turnedCameras.add(new TurnedCamera(cameraReader.readInt32(0), cameraReader.readDouble(0)));
+        }
         return new GTSAMLocalizerResult(cycleID, hasPose, poseTimeSeconds, fieldToRobot, hasCovariance, covariance, covarianceAgeSeconds,
                 fieldXStandardDeviationMeters, fieldYStandardDeviationMeters, headingStandardDeviationRadians, health, secondsSinceLastAcceptedFrame,
                 isFaulted, faultMessage, Collections.unmodifiableList(frameReports), Collections.unmodifiableList(reinitEvents), reinitCount,
-                estimationReport, inputProblemCounts, variableCount, factorCount);
+                estimationReport, inputProblemCounts, variableCount, factorCount, Collections.unmodifiableList(turnedCameras));
     }
 
     private static FrameReport readFrameReport(WireFormatReader reader) {

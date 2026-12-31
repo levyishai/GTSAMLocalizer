@@ -74,6 +74,38 @@ batch.addTagFrame(new TagFrame(cameraID, captureTimeSeconds, tags, robotToCamera
 
 `null` uses the configured mount.
 
+## A camera that was hit
+
+A camera that is knocked during a match points somewhere else than `robotToCamera` says. `result.turnedCameras()` names the cameras that are
+turned on their mounts now, with the angle:
+
+```java
+for (TurnedCamera camera : result.turnedCameras())
+    DriverStation.reportWarning("Camera " + camera.cameraID() + " is turned by " + Math.toDegrees(camera.turnRadians()) + " degrees", false);
+```
+
+The localizer goes on using the camera as before: what to do is up to robot code. It can only warn, so the mount is looked at after the
+match; or leave the camera's frames out of the batches; or start the localizer again with that camera's `mountMode` set to `ESTIMATED` and a
+wide prior, which [learns the mount again](learning.md#learning-a-cameras-mount).
+
+How it works: the gyro and the flat floor say how the robot is turned, whatever its position is. A camera whose tags suddenly say
+something else was turned; a push moves the robot, but does not turn a camera against the gyro. Every camera is compared with what it
+showed before, so a mount that was always a little off does not count.
+
+It is made to miss a small turn rather than to raise a false alarm. In [simulation](../results/simulation.md#a-camera-that-was-hit) it
+found nearly every turn of 5° or more, about two thirds of those of 3°, and hardly any under 2°. Know its limits before acting on it:
+
+- **It does not see a camera that moved without turning.**
+- **A robot that does not stand flat can look like a turned camera.** On a bump or on a game piece, every camera is tilted against the floor.
+  With several cameras that see tags this is recognized most of the time, since all of them turn the same way; with one, it is not. The
+  camera is no longer reported once the robot stands flat again, so robot code can wait for some seconds of it before it acts, or
+  ignore it while the gyro's pitch or roll is not near zero.
+- It needs tags in view for a second or more, and more than one tag to tell a turned camera from a tag that was moved.
+- A camera that was already turned when the localizer started is reported only if it is off by much more than its `mountPriorStandardDeviations`.
+- It has only been tested in simulation.
+
+`config.isCameraCheckEnabled = false` turns it off.
+
 ## Time
 
 Each frame carries its capture time, on the robot clock. PhotonVision's `result.getTimestampSeconds()` is that, in FPGA time, once its

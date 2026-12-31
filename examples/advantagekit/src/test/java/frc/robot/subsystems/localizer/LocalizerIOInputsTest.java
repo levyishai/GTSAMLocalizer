@@ -96,7 +96,8 @@ class LocalizerIOInputsTest {
             Optional.empty(),
             new InputProblemCounts(0, 0, 1, 0, 2, 0, 0),
             120,
-            340);
+            340,
+            List.of());
     return new RunnerStatus(
         result, false, true, 2, 0.004, 0.009, 0.012, 3, 1, FaultCode.NONE, "", "", false, true);
   }

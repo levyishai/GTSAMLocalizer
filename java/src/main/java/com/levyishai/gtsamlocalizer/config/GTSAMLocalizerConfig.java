@@ -54,6 +54,11 @@ public class GTSAMLocalizerConfig {
     public double frameGateProbability = 0.999;
     /** A frame captured up to this long after the newest odometry waits for odometry to reach it, in seconds; a later one is rejected. */
     public double maximumFrameWaitSeconds = 0.1;
+    /**
+     * Whether the results say which cameras were turned on their mounts since the start, as by a hit
+     * ({@link com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult#turnedCameras}). It changes nothing else.
+     */
+    public boolean isCameraCheckEnabled = true;
     /** The flat floor: how much the robot's height may vary, as a standard deviation in meters. */
     public double planarHeightStandardDeviationMeters = 0.001;
     /** The flat floor: how much the robot's roll and pitch may vary, as a standard deviation in radians. */

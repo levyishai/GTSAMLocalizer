@@ -17,6 +17,7 @@ import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
 import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
+import com.levyishai.gtsamlocalizer.result.TurnedCamera;
 import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
 import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
@@ -34,6 +35,7 @@ import edu.wpi.first.networktables.StructArrayPublisher;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.LinearAcceleration;
+import edu.wpi.first.wpilibj.Alert;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
@@ -96,6 +98,7 @@ public class Localization {
     private boolean isUsingLocalizer = false;
     /** The running localizer's warnings, until they are reported. */
     private CompletableFuture<List<String>> runnerWarnings = null;
+    private final Alert turnedCameraAlert = new Alert("", Alert.AlertType.kWarning);
 
     /**
      * @param drivetrain the drivetrain, whose telemetry callback this takes over to read the odometry at its full rate
@@ -153,6 +156,7 @@ public class Localization {
             latestResult = status.latestResult();
             localizerPose = poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d);
             isUsingLocalizer = decision.isUsingLocalizer() && localizerPose.isPresent();
+            showTurnedCameras();
             SmartDashboard.putString("Localization/Fallback Reason", decision.reason().name());
         }
         cycleID++;
@@ -290,6 +294,16 @@ public class Localization {
         if (!runnerWarnings.isCompletedExceptionally())
             runnerWarnings.join().forEach(warning -> DriverStation.reportWarning("GTSAMLocalizer: " + warning, false));
         runnerWarnings = null;
+    }
+
+    /**
+     * Shows an alert while a camera is turned on its mount, as after a hit. The localizer uses its frames as before; the documentation's
+     * cameras page has what else robot code can do, and when the check is wrong, such as while a robot with one camera is on a bump.
+     */
+    private void showTurnedCameras() {
+        final List<Integer> cameraIDs = latestResult == null ? List.of() : latestResult.turnedCameras().stream().map(TurnedCamera::cameraID).toList();
+        turnedCameraAlert.setText("Cameras turned on their mounts: " + cameraIDs);
+        turnedCameraAlert.set(!cameraIDs.isEmpty());
     }
 
     /**

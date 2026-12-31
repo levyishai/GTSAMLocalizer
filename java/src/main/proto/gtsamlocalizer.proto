@@ -127,6 +127,11 @@ enum ProtobufHealth {
 }
 
 // com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult
+message ProtobufTurnedCamera {
+  int32 camera_id = 1;
+  double turn_radians = 2;
+}
+
 message ProtobufGTSAMLocalizerResult {
   int64 cycle_id = 1;
   bool has_pose = 2;
@@ -151,6 +156,7 @@ message ProtobufGTSAMLocalizerResult {
   ProtobufInputProblemCounts input_problem_counts = 19;
   int64 variable_count = 20;
   int64 factor_count = 21;
+  repeated ProtobufTurnedCamera turned_cameras = 22;
 }
 
 // com.levyishai.gtsamlocalizer.runner.FaultCode

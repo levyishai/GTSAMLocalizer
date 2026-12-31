@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gtsamlocalizer/CameraCheck.h"
 #include "gtsamlocalizer/LocalizerConfig.h"
 #include "gtsamlocalizer/LocalizerCore.h"
 #include "gtsamlocalizer/LocalizerTypes.h"
@@ -145,6 +146,8 @@ namespace gtsamlocalizer {
         std::optional<MapState> frozenMap;
         std::unique_ptr<LocalizerCore> core;
         std::unique_ptr<ReinitManager> reinitManager;
+        /** Nothing when the config turns it off. */
+        std::unique_ptr<CameraCheck> cameraCheck;
         std::deque<CycleBatch> rewindBuffer;
         InputProblemCounts inputProblemCounts;
         double lastOdometryEndTimeSeconds = 0;

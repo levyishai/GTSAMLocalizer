@@ -41,6 +41,7 @@ namespace gtsamlocalizer {
         constexpr size_t FRAME_REPORT_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + 4 * DOUBLE_SIZE + 1 + COUNT_SIZE;
         constexpr size_t REINIT_EVENT_SIZE = RECORD_LENGTH_SIZE + 3 * DOUBLE_SIZE + 3 + 2 * POSE_SIZE + 4 * INT32_SIZE + COUNT_SIZE;
         constexpr size_t QUANTITY_SIZE = RECORD_LENGTH_SIZE + 1 + INT32_SIZE + 4 * COUNT_SIZE + 1;
+        constexpr size_t TURNED_CAMERA_SIZE = RECORD_LENGTH_SIZE + INT32_SIZE + DOUBLE_SIZE;
         constexpr size_t TAG_STATISTICS_SIZE = RECORD_LENGTH_SIZE + 2 * INT32_SIZE + 5 * DOUBLE_SIZE;
 
         bool isValidUtf8(const uint8_t *data, size_t size) {
@@ -833,6 +834,7 @@ namespace gtsamlocalizer {
                 writer.writeDouble(*value);
             writeReinit(writer, config.reinit);
             writeModuleLocations(writer, config.swerveModuleLocations);
+            writer.writeBool(config.isCameraCheckEnabled);
         });
         return writer.takeBytes();
     }
@@ -865,6 +867,7 @@ namespace gtsamlocalizer {
                 *value = reader.readDouble(*value);
             config.reinit = readReinit(reader);
             config.swerveModuleLocations = readModuleLocations(reader);
+            config.isCameraCheckEnabled = reader.readBool(config.isCameraCheckEnabled);
             return config;
         });
     }
@@ -1014,6 +1017,13 @@ namespace gtsamlocalizer {
             writeInputProblemCounts(writer, result.inputProblemCounts);
             writer.writeUint64(result.variableCount);
             writer.writeUint64(result.factorCount);
+            writer.writeCount(result.turnedCameras.size());
+            for (const TurnedCamera &camera : result.turnedCameras) {
+                writer.writeRecord([&] {
+                    writer.writeInt32(camera.cameraID);
+                    writer.writeDouble(camera.turnRadians);
+                });
+            }
         });
         return writer.takeBytes();
     }
@@ -1053,6 +1063,14 @@ namespace gtsamlocalizer {
             result.inputProblemCounts = readInputProblemCounts(reader);
             result.variableCount = reader.readUint64(result.variableCount);
             result.factorCount = reader.readUint64(result.factorCount);
+            const uint32_t turnedCameraCount = reader.readCount(TURNED_CAMERA_SIZE);
+            for (uint32_t i = 0; i < turnedCameraCount; i++) {
+                Reader cameraReader = reader.readRecord(true);
+                TurnedCamera camera;
+                camera.cameraID = cameraReader.readInt32(camera.cameraID);
+                camera.turnRadians = cameraReader.readDouble(camera.turnRadians);
+                result.turnedCameras.push_back(camera);
+            }
             return result;
         });
     }

@@ -186,6 +186,9 @@ namespace gtsamlocalizer {
         /** A frame captured more than this long after the newest odometry waits for odometry. Later than that, it is rejected. */
         double maximumFrameWaitSeconds = 0.1;
 
+        /** Whether the results say which cameras were turned on their mounts since the start (see CameraCheck). It changes nothing else. */
+        bool isCameraCheckEnabled = true;
+
         /** The flat floor: tight standard deviations on the robot's height, roll and pitch. */
         double planarHeightStandardDeviationMeters = 0.001;
         double planarTiltStandardDeviationRadians = 0.001;

@@ -15,6 +15,7 @@ Everything in the [basic example](../basic/), and what a competition robot needs
   saves what it learned (with `LocalizationConstants.SHOULD_LEARN_FIELD` set) to `gtsam/learned-map.txt` in the robot's operating
   directory. To use it, copy that file to `src/main/deploy/gtsam/map.txt` and deploy. While it learns, the tag poses are published as
   `Localization/LearnedTagPoses`, for AdvantageScope's 3D field.
+- **A camera that was hit**: a dashboard alert names cameras that are turned on their mounts.
 - **Warnings**: the localizer's warnings about its config and map, such as a map it cannot read, are reported to the Driver Station.
 - **Camera mounts**: with `LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS` set, the localizer learns every camera's mount and time
   offset as the robot drives, and the dashboard's `Localization/Save Calibration` button writes them, with their standard deviations, to

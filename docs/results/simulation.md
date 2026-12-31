@@ -241,6 +241,27 @@ From `simulator/test/ScenarioTest.cpp`:
 | --- | --- | --- |
 | `framesWithTimingNoiseAreAcceptedAndThePoseStaysSteadyWhenTheNoiseIsModeled` | 30 s turning back and forth at up to 1.2 rad/s, 5 to 7 m from the only four tags in view, with 8 ms of noise on every frame's timestamp. | With `captureTimeStandardDeviationSeconds` at 0.008: all 1,200 frames accepted, 0.48 cm RMS, and the error changing by at most 0.31 cm in one loop. At zero: 329 frames rejected, 1.28 cm RMS and 1.66 cm. Both from 2 s. |
 
+## A camera that was hit
+
+[The check for a turned camera](../using/cameras.md#a-camera-that-was-hit), in the C++ simulator: 1,360 drives of 60 s (17 cases, 1 to 4
+cameras, 20 seeds each) that were not used to choose its limits. The cameras have 1 px of corner noise, 4 ms of timing noise and mounts a few
+millimeters and 0.15° off, and the tags are 1 cm and 0.5° off. After 30 s of a drive, one camera is turned about a random axis, and moved
+by up to 5 cm.
+
+| Turned by | Found |
+| --- | --- |
+| 10° | 80 of 80 |
+| 5° | 79 of 80 |
+| 3° | 55 of 80 |
+| 3°, with every tag up to 5 cm and 2° off, bad corners, pushes and wheels 8% long | 33 of 80 |
+| 2° | 7 of 80 |
+| 1° | 0 of 80 |
+
+Half of the turns of 3° and more that it found were reported within 0.8 s, nine in ten within 3.6 s, and the slowest after 27 s. No camera that was not
+turned was reported, also not in the drives with pushes, slips, misplaced or moved tags, bad corners, timing noise, a camera 20 ms late or a
+wrong focal length. The simulator does not tilt the robot over bumps, so these numbers say nothing about that. The program that ran them is
+not part of the repository; the tests in `simulator/test/CameraCheckTest.cpp` run the same kind of drives.
+
 ## Recovery
 
 From `simulator/test/ScenarioTest.cpp`. Each test requires the error to stay under 8 cm after the recovery; the max errors below are

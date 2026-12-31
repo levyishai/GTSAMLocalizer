@@ -29,6 +29,7 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | `huberThreshold` | 1.345 | The corner error, in standard deviations, beyond which the robust loss grows linearly. |
 | `frameGateProbability` | 0.999 | A frame is rejected when its chi-square value is above this quantile. |
 | `maximumFrameWaitSeconds` | 0.1 | A frame captured up to this long after the newest odometry waits for it; a later one is rejected. |
+| `isCameraCheckEnabled` | true | Whether the results name cameras that were [turned on their mounts](cameras.md#a-camera-that-was-hit). It changes nothing else. |
 | `planarHeightStandardDeviationMeters` | 0.001 | How much the robot's height may vary: the flat floor. |
 | `planarTiltStandardDeviationRadians` | 0.001 | How much its roll and pitch may vary. |
 | `degradedAfterSeconds` | 1.5 | Health becomes DEGRADED after this long without an accepted frame. |

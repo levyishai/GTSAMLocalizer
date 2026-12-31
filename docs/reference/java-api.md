@@ -46,11 +46,12 @@ In the `result` package:
 
 | Class | What it is |
 | --- | --- |
-| `GTSAMLocalizerResult` | One loop's result: the pose and its time, the covariance and standard deviations, the health, the frame reports, recovery events, the estimation report and the input problem counts. A WPILib protobuf type. |
+| `GTSAMLocalizerResult` | One loop's result: the pose and its time, the covariance and standard deviations, the health, the frame reports, recovery events, the estimation report, the input problem counts and the turned cameras. A WPILib protobuf type. |
 | `Health` | `OK`, `DEGRADED` or `LOST`. |
 | `FrameReport`, `FrameDecision` | Each frame's decision: accepted, or why it was rejected. |
 | `ReinitEvent` | A recovery, with the candidates that agreed. |
 | `EstimationReport`, `QuantityEstimate`, `QuantityKind`, `TagObservationStatistics` | What is being learned, how sure it is, and how each tag was seen. |
+| `TurnedCamera` | A camera that was [turned on its mount](../using/cameras.md#a-camera-that-was-hit), and by how much. |
 | `InputProblemCounts` | The inputs the localizer dropped, by kind. |
 
 ## Protobuf

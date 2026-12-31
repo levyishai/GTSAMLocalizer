@@ -266,6 +266,13 @@ namespace gtsamlocalizer {
         int odometryTimeJumps = 0;
     };
 
+    /** A camera that is turned on its mount, compared with how it was before (see CameraCheck). */
+    struct TurnedCamera {
+        int cameraID = 0;
+        /** By how much, about any axis. */
+        double turnRadians = 0;
+    };
+
     /** The result of one batch. */
     struct CycleResult {
         int64_t cycleID = 0;
@@ -304,6 +311,8 @@ namespace gtsamlocalizer {
         InputProblemCounts inputProblemCounts;
         uint64_t variableCount = 0;
         uint64_t factorCount = 0;
+        /** The cameras that are turned now, by their newest frames. */
+        std::vector<TurnedCamera> turnedCameras;
     };
 
     /** How an offline batch solve of the smoother's window (Localizer::refineMap) went. */
