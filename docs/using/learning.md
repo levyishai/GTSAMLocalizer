@@ -87,8 +87,9 @@ itself: robot code does, and should log the map text it loaded, so a replay load
 input. `GTSAMLocalizer.calculateMapHash(mapText)` gives
 a short hash to log.
 
-After starting with a map, read `runner.getWarnings()` once it is done: a map text that cannot be read is ignored, the localizer
-starts from the config's tags, and only the warnings say so.
+After starting with a map, read the warnings: a map text that cannot be read is ignored, the localizer starts from the config's tags, and
+only the warnings say so. Like the exports, `runner.getWarnings()` returns a `CompletableFuture`, so handle it with `thenAccept`; never
+wait for one on the robot loop's thread.
 
 Two more exports are for people:
 
@@ -136,7 +137,7 @@ dashboard button that saves the calibration JSON.
 ## Watching it learn
 
 When anything is estimated, a result carries an **estimation report** once a second (`result.estimationReport()`), and
-`runner.createEstimationReport()` makes one on demand. For each quantity it gives the value, its standard deviations next to its
+`runner.createEstimationReport()` makes one on demand, as a `CompletableFuture`. For each quantity it gives the value, its standard deviations next to its
 prior's, and whether the data **tightened** it (some standard deviation fell below half its prior's). For each tag it also says how it
 was seen: how many frames, from what distances and angles, with what pixel error.
 

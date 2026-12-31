@@ -15,6 +15,7 @@ ready to paste.
       that this repository's CI built it.
     - `gtsamcalibrator gui` shows every command below as a form, [in the browser](gtsamcalibrator.md#in-the-browser), with the
       command line each run uses. On Windows, opening the program from File Explorer does the same.
+    - If Windows says that `MSVCP140.dll` or `VCRUNTIME140.dll` is missing, install Microsoft's Visual C++ Redistributable for x64.
 2. **Build the odometry steps with [`GTSAMOdometryStepBuilder`](../using/odometry.md#the-step-builder)**, or fill the steps' quality
    signals yourself: the calibrations that use the odometry need them.
 3. **Get a batch file of each drive.** With AdvantageKit, make it from the log: in a replay, call `runner.startWritingBatches(path)`
@@ -23,7 +24,8 @@ ready to paste.
    `runner.start(...)`, for the calibration drive only. It takes about 5 MB a minute at 250 odometry samples a second. Turn the robot
    off, and copy the file from the stick. Check what a file holds with `gtsamcalibrator inspect <file>`.
 4. **Pass the cameras' pose solves as [pose candidates](../using/cameras.md#pose-candidates).** The cameras' calibration starts from
-   one, of a frame that sees the trusted tag.
+   one, of a frame that sees the trusted tag. With one tag on the wall there is no multi-tag solve, so pass the single-tag ones too, as
+   that page shows; one with an ambiguity under 0.15 is needed.
 
 The results go to `gtsamcalibrator-output` in the folder the calibrator is run from, which is its own folder when it is opened from
 File Explorer (`--output` for another): a `.json` result and a `-report.txt`.
@@ -32,13 +34,15 @@ File Explorer (`--output` for another): a `.json` result and a `-report.txt`.
 
 The usual calibration needs one AprilTag on a wall and an open floor in front of it.
 
-**The trusted tag.** Mount one tag firmly, upright, and measure the height of its center above the floor. Its x, y and yaw can be
-anything: they define where the home "field" is. Give its ID and height to the calibrator; give its roll and pitch too if it is not
+**The trusted tag.** Mount one tag firmly, upright, and measure the height of its center above the floor. Its ID must be one of the
+robot code's field layout. Where it hangs does not matter: its x, y and yaw define where the home "field" is, and its height may differ
+from the layout's. Give its ID and height to the calibrator; give its roll and pitch too if it is not
 upright and square to the floor.
 
 **The log.** Record one log, of a few minutes:
 
-1. Spin in place, at least three full turns in all, some each way, at a steady speed of at least 1 rad/s.
+1. Spin in place at a steady speed of at least 1 rad/s: at least three spins with a stop after each, some each way, and at least three
+   full turns in all.
 2. Drive slowly in front of the tag, near and far, from the side and straight on, so every camera sees it from many distances and angles.
 3. While a camera sees the tag, turn in place both ways: turning is what tells a camera's time offset from a yaw of its mount.
 4. Do it all twice through: the result is checked on each half of the log against the other.
@@ -82,7 +86,7 @@ gtsamcalibrator odometry spins.batches
 ```
 
 Spin as above, ideally on the carpet the robot drives on. The result is the odometry scale and the factor to multiply the wheel radius
-by. It is confirmed when the turns both ways agree. Its limits: the gyro's own scale error is in the result, and so is any error in the
+by. It is confirmed after at least three spins and three full turns in all, when the turns both ways agree. Its limits: the gyro's own scale error is in the result, and so is any error in the
 modules' locations, which turning in place cannot tell from the wheel radius.
 
 ## The swerve modules
@@ -117,8 +121,9 @@ Its limits are in the [reference](gtsamcalibrator.md#swerve).
 
 ## The odometry noise
 
-The values of the [noise formula](../using/odometry.md#the-noise-formula) decide how much the localizer trusts the wheels. `--fit-noise`
-fits them from logs: each accepted camera frame gives a fix (the robot's pose from that frame alone), and the odometry between fixes 0.5,
+Optional, and most teams can skip it: the library's defaults leave room for slip, and nothing else depends on this step. The values of the
+[noise formula](../using/odometry.md#the-noise-formula) decide how much the localizer trusts the wheels. `--fit-noise` fits them from
+logs: each accepted camera frame gives a fix (the robot's pose from that frame alone), and the odometry between fixes 0.5,
 1 and 2 s apart shows how wrong it really was.
 
 ```
@@ -130,6 +135,12 @@ value with its standard deviation, says which quality signals helped and which t
 one, and checks the values on each half of the logs. It ends with `OdometryStepConfig` lines to paste. A value the logs cannot determine
 keeps its old value, and the report says so: on logs without slips, for example, the two gains that widen the noise in a slip stay as
 they are.
+
+The translation's floor and its value per square root of a meter are never recommended below the library's defaults. The fit measures only
+errors that are random from step to step; a slip pushes many steps the same way, and with smaller values the localizer would follow the
+wheels too far where tags are weak. The report marks the values it raised, and shows the fitted ones too.
+
+Fitted values that the check does not confirm are not used: the cameras are not calibrated again with them, and `--apply` skips them.
 
 The fitted values hold at any odometry rate, so they stay right if the rate changes later.
 
@@ -147,7 +158,8 @@ field, since their results are combined one tag at a time; logs of two halves do
 The map is pinned by the average of the layout's tags (`--gauge average`, the default), or by one tag whose pose you measured
 (`--gauge reference --tag 7`; see [gauges](../using/learning.md#gauges)). The result is `tags.json`, a `map.txt` the localizer loads
 (`runner.start(config, mapText)`) and a `layout.json` that robot code and PhotonVision load. Tags that moved clearly from the layout are
-flagged, to check with a tape measure.
+flagged, to check with a tape measure. Tags the logs hardly saw stay at their layout poses, and the report lists them: drive past those
+slowly, close and from both sides, and run it again.
 
 `all` does everything at once on a field log with one measured tag: the wheels, the cameras against that tag, the tags, and then one
 joint solve of the cameras and the tags together:
@@ -160,7 +172,7 @@ gtsamcalibrator all field.batches --tag 7 --tag-height 1.124
 
 Every result is checked on data it was not fitted on: with several logs, each is held out in turn; with one log, its two halves are.
 **Confirmed** means the estimates from the separate parts agree within their uncertainties, and the values fit the data they were not
-fitted on at least as well as the old values. `swerve` differs in both. Its parts' values are reported, not compared with each
+fitted on about as well as the old values or better (at most 2% worse, which is noise). `swerve` differs in both. Its parts' values are reported, not compared with each
 other: their difference counts through each value's spread over the log, which has to leave the value certain enough. And its
 values, which may be nothing but noise, have to fit the data they were not fitted on better than the old values, in more windows
 than chance gives.
@@ -172,5 +184,5 @@ this kind cannot see an error that every part shares, such as a wrong tag height
 ## Results into robot code
 
 Paste the printed Java lines into the robot code's constants, or chain results into the next command with `--apply`: a later command
-starts from the values in the result files, and the batch files themselves never change. See the
+starts from the values the result files estimated, and the batch files themselves never change. See the
 [gtsamcalibrator reference](gtsamcalibrator.md) for every command and option.

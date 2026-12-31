@@ -43,7 +43,7 @@ The three runners have the same interface and differ in where the solving happen
 | --- | --- | --- |
 | `GTSAMAsyncRunner` | On a thread of its own, on the robot controller | The default on a robot: a slow solve delays the result, never the robot loop. |
 | `GTSAMInlineRunner` | On the calling thread, inside `submit` | Replays and tests: each batch's result is in the status as soon as `submit` returns, so results do not depend on timing. On a robot, only if the slowest loop fits in the loop's time: a recovery replays up to five seconds of inputs in one loop. |
-| `GTSAMCoprocessorRunner` | On an ARM64 [coprocessor](../using/coprocessor.md), over NetworkTables | The robot controller has no processor time to spare. As with `GTSAMAsyncRunner`, a result is a loop or more old when it is read, and the network adds its own time. A lost connection shows as a stall, so keep the [fallback](../using/health-and-fallback.md#fallback). Not yet run on a coprocessor board. |
+| `GTSAMCoprocessorRunner` | On an ARM64 [coprocessor](../using/coprocessor.md), over NetworkTables | The robot controller has no processor time to spare. As with `GTSAMAsyncRunner`, a result is a loop or more old when it is read, and the network adds its own time. A lost connection stops the results and shows as a stall, so here a [fallback](../using/health-and-fallback.md#fallback) is worth having. Not yet run on a coprocessor board. |
 
 None of them throws: a missing native library or an internal fault shows in `runner.getStatus()`.
 
@@ -86,10 +86,14 @@ void addCameraFrames(GTSAMCycleBatch batch) {
 }
 ```
 
+**Pose candidates.** The cameras' own pose solves, which the localizer uses only to find itself when its pose is wrong or missing. The
+code above does not pass them, so it cannot recover from a wrong pose: add them as [cameras](../using/cameras.md#pose-candidates) shows,
+and as every example does.
+
 **Pose resets.** A `PoseReset` is a pose robot code knows, such as the autonomous starting pose, with its time and its standard
 deviations: x, y, z in meters, then roll, pitch and yaw in radians. All six must be above zero, or the reset is dropped. The localizer
-needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from the cameras' pose solves, passed as [pose
-candidates](../using/cameras.md#pose-candidates).
+needs one to start, unless it [finds itself](../using/health-and-fallback.md#recovery) from pose candidates. A reset stamped with the
+current time is a little ahead of the newest odometry, and is applied once the odometry reaches it, a loop later.
 
 ## 4. Use the pose
 
@@ -103,11 +107,12 @@ if (result != null && result.hasPose()) {
 ```
 
 The result also has the full covariance, the health (`OK`, `DEGRADED` when no frame was accepted for a while, or `LOST`), and a report
-on every frame. Two helpers cover what a match needs, both on the
-[health, uncertainty and fallback](../using/health-and-fallback.md) page:
+on every frame. Two helpers are on the [health, uncertainty and fallback](../using/health-and-fallback.md) page:
 
-- `GTSAMFallbackPolicy` decides each loop whether to drive on the localizer or on another pose estimator the robot keeps running.
-- `GTSAMSmartPoseProvider` gives the pose at the newest odometry, since an asynchronous result is a loop or more old when it is read.
+- `GTSAMSmartPoseProvider` gives the pose at the newest odometry, since an asynchronous result is a loop or more old when it is read. Most
+  robots want it.
+- `GTSAMFallbackPolicy` decides each loop whether to drive on the localizer or on another pose estimator the robot keeps running. It is
+  optional, and most robots probably do not need a second estimator.
 
 ## Next
 

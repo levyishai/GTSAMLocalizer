@@ -8,7 +8,7 @@ AdvantageKit example's tests.
 | Example | Shows | Start here if |
 | --- | --- | --- |
 | [Basic](#basic) | The shortest correct use: odometry from the drivetrain, frames from the cameras, a reset, the pose. | You want to see the moving parts and nothing else. |
-| [Advanced](#advanced) | Simulation, the fallback to the drivetrain's own estimator, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts, solving on a coprocessor. | You are building a competition robot. |
+| [Advanced](#advanced) | Simulation, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts, an optional fallback to the drivetrain's own estimator, solving on a coprocessor. | You are building a competition robot. |
 | [AdvantageKit](#advantagekit) | The advanced example's features behind an AdvantageKit IO layer, with an IO that solves on the robot, one that solves on a coprocessor, and both replay modes. | Your robot code uses AdvantageKit. |
 
 ## Opening an example
@@ -27,9 +27,9 @@ The examples' `generated/TunerConstants.java` is for a generic robot; where it c
 The drivetrain's telemetry callback runs on its odometry thread, at up to 250 Hz, with the module positions, the gyro's raw heading and
 their time, which it converts to the FPGA clock. The example turns them into odometry steps with `GTSAMOdometryStepBuilder` and hands
 them to the main loop through a thread-safe queue. Each loop it builds a batch from the steps, every camera's frames and pose solves, and
-any reset, submits it, and reads the pose back. It resets the pose at the start of autonomous.
+any reset, submits it, and reads the pose back, with its health. It resets the pose at the start of autonomous.
 
-There is no simulation, no other estimator and no fallback: it is the smallest program that uses the library correctly.
+There is no simulation and no second estimator: it is the smallest program that uses the library correctly.
 
 ## Advanced
 
@@ -38,8 +38,9 @@ Everything in the basic example, and:
 - **Simulation:** Phoenix's drivetrain simulation and PhotonLib's camera simulation, so the whole program runs on a computer. The
   simulated robot really drives 2% farther than its wheels report, so its odometry drifts and the cameras have something to correct.
   The true, localizer, drivetrain and used poses are published to NetworkTables for AdvantageScope.
-- **Fallback:** the drivetrain's own estimator keeps running, fed with the cameras' multi-tag pose solves, and `GTSAMFallbackPolicy`
-  picks one each loop. A dashboard switch, `Localization/Use Localizer`, turns the localizer's pose off.
+- **Fallback (optional):** the drivetrain's own estimator keeps running, fed with the cameras' multi-tag pose solves, and
+  `GTSAMFallbackPolicy` picks one each loop. A dashboard switch, `Localization/Use Localizer`, turns the localizer's pose off. Most robots
+  probably do not need this part (see [fallback](../using/health-and-fallback.md#fallback)).
 - **Quality signals:** the Pigeon's pitch, roll and acceleration go to the step builder, so collisions and tipping are flagged.
 - **The pose now:** `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
 - **Maps:** the localizer starts from a map in the deploy folder when there is one, and with `SHOULD_LEARN_FIELD` a dashboard button
@@ -51,7 +52,7 @@ Everything in the basic example, and:
   (see [solving on a coprocessor](../using/coprocessor.md)).
 
 Its test drives the simulated robot 3 m sideways, with no pose reset for the localizer: the localizer must find the robot from the
-cameras' pose solves and end within 3 cm of it, while the wheels alone end about 5 cm off.
+cameras' pose solves and end within 3 cm of it, while the wheels alone end about 6 cm off.
 
 ## AdvantageKit
 
@@ -66,7 +67,7 @@ the template's files:
   back, so the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged
   results, and writes a batch file for `gtsamcalibrator`. See [logging and replay](../using/logging-and-replay.md).
 - `Drive.getPose()` is the localizer's pose while it is usable, brought forward to the newest odometry by `GTSAMSmartPoseProvider`,
-  and the template's estimator's otherwise. The pose brought forward is also the logged `Localizer/Pose`, so it lines up with the other
+  and the template's estimator's otherwise, an optional [fallback](../using/health-and-fallback.md#fallback). The pose brought forward is also the logged `Localizer/Pose`, so it lines up with the other
   estimator's in AdvantageScope. A dashboard switch, read through AdvantageKit so a replay sees the same value, turns the localizer's
   pose off.
 - **A coprocessor:** `RobotContainer` creates one localizer IO for a real or simulated robot: `LocalizerIOReal`, which solves on a

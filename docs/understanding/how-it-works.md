@@ -81,7 +81,8 @@ result's pose is at the newest odometry time: the newest grid pose, moved by the
 - **DEGRADED** after 1.5 s without an accepted frame: the pose rides on odometry alone, and its uncertainty grows.
 - **LOST** after 5 s without one, or before the localizer has a pose at all.
 
-Robot code decides what to do with the health; [`GTSAMFallbackPolicy`](../using/health-and-fallback.md#fallback) is a ready-made policy.
+Robot code decides what to do with the health, such as holding a shot while it is not OK.
+[`GTSAMFallbackPolicy`](../using/health-and-fallback.md#fallback) is a ready-made policy for robots that keep a second estimator.
 
 ## 8. Recovery
 
@@ -92,7 +93,8 @@ They are used only to recover, when the localizer is LOST, when the frames keep 
   gyro; its tags must be close enough (5 m), and its own frame's corners must fit it.
 - Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°.
 - Before the localizer is LOST, they must also come from at least two different tags, and the frames must have contradicted the pose for
-  half a second, so one tag that was moved is not enough.
+  half a second (none accepted, and at least five rejected by the gate or out of view from the pose), so one tag that was moved is not
+  enough.
 - Then the estimate is rebuilt from their time, and the inputs since then, which the localizer keeps for five seconds, are replayed into
   it, so nothing since is lost.
 

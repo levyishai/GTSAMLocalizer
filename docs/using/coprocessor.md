@@ -136,5 +136,7 @@ cmake --build --preset msvc-release --target gtsamlocalizer-coprocessor
 ```
 
 Then run `gtsamlocalizer-coprocessor --server 127.0.0.1` while the simulation runs. The library's own tests do this on Windows, and
-check that the program's results and exports are `GTSAMInlineRunner`'s, byte for byte. On Linux, fetch `linuxx86-64` and use the `linux`
-preset; that build is not part of CI.
+check that the program's results and exports are `GTSAMInlineRunner`'s, byte for byte. The program is
+`build/msvc/coprocessor/RelWithDebInfo/gtsamlocalizer-coprocessor.exe`. On Linux, fetch `linuxx86-64`, configure with
+`cmake --preset linux` and the same option, and build with `cmake --build build/linux --target gtsamlocalizer-coprocessor`; that build is not
+part of CI.
