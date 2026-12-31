@@ -101,6 +101,51 @@ TEST(CamerasCalibrationTest, mountsAreRecoveredAgainstOneTrustedTag) {
 }
 
 /**
+ * One tag at home, 57 cm lower than the robot code's layout has it, and the pose solves as a camera program gives them: against that layout,
+ * so 57 cm above the floor, and through mounts that are a degree or two off, so tilted. The solve starts from them all the same, and ends
+ * where it does with a tag at its layout height.
+ */
+TEST(CamerasCalibrationTest, aHomeTagFarFromItsLayoutHeightStartsTheSolve) {
+    simulator::ScenarioConfig scenario = createHomeScenario(30);
+    const TagConfig homeTag = scenario.trueLayout.tags.at(HOME_TRUSTED_TAG_ID);
+    scenario.trueLayout.tags = {{HOME_TRUSTED_TAG_ID, homeTag}};
+    const LocalizerConfig trueConfig = createHomeRobotConfig(scenario);
+    const simulator::SimulationResult run = simulator::Simulation::run(scenario, trueConfig);
+    const auto calibrate = [&](double heightDifferenceMeters) {
+        const gtsam::Pose3 above(gtsam::Rot3(), gtsam::Point3(0, 0, heightDifferenceMeters));
+        LocalizerConfig robotConfig = trueConfig;
+        robotConfig.tags.at(HOME_TRUSTED_TAG_ID).fieldToTag = above * homeTag.fieldToTag;
+        for (auto &[cameraID, camera] : robotConfig.cameras)
+            camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+        LogSegment segment = createSegment(run, robotConfig, "home");
+        for (CycleBatch &batch : segment.batches)
+            for (PoseCandidate &candidate : batch.poseCandidates)
+                candidate.fieldToRobot = above * candidate.fieldToRobot * trueConfig.cameras.at(candidate.cameraID).robotToCamera *
+                                         robotConfig.cameras.at(candidate.cameraID).robotToCamera.inverse();
+        CamerasOptions options;
+        options.tagHeightMeters = homeTag.fieldToTag.z();
+        options.shouldValidate = false;
+        std::ostringstream log;
+        std::string errorMessage;
+        const std::optional<CamerasCalibrationResult> result = calibrateCameras({segment}, {robotConfig}, options, CalibrationSettings(), log,
+                                                                                errorMessage);
+        EXPECT_TRUE(result.has_value()) << heightDifferenceMeters << " m: " << errorMessage;
+        return result;
+    };
+
+    const std::optional<CamerasCalibrationResult> atLayoutHeight = calibrate(0), lower = calibrate(0.57);
+
+    ASSERT_TRUE(atLayoutHeight.has_value() && lower.has_value());
+    for (const auto &[cameraID, camera] : lower->cameras) {
+        const gtsam::Pose3 difference = atLayoutHeight->cameras.at(cameraID).mount.between(camera.mount);
+        EXPECT_TRUE(camera.isCalibrated) << cameraID << ": " << camera.notCalibratedReason;
+        EXPECT_LT(difference.translation().norm(), 0.001) << cameraID;
+        EXPECT_LT(getAngleDegrees(difference), 0.05) << cameraID;
+        EXPECT_LT(trueConfig.cameras.at(cameraID).robotToCamera.between(camera.mount).translation().norm(), 0.01) << cameraID;
+    }
+}
+
+/**
  * With the time offsets kept, a camera whose frames come 12 ms later than their timestamps say is still reported.
  */
 TEST(CamerasCalibrationTest, aClearlyLateCameraIsReportedWhenTheTimeOffsetsAreKept) {

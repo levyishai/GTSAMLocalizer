@@ -87,6 +87,14 @@ TEST(LocalizerTest, estimationSwitchesAreValidatedAndTradeOffsAreWarnedAbout) {
     EXPECT_TRUE(Localizer(createConfig()).getConfigWarnings().empty());
 }
 
+TEST(LocalizerTest, aRewindBufferShorterThanTheCandidateWindowIsWarnedAbout) {
+    LocalizerConfig config = createConfig();
+    config.reinit.rewindBufferSeconds = 0.5 * config.reinit.candidateWindowSeconds;
+    EXPECT_EQ(1u, Localizer(config).getConfigWarnings().size());
+    config.reinit.isEnabled = false;
+    EXPECT_TRUE(Localizer(config).getConfigWarnings().empty());
+}
+
 TEST(LocalizerTest, poseFollowsOdometryAfterAReset) {
     Localizer localizer(createConfig());
     const gtsam::Pose3 startPose(gtsam::Rot3::Yaw(0.5), gtsam::Point3(2, 3, 0));

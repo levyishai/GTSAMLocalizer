@@ -40,6 +40,11 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
     /** The default queue capacity: one second of a 50 Hz loop. */
     public static final int DEFAULT_QUEUE_CAPACITY = 50;
     private static final long CLOSE_TIMEOUT_MILLISECONDS = 1000;
+    /**
+     * The solver thread's stack. While learning, the native solver needs about 240 KB, close to a small JVM's default for a thread, and a
+     * stack that overflows in native code ends the robot program. Only what is used takes memory. The library's StackTest solves in half of it.
+     */
+    private static final long SOLVER_STACK_BYTES = 2 * 1024 * 1024;
 
     private final LocalizerWorker worker = new LocalizerWorker();
     private final LinkedBlockingQueue<Job> jobs = new LinkedBlockingQueue<>();
@@ -76,7 +81,7 @@ public class GTSAMAsyncRunner implements GTSAMLocalizerRunner {
         this.backlogLimit = backlogLimit;
         this.queueCapacity = queueCapacity;
         this.nanosecondClock = nanosecondClock;
-        solverThread = new Thread(this::runJobs, "GTSAMLocalizer solver");
+        solverThread = new Thread(null, this::runJobs, "GTSAMLocalizer solver", SOLVER_STACK_BYTES);
         solverThread.setDaemon(true);
         solverThread.start();
     }

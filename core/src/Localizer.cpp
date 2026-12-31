@@ -380,6 +380,9 @@ namespace gtsamlocalizer {
                                "pixels. Calibrate the mounts first, then learn the tags.");
         if (areTagsEstimated && isAnyIntrinsicsEstimated)
             warnings.push_back("Tags and intrinsics are both estimated, and they trade off. Calibrate the intrinsics first, then learn the tags.");
+        if (config.reinit.isEnabled && config.reinit.rewindBufferSeconds < config.reinit.candidateWindowSeconds)
+            warnings.push_back("reinit.rewindBufferSeconds is below reinit.candidateWindowSeconds, so a recovery can start from a pose older than "
+                               "the odometry kept for it, and miss the robot's motion in between.");
         return warnings;
     }
 

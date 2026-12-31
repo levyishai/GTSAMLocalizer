@@ -88,6 +88,52 @@ TEST(ResultFilesTest, anUnconfirmedOdometryScaleIsNotApplied) {
 }
 
 /**
+ * A noise fit the calibration did not confirm is not applied, with a note. Values without a fit, which a person wrote, are.
+ */
+TEST(ResultFilesTest, anUnconfirmedNoiseFitIsNotApplied) {
+    const nlohmann::json values = OdometryNoiseModel().toJson();
+    const auto isApplied = [&](const nlohmann::json &result, std::vector<std::string> &notes) {
+        LocalizerConfig config = createConfig();
+        std::optional<OdometryNoiseModel> odometryNoise;
+        std::string errorMessage;
+        EXPECT_TRUE(applyResult(result, config, odometryNoise, notes, errorMessage)) << errorMessage;
+        return odometryNoise.has_value();
+    };
+    std::vector<std::string> notes;
+
+    EXPECT_TRUE(isApplied({{"odometryNoise", values}}, notes));
+    EXPECT_TRUE(isApplied({{"odometryNoise", values}, {"noiseFit", {{"confirmed", true}}}}, notes));
+    EXPECT_FALSE(hasNote(notes, "odometryNoise is not confirmed"));
+    EXPECT_FALSE(isApplied({{"odometryNoise", values}, {"noiseFit", {{"confirmed", false}}}}, notes));
+    EXPECT_TRUE(hasNote(notes, "odometryNoise is not confirmed")) << ::testing::PrintToString(notes);
+}
+
+/**
+ * A result also holds the time offset and the lens calibration its solve took as given. The batch file's may be newer, so they stay, with a
+ * note where they differ.
+ */
+TEST(ResultFilesTest, onlyWhatWasEstimatedIsApplied) {
+    LocalizerConfig config = createConfig();
+    config.cameras.at(0).timeOffsetSeconds = 0.004;
+    const LocalizerConfig before = config;
+    const nlohmann::json oldLens = {{"cameraMatrix", {880, 0, 641, 0, 885, 401, 0, 0, 1}}, {"distortionCoefficients", {0, 0, 0, 0, 0, 0, 0, 0}}};
+    const gtsam::Pose3 newMount(gtsam::Rot3::Yaw(0.2), gtsam::Point3(0.31, 0.19, 0.42));
+    const nlohmann::json result = {{"cameras", {{{"id", 0}, {"isCalibrated", true}, {"robotToCamera", {{"value", toJson(newMount)}}},
+                                                 {"timeOffsetSeconds", {{"value", 0.004}, {"estimated", false}}},
+                                                 {"intrinsics", {{"value", oldLens}, {"estimated", false}}}}}}};
+    std::optional<OdometryNoiseModel> odometryNoise;
+    std::vector<std::string> notes;
+    std::string errorMessage;
+
+    ASSERT_TRUE(applyResult(result, config, odometryNoise, notes, errorMessage)) << errorMessage;
+
+    EXPECT_TRUE(config.cameras.at(0).robotToCamera.equals(newMount, 1e-9));
+    EXPECT_EQ(before.cameras.at(0).intrinsics, config.cameras.at(0).intrinsics);
+    EXPECT_TRUE(hasNote(notes, "camera 0's lens calibration was not estimated")) << ::testing::PrintToString(notes);
+    EXPECT_FALSE(hasNote(notes, "time offset")) << "it is the same: " << ::testing::PrintToString(notes);
+}
+
+/**
  * A camera the result did not calibrate (too few frames, say) keeps the config's values, with a note: its estimate rests on too little.
  */
 TEST(ResultFilesTest, aCameraThatWasNotCalibratedIsNotApplied) {
