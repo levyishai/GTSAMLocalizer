@@ -292,9 +292,9 @@ namespace gtsamlocalizer {
             double cooldownSeconds = 2.0;
             /**
              * A localizer that has a pose may also reinitialize before it is LOST, once no frame was accepted for this long while the
-             * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see. The agreeing
-             * candidates must then come from at least two different tags, so one tag that was moved cannot pull the robot with it. A value
-             * of lostAfterSeconds or more turns it off.
+             * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see, or wheels that turned
+             * without moving the robot. One tag is enough, since that is often all a camera sees, so a tag that was moved by more than the
+             * gate allows takes the pose with it while it is the only one in sight. A value of lostAfterSeconds or more turns it off.
              */
             double contradictionSeconds = 0.5;
             /** The standard deviations of the prior that a reinit puts on the candidate pose: x, y, z, roll, pitch, yaw. */

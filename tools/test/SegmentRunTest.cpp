@@ -150,7 +150,7 @@ TEST(SegmentRunTest, anEvaluationNeedsAWindowLongerThanItsDelay) {
 TEST(SegmentRunTest, aCalibrationHoldsTheRobotStrictlyToTheFloor) {
     LocalizerConfig strict;
     strict.planarTiltStandardDeviationRadians = 0.0005;
-    EXPECT_FALSE(holdStrictlyToTheFloor(strict));
+    EXPECT_FALSE(holdToCalibrationConditions(strict));
     EXPECT_DOUBLE_EQ(0.0005, strict.getFloorTiltStandardDeviationRadians());
 
     LocalizerConfig tilting;
@@ -158,11 +158,15 @@ TEST(SegmentRunTest, aCalibrationHoldsTheRobotStrictlyToTheFloor) {
     LocalizerConfig loose;
     loose.planarHeightStandardDeviationMeters = 0.05;
     loose.planarTiltStandardDeviationRadians = 0.02;
-    for (LocalizerConfig config : {tilting, loose}) {
-        EXPECT_TRUE(holdStrictlyToTheFloor(config));
+    LocalizerConfig shifting;
+    shifting.cameras[0].tagShiftStandardDeviationPixels = 12;
+    for (LocalizerConfig config : {tilting, loose, shifting}) {
+        EXPECT_TRUE(holdToCalibrationConditions(config));
         EXPECT_FALSE(config.gyroTilt.isEnabled);
         EXPECT_DOUBLE_EQ(LocalizerConfig().planarHeightStandardDeviationMeters, config.getFloorHeightStandardDeviationMeters());
         EXPECT_DOUBLE_EQ(LocalizerConfig().planarTiltStandardDeviationRadians, config.getFloorTiltStandardDeviationRadians());
+        for (const auto &[cameraID, camera] : config.cameras)
+            EXPECT_EQ(0, camera.tagShiftStandardDeviationPixels);
     }
 }
 

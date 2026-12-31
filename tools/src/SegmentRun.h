@@ -122,11 +122,12 @@ namespace gtsamlocalizer::tools {
     /**
      * Holds the robot to the floor as strictly as the defaults do, for a calibration, whatever the robot's config did in a match: a calibration
      * is driven on a flat floor, and the floor is what keeps the mounts and the tags it estimates level. The gyro's tilt is turned off, and a
-     * height or tilt that may vary more than by default goes back to it.
+     * height or tilt that may vary more than by default goes back to it. The cameras' whole-tag shift is turned off too: the errors of tags and
+     * mounts it stands for are what a calibration measures.
      *
      * @return whether that changed the config
      */
-    bool holdStrictlyToTheFloor(LocalizerConfig &config);
+    bool holdToCalibrationConditions(LocalizerConfig &config);
 
     /**
      * @param mapErrorMessage when given, set to why the segment's saved map cannot be read, if it cannot (the robot then ran without it

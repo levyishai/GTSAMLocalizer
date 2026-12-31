@@ -29,7 +29,7 @@ it on the robot loop's thread.
 
 The localizer needs a first pose: a `PoseReset`, or pose candidates that agree (see [recovery](health-and-fallback.md#recovery)). Until
 then every frame is `REJECTED_NOT_INITIALIZED` and the health is LOST. Submit a reset at the start of autonomous, or pass the cameras'
-multi-tag solves as candidates. Single-tag solves alone cannot give a first pose (see [what a candidate needs](cameras.md#pose-candidates)).
+solves as candidates. Those of one tag alone cannot give a first pose (see [what a candidate needs](cameras.md#pose-candidates)).
 
 A reset the localizer cannot use is dropped, and `result.inputProblemCounts().resets()` counts it: one with a standard deviation of zero
 (all six must be above zero, also those of z, roll and pitch), or with a time that is older than the odometry the localizer keeps or more
@@ -56,6 +56,9 @@ than half a second ahead of it, such as a time that is not in FPGA seconds.
 **It is off by a few centimeters everywhere on a real field, the same way.** The field's tags are not where the layout says. Learn the
 field; with the average gauge, the learned map follows the layout's average, so measure one tag and use it as the reference for the
 best result (see [gauges](learning.md#gauges)).
+
+**It trembles by a few centimeters while the robot drives.** Each frame pulls the pose a little differently. Say how much a whole tag may
+be shifted ([pixel noise](cameras.md#pixel-noise)) and how much the timestamps scatter ([time](cameras.md#time)).
 
 **It drifts between frames, or lags in turns.** The odometry's standard deviations are too small, so the cameras cannot correct it, or
 the wheel scale is off. Calibrate the [wheel scale](../calibration/calibrating-a-robot.md#the-wheel-scale) and the

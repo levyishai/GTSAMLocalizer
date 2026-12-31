@@ -15,7 +15,8 @@ namespace gtsamlocalizer {
      * gently toward the candidates, are not implemented.
      * <p>
      * A rebuild needs the health to be LOST, frames that keep contradicting the pose, or a reinit request, plus a set of trusted candidates
-     * that agree with each other. This is also how the localizer starts when it was never given a pose.
+     * that agree with each other. This is also how the localizer starts when it was never given a pose, from several tags at once or from
+     * different tags one at a time.
      * The manager only reads its inputs and the core's state, both of which come from logged inputs, so replay stays deterministic.
      */
     class ReinitManager {
@@ -97,8 +98,8 @@ namespace gtsamlocalizer {
         bool isTrusted(const StoredCandidate &storedCandidate, const LocalizerCore &core) const;
 
         /**
-         * @return whether the cameras have seen tags for a while, and none where the pose expects them: the pose is wrong, or the tags they
-         * see were moved
+         * @return whether the cameras have seen tags for a while, and none where the pose expects them: the pose is wrong, or, far less
+         * often, the tags they see were moved
          */
         bool isPoseContradicted(const LocalizerCore &core) const;
 

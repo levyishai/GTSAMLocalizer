@@ -414,6 +414,36 @@ TEST(ReinitScenarioTest, recoversQuicklyFromAPushTheOdometryDidNotSee) {
 }
 
 /**
+ * The robot is held in place for a second while its wheels keep turning, as against a field element or another robot, and odometry reports
+ * the whole drive. The pose must follow the cameras while it lasts, and be right as soon as it is over: what was seen before the wheels
+ * slipped only repeats the wrong pose.
+ */
+TEST(ReinitScenarioTest, recoversWhileAndAfterTheWheelsTurnInPlace) {
+    const double startSeconds = 8.0, endSeconds = 9.0, stepSeconds = 0.01;
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 14;
+    const Trajectory smooth(scenario.trajectory, {});
+    double hiddenMeters = 0;
+    for (double timeSeconds = startSeconds; timeSeconds < endSeconds; timeSeconds += stepSeconds) {
+        const gtsam::Point3 driven = smooth.getSmoothPose(timeSeconds + stepSeconds).translation() - smooth.getSmoothPose(timeSeconds).translation();
+        scenario.shifts.push_back({timeSeconds + stepSeconds, -driven.x(), -driven.y(), 0});
+        hiddenMeters += driven.norm();
+    }
+
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.reinit.cooldownSeconds = 0.2;
+    const SimulationResult result = Simulation::run(scenario, config);
+    const SimulationResult waitingResult = Simulation::run(scenario, createConfigWithoutQuickRecovery(scenario));
+    printSummary("wheels turning in place", result, endSeconds + 0.75);
+    printSummary("wheels turning in place, waiting", waitingResult, endSeconds + 0.75);
+
+    ASSERT_GT(hiddenMeters, 1.0);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(startSeconds), 0.8 * hiddenMeters);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(endSeconds + 0.75), 0.08);
+    EXPECT_GT(waitingResult.calculateMaximumPositionErrorMeters(endSeconds + 0.75), 0.8 * hiddenMeters);
+}
+
+/**
  * A confident reset to the other alliance's side has the cameras see tags where the pose puts them behind the robot. Those frames contradict
  * the pose as much as tags at the wrong place in the image do, so the localizer does not wait until it is LOST.
  */
