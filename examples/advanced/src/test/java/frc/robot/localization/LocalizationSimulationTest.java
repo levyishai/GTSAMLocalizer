@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ctre.phoenix6.swerve.SwerveDrivetrain.SwerveDriveState;
 import com.ctre.phoenix6.swerve.SwerveRequest;
 import com.levyishai.gtsamlocalizer.result.Health;
+import com.levyishai.gtsamlocalizer.runner.GTSAMAsyncRunner;
 import edu.wpi.first.hal.HAL;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
@@ -25,6 +26,7 @@ class LocalizationSimulationTest {
     private static final Pose2d START_POSE = new Pose2d(2.2, 4.0, Rotation2d.kZero);
     private static final double DRIVING_SECONDS = 6, TOTAL_SECONDS = 7;
     private static final double SPEED_METERS_PER_SECOND = 0.5;
+    private static final int FAILURE_LOOP = 150;
 
     @BeforeAll
     static void startSimulation() {
@@ -58,14 +60,14 @@ class LocalizationSimulationTest {
                 localization.update();
                 final SwerveDriveState state = drivetrain.getState();
                 wheelOdometry.update(state.RawHeading, state.ModulePositions);
-                if (Double.isNaN(secondsUntilFound) && localization.getLocalizerPose().isPresent())
+                if (Double.isNaN(secondsUntilFound) && localization.getPose().isPresent())
                     secondsUntilFound = timeSeconds;
                 Thread.sleep(LOOP_PERIOD_MILLISECONDS);
             }
             drivetrain.setControl(new SwerveRequest.Idle());
 
             final Pose2d truePose = simulation.getTruePose();
-            final double localizerErrorMeters = localization.getLocalizerPose().orElseThrow().getTranslation().getDistance(truePose.getTranslation());
+            final double localizerErrorMeters = localization.getPose().orElseThrow().getTranslation().getDistance(truePose.getTranslation());
             final double wheelErrorMeters = wheelOdometry.getPoseMeters().getTranslation().getDistance(truePose.getTranslation());
             System.out.printf("found after %.2f s; at the end, the localizer is %.3f m from the true pose and the wheels alone %.3f m%n",
                     secondsUntilFound, localizerErrorMeters, wheelErrorMeters);
@@ -73,6 +75,42 @@ class LocalizationSimulationTest {
             assertTrue(secondsUntilFound < 3, "the localizer must find the robot from the pose solves");
             assertEquals(Health.OK, localization.getHealth());
             assertTrue(localizerErrorMeters < 0.03, "the localizer must follow the robot");
+        }
+    }
+
+    /**
+     * The solver fails while the robot drives. The localizer must be started again at the pose the robot had, so the pose stays with the robot
+     * through the failure.
+     */
+    @Test
+    void aLocalizerThatFailsIsStartedAgainWhereTheRobotIs() throws InterruptedException {
+        try (Drivetrain drivetrain = TunerConstants.createDrivetrain(); GTSAMAsyncRunner runner = new GTSAMAsyncRunner()) {
+            drivetrain.resetPose(START_POSE);
+            final VisionSimulation simulation = new VisionSimulation(drivetrain);
+            simulation.resetTruePose(START_POSE);
+            final Localization localization = new Localization(drivetrain, runner);
+            final SwerveRequest.RobotCentric drive = new SwerveRequest.RobotCentric().withVelocityY(SPEED_METERS_PER_SECOND);
+            boolean wasLostAfterFailure = false;
+
+            for (int loop = 0; loop < 2 * FAILURE_LOOP; loop++) {
+                if (loop == FAILURE_LOOP) {
+                    assertEquals(Health.OK, localization.getHealth());
+                    runner.injectNativeFault();
+                }
+                drivetrain.setControl(drive);
+                simulation.update();
+                localization.update();
+                if (loop >= FAILURE_LOOP) {
+                    wasLostAfterFailure |= localization.getHealth() == Health.LOST;
+                    final double errorMeters =
+                            localization.getPose().orElseThrow().getTranslation().getDistance(simulation.getTruePose().getTranslation());
+                    assertTrue(errorMeters < 0.08, "the pose is " + errorMeters + " m from the robot, " + (loop - FAILURE_LOOP) + " loops after the failure");
+                }
+                Thread.sleep(LOOP_PERIOD_MILLISECONDS);
+            }
+
+            assertTrue(wasLostAfterFailure, "the failure must show in the health");
+            assertEquals(Health.OK, localization.getHealth());
         }
     }
 }

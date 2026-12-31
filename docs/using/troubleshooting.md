@@ -11,14 +11,14 @@ than the Java library; the fault message says which. A version mismatch means st
 the platforms on the [installation](../getting-started/installation.md#requirements) page.
 
 **The status has `CREATE_FAILED`.** The config cannot make a localizer, for example a camera without a calibration or a standard
-deviation of zero for something estimated, or the saved map holds values the localizer cannot use, such as a tag with an invalid pose.
+deviation of zero for something estimated, or a map text holds values the localizer cannot use, such as a tag with an invalid pose.
 The fault message names the problem. A restart with the same config and map cannot fix it. The localizer is created with the first batch, so
 the status right after `start` does not show it yet.
 
 **The status has `NATIVE_CALL_FAILED` or `UNEXPECTED_EXCEPTION`.** The solver failed, or a config or batch could not be handed to it. Start
 the runner again, with a reset. It should not happen: please [report it](#something-else) with the fault message.
 
-**A saved map seems to be ignored.** A map text that cannot be read is not a fault: the localizer starts from the config alone, and
+**A map text seems to be ignored.** One that cannot be read is not a fault: the localizer starts from the config alone, and
 `runner.getWarnings()` says why. It returns a `CompletableFuture`: once after `start`, log what it gives with `thenAccept`, and never wait for
 it on the robot loop's thread.
 
@@ -72,7 +72,7 @@ usually mean that the frames' times are far off, by some 50 ms or more: check th
 ## The runner falls behind
 
 **`OVERLOADED` or `STALLED`.** The solver cannot keep up, so the runner drops whole batches or a batch waits too long. Learning is the usual
-cause: estimated tags make every update far more expensive. Keep the tags `FIXED` with a learned map in matches; while learning, a longer
+cause: estimated tags make every update far more expensive. Keep the tags `FIXED` with a learned layout in matches; while learning, a longer
 `estimationUpdateIntervalSeconds` updates less often. `status.meanSolveTimeSeconds()` and `p99SolveTimeSeconds()` show the cost, and
 [`gtsamcalibrator benchmark`](../calibration/gtsamcalibrator.md#benchmark) measures it on a log.
 

@@ -22,12 +22,15 @@ template's NavX gyro option is left out, with its Studica vendordep; a robot wit
 - **Quality signals**: `GyroIOPigeon2` also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's
   odometry thread with the yaw. They go to the step builder with the odometry samples, so collisions and tipping are flagged, in a
   replay too (`Localizer/WasCollisionDetected`). The simulated robot has no gyro IO, so it passes none.
-- **Maps**: the localizer starts from `src/main/deploy/gtsam/map.txt` when it exists, and the dashboard's `Localizer/Save Map` button
-  saves what it learned (with `LocalizerConstants.SHOULD_LEARN_FIELD` set) to `gtsam/learned-map.txt` in the robot's operating
-  directory. To use it, copy that file to `src/main/deploy/gtsam/map.txt` and deploy. The IO reads and writes the files, and logs the map it started from, so a replay touches no file. The tag poses being
-  learned are logged as `Localizer/Map/TagPoses`, for AdvantageScope's 3D field, with their IDs and how far each has moved.
-- **Warnings**: the localizer's warnings about its config and map, such as a map it cannot read, are a logged input, and `Localizer`
-  reports each one to the Driver Station, in a replay too.
+- **Learning the field**: with `LocalizerConstants.SHOULD_LEARN_FIELD` set, the localizer learns where the field's tags really are, and the
+  dashboard's `Localizer/Save Layout` button saves them as a WPILib field layout, `gtsam/learned-layout.json` in the robot's operating
+  directory. To use it, copy that file, or `gtsamcalibrator`'s `layout.json`, to `src/main/deploy/gtsam/layout.json`, deploy with the
+  switch off, and give PhotonVision the same file. The tag poses being learned are logged as `Localizer/Map/TagPoses`, for
+  AdvantageScope's 3D field, with their IDs and how far each has moved.
+- **Calibrated values**: the cameras' mounts and time offsets are in `VisionConstants`, and the wheel scale is
+  `LocalizerConstants.ODOMETRY_SCALE`.
+- **Warnings**: the localizer's warnings about its config are a logged input, and `Localizer` reports each one to the Driver Station, in a
+  replay too.
 - **Camera mounts**: with `LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS` set, the localizer learns every camera's mount and time
   offset as the robot drives, and the dashboard's `Localizer/Save Calibration` button writes them, with their standard deviations, to
   `gtsam/calibration.json` in the robot's operating directory.
@@ -48,5 +51,5 @@ To replay a log, set `simMode` to `REPLAY`.
 
 `./gradlew test` checks the IO layer without a robot: the gyro's signals reach the step builder and flag a collision, the Pigeon's IO
 samples them with the yaw on Phoenix's simulated device, the Limelight's IO reads results in the form a Limelight publishes them, the
-inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal` warns about a map it cannot read, and `LocalizerIOCoprocessor`
+inputs pass through an AdvantageKit log table unchanged, `LocalizerIOReal` reports the localizer's warnings, and `LocalizerIOCoprocessor`
 reports a stall, which the fallback policy acts on, while no coprocessor answers.

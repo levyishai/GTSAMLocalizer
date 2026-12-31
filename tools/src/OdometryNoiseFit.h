@@ -3,6 +3,7 @@
 #include "Calibration.h"
 #include "LogSegment.h"
 #include "OdometryNoiseModel.h"
+#include "RobotCode.h"
 
 #include <nlohmann/json.hpp>
 
@@ -126,6 +127,11 @@ namespace gtsamlocalizer::tools {
     std::optional<NoiseFitResult> fitOdometryNoise(const std::vector<LogSegment> &segments, const std::vector<LocalizerConfig> &configs,
                                                    const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage,
                                                    const std::optional<OdometryNoiseModel> &pathNoise = std::nullopt);
+
+    /**
+     * @return the recommended values as Java lines for the library's OdometryStepConfig
+     */
+    std::vector<RobotCode> createRobotCode(const NoiseFitResult &result);
 
     std::string formatNoiseFitReport(const NoiseFitResult &result);
 

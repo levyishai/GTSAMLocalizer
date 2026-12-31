@@ -5,11 +5,10 @@ the same build. With AdvantageKit, that makes a match replayable exactly, and le
 
 ## What to log
 
-At startup, log what ties a log to the library and map it ran with:
+At startup, log the version of the library, which ties the log to it:
 
 ```java
 Logger.recordMetadata("GTSAMLocalizerVersion", GTSAMLocalizerVersion.VERSION);
-Logger.recordMetadata("GTSAMLocalizerMapHash", GTSAMLocalizer.calculateMapHash(mapText));
 ```
 
 Then, every loop:
@@ -26,8 +25,8 @@ inputs:
 @AutoLog
 public static class LocalizerIOInputs {
     public RunnerStatus status = RunnerStatus.EMPTY;
-    /** The map the localizer started from. */
-    public String mapText = "";
+    /** What the running localizer warned about. */
+    public String[] warnings = new String[0];
 }
 ```
 
@@ -37,8 +36,8 @@ passes `inputs.status` to the fallback policy, in a real run and in a replay ali
 - The field starts as `RunnerStatus.EMPTY`, never as null: AdvantageKit finds the protobuf type from the field's value.
 - AdvantageKit warns when a protobuf type is logged for the first time while the robot is enabled, because that first value takes
   longer. Process the inputs from the first loop on, as an IO layer does, and the first status is logged while the robot is disabled.
-- The map file is read from the disk when the localizer starts, so its text is an input of its own, as are the runner's warnings:
-  a replay then needs no file.
+- The runner's warnings are an input of their own, since the runner gives them some loops after the start. So is the text of a
+  [map](learning.md#going-on-learning-from-an-earlier-run), in robot code that loads one from a file: a replay then needs no file.
 
 The status also says whether the batch submitted last was dropped, or lost its tag frames (`wasLatestBatchDropped()` and
 `wasLatestVisionDropped()`), so the log holds what `submit` returned without another input. A whole batch is dropped in four cases:
@@ -98,7 +97,7 @@ exactly as it ran. Use it to debug robot code. It is exact: a status read back f
 its result included.
 
 **Solving again.** In a replay, a `GTSAMInlineRunner` can solve the logged batches again, with the same or other settings, next to the
-logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
+logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned layout or a
 calibration on a real match before deploying it. It is close, not identical: a computer's build of the library differs from the
 robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
 asynchronous runner on a loaded robot may have dropped a late batch, or its frames, that a replay solves.
@@ -126,4 +125,5 @@ during a match. `gtsamcalibrator inspect` lists what a file holds. The C++ `Batc
 
 > [!NOTE]
 > A replay must run with the constants the log was recorded with, such as the camera mounts and the odometry settings, since the
-> batches are rebuilt from the logged inputs by the replaying code.
+> batches are rebuilt from the logged inputs by the replaying code. A learned `layout.json` in the deploy folder is one of them: a replay
+> reads the one on the computer.

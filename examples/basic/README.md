@@ -7,7 +7,7 @@ The shortest correct use of GTSAMLocalizer on CTRE's generated swerve with Photo
   `GTSAMAsyncRunner`, and the newest pose comes back.
 - `localization/LocalizationCamera.java`: one PhotonVision camera's raw tag corners, and its pose solves, multi-tag or single-tag, as pose
   candidates.
-- `localization/LocalizationConstants.java`: the cameras' names and mounts. Set them to your robot's.
+- `localization/LocalizationConstants.java`: the cameras' names, mounts and time offsets, and the wheel scale. Set them to your robot's.
 
 The pose is on the dashboard as `Localization/Field`, and `Localization.getHealth()` says how far to rely on it. The localizer starts once
 every camera has reported its calibration, or after 10 seconds with those that have, and starts again when another one does. The pose is

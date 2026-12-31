@@ -30,7 +30,8 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
      * localizer starts from the config's tags, and {@link #getWarnings()} says so.
      *
      * @param config  the localizer's settings, read during this call, so later changes to the object have no effect
-     * @param mapText a map's text, as {@link #exportMap()} gives it, or an empty text to start from the config's tags alone
+     * @param mapText an empty text, to start from the config's tags. Only a localizer that goes on learning from an earlier run needs a
+     *                map's text, as {@link #exportMap()} gives it. The map's values replace the config's, the cameras' included
      */
     void start(GTSAMLocalizerConfig config, String mapText);
 
@@ -52,17 +53,18 @@ public interface GTSAMLocalizerRunner extends AutoCloseable {
     RunnerStatus getStatus();
 
     /**
-     * Exports what the running localizer holds as a map file's text, to save and pass to {@link #start} on a later run. No export changes
-     * the localizer, and each export's future completes after every batch submitted before the call is solved. The future may fail once the
-     * runner is closed.
+     * Exports what the running localizer holds as a map's text, with how sure it is of each value, to pass to {@link #start} of a later run
+     * that goes on learning. To use the learned tags as they are, as in a match, use {@link #exportLayoutJson()}, which the rest of the robot
+     * code and PhotonVision read too. No export changes the localizer, and each export's future completes after every batch submitted before
+     * the call is solved. The future may fail once the runner is closed.
      *
      * @return the map's text, or an empty text when no localizer is running, it is faulted, or the export failed
      */
     CompletableFuture<String> exportMap();
 
     /**
-     * @return the map's tags as WPILib AprilTagFieldLayout JSON, which AprilTagFieldLayout and PhotonVision can load, or an empty text when
-     * no localizer is running, it is faulted, or the export failed
+     * @return the learned tags as WPILib AprilTagFieldLayout JSON, which AprilTagFieldLayout and PhotonVision can load, and which a later
+     * run's config is made from; or an empty text when no localizer is running, it is faulted, or the export failed
      */
     CompletableFuture<String> exportLayoutJson();
 

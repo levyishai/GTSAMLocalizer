@@ -8,8 +8,8 @@ AdvantageKit example's tests.
 | Example | Shows | Start here if |
 | --- | --- | --- |
 | [Basic](#basic) | The shortest correct use: odometry from the drivetrain, frames from the cameras, a reset, the pose. | You want to see the moving parts and nothing else. |
-| [Advanced](#advanced) | Simulation, the odometry's quality signals, the pose now, saving a learned map, learning the cameras' mounts, an optional fallback to the drivetrain's own estimator, solving on a coprocessor. | You are building a competition robot. |
-| [AdvantageKit](#advantagekit) | The advanced example's features behind an AdvantageKit IO layer, with an IO that solves on the robot, one that solves on a coprocessor, and both replay modes. | Your robot code uses AdvantageKit. |
+| [Advanced](#advanced) | Simulation, the odometry's quality signals, the pose now, the localizer's health, learning the field and saving it, learning the cameras' mounts, solving on a coprocessor. | You are building a competition robot. |
+| [AdvantageKit](#advantagekit) | The advanced example's features behind an AdvantageKit IO layer, a fallback to the template's own estimator, with an IO that solves on the robot, one that solves on a coprocessor, and both replay modes. | Your robot code uses AdvantageKit. |
 
 ## Opening an example
 
@@ -29,7 +29,7 @@ their time, which it converts to the FPGA clock. The example turns them into odo
 them to the main loop through a thread-safe queue. Each loop it builds a batch from the steps, every camera's frames and pose solves, and
 any reset, submits it, and reads the pose back, with its health. It resets the pose at the start of autonomous.
 
-There is no simulation and no second estimator: it is the smallest program that uses the library correctly.
+There is no simulation, and nothing is learned: it is the smallest program that uses the library correctly.
 
 ## Advanced
 
@@ -37,19 +37,21 @@ Everything in the basic example, and:
 
 - **Simulation:** Phoenix's drivetrain simulation and PhotonLib's camera simulation, so the whole program runs on a computer. The
   simulated robot really drives 2% farther than its wheels report, so its odometry drifts and the cameras have something to correct.
-  The true, localizer, drivetrain and used poses are published to NetworkTables for AdvantageScope.
-- **Fallback (optional):** the drivetrain's own estimator keeps running, fed with the cameras' multi-tag pose solves, and
-  `GTSAMFallbackPolicy` picks one each loop. A dashboard switch, `Localization/Use Localizer`, turns the localizer's pose off. Most robots
-  probably do not need this part (see [fallback](../using/health-and-fallback.md#fallback)).
+  The true pose and the localizer's are published to NetworkTables for AdvantageScope.
 - **Quality signals:** the Pigeon's pitch, roll and acceleration go to the step builder, so collisions and tipping are flagged.
 - **The pose now:** `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
-- **Maps:** the localizer starts from a map in the deploy folder when there is one, and with `SHOULD_LEARN_FIELD` a dashboard button
-  saves what it learned, and the tag poses being learned are published for AdvantageScope's 3D field.
-- **Warnings:** the localizer's warnings about its config and map, such as a map it cannot read, are reported to the Driver Station.
+- **Faults:** the localizer's health and any fault are on the dashboard, a localizer that faulted is started again at the pose the robot
+  had, and its warnings about its config are reported to the Driver Station.
+- **Learning the field:** with `SHOULD_LEARN_FIELD`, the localizer learns where the tags are, their poses are published for
+  AdvantageScope's 3D field, and a dashboard button saves them as a field layout. The robot code uses a learned layout when there is one in
+  the deploy folder (see [using the learned field](../using/learning.md#using-the-learned-field)).
 - **Camera mounts:** with `SHOULD_LEARN_CAMERA_MOUNTS`, the localizer learns every camera's mount and time offset as the robot drives,
   and a dashboard button saves them as JSON (see [learning a camera's mount](../using/learning.md#learning-a-cameras-mount)).
 - **A coprocessor:** with `SHOULD_USE_COPROCESSOR`, an ARM64 coprocessor running the coprocessor program solves instead of the robot
   (see [solving on a coprocessor](../using/coprocessor.md)).
+
+There is no second pose estimator, which most robots probably do not need; the [fallback](../using/health-and-fallback.md#fallback)
+section shows how to keep one, and the AdvantageKit example does.
 
 Its test drives the simulated robot 3 m sideways, with no pose reset for the localizer: the localizer must find the robot from the
 cameras' pose solves and end within 3 cm of it, while the wheels alone end about 6 cm off.
@@ -67,8 +69,8 @@ the template's files:
   back, so the replay is exact; optionally, the replay also solves the rebuilt batches again with other settings, next to the logged
   results, and writes a batch file for `gtsamcalibrator`. See [logging and replay](../using/logging-and-replay.md).
 - `Drive.getPose()` is the localizer's pose while it is usable, brought forward to the newest odometry by `GTSAMSmartPoseProvider`,
-  and the template's estimator's otherwise, an optional [fallback](../using/health-and-fallback.md#fallback). The pose brought forward is also the logged `Localizer/Pose`, so it lines up with the other
-  estimator's in AdvantageScope. A dashboard switch, read through AdvantageKit so a replay sees the same value, turns the localizer's
+  and the template's estimator's otherwise, an optional [fallback](../using/health-and-fallback.md#fallback). The pose brought forward is
+  also the logged `Localizer/Pose`, so it lines up with the other estimator's in AdvantageScope. A dashboard switch, read through AdvantageKit so a replay sees the same value, turns the localizer's
   pose off.
 - **A coprocessor:** `RobotContainer` creates one localizer IO for a real or simulated robot: `LocalizerIOReal`, which solves on a
   thread of the robot's own, or, with `SHOULD_USE_COPROCESSOR` in `LocalizerConstants`, `LocalizerIOCoprocessor`, which sends the
@@ -79,13 +81,12 @@ the template's files:
 - **Quality signals:** the gyro IO also logs the Pigeon's pitch, roll and horizontal acceleration, sampled on the template's odometry
   thread with the yaw, and they go to the step builder with the odometry samples, so collisions and tipping are flagged in a replay
   too. The simulated robot has no gyro IO, so it passes none.
-- **Maps and camera mounts:** as in the advanced example, with `SHOULD_LEARN_FIELD` and `SHOULD_LEARN_CAMERA_MOUNTS`, and dashboard
-  buttons that save the learned map and the calibration JSON. The files are read and written in the IO, and the map the localizer
-  started from is a logged input, so a replay touches no file. The tag poses being learned are logged for AdvantageScope's 3D field,
-  with how far each has moved.
-- **Warnings:** the localizer's warnings, such as a map it cannot read, are a logged input, and are reported to the Driver Station.
+- **Learning the field and the camera mounts:** as in the advanced example, with `SHOULD_LEARN_FIELD` and `SHOULD_LEARN_CAMERA_MOUNTS`,
+  and dashboard buttons that save the learned layout and the calibration JSON. The files are written in the IO, so a replay writes none.
+  The tag poses being learned are logged for AdvantageScope's 3D field, with how far each has moved.
+- **Warnings:** the localizer's warnings about its config are a logged input, and are reported to the Driver Station.
 
 Its tests check, without a robot, that the gyro's signals reach the step builder, that the Pigeon's IO samples them with the yaw on
 Phoenix's simulated device, that the Limelight's IO reads results in the form a Limelight publishes them, that the inputs pass through an
-AdvantageKit log unchanged, that the real IO warns about a map it cannot read, and that the coprocessor IO reports a stall while no
+AdvantageKit log unchanged, that the real IO reports the localizer's warnings, and that the coprocessor IO reports a stall while no
 coprocessor answers.

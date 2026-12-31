@@ -55,7 +55,7 @@ GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
 RunnerStatus status = runner.getStatus();
 FallbackDecision decision = fallbackPolicy.update(isLocalizerEnabled, status);
 if (decision.shouldRestart()) {
-    runner.start(config, mapText);
+    runner.start(config, "");
     // then submit a reset from the other estimator's pose
 }
 Pose2d pose = decision.isUsingLocalizer() ? localizerPose : otherEstimatorPose;

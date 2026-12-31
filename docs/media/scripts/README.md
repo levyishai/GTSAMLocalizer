@@ -123,8 +123,8 @@ The two PhotonVision recordings start after the run's pose resets, once every po
 
 `../calibrator-page.png`, in the calibrator reference: `gtsamcalibrator gui --no-browser` started in a folder holding the tools
 tests' simulated home log (`home-calibration.batches`, written by `CamerasCalibrationTest`), and a `cameras` run with
-`--output calibration`, captured from a browser window 1400 px wide. It is cut above the list of written files, which shows the
-computer's own folders.
+`--output calibration`, captured from a browser window 1400 px wide and 1000 px high. The list of written files, which shows the
+computer's own folders, is below that.
 
 ## Files
 

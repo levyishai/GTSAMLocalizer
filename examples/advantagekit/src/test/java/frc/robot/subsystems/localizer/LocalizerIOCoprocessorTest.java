@@ -14,7 +14,6 @@ import com.levyishai.gtsamlocalizer.runner.RunnerStatus;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import frc.robot.subsystems.localizer.LocalizerIO.LocalizerIOInputs;
 import frc.robot.subsystems.vision.VisionConstants;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -25,32 +24,25 @@ import org.junit.jupiter.api.io.TempDir;
  * a robot sees while its coprocessor is off.
  */
 class LocalizerIOCoprocessorTest {
-  private static final String MAP_TEXT = "a saved map";
-
   /**
-   * The IO logs the map it started from and the waiting batches, reports a stall once a batch has
-   * waited longer than the runner's limit, which makes the fallback policy use the drive's own
-   * estimator, and saves no map file from an export that was never answered.
+   * The IO logs the waiting batches, reports a stall once a batch has waited longer than the
+   * runner's limit, which makes the fallback policy use the drive's own estimator, and saves no
+   * file from an export that was never answered.
    */
   @Test
-  void aMissingCoprocessorShowsAsAStall(@TempDir Path directory)
-      throws IOException, InterruptedException {
-    final Path mapPath = directory.resolve("map.txt");
-    final Path savedMapPath = directory.resolve("saved").resolve("learned-map.txt");
+  void aMissingCoprocessorShowsAsAStall(@TempDir Path directory) throws InterruptedException {
+    final Path savedLayoutPath = directory.resolve("saved").resolve("learned-layout.json");
     final Path savedCalibrationPath = directory.resolve("saved").resolve("calibration.json");
-    Files.writeString(mapPath, MAP_TEXT);
     final NetworkTableInstance instance = NetworkTableInstance.create();
     try (LocalizerIOCoprocessor io =
-        new LocalizerIOCoprocessor(instance, mapPath, savedMapPath, savedCalibrationPath)) {
+        new LocalizerIOCoprocessor(instance, savedLayoutPath, savedCalibrationPath)) {
       final LocalizerIOInputs inputs = new LocalizerIOInputs();
       io.updateInputs(inputs);
       assertEquals(RunnerStatus.EMPTY, inputs.status);
-      assertEquals("", inputs.mapText);
 
       io.start(GTSAMLocalizerConfig.createFromLayout(VisionConstants.aprilTagLayout));
       io.submit(new GTSAMCycleBatch(0, 1.0));
       io.updateInputs(inputs);
-      assertEquals(MAP_TEXT, inputs.mapText);
       assertEquals(1, inputs.status.queueDepth());
       assertFalse(inputs.status.isStalled());
       assertFalse(inputs.status.wasLatestBatchDropped());
@@ -58,13 +50,13 @@ class LocalizerIOCoprocessorTest {
       assertNull(inputs.status.latestResult());
 
       // The export's answer never comes, so after the runner's two seconds it is the empty one.
-      io.saveMap();
+      io.saveLayout();
       io.saveCalibration();
       Thread.sleep(2500);
       io.updateInputs(inputs);
       assertTrue(inputs.status.isStalled(), "a batch has waited longer than the stall limit");
       assertEquals(FaultCode.NONE, inputs.status.faultCode());
-      assertFalse(Files.exists(savedMapPath));
+      assertFalse(Files.exists(savedLayoutPath));
       assertFalse(Files.exists(savedCalibrationPath));
 
       final FallbackDecision decision = new GTSAMFallbackPolicy().update(true, inputs.status);

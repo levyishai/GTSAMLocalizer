@@ -74,7 +74,8 @@ namespace gtsamlocalizer::tools {
 
         std::vector<OptionDescription> createGaugeOptions() {
             return {createChoice("gauge", {"average", "reference"}, "What pins the map: the layout's average (the default), or one reference tag."),
-                    createChoice("hold", {"planar", "full"}, "With the reference gauge: its x, y and yaw (planar, the default), or its whole pose.")};
+                    createChoice("hold", {"planar", "full"}, "With the reference gauge: its x, y and yaw (planar, the default), or its whole pose."),
+                    createFlag("map", "Also writes map.txt, the library's own map, for a localizer that goes on learning. Fixed tags need only layout.json.")};
         }
 
         std::vector<OptionDescription> join(std::vector<OptionDescription> first, const std::vector<OptionDescription> &second) {

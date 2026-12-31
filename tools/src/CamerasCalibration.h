@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Calibration.h"
+#include "RobotCode.h"
 #include "Validation.h"
 
 #include <iosfwd>
@@ -123,6 +124,13 @@ namespace gtsamlocalizer::tools {
     std::optional<CamerasCalibrationResult> calibrateCameras(const std::vector<LogSegment> &segments,
                                                              const std::vector<LocalizerConfig> &startConfigs, const CamerasOptions &options,
                                                              const CalibrationSettings &settings, std::ostream &log, std::string &errorMessage);
+
+    /**
+     * @param unconfirmedReason why no camera is confirmed, when the cameras were checked together with something else
+     * @return each calibrated camera's values as Java lines for the library's CameraConfig: the mount as the WPILib Transform3d robot code
+     * passes on, and the time offset and the intrinsics only when they were estimated
+     */
+    std::vector<RobotCode> createRobotCode(const CamerasCalibrationResult &result, const std::string &unconfirmedReason = "");
 
     /**
      * @param shouldPrintRobotCode whether the report ends with the calibrated values as Java lines, ready to paste into robot code

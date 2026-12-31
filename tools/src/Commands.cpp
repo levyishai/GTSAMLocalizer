@@ -259,6 +259,8 @@ namespace gtsamlocalizer::tools {
             nlohmann::json json = result.has_value() ? toJson(result.value()) : nlohmann::json::object();
             json["odometryNoise"] = toNoiseValuesJson(noiseFit.value());
             json["noiseFit"] = toJson(noiseFit.value());
+            const std::vector<RobotCode> noiseCode = createRobotCode(noiseFit.value());
+            json["robotCode"] = toJson(result.has_value() ? join(createRobotCode(result.value()), noiseCode) : noiseCode);
             const std::string odometryReport = result.has_value() ? formatOdometryReport(result.value())
                                                                   : "warning: the odometry scale was not calibrated: " + errorMessage + "\n";
             const std::string check = "\nThe cameras were calibrated with the earlier odometry noise. To check that the fitted noise does not change "
@@ -323,19 +325,20 @@ namespace gtsamlocalizer::tools {
         }
 
         /**
-         * Writes the learned map as the localizer loads it, and as a WPILib field layout.
+         * Writes the learned tags as a WPILib field layout, and with --map also as the library's own map.
          */
         bool writeMapFiles(const Options &options, const MapState &map, double fieldLengthMeters, double fieldWidthMeters,
                            std::vector<std::string> &writtenFiles) {
             const std::filesystem::path directory = getOutputDirectory(options);
             std::string errorMessage;
-            if (!writeResultFile(directory / "map.txt", MapFile::serialize(map), writtenFiles, errorMessage) ||
-                !writeResultFile(directory / "layout.json", MapFile::exportLayoutJson(map, fieldLengthMeters, fieldWidthMeters), writtenFiles,
-                                 errorMessage)) {
+            if (!writeResultFile(directory / "layout.json", MapFile::exportLayoutJson(map, fieldLengthMeters, fieldWidthMeters), writtenFiles,
+                                 errorMessage) ||
+                (options.shouldWriteMap && !writeResultFile(directory / "map.txt", MapFile::serialize(map), writtenFiles, errorMessage))) {
                 std::cerr << "error: " << errorMessage << "\n";
                 return false;
             }
-            std::cout << "Wrote " << (directory / "map.txt").string() << " and " << (directory / "layout.json").string() << "\n";
+            std::cout << "Wrote " << (directory / "layout.json").string()
+                      << (options.shouldWriteMap ? " and " + (directory / "map.txt").string() : "") << "\n";
             return true;
         }
 

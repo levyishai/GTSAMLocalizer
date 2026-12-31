@@ -215,6 +215,13 @@ namespace gtsamlocalizer::tools {
         return stretches;
     }
 
+    std::vector<RobotCode> createRobotCode(const OdometryCalibrationResult &result) {
+        char line[160];
+        std::snprintf(line, sizeof(line), "    localizerConfig.odometryScale = %.6f;\n", result.odometryScale);
+        return {{"wheel scale", line, result.isConfirmed ? "" : result.confirmation,
+                 "Use it, or multiply the wheel radius in the drivetrain's constants by it: never both."}};
+    }
+
     std::string formatOdometryReport(const OdometryCalibrationResult &result) {
         std::ostringstream out;
         out << "Odometry scale: " << formatScale(result.odometryScale);
@@ -234,10 +241,9 @@ namespace gtsamlocalizer::tools {
             << "odometryScale to " << formatScale(result.odometryScale) << ".\n";
         out << "  Limits: the gyro's own scale error is in this result, and so is any error in the module locations, which turning in place "
                "cannot tell from the wheel radius.\n";
-        char javaLine[160];
-        std::snprintf(javaLine, sizeof(javaLine), "    localizerConfig.odometryScale = %.6f;\n", result.odometryScale);
+        const RobotCode robotCode = createRobotCode(result).front();
         out << "  For the robot code, ready to paste (localizerConfig is your GTSAMLocalizerConfig; or multiply the wheel radius instead):\n"
-            << (result.isConfirmed ? "" : "    // " + result.confirmation + "\n") << javaLine;
+            << (robotCode.unconfirmedReason.empty() ? "" : "    // " + robotCode.unconfirmedReason + "\n") << robotCode.code;
         out << "Segments used: " << result.usedSegments.size() << "\n";
         for (const std::string &excluded : result.excludedSegments)
             out << "  left out: " << excluded << "\n";
@@ -258,6 +264,7 @@ namespace gtsamlocalizer::tools {
                                                                                               : nlohmann::json(result.standardDeviation)},
                                    {"confirmed", result.isConfirmed}, {"confirmation", result.confirmation}}},
                 {"wheelRadiusFactor", result.odometryScale},
+                {"robotCode", toJson(createRobotCode(result))},
                 {"turns", {{"left", result.leftTurns}, {"right", result.rightTurns},
                            {"leftScale", result.leftScale.has_value() ? nlohmann::json(result.leftScale.value()) : nlohmann::json(nullptr)},
                            {"rightScale", result.rightScale.has_value() ? nlohmann::json(result.rightScale.value()) : nlohmann::json(nullptr)}}},

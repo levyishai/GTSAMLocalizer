@@ -12,17 +12,13 @@ import com.levyishai.gtsamlocalizer.config.CameraConfig;
 import com.levyishai.gtsamlocalizer.config.EstimationMode;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.config.TagEstimationConfig;
-import com.levyishai.gtsamlocalizer.result.EstimationReport;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
-import com.levyishai.gtsamlocalizer.result.QuantityEstimate;
-import com.levyishai.gtsamlocalizer.result.QuantityKind;
 import com.levyishai.gtsamlocalizer.runner.FallbackDecision;
 import com.levyishai.gtsamlocalizer.runner.GTSAMFallbackPolicy;
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
@@ -54,11 +50,13 @@ public class Localizer {
   private final LocalizerIOInputsAutoLogged inputs = new LocalizerIOInputsAutoLogged();
   private final Translation2d[] moduleLocations;
   private final Transform3d[] robotToCameras;
+  private final double[] timeOffsetsSeconds;
   private final AprilTagFieldLayout fieldLayout;
   private final GTSAMOdometryStepBuilder odometryStepBuilder;
   private final GTSAMFallbackPolicy fallbackPolicy = new GTSAMFallbackPolicy();
   private final GTSAMSmartPoseProvider poseProvider =
-      new GTSAMSmartPoseProvider(LocalizerConstants.POSE_HISTORY_SECONDS);
+      new GTSAMSmartPoseProvider(
+          LocalizerConstants.POSE_HISTORY_SECONDS, LocalizerConstants.ODOMETRY_SCALE);
   private final List<TagFrame> framesForNextBatch = new ArrayList<>();
   private final List<PoseCandidate> candidatesForNextBatch = new ArrayList<>();
   private final double[][] cameraMatrices;
@@ -84,16 +82,20 @@ public class Localizer {
    * @param io the localizer's IO
    * @param moduleLocations the swerve modules' locations, in the order of the wheel positions
    * @param robotToCameras each camera's pose on the robot, by camera index
+   * @param timeOffsetsSeconds how much later each camera's frames were really taken than their
+   *     timestamps say, by camera index
    * @param fieldLayout the field's tags
    */
   public Localizer(
       LocalizerIO io,
       Translation2d[] moduleLocations,
       Transform3d[] robotToCameras,
+      double[] timeOffsetsSeconds,
       AprilTagFieldLayout fieldLayout) {
     this.io = io;
     this.moduleLocations = moduleLocations;
     this.robotToCameras = robotToCameras;
+    this.timeOffsetsSeconds = timeOffsetsSeconds;
     this.fieldLayout = fieldLayout;
     this.odometryStepBuilder =
         new GTSAMOdometryStepBuilder(moduleLocations, LocalizerConstants.ODOMETRY_STEP_CONFIG);
@@ -109,37 +111,9 @@ public class Localizer {
    * @param cameraInputs the camera's inputs
    */
   public void addCameraInputs(int cameraIndex, VisionIO.VisionIOInputs cameraInputs) {
-    if (cameraInputs.cameraMatrix.length == 9 && cameraInputs.distortionCoefficients.length == 8) {
-      cameraMatrices[cameraIndex] = cameraInputs.cameraMatrix.clone();
-      distortionCoefficients[cameraIndex] = cameraInputs.distortionCoefficients.clone();
-    }
-
-    int firstTag = 0;
-    for (int frame = 0; frame < cameraInputs.frameTagCounts.length; frame++) {
-      final List<TagObservation> tags = new ArrayList<>();
-      for (int tag = firstTag; tag < firstTag + cameraInputs.frameTagCounts[frame]; tag++) {
-        tags.add(
-            new TagObservation(
-                cameraInputs.frameTagIds[tag],
-                Arrays.copyOfRange(cameraInputs.frameTagCorners, tag * 8, tag * 8 + 8)));
-      }
-      framesForNextBatch.add(new TagFrame(cameraIndex, cameraInputs.frameTimestamps[frame], tags));
-      firstTag += cameraInputs.frameTagCounts[frame];
-    }
-
-    // The camera's own pose solves, which the localizer uses only to recover when it is lost. Not
-    // MegaTag 2's: it takes the robot's rotation, so it cannot correct a wrong one.
-    for (PoseObservation observation : cameraInputs.poseObservations) {
-      if (observation.type() != PoseObservationType.MEGATAG_2) {
-        candidatesForNextBatch.add(
-            new PoseCandidate(
-                cameraIndex,
-                observation.timestamp(),
-                observation.pose(),
-                observation.ambiguity(),
-                observation.tagCount()));
-      }
-    }
+    readCalibration(cameraIndex, cameraInputs);
+    addFrames(cameraIndex, cameraInputs);
+    addPoseCandidates(cameraIndex, cameraInputs);
   }
 
   /**
@@ -177,8 +151,8 @@ public class Localizer {
             rollDegrees,
             horizontalAccelerationsG);
     steps.forEach(poseProvider::addOdometry);
-    if (config == null || config.cameras.size() < robotToCameras.length) {
-      startWithReadyCameras(timeSeconds, estimatorPose);
+    if (shouldStartWithReadyCameras(timeSeconds)) {
+      startWithReadyCameras(estimatorPose);
     }
 
     io.updateInputs(inputs);
@@ -192,16 +166,7 @@ public class Localizer {
       setReset(estimatorPose);
     }
 
-    final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycleID, timeSeconds);
-    steps.forEach(batch::addOdometry);
-    framesForNextBatch.forEach(batch::addTagFrame);
-    candidatesForNextBatch.forEach(batch::addPoseCandidate);
-    framesForNextBatch.clear();
-    candidatesForNextBatch.clear();
-    if (resetForNextBatch != null) {
-      batch.addReset(resetForNextBatch);
-    }
-    resetForNextBatch = null;
+    final GTSAMCycleBatch batch = createBatch(timeSeconds, steps);
     if (config != null) {
       io.submit(batch);
     }
@@ -212,7 +177,7 @@ public class Localizer {
     final Optional<Pose2d> newestPose =
         poseProvider.getNewestPose(latestResult).map(Pose3d::toPose2d);
     usablePose = decision.isUsingLocalizer() ? newestPose : Optional.empty();
-    log(decision, newestPose);
+    LocalizerLogger.log(this, decision, newestPose, latestResult);
   }
 
   /**
@@ -228,7 +193,8 @@ public class Localizer {
       return;
     }
     setReset(robotPose);
-    // Code that resets and then reads the pose in the same loop, as PathPlanner does, gets the new one.
+    // Code that resets and then reads the pose in the same loop, as PathPlanner does, gets the new
+    // one.
     if (usablePose.isPresent()) {
       usablePose = Optional.of(robotPose);
     }
@@ -237,6 +203,11 @@ public class Localizer {
   /** Returns the localizer's pose, brought forward to the newest odometry, while it is usable. */
   public Optional<Pose2d> getUsablePose() {
     return usablePose;
+  }
+
+  /** Returns whether a localizer runs: false until the cameras have reported their calibrations. */
+  boolean hasStarted() {
+    return config != null;
   }
 
   /**
@@ -248,10 +219,10 @@ public class Localizer {
   }
 
   /**
-   * Saves what the localizer has learned of the field as a map file, to start from on a later run.
+   * Saves the tags the localizer has learned as a WPILib field layout, for the whole robot to use.
    */
-  public void saveMap() {
-    io.saveMap();
+  public void saveLayout() {
+    io.saveLayout();
   }
 
   /** Saves every estimated quantity, such as the learned camera mounts, as JSON. */
@@ -259,58 +230,127 @@ public class Localizer {
     io.saveCalibration();
   }
 
+  private void readCalibration(int cameraIndex, VisionIO.VisionIOInputs cameraInputs) {
+    if (cameraInputs.cameraMatrix.length == 9 && cameraInputs.distortionCoefficients.length == 8) {
+      cameraMatrices[cameraIndex] = cameraInputs.cameraMatrix.clone();
+      distortionCoefficients[cameraIndex] = cameraInputs.distortionCoefficients.clone();
+    }
+  }
+
+  /** The inputs hold every frame's tags one after the other, with how many tags each frame has. */
+  private void addFrames(int cameraIndex, VisionIO.VisionIOInputs cameraInputs) {
+    int firstTag = 0;
+    for (int frame = 0; frame < cameraInputs.frameTagCounts.length; frame++) {
+      final int endTag = firstTag + cameraInputs.frameTagCounts[frame];
+      final List<TagObservation> tags = new ArrayList<>();
+      for (int tag = firstTag; tag < endTag; tag++) {
+        tags.add(createTagObservation(cameraInputs, tag));
+      }
+      framesForNextBatch.add(new TagFrame(cameraIndex, cameraInputs.frameTimestamps[frame], tags));
+      firstTag = endTag;
+    }
+  }
+
+  private static TagObservation createTagObservation(
+      VisionIO.VisionIOInputs cameraInputs, int tag) {
+    return new TagObservation(
+        cameraInputs.frameTagIds[tag],
+        Arrays.copyOfRange(cameraInputs.frameTagCorners, tag * 8, tag * 8 + 8));
+  }
+
   /**
-   * Starts the localizer once every camera has reported its calibration, or after the timeout with
+   * Adds the camera's own pose solves, which the localizer uses only to recover when it is lost.
+   * Not MegaTag 2's: it takes the robot's rotation, so it cannot correct a wrong one.
+   */
+  private void addPoseCandidates(int cameraIndex, VisionIO.VisionIOInputs cameraInputs) {
+    for (PoseObservation observation : cameraInputs.poseObservations) {
+      if (observation.type() != PoseObservationType.MEGATAG_2) {
+        candidatesForNextBatch.add(
+            new PoseCandidate(
+                cameraIndex,
+                observation.timestamp(),
+                observation.pose(),
+                observation.ambiguity(),
+                observation.tagCount()));
+      }
+    }
+  }
+
+  private GTSAMCycleBatch createBatch(double timeSeconds, List<OdometryStep> steps) {
+    final GTSAMCycleBatch batch = new GTSAMCycleBatch(cycleID, timeSeconds);
+    steps.forEach(batch::addOdometry);
+    framesForNextBatch.forEach(batch::addTagFrame);
+    candidatesForNextBatch.forEach(batch::addPoseCandidate);
+    framesForNextBatch.clear();
+    candidatesForNextBatch.clear();
+    if (resetForNextBatch != null) {
+      batch.addReset(resetForNextBatch);
+    }
+    resetForNextBatch = null;
+    return batch;
+  }
+
+  /**
+   * The localizer starts once every camera has reported its calibration, or after the timeout with
    * the cameras that have. A camera that reports later starts it again, with that camera too:
    * cameras often connect long after robot code starts, and they are part of the config a localizer
    * is created from. What it learned since the start is then learned again.
    */
-  private void startWithReadyCameras(double timeSeconds, Pose2d estimatorPose) {
+  private boolean shouldStartWithReadyCameras(double timeSeconds) {
     final long readyCameraCount = Arrays.stream(cameraMatrices).filter(Objects::nonNull).count();
-    final boolean hasEveryCamera = readyCameraCount == robotToCameras.length;
+    final int startedCameraCount = config == null ? 0 : config.cameras.size();
     final boolean hasTimedOut =
         timeSeconds - firstUpdateTimeSeconds
             > LocalizerConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
-    final int startedCameraCount = config == null ? 0 : config.cameras.size();
-    if (readyCameraCount <= startedCameraCount || (!hasEveryCamera && !hasTimedOut)) {
-      return;
-    }
+    return readyCameraCount > startedCameraCount
+        && (readyCameraCount == robotToCameras.length || hasTimedOut);
+  }
 
+  private void startWithReadyCameras(Pose2d estimatorPose) {
+    config = createConfig();
+    if (config.cameras.size() < robotToCameras.length) {
+      DriverStation.reportWarning(
+          "GTSAMLocalizer starts with the cameras "
+              + config.cameras.keySet()
+              + " of "
+              + robotToCameras.length
+              + "; the others have not reported a calibration",
+          false);
+    }
+    start();
+    if (resetForNextBatch == null) {
+      setResetToKnownPose(estimatorPose);
+    }
+  }
+
+  private GTSAMLocalizerConfig createConfig() {
     final GTSAMLocalizerConfig newConfig = GTSAMLocalizerConfig.createFromLayout(fieldLayout);
+    newConfig.odometryScale = LocalizerConstants.ODOMETRY_SCALE;
     // Not used by the localizer: a batch file carries them for gtsamcalibrator swerve.
     newConfig.swerveModuleLocations = moduleLocations;
     if (LocalizerConstants.SHOULD_LEARN_FIELD) {
       newConfig.tagEstimation = TagEstimationConfig.createLearn();
     }
     for (int camera = 0; camera < robotToCameras.length; camera++) {
-      if (cameraMatrices[camera] == null) {
-        continue;
+      if (cameraMatrices[camera] != null) {
+        newConfig.cameras.put(camera, createCameraConfig(camera));
       }
-      final CameraConfig cameraConfig = new CameraConfig();
-      cameraConfig.robotToCamera = robotToCameras[camera];
-      cameraConfig.setIntrinsics(cameraMatrices[camera], distortionCoefficients[camera]);
-      if (LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS) {
-        // The mount starts from the configured one, with a prior of 1 cm and 1 degree around it;
-        // the time offset with it, since a late camera otherwise looks like a turned one.
-        cameraConfig.mountMode = EstimationMode.ESTIMATED;
-        cameraConfig.timeOffsetMode = EstimationMode.ESTIMATED;
-      }
-      newConfig.cameras.put(camera, cameraConfig);
     }
-    if (!hasEveryCamera) {
-      DriverStation.reportWarning(
-          "GTSAMLocalizer starts with the cameras "
-              + newConfig.cameras.keySet()
-              + " of "
-              + robotToCameras.length
-              + "; the others have not reported a calibration",
-          false);
+    return newConfig;
+  }
+
+  private CameraConfig createCameraConfig(int camera) {
+    final CameraConfig cameraConfig = new CameraConfig();
+    cameraConfig.robotToCamera = robotToCameras[camera];
+    cameraConfig.timeOffsetSeconds = timeOffsetsSeconds[camera];
+    cameraConfig.setIntrinsics(cameraMatrices[camera], distortionCoefficients[camera]);
+    if (LocalizerConstants.SHOULD_LEARN_CAMERA_MOUNTS) {
+      // The mount starts from the configured one, with a prior of 1 cm and 1 degree around it; the
+      // time offset with it, since a late camera otherwise looks like a turned one.
+      cameraConfig.mountMode = EstimationMode.ESTIMATED;
+      cameraConfig.timeOffsetMode = EstimationMode.ESTIMATED;
     }
-    config = newConfig;
-    start();
-    if (resetForNextBatch == null) {
-      setResetToKnownPose(estimatorPose);
-    }
+    return cameraConfig;
   }
 
   /**
@@ -350,7 +390,7 @@ public class Localizer {
   }
 
   /**
-   * Reports each warning of the running localizer once, such as a map that cannot be read. The
+   * Reports each warning of the running localizer once, such as settings that trade off. The
    * warnings are a logged input, so a replay reports the same ones.
    */
   private void reportNewWarnings() {
@@ -359,64 +399,5 @@ public class Localizer {
         DriverStation.reportWarning("GTSAMLocalizer: " + warning, false);
       }
     }
-  }
-
-  private void log(FallbackDecision decision, Optional<Pose2d> newestPose) {
-    Logger.recordOutput("Localizer/IsUsingLocalizer", usablePose.isPresent());
-    Logger.recordOutput("Localizer/FallbackReason", decision.reason().name());
-    Logger.recordOutput("Localizer/IsWaitingForCameraCalibration", config == null);
-    Logger.recordOutput("Localizer/WasCollisionDetected", wasCollisionDetected());
-    newestPose.ifPresent(pose -> Logger.recordOutput("Localizer/Pose", pose));
-    if (latestResult == null) {
-      return;
-    }
-    Logger.recordOutput("Localizer/Health", latestResult.health().name());
-    if (latestResult.hasPose()) {
-      Logger.recordOutput(
-          "Localizer/PositionStandardDeviationsMeters",
-          new double[] {
-            latestResult.fieldXStandardDeviationMeters(),
-            latestResult.fieldYStandardDeviationMeters()
-          });
-    }
-    latestResult.estimationReport().ifPresent(Localizer::logLearnedTags);
-  }
-
-  /**
-   * Logs the tag poses the localizer is learning, for AdvantageScope's 3D field, with their IDs and
-   * how far each has moved from where it started. A result carries a report only once per report
-   * interval, and a logged output keeps its value in between.
-   */
-  private static void logLearnedTags(EstimationReport report) {
-    final List<QuantityEstimate> tags =
-        report.quantities().stream()
-            .filter(quantity -> quantity.kind() == QuantityKind.TAG_POSE)
-            .toList();
-    if (tags.isEmpty()) {
-      return;
-    }
-    final Pose3d[] tagPoses = new Pose3d[tags.size()];
-    final int[] tagIds = new int[tags.size()];
-    final double[] tagShiftsMeters = new double[tags.size()];
-    for (int tag = 0; tag < tags.size(); tag++) {
-      tagPoses[tag] = toPose3d(tags.get(tag).value());
-      tagIds[tag] = tags.get(tag).id();
-      tagShiftsMeters[tag] =
-          tagPoses[tag]
-              .getTranslation()
-              .getDistance(toPose3d(tags.get(tag).startValue()).getTranslation());
-    }
-    Logger.recordOutput("Localizer/Map/TagPoses", tagPoses);
-    Logger.recordOutput("Localizer/Map/TagIds", tagIds);
-    Logger.recordOutput("Localizer/Map/TagShiftsMeters", tagShiftsMeters);
-  }
-
-  /** A tag pose estimate's values are x, y and z in meters, then roll, pitch and yaw in radians. */
-  private static Pose3d toPose3d(List<Double> pose) {
-    return new Pose3d(
-        pose.get(0),
-        pose.get(1),
-        pose.get(2),
-        new Rotation3d(pose.get(3), pose.get(4), pose.get(5)));
   }
 }

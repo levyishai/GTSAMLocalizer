@@ -56,9 +56,9 @@ public class LocalizerIOReplay implements LocalizerIO {
   }
 
   /**
-   * Starts a localizer with the newest config and the map the robot ran with, from the log. A
-   * restart keeps the runner, so the batch file goes on with the new config and map after the
-   * batches it already has.
+   * Starts a localizer with the newest config. A restart keeps the runner, so the batch file goes
+   * on with the new config after the batches it already has. The tags are the project's layout, so
+   * keep the one the robot had.
    */
   private void startRunner() {
     if (runner == null) {
@@ -67,7 +67,7 @@ public class LocalizerIOReplay implements LocalizerIO {
         runner.startWritingBatches(batchFilePath);
       }
     }
-    runner.start(config, loggedInputs.mapText);
+    runner.start(config, "");
     isConfigStarted = true;
   }
 

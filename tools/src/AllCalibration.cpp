@@ -443,9 +443,17 @@ namespace gtsamlocalizer::tools {
         return result;
     }
 
+    namespace {
+        /**
+         * @return why the cameras and the tags, which are checked together, are not confirmed, or empty when they are
+         */
+        std::string getUnconfirmedReason(const AllCalibrationResult &result) {
+            return result.validation.has_value() && !result.validation->isConfirmed ? result.validation->confirmation : "";
+        }
+    }
+
     std::string formatAllReport(const AllCalibrationResult &result) {
         std::ostringstream out;
-        const std::string unconfirmedReason = result.validation.has_value() && !result.validation->isConfirmed ? result.validation->confirmation : "";
         out << (result.odometry.has_value() ? formatOdometryReport(result.odometry.value())
                                             : "warning: the odometry scale was not calibrated, so the batch files' own is used: " +
                                               result.odometryErrorMessage + "\n");
@@ -453,7 +461,7 @@ namespace gtsamlocalizer::tools {
             out << "warning: the odometry scale is not confirmed, so the batch files' own is used\n";
         out << "\n=== Stage 1: the cameras against the trusted tag ===\n" << formatCamerasReport(result.cameras, false);
         out << "\n=== Stage 2: the tags with those cameras ===\n" << formatTagsReport(result.tags);
-        out << "\n=== The result: the cameras and the tags solved together ===\n" << formatCamerasReport(result.refinedCameras, true, unconfirmedReason);
+        out << "\n=== The result: the cameras and the tags solved together ===\n" << formatCamerasReport(result.refinedCameras, true, getUnconfirmedReason(result));
         out << "\n" << formatTagsReport(result.refinedTags);
         if (result.validation.has_value())
             out << "\nChecked on " << result.validation->folds << ": " << result.validation->confirmation << "\n";
@@ -472,6 +480,10 @@ namespace gtsamlocalizer::tools {
                                {"warnings", warnings}};
         if (result.validation.has_value())
             json["validation"] = toJson(result.validation.value());
+        std::vector<RobotCode> robotCode = createRobotCode(result.refinedCameras, getUnconfirmedReason(result));
+        if (result.odometry.has_value())
+            robotCode = join(createRobotCode(result.odometry.value()), robotCode);
+        json["robotCode"] = toJson(robotCode);
         if (result.odometry.has_value()) {
             const nlohmann::json odometry = toJson(result.odometry.value());
             json["odometryScale"] = odometry.at("odometryScale");

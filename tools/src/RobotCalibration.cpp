@@ -174,6 +174,12 @@ namespace gtsamlocalizer::tools {
 
     nlohmann::json toJson(const RobotCalibrationResult &result) {
         nlohmann::json json = toJson(result.cameras);
+        std::vector<RobotCode> robotCode = createRobotCode(result.cameras);
+        if (result.odometry.has_value())
+            robotCode = join(createRobotCode(result.odometry.value()), robotCode);
+        if (result.noiseFit.has_value())
+            robotCode = join(robotCode, createRobotCode(result.noiseFit.value()));
+        json["robotCode"] = toJson(robotCode);
         if (result.odometry.has_value()) {
             const nlohmann::json odometry = toJson(result.odometry.value());
             json["odometryScale"] = odometry.at("odometryScale");

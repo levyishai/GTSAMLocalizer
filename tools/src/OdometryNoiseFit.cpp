@@ -1305,6 +1305,16 @@ namespace gtsamlocalizer::tools {
         return result;
     }
 
+    std::vector<RobotCode> createRobotCode(const NoiseFitResult &result) {
+        RobotCode lines{"odometry noise", "", result.isConfirmed ? "" : result.confirmation, "Optional: most teams can keep the defaults."};
+        for (const NoiseCoefficient &coefficient : result.coefficients) {
+            char line[200];
+            std::snprintf(line, sizeof(line), "    odometryStepConfig.%s = %.6g;\n", coefficient.name.c_str(), coefficient.value);
+            lines.code += line;
+        }
+        return {lines};
+    }
+
     std::string formatNoiseFitReport(const NoiseFitResult &result) {
         std::ostringstream out;
         out << "Odometry noise, from " << result.windowCount << " windows (0.5, 1 and 2 s in turn) between " << result.fixCount
@@ -1368,13 +1378,8 @@ namespace gtsamlocalizer::tools {
         for (const std::string &segment : result.excludedSegments)
             out << "  Left out: " << segment << "\n";
         out << "\n  For the robot code, ready to paste (odometryStepConfig is your OdometryStepConfig):\n";
-        if (!result.isConfirmed)
-            out << "    // " << result.confirmation << "\n";
-        for (const NoiseCoefficient &coefficient : result.coefficients) {
-            char line[200];
-            std::snprintf(line, sizeof(line), "    odometryStepConfig.%s = %.6g;\n", coefficient.name.c_str(), coefficient.value);
-            out << line;
-        }
+        const RobotCode robotCode = createRobotCode(result).front();
+        out << (robotCode.unconfirmedReason.empty() ? "" : "    // " + robotCode.unconfirmedReason + "\n") << robotCode.code;
         for (const std::string &warning : result.warnings)
             out << "warning: " << warning << "\n";
         out << "  Limits: the windows' errors are the odometry against single-frame camera fixes, so a noise far below the fixes' (as the\n"

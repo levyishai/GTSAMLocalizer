@@ -7,15 +7,11 @@ import java.nio.file.Path;
 
 public class LocalizerConstants {
   /**
-   * The map the localizer starts from, when there is one: a map saved in practice, copied into
-   * src/main/deploy/gtsam/.
+   * Where the dashboard's save button writes the learned tags, as a WPILib field layout. Copied to
+   * src/main/deploy/gtsam/layout.json, the whole robot uses it (see VisionConstants).
    */
-  public static final Path MAP_PATH =
-      Filesystem.getDeployDirectory().toPath().resolve("gtsam").resolve("map.txt");
-
-  /** Where the dashboard's save button writes the learned map. */
-  public static final Path SAVED_MAP_PATH =
-      Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("learned-map.txt");
+  public static final Path SAVED_LAYOUT_PATH =
+      Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("learned-layout.json");
 
   /** Where the dashboard's save button writes every estimated quantity, as JSON. */
   public static final Path SAVED_CALIBRATION_PATH =
@@ -40,7 +36,7 @@ public class LocalizerConstants {
 
   /**
    * Whether the localizer learns the field's tag poses as it drives, for practice on a field whose
-   * tags may be off the layout. In matches, keep it false and load the map learned in practice.
+   * tags may be off the layout. In matches, keep it false and use the learned layout.
    */
   static final boolean SHOULD_LEARN_FIELD = false;
 
@@ -63,8 +59,14 @@ public class LocalizerConstants {
       new PoseStandardDeviations(0.05, 0.05, 0.01, 0.01, 0.01, Math.toRadians(2));
 
   /**
-   * The odometry noise formula and its thresholds. These are the library's starting values;
-   * gtsamcalibrator odometry --fit-noise (or robot --fit-noise, at home) fits them from logs.
+   * How many times farther the robot really moves than its wheels report, as gtsamcalibrator
+   * measures it from turning in place.
+   */
+  static final double ODOMETRY_SCALE = 1;
+
+  /**
+   * The odometry noise formula and its thresholds. Most teams can keep the library's values;
+   * gtsamcalibrator's --fit-noise fits them from logs.
    */
   static final OdometryStepConfig ODOMETRY_STEP_CONFIG = new OdometryStepConfig();
 

@@ -14,36 +14,31 @@ import java.util.concurrent.CompletableFuture;
 /**
  * GTSAMLocalizer's IO over one of the library's runners, which solves outside the robot loop. The
  * IOs that solve differ only in their runner, so they log the same inputs, and a replay reads a log
- * of either the same way. The files are read and written here, so a replay touches none.
+ * of either the same way. The files are written here, so a replay writes none.
  */
 public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
   private final GTSAMLocalizerRunner runner;
-  private final Path mapPath;
-  private final Path savedMapPath;
+  private final Path savedLayoutPath;
   private final Path savedCalibrationPath;
   private final List<String> warnings = new ArrayList<>();
-  private String mapText = "";
   private CompletableFuture<List<String>> runnerWarnings = null;
 
   /**
    * @param runner the runner that solves
-   * @param mapPath the saved map to start from, if the file exists
-   * @param savedMapPath where to save the learned map
+   * @param savedLayoutPath where to save the learned tags, as a WPILib field layout
    * @param savedCalibrationPath where to save every estimated quantity, as JSON
    */
   protected LocalizerIORunner(
-      GTSAMLocalizerRunner runner, Path mapPath, Path savedMapPath, Path savedCalibrationPath) {
+      GTSAMLocalizerRunner runner, Path savedLayoutPath, Path savedCalibrationPath) {
     this.runner = runner;
-    this.mapPath = mapPath;
-    this.savedMapPath = savedMapPath;
+    this.savedLayoutPath = savedLayoutPath;
     this.savedCalibrationPath = savedCalibrationPath;
   }
 
   @Override
   public void start(GTSAMLocalizerConfig config) {
     warnings.clear();
-    mapText = readMap();
-    runner.start(config, mapText);
+    runner.start(config, "");
     runnerWarnings = runner.getWarnings();
   }
 
@@ -53,8 +48,8 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
   }
 
   @Override
-  public void saveMap() {
-    save(runner.exportMap(), savedMapPath);
+  public void saveLayout() {
+    save(runner.exportLayoutJson(), savedLayoutPath);
   }
 
   @Override
@@ -65,7 +60,6 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
   @Override
   public void updateInputs(LocalizerIOInputs inputs) {
     inputs.status = runner.getStatus();
-    inputs.mapText = mapText;
     addRunnerWarnings();
     inputs.warnings = warnings.toArray(new String[0]);
   }
@@ -76,22 +70,9 @@ public abstract class LocalizerIORunner implements LocalizerIO, AutoCloseable {
     runner.close();
   }
 
-  private String readMap() {
-    if (!Files.exists(mapPath)) {
-      return "";
-    }
-    try {
-      return Files.readString(mapPath);
-    } catch (IOException exception) {
-      warnings.add(
-          "The map " + mapPath + " cannot be read, so the field layout is used: " + exception);
-      return "";
-    }
-  }
-
   /**
-   * Adds the localizer's own warnings about its config and map, such as a map text it cannot read,
-   * once the runner has them. The runner never waits for them on the robot loop.
+   * Adds the localizer's warnings about its config once the runner has them. The runner never waits
+   * for them on the robot loop.
    */
   private void addRunnerWarnings() {
     if (runnerWarnings == null || !runnerWarnings.isDone()) {

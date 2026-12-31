@@ -33,10 +33,14 @@ lists the other drives, such as a USB stick, in a drive's top folder (`C:\`). Th
 
 - the exact command line it runs, so the same run can be repeated from a terminal or a script;
 - the report, as it is written;
+- the values for the robot code, once the run ends: each camera's mount and time offset, the wheel scale and, with `--fit-noise`, the
+  odometry noise, each with a Copy button, and **Copy all**. A value that is not confirmed says why, and the copied lines say so too, in
+  a comment;
+- **Save layout…**, after `tags` and `all`, which saves the learned field layout where you choose;
 - the files the run wrote, each with View and Show in folder.
 
 <figure>
-<img src="../../media/calibrator-page.png" alt="gtsamcalibrator's page in a browser: the command buttons, the batch file and the options on the left; the command line, Run and the report of a finished cameras run on the right">
+<img src="../../media/calibrator-page.png" alt="gtsamcalibrator's page in a browser: the command buttons, the batch file and the options on the left; the command line, Run, four cameras' mounts and time offsets with copy buttons, and the report on the right">
 <figcaption>The page after a <code>cameras</code> run on a simulated home log.</figcaption>
 </figure>
 
@@ -195,18 +199,20 @@ A field's tag map, for a robot whose cameras are calibrated. Every tag's whole p
 | `--gauge <average\|reference>` | What pins the map: the layout's average (the default), or one reference tag. |
 | `--tag <id>` | The reference tag (default: the config's). |
 | `--hold <planar\|full>` | What the reference tag holds: its x, y and yaw (the default here, unlike the live config's `FULL_POSE`), or its whole pose. |
+| `--map` | Also writes `map.txt`, the library's own map, for a localizer that [goes on learning](../using/learning.md#going-on-learning-from-an-earlier-run) from it. |
 
 A tag the logs hardly saw keeps its layout pose in every result file: one whose angle is known to worse than 1.5° (one standard deviation),
 or whose position to worse than 2 cm beyond what all tags share through the gauge. The report says where the logs put it. A tag that is
 clearly away from its layout pose keeps its estimate.
 
-Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), `map.txt`
-(a map the localizer loads) and `layout.json` (a WPILib AprilTag field layout).
+Results: `tags.json` (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged) and
+`layout.json` (the learned tags as a WPILib AprilTag field layout, to [use](../using/learning.md#using-the-learned-field) in the robot
+code and in PhotonVision).
 
 With several logs, each must cover the whole field: their results are combined one tag at a time, so what a log measured between its
-tags is lost, and logs of two halves of the field do not line up with each other. From one log, `map.txt` also holds the solve's joint
-covariance, so a localizer that [goes on learning](../using/learning.md) from the map knows the distances between tags better than each
-tag's place. With several, it holds each tag's own covariance only. A localizer with fixed tags, the default, reads neither.
+tags is lost, and logs of two halves of the field do not line up with each other. From one log, `map.txt` holds the
+solve's joint covariance, so a localizer that goes on learning from it knows the distances between tags better than each tag's place.
+With several, it holds each tag's own covariance only.
 
 ## all
 
@@ -219,7 +225,7 @@ not `--ignore-other-tags`) and the `tags` options, and:
 | --- | --- |
 | `--from-scratch` | Frees everything at once instead, from the batch file's values. Quantities that trade off (a camera's pitch against a tag's height) are warned about; prefer the staged run. |
 
-Results: `all.json`, `map.txt` and `layout.json`.
+Results: `all.json` and `layout.json`, and with `--map` also `map.txt`.
 
 ## benchmark
 

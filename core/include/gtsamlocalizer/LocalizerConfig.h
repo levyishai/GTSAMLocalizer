@@ -51,7 +51,7 @@ namespace gtsamlocalizer {
     /**
      * How the tag poses are handled. FIXED, the default, uses the layout as it is. ESTIMATED learns the tags live, each with a prior at its
      * layout pose: createLearn and createLearnFull are presets for a field whose layout is nearly right and for a field whose layout is not
-     * known well. To drive on a learned map, load the map and keep the tags FIXED.
+     * known well. To drive on learned tags, make the config from the learned layout and keep them FIXED.
      */
     struct TagEstimationConfig {
         EstimationMode mode = EstimationMode::FIXED;

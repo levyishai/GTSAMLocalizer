@@ -47,6 +47,8 @@ namespace gtsamlocalizer::tools {
         std::optional<TagGauge> gauge;
         std::optional<ReferenceTagHold> referenceTagHold;
         bool isFromScratch = false;
+        /** Whether the library's own map is written beside the layout, for a localizer that goes on learning. */
+        bool shouldWriteMap = false;
     };
 
     /** Where the results go without --output: a folder of the tool's own, in the current directory. */

@@ -124,6 +124,7 @@ public class Drive extends SubsystemBase {
             localizerIO,
             getModuleTranslations(),
             new Transform3d[] {VisionConstants.robotToCamera0, VisionConstants.robotToCamera1},
+            new double[] {VisionConstants.timeOffsetSeconds0, VisionConstants.timeOffsetSeconds1},
             VisionConstants.aprilTagLayout);
     modules[0] = new Module(flModuleIO, 0, TunerConstants.FrontLeft);
     modules[1] = new Module(frModuleIO, 1, TunerConstants.FrontRight);
@@ -385,9 +386,9 @@ public class Drive extends SubsystemBase {
     localizer.addCameraInputs(cameraIndex, inputs);
   }
 
-  /** Saves what GTSAMLocalizer has learned of the field as a map file. */
-  public void saveLocalizerMap() {
-    localizer.saveMap();
+  /** Saves the tags GTSAMLocalizer has learned as a WPILib field layout. */
+  public void saveLocalizerLayout() {
+    localizer.saveLayout();
   }
 
   /** Saves what GTSAMLocalizer has estimated, such as the learned camera mounts, as JSON. */
