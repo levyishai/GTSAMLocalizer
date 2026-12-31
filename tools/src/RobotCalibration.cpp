@@ -74,6 +74,9 @@ namespace gtsamlocalizer::tools {
                     out << "\n";
                 }
             }
+            if (!result.noiseFit->isConfirmed)
+                out << "The odometry noise is not confirmed, so the cameras were not calibrated with it"
+                    << (result.noiseChecks.empty() ? "" : ": they are the last confirmed pass's") << "\n";
             if (!result.noiseChecks.empty() && result.noiseChecks.back().isMeaningful)
                 out << "warning: the cameras still changed in the last pass, so they depend on the odometry noise more than they should: the logs "
                        "may have too little of the trusted tag in view while turning.\n";
@@ -136,6 +139,8 @@ namespace gtsamlocalizer::tools {
                 break;
             }
             result.noiseFit = std::move(noiseFit);
+            if (!result.noiseFit->isConfirmed)
+                break;
             noiseSettings.odometryNoise = result.noiseFit->model;
             log << "The cameras again, with the fitted odometry noise\n";
             std::string camerasErrorMessage;
