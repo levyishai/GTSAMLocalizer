@@ -47,6 +47,7 @@ namespace {
         size_t marginalizedPoseCount = 0;
         size_t covarianceCheckCount = 0;
         size_t largestVariableCount = 0;
+        size_t largestFactorCount = 0;
         int acceptedFrameCount = 0;
         int tooOldFrameCount = 0;
         double maximumSolutionDifference = 0;
@@ -197,6 +198,9 @@ namespace {
             const gtsam::KeyVector keys = isam.getLinearizationPoint().keys();
             ASSERT_EQ(referenceIsam.getLinearizationPoint().keys(), keys) << where;
             ASSERT_EQ(referenceIsam.getFactorsUnsafe().nrFactors(), isam.getFactorsUnsafe().nrFactors()) << where;
+            // The slots of removed factors are used again: nrFactors() leaves empty slots out, so only their number shows a graph that grows.
+            comparison.largestFactorCount = std::max(comparison.largestFactorCount, isam.getFactorsUnsafe().nrFactors());
+            ASSERT_LE(isam.getFactorsUnsafe().size(), comparison.largestFactorCount + comparison.largestFactorCount / 4 + 20) << where;
             // Every variable has a clique and a timestamp, and nothing else has: a pose left behind by a wrong removal has not.
             ASSERT_EQ(keys.size(), isam.nodes().size()) << where;
             ASSERT_EQ(keys.size(), getTimestamps().size()) << where;
