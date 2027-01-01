@@ -247,8 +247,6 @@ namespace {
         // covariance whether or not the mount is estimated.
         config.covarianceIntervalSeconds = 0;
         config.estimationUpdateIntervalSeconds = 0;
-        // The gyro's tilt is used only while nothing is estimated, and holds the robot to the floor differently.
-        config.gyroTilt.isEnabled = false;
         return config;
     }
 

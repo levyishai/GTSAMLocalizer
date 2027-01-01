@@ -570,8 +570,8 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     LocalizerConfig expected = config;
     expected.reinit = LocalizerConfig::Reinit();
     expected.swerveModuleLocations.clear();
+    expected.reinit.contradictionSeconds = std::numeric_limits<double>::infinity();
     expected.gyroTilt = LocalizerConfig::GyroTilt();
-    expected.gyroTilt.isEnabled = false;
     EXPECT_EQ(WireFormat::encodeConfig(expected), WireFormat::encodeConfig(decoded.value()));
 }
 
@@ -686,10 +686,10 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
 
     EXPECT_TRUE(config->swerveModuleLocations.empty());
     EXPECT_FALSE(config->gyroTilt.isEnabled);
-    EXPECT_EQ(LocalizerConfig::Reinit().contradictionSeconds, config->reinit.contradictionSeconds);
+    EXPECT_EQ(std::numeric_limits<double>::infinity(), config->reinit.contradictionSeconds);
     // Encoding it again gives the older bytes, the setting added since at the end of the reinitialization's record, which the older file ends
-    // with, an empty list of module locations, the gyro tilt's record with the tilt off, and a tag shift of zero at the end of each
-    // camera's record: nothing else moved. The cameras are followed by an integer, the config's 24 plain numbers and the reinitialization's record.
+    // with, an empty list of module locations, the gyro tilt's record at its defaults, and a tag shift of zero at the end of
+    // each camera's record: nothing else moved. The cameras are followed by an integer, the config's 24 plain numbers and the reinitialization's record.
     std::vector<uint8_t> expectedConfig = olderConfig;
     LocalizerConfig oneCamera;
     oneCamera.cameras[0] = CameraConfig();
@@ -703,10 +703,11 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
         cameraEnd = cameraOffset;
     }
     const size_t tagShiftsSize = 8 * config->cameras.size();
-    // The defaults' last bytes are the same settings: the contradiction's double, the empty list's count and the tilt's record.
-    LocalizerConfig withoutTilt;
-    withoutTilt.gyroTilt.isEnabled = false;
-    const std::vector<uint8_t> defaultConfig = WireFormat::encodeConfig(withoutTilt);
+    // The last bytes of a default config without the later settings are the same: the contradiction's double, the empty list's count and the tilt's record.
+    LocalizerConfig withoutLaterSettings;
+    withoutLaterSettings.gyroTilt.isEnabled = false;
+    withoutLaterSettings.reinit.contradictionSeconds = std::numeric_limits<double>::infinity();
+    const std::vector<uint8_t> defaultConfig = WireFormat::encodeConfig(withoutLaterSettings);
     const size_t addedSize = 8 + 4 + GYRO_TILT_RECORD_SIZE;
     expectedConfig.insert(expectedConfig.end(), defaultConfig.end() - static_cast<std::ptrdiff_t>(addedSize), defaultConfig.end());
     const size_t reinitRecordOffset = olderConfig.size() - OLDER_REINIT_RECORD_SIZE;

@@ -455,8 +455,8 @@ namespace gtsamlocalizer {
             camera.mountPriorStandardDeviations = readStandardDeviations(reader, camera.mountPriorStandardDeviations);
             camera.intrinsicsPriorStandardDeviations = readIntrinsics(reader, camera.intrinsicsPriorStandardDeviations);
             camera.timeOffsetPriorStandardDeviationSeconds = reader.readDouble(camera.timeOffsetPriorStandardDeviationSeconds);
-            camera.captureTimeStandardDeviationSeconds = reader.readDouble(camera.captureTimeStandardDeviationSeconds);
-            // A config from before the setting ran without it, whatever the default is now.
+            // A config from before these settings ran without them, whatever the defaults are now.
+            camera.captureTimeStandardDeviationSeconds = reader.readDouble(0);
             camera.tagShiftStandardDeviationPixels = reader.readDouble(0);
             return {cameraID, camera};
         }
@@ -488,9 +488,10 @@ namespace gtsamlocalizer {
             for (double *value : {&reinit.maximumSingleTagAmbiguity, &reinit.singleTagHeadingToleranceRadians,
                                   &reinit.maximumCandidateTagDistanceMeters, &reinit.maximumCandidateReprojectionErrorPixels,
                                   &reinit.headingCorrectionMinimumAngleRadians, &reinit.headingCorrectionMinimumSpanSeconds,
-                                  &reinit.cooldownSeconds, &reinit.positionStandardDeviationMeters, &reinit.headingStandardDeviationRadians,
-                                  &reinit.contradictionSeconds})
+                                  &reinit.cooldownSeconds, &reinit.positionStandardDeviationMeters, &reinit.headingStandardDeviationRadians})
                 *value = reader.readDouble(*value);
+            // A config from before the setting recovered only when LOST, whatever the default is now.
+            reinit.contradictionSeconds = reader.readDouble(std::numeric_limits<double>::infinity());
             return reinit;
         }
 

@@ -227,8 +227,9 @@ The mean of the corners, which is where the tag is in the picture, has the varia
 them, which hold the tag's size and shape, keep $\sigma^2$. For $s \gg \sigma$ a tag's bearing is thus known to $s$ pixels however many
 corners it has, while its distance is known as well as before.
 
-The factor whitens the rows of each tag by $\Sigma^{-1/2}$, which is a rank-one change per axis like that of the
-[capture time](#capture-time-noise), after the corners' Huber weights. The gate adds the same term to $S$.
+The factor whitens the rows of each tag by $\Sigma^{-1/2}$, a rank-one change per axis like that of the
+[capture time](#capture-time-noise), and takes the corners' Huber weights at the whitened residuals. One bad corner therefore counts
+against its whole tag: with a shift set, the robust loss turns down the tag, not the corner. The gate adds the same term to $S$.
 
 **In practice:** see [pixel noise](../using/cameras.md#pixel-noise).
 

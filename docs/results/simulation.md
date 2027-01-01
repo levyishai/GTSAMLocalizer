@@ -27,7 +27,7 @@ hide in both. Unless a test says otherwise:
 | Part | Setting |
 | --- | --- |
 | Robot path | A sweeping figure across the field at up to about 3 m/s, turning and spinning all the while. |
-| Cameras | Four, one near each corner of the robot, facing outward and tilted 20° up; 1280×800, 30 frames a second, 35 ms latency with 10 ms of jitter, 0.5 px corner noise, tags up to 6 m. The localizer is told 1 px. The tags are exactly where the layout says and the robot stands level unless a test says otherwise, so the settings for that on a real field (the tag shift, the timing noise and the gyro's tilt) are off. |
+| Cameras | Four, one near each corner of the robot, facing outward and tilted 20° up; 1280×800, 30 frames a second, 35 ms latency with 10 ms of jitter, 0.5 px corner noise, tags up to 6 m. The localizer is told 1 px. The tags are exactly where the layout says and the robot stands level unless a test says otherwise, so the settings for that on a real field (the tag shift and the timing noise) are off. |
 | Odometry | 250 Hz; every step has its own random error of 0.2 mm and 2% of its length. Random errors mostly cancel, so over 10 m or more this is a drift of only 0.1 to 0.3% of the distance, much less than a real swerve's. The tests about drift add a wheel radius error, a slip or a collision. Reported to the localizer as 1.5 times the real noise. |
 | Pose candidates | One per frame, with 3 cm and 0.6° of noise. |
 
@@ -217,7 +217,7 @@ From `simulator/test/ScenarioTest.cpp`, on the default scenario:
 | `poseStaysOnTheFloor` | Odometry that reports noisy height, roll and pitch. | Every pose within 5 mm of the floor and 0.3° of level. |
 | `framesOnBumpsAreUsedWithTheGyrosTilt` | 20 s with a bump every 3 s, each tilting the robot by up to 15° along it and 6° across it and raising it by 8 cm, with the [gyro's tilt](../using/odometry.md#ramps-and-bumps) on. | 0.25 cm RMS, 0.7 cm max, and none of 1,470 frames rejected. With the setting off, 314 frames are rejected. |
 | `aGyroThatReadsHalfADegreeOffCostsLittle` | The gyro's tilt on, on a flat floor, with its roll and pitch both 0.5° off. | 0.27 cm RMS, and no frame rejected. |
-| `theTiltGoesWithTimeOffsetsTimingNoiseAndMovingCameras` | The same bumps, with cameras 30 ms late and 4 ms of noise on their timestamps, both modeled. | 0.48 cm RMS, 1.9 cm max; 17 of 1,466 frames rejected. |
+| `theTiltGoesWithTimeOffsetsTimingNoiseAndMovingCameras` | The same bumps, with cameras 30 ms late and 4 ms of noise on their timestamps, both modeled. | 0.48 cm RMS, 1.9 cm max; 10 of 1,466 frames rejected. |
 | `sameInputsGiveIdenticalResults` | The same run twice, with a reinit in it. | Bit-identical poses, covariances and frame decisions. |
 
 ## Uncertainty
@@ -257,7 +257,7 @@ over the same time.
 | `recoversQuicklyFromAResetToTheOtherAlliancesSide` | A confident reset to the same place on the other alliance's side, half a turn off. | Recovered after 0.55 s. |
 | `recoversWhileAndAfterTheWheelsTurnInPlace` | The robot held in place for a second while its wheels drive on, with a recovery allowed every 0.2 s. | 1.1 cm max from 0.75 s after it ends. With the quick recovery off, 2.0 m. |
 | `oneTagThatKeepsContradictingThePoseMovesIt` | A robot at rest in front of one tag, moved 40 cm from its layout pose. | The pose moves with the tag, once, within a second: one tag cannot tell this from a push. |
-| `recoversWhileTheRobotStandsOnARamp` | A reset 2.2 m off, with the robot on a ramp of up to 15°, up to 13 cm above the floor, and the gyro's tilt on. | Recovered; 1.7 cm max from 3 s. With the setting off, no recovery on the ramp. |
+| `recoversWhileTheRobotStandsOnARamp` | A reset 2.2 m off, with the robot on a ramp of up to 15°, up to 13 cm above the floor, and the gyro's tilt on. | Recovered; 1.6 cm max from 3 s. With the setting off, no recovery on the ramp. |
 | `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | Recovered; 0.80 cm max from 8 s after the collision. |
 | `wrongConfidentResetIsFixedByARequestedReinit` | A confident reset 2.2 m off, the quick recovery off; a reinit requested at 1 s. | Recovered at once; 0.97 cm max from 3 s. |
 | `wrongConfidentResetIsFixedOnceLost` | The same reset, no request. | Recovered once LOST; 0.52 cm max from 8 s. |

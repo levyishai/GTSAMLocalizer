@@ -29,9 +29,9 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 | `huberThreshold` | 1.345 | The corner error, in standard deviations, beyond which the robust loss grows linearly. |
 | `frameGateProbability` | 0.999 | A frame is rejected when its chi-square value is above this quantile. |
 | `maximumFrameWaitSeconds` | 0.1 | A frame captured up to this long after the newest odometry waits for it; a later one is rejected. |
-| `planarHeightStandardDeviationMeters` | 0.001 | How much the robot's height may vary: the flat floor. |
+| `planarHeightStandardDeviationMeters` | 0.001 | How much the robot's height may vary: the flat floor. With the gyro's tilt in use, its own two values apply instead. |
 | `planarTiltStandardDeviationRadians` | 0.001 | How much its roll and pitch may vary. |
-| `gyroTilt` | on | Whether the cameras tilt with the robot by the gyro's roll and pitch; see [below](#the-gyros-tilt). |
+| `gyroTilt` | off | Whether the cameras tilt with the robot by the gyro's roll and pitch; see [below](#the-gyros-tilt). |
 | `degradedAfterSeconds` | 1.5 | Health becomes DEGRADED after this long without an accepted frame. |
 | `lostAfterSeconds` | 5.0 | Health becomes LOST after this long without one. |
 
@@ -55,7 +55,7 @@ The C++ `LocalizerConfig` has the same fields with the same names (its recovery 
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `isEnabled` | true | Whether the cameras tilt with the robot, by the roll and pitch each odometry step carries. |
+| `isEnabled` | false | Whether the cameras tilt with the robot, by the roll and pitch each odometry step carries. |
 | `heightStandardDeviationMeters` | 0.1 | How much the robot's height may vary, instead of `planarHeightStandardDeviationMeters`. A robot whose center rises by two or three times this on a ramp still fits. |
 | `tiltStandardDeviationRadians` | 0.035 (2°) | How far the gyro's roll and pitch may be from the real ones, instead of `planarTiltStandardDeviationRadians`. |
 

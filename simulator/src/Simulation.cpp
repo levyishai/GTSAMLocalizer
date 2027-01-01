@@ -324,7 +324,6 @@ namespace gtsamlocalizer::simulator {
         config.tags = scenario.trueLayout.tags;
         config.fieldLengthMeters = scenario.trueLayout.lengthMeters;
         config.fieldWidthMeters = scenario.trueLayout.widthMeters;
-        config.gyroTilt.isEnabled = false;
         for (const SimulatedCamera::Config &simulatedCamera : scenario.cameras) {
             CameraConfig camera;
             camera.robotToCamera = simulatedCamera.robotToCamera;

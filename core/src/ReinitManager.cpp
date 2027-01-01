@@ -26,6 +26,10 @@ namespace gtsamlocalizer {
     ReinitManager::ReinitManager(const LocalizerConfig &config) : config(config) {
     }
 
+    void ReinitManager::setConfig(const LocalizerConfig &newConfig) {
+        config = newConfig;
+    }
+
     void ReinitManager::addCandidates(const std::vector<PoseCandidate> &newCandidates, const std::vector<TagFrame> &frames) {
         for (const PoseCandidate &candidate : newCandidates) {
             StoredCandidate storedCandidate;
@@ -119,7 +123,7 @@ namespace gtsamlocalizer {
             std::vector<const StoredCandidate *> agreeingCandidates;
             for (const size_t index : agreeingSet.candidateIndices)
                 agreeingCandidates.push_back(trustedStoredCandidates[index]);
-            if (!areFromDifferentTags(agreeingCandidates))
+            if (!areFromDifferentTags(agreeingCandidates, core))
                 return std::nullopt;
         }
 
@@ -166,16 +170,16 @@ namespace gtsamlocalizer {
                core.getContradictingFrameCount() >= MINIMUM_CONTRADICTING_FRAMES;
     }
 
-    bool ReinitManager::areFromDifferentTags(const std::vector<const StoredCandidate *> &agreeingCandidates) const {
+    bool ReinitManager::areFromDifferentTags(const std::vector<const StoredCandidate *> &agreeingCandidates, const LocalizerCore &core) const {
         std::set<int> tagIDs;
         for (const StoredCandidate *storedCandidate : agreeingCandidates) {
             if (storedCandidate->candidate.tagCount >= 2)
                 return true;
             if (!storedCandidate->frame.has_value())
                 continue;
-            for (const TagObservation &tag : storedCandidate->frame->tags)
-                if (config.tags.count(tag.tagID) > 0)
-                    tagIDs.insert(tag.tagID);
+            const std::optional<int> tagID = findSolvedTagID(*storedCandidate, core);
+            if (tagID.has_value())
+                tagIDs.insert(tagID.value());
         }
         return tagIDs.size() >= 2;
     }
@@ -272,19 +276,31 @@ namespace gtsamlocalizer {
                calculateAngleDifferenceRadians(graphPose->rotation().yaw(), candidate.fieldToRobot.rotation().yaw()) <= config.reinit.singleTagHeadingToleranceRadians;
     }
 
+    std::optional<int> ReinitManager::findSolvedTagID(const StoredCandidate &storedCandidate, const LocalizerCore &core) const {
+        std::optional<int> solvedTagID;
+        double smallestErrorPixels = std::numeric_limits<double>::infinity();
+        for (const TagObservation &tag : storedCandidate.frame->tags) {
+            TagFrame frameOfTag = storedCandidate.frame.value();
+            frameOfTag.tags = {tag};
+            const std::optional<double> errorPixels = core.calculateReprojectionErrorPixels(frameOfTag, storedCandidate.candidate.fieldToRobot);
+            if (errorPixels.has_value() && errorPixels.value() < smallestErrorPixels) {
+                smallestErrorPixels = errorPixels.value();
+                solvedTagID = tag.tagID;
+            }
+        }
+        return solvedTagID;
+    }
+
     void ReinitManager::turnToGraphHeading(StoredCandidate &storedCandidate, const LocalizerCore &core) const {
         PoseCandidate &candidate = storedCandidate.candidate;
         const std::optional<gtsam::Pose3> graphPose = core.getPoseAt(candidate.timeSeconds);
         if (candidate.tagCount != 1 || !storedCandidate.frame.has_value() || !graphPose.has_value())
             return;
-        const std::vector<TagObservation> &tags = storedCandidate.frame->tags;
-        const auto tag = std::find_if(tags.begin(), tags.end(), [&](const TagObservation &observation) {
-            return config.tags.count(observation.tagID) > 0;
-        });
-        if (tag == tags.end())
+        const std::optional<int> tagID = findSolvedTagID(storedCandidate, core);
+        if (!tagID.has_value())
             return;
 
-        const gtsam::Point3 fieldToTag = core.getEstimatedQuantities().getTagPose(tag->tagID).translation();
+        const gtsam::Point3 fieldToTag = core.getEstimatedQuantities().getTagPose(tagID.value()).translation();
         const gtsam::Rot3 fieldToRobotRotation = gtsam::Rot3::Yaw(graphPose->rotation().yaw()) * core.getTilt(candidate.timeSeconds);
         const gtsam::Point3 robotToTag = candidate.fieldToRobot.transformTo(fieldToTag);
         candidate.fieldToRobot = gtsam::Pose3(gtsam::Rot3::Yaw(graphPose->rotation().yaw()), fieldToTag - fieldToRobotRotation.rotate(robotToTag));

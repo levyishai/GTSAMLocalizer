@@ -84,11 +84,16 @@ heading as an offset instead, does not need it.
 ## Ramps and bumps
 
 On a ramp the robot's cameras tilt with it, by 15° on a steep one, and a robot that is pushed or brakes hard leans by a few degrees on a
-flat floor too. If the localizer took the robot as level then, what the cameras see would not fit its pose: the frames would be rejected,
-or move the pose, while the wheels slip the most. So the cameras tilt with the robot, by the roll and pitch the gyro read at each frame's
-capture time.
+flat floor too. The localizer takes the robot as level unless it is told otherwise, so what the cameras see then does not fit its pose: the
+frames are rejected, or move the pose, while the wheels slip the most. Turn on the gyro's tilt, on any field:
 
-It is on by default. `config.gyroTilt.isEnabled = false` turns it off, for a gyro whose roll and pitch cannot be trusted.
+```java
+config.gyroTilt.isEnabled = true;
+```
+
+The cameras then tilt with the robot, by the roll and pitch the gyro read at each frame's capture time. It is off by default because it
+needs the right signs, which nothing else the library does with the pitch and roll needs: check them first, as below. With a sign wrong or
+the two swapped, it is worse than without.
 
 - **What it needs:** the gyro's pitch and roll in every call of the step builder, as in the example above. A step made without the
   builder takes them as its last two values, in radians. A step without them counts as level.
@@ -111,7 +116,7 @@ It is on by default. `config.gyroTilt.isEnabled = false` turns it off, for a gyr
   the robot's own tilt.
 
 Every step carries the gyro's roll and pitch, also with the setting off, so a batch file can be solved again with and without it: give
-`gtsamcalibrator benchmark` a `--priors` file with `{"gyroTilt": {"isEnabled": false}}`.
+`gtsamcalibrator benchmark` a `--priors` file with `{"gyroTilt": {"isEnabled": true}}`.
 
 A steep ramp also passes the step builder's `collisionTiltThresholdDegrees`, so the wheels are trusted less while the robot is on it.
 
@@ -134,8 +139,8 @@ applies only on a gyro jump. Each term covers one way in which wheels go wrong:
   each other. A slip twice as fast gives twice the standard deviation, and one that lasts four times as long gives twice as well.
 - **The mismatch speed:** the same for the wheel versus gyro yaw mismatch, in radians per second.
 
-For example, with the defaults, one second at 2 m/s without a slip gives `√(0.003² × 1 + 0.02² × 2)`, 28 mm. With the wheels
-disagreeing at 0.3 m/s for that second, `0.12² × 0.3² × 1` is added to the variance: 46 mm.
+For example, with the defaults, one second at 2 m/s without a slip gives `√(0.003² × 1 + 0.12² × 2)`, 170 mm. With the wheels
+disagreeing at 0.3 m/s for that second, `0.12² × 0.3² × 1` is added to the variance: 174 mm.
 
 **The odometry rate hardly matters.** A second of driving cut into 50 steps or into 250 gives the same sum, so one set of values holds
 for a 50 Hz loop and for a 250 Hz odometry thread. Only the signals themselves differ a little between rates, since the residual and
@@ -149,11 +154,10 @@ The defaults are starting values for a typical swerve drive. `gtsamcalibrator od
 its logs and prints the values as Java lines to paste; see
 [calibrating a robot](../calibration/calibrating-a-robot.md#the-odometry-noise).
 
-The noise per meter is larger than the random errors of a good drive. The formula takes the steps' errors as independent, and a slip's
+The noise per meter is far larger than the random errors of a good drive. The formula takes the steps' errors as independent, and a slip's
 are not: it lasts many steps and pushes all of them the same way, and part of it raises no signal at all, as when all wheels slip
-alike. A value that covers only the random part makes the localizer follow the wheels too far wherever the tags are weak. In [simulated
-drives far from the tags](../results/simulation.md#solved-again-with-the-current-library), 0.005 instead of 0.02 raised the error from
-about 2 to about 3 cm. On [recorded matches](#checked-on-recorded-matches), the two describe the odometry's errors about equally well.
+alike. A value that covers only the random part makes the localizer follow the wheels too far wherever the tags are weak. A
+robot that only drives calmly, in practice or in a simulation, gets a steadier pose from a smaller value, such as 0.02.
 
 ## The wheel scale
 
@@ -268,7 +272,7 @@ part of every number, so the numbers compare settings; they are not the odometry
 | --- | --- |
 | Midpoint steering angle on | The mean difference over 0.5 to 3 s fell by 0.4 mm, and in 25 of the matches. |
 | Slip rejection at 0.5 | The mean difference over 0.5 to 3 s fell from 145 to 139 mm: it fell in 22 of the matches and rose in the others. Values from 0.4 to 0.7 did about as well, and on neither robot was the best value outside that range. The gain is in hard driving: windows with little wheel current did not change. |
-| The noise formula's defaults | On one robot, the standard deviations that fit the errors over 0.5 to 2 s best were 0.8 to 1.1 times the formula's. On the other they were 0.3 times, but its pose solves are too weak a reference to lower the defaults by. |
+| The noise formula | On one robot, the standard deviations that fit the errors over 0.5 to 2 s best were 0.8 to 1.1 times the formula's with 0.02 per square root of a meter. On the other they were 0.3 times, but its pose solves are too weak a reference to lower the defaults by. |
 
 At a lower odometry rate the midpoint angle matters more: on one of the robots' logs, thinned from 250 to 100 and 50 Hz, the mean
 difference fell by 0.4, 1.2 and 2.5 mm.
