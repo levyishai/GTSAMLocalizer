@@ -1,5 +1,7 @@
 package frc.robot.localization;
 
+import com.ctre.phoenix6.BaseStatusSignal;
+import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.Utils;
 import com.ctre.phoenix6.swerve.SwerveDrivetrain.SwerveDriveState;
 import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
@@ -7,7 +9,6 @@ import com.levyishai.gtsamlocalizer.GTSAMOdometryStepBuilder;
 import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseReset;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
-import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
 import com.levyishai.gtsamlocalizer.runner.FaultCode;
@@ -18,6 +19,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
+import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
@@ -37,11 +39,13 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * newest pose comes back.
  */
 public class Localization {
-    private static final double[] NO_QUALITY_SIGNALS = new double[0];
+    private static final double[] NO_ACCELERATIONS = new double[0];
 
     private final Drivetrain drivetrain;
     private final GTSAMLocalizerRunner runner = new GTSAMAsyncRunner();
     private final GTSAMOdometryStepBuilder odometryStepBuilder;
+    /** The gyro's pitch and roll, which tilt the cameras with the robot. */
+    private final StatusSignal<Angle> pitch, roll;
     /** The steps the odometry thread made since the main loop last took them. */
     private final Queue<OdometryStep> odometrySteps = new ConcurrentLinkedQueue<>();
     /** The steps taken from the odometry thread for the next batch. */
@@ -67,7 +71,11 @@ public class Localization {
      */
     public Localization(Drivetrain drivetrain) {
         this.drivetrain = drivetrain;
-        this.odometryStepBuilder = new GTSAMOdometryStepBuilder(drivetrain.getModuleLocations(), new OdometryStepConfig());
+        this.odometryStepBuilder = new GTSAMOdometryStepBuilder(drivetrain.getModuleLocations());
+        // Copies of the Pigeon's signals, since they are refreshed on the odometry thread, and sent at the odometry rate.
+        pitch = drivetrain.getPigeon2().getPitch().clone();
+        roll = drivetrain.getPigeon2().getRoll().clone();
+        BaseStatusSignal.setUpdateFrequencyForAll(drivetrain.getOdometryFrequency(), pitch, roll);
         drivetrain.registerTelemetry(this::addOdometrySample);
         SmartDashboard.putData("Localization/Field", field);
     }
@@ -126,9 +134,10 @@ public class Localization {
      */
     private void addOdometrySample(SwerveDriveState state) {
         final double timestampSeconds = state.Timestamp + fpgaMinusPhoenixSeconds;
+        BaseStatusSignal.refreshAll(pitch, roll);
         odometrySteps.addAll(odometryStepBuilder.addSamples(
                 new SwerveModulePosition[][]{state.ModulePositions}, new Rotation2d[]{state.RawHeading}, new double[]{timestampSeconds},
-                NO_QUALITY_SIGNALS, NO_QUALITY_SIGNALS, NO_QUALITY_SIGNALS
+                new double[]{pitch.getValueAsDouble()}, new double[]{roll.getValueAsDouble()}, NO_ACCELERATIONS
         ));
     }
 

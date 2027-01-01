@@ -1,29 +1,21 @@
 package frc.robot.localization;
 
-import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
-import com.levyishai.gtsamlocalizer.config.OdometryStepConfig;
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
-import edu.wpi.first.apriltag.AprilTagFields;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation3d;
-import edu.wpi.first.wpilibj.DriverStation;
-import edu.wpi.first.wpilibj.Filesystem;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
+/**
+ * What a team sets, in the groups of the documentation's configuration page. Everything else keeps the library's defaults, which are not
+ * listed here on purpose. The modules' locations come from TunerConstants.
+ */
 public class LocalizationConstants {
-    /**
-     * A learned field layout: gtsamcalibrator's layout.json, or the one the dashboard's save button writes, copied to
-     * src/main/deploy/gtsam/layout.json. Without the file, the official layout is used.
-     */
-    static final Path LEARNED_LAYOUT_PATH = Filesystem.getDeployDirectory().toPath().resolve("gtsam").resolve("layout.json");
-    public static final AprilTagFieldLayout FIELD_LAYOUT = loadFieldLayout();
+    // ---- Your robot: set these first ----
+
     /**
      * The cameras: each one's name in PhotonVision, its pose on the robot (x forward, y left, z up, from the robot's center on the floor)
-     * and its time offset in seconds. Set them to your robot's; gtsamcalibrator measures the poses and the time offsets from a log.
+     * and its time offset in seconds. PhotonVision gives the lens calibrations by itself. The poses from CAD are a start, and the time
+     * offsets can stay 0, until gtsamcalibrator measures both.
      */
     public static final LocalizationCamera[] CAMERAS = {
             new LocalizationCamera(0, "front-left", new Transform3d(
@@ -33,25 +25,17 @@ public class LocalizationConstants {
             new LocalizationCamera(2, "back", new Transform3d(
                     new Translation3d(-0.30, 0, 0.35), new Rotation3d(0, Math.toRadians(-20), Math.toRadians(180))), 0)
     };
-    /**
-     * The localizer starts once every camera has reported its calibration, or after this long with the cameras that have, so a camera that
-     * never connects cannot keep it off.
-     */
-    static final double CAMERA_CALIBRATION_TIMEOUT_SECONDS = 10;
-    /** How many times farther the robot really moves than its wheels report, as gtsamcalibrator measures it from turning in place. */
+
+    // ---- Measured values: gtsamcalibrator finds these, and the cameras' poses and time offsets above, from a log ----
+
+    /** How many times farther the robot really moves than its wheels report. */
     static final double ODOMETRY_SCALE = 1;
-    /** How well a pose reset knows the robot's pose: the robot placed at its starting pose by hand. */
-    static final PoseStandardDeviations RESET_STANDARD_DEVIATIONS = new PoseStandardDeviations(0.05, 0.05, 0.01, 0.01, 0.01, Math.toRadians(2));
-    /**
-     * The odometry noise formula and its collision and gyro jump thresholds. Most teams can keep the library's values; gtsamcalibrator's
-     * --fit-noise fits them to a robot from its logs.
-     */
-    static final OdometryStepConfig ODOMETRY_STEP_CONFIG = new OdometryStepConfig();
-    /** How much odometry the pose provider keeps, to bring a result forward to now. */
-    static final double POSE_HISTORY_SECONDS = 1.0;
+
+    // ---- Options: off unless you need them ----
+
     /**
      * Whether the localizer learns the field's tag poses as it drives, for practice on a field whose tags may be off the layout. In matches,
-     * keep it false and load the layout learned in practice.
+     * keep it false and load the layout learned in practice (see {@link FieldLayoutLoader}).
      */
     static final boolean SHOULD_LEARN_FIELD = false;
     /**
@@ -65,19 +49,7 @@ public class LocalizationConstants {
      * the solving. To simulate with it, run the program on the computer too: gtsamlocalizer-coprocessor --server 127.0.0.1.
      */
     static final boolean SHOULD_USE_COPROCESSOR = false;
-    /** Where the dashboard's save button writes the learned tags. */
-    static final Path SAVED_LAYOUT_PATH = Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("learned-layout.json");
-    /** Where the dashboard's save button writes every estimated quantity, as JSON. */
-    static final Path SAVED_CALIBRATION_PATH = Filesystem.getOperatingDirectory().toPath().resolve("gtsam").resolve("calibration.json");
 
-    private static AprilTagFieldLayout loadFieldLayout() {
-        if (Files.exists(LEARNED_LAYOUT_PATH)) {
-            try {
-                return new AprilTagFieldLayout(LEARNED_LAYOUT_PATH);
-            } catch (IOException exception) {
-                DriverStation.reportWarning("The learned layout cannot be read, so the official one is used: " + exception, false);
-            }
-        }
-        return AprilTagFieldLayout.loadField(AprilTagFields.kDefaultField);
-    }
+    /** The field: the official layout, or a learned one from the deploy folder. */
+    public static final AprilTagFieldLayout FIELD_LAYOUT = FieldLayoutLoader.load();
 }

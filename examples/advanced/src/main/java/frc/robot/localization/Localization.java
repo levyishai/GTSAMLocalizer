@@ -5,6 +5,7 @@ import com.levyishai.gtsamlocalizer.GTSAMCycleBatch;
 import com.levyishai.gtsamlocalizer.GTSAMSmartPoseProvider;
 import com.levyishai.gtsamlocalizer.OdometryStep;
 import com.levyishai.gtsamlocalizer.PoseReset;
+import com.levyishai.gtsamlocalizer.PoseStandardDeviations;
 import com.levyishai.gtsamlocalizer.config.GTSAMLocalizerConfig;
 import com.levyishai.gtsamlocalizer.result.GTSAMLocalizerResult;
 import com.levyishai.gtsamlocalizer.result.Health;
@@ -32,11 +33,22 @@ import java.util.concurrent.CompletableFuture;
  * one batch, which the localizer solves on a thread of its own. The newest result, brought forward to now, is the robot's pose.
  */
 public class Localization {
+    /**
+     * The localizer starts once every camera has reported its calibration, or after this long with the cameras that have, so a camera that
+     * never connects cannot keep it off.
+     */
+    private static final double CAMERA_CALIBRATION_TIMEOUT_SECONDS = 10;
+    /** How well a pose reset knows the robot's pose: the robot placed at its starting pose by hand. */
+    private static final PoseStandardDeviations RESET_STANDARD_DEVIATIONS =
+            new PoseStandardDeviations(0.05, 0.05, 0.01, 0.01, 0.01, Math.toRadians(2));
+    /** How much odometry the pose provider keeps, to bring a result forward to now. */
+    private static final double POSE_HISTORY_SECONDS = 1.0;
+
     private final Drivetrain drivetrain;
     private final OdometryReader odometryReader;
     private final GTSAMLocalizerRunner runner;
     private final GTSAMSmartPoseProvider poseProvider =
-            new GTSAMSmartPoseProvider(LocalizationConstants.POSE_HISTORY_SECONDS, LocalizationConstants.ODOMETRY_SCALE);
+            new GTSAMSmartPoseProvider(POSE_HISTORY_SECONDS, LocalizationConstants.ODOMETRY_SCALE);
     private final LocalizationDashboard dashboard = new LocalizationDashboard();
     /** Says when a localizer that faulted is worth starting again. Its choice between two pose estimators is not used: there is only one. */
     private final GTSAMFallbackPolicy restartPolicy = new GTSAMFallbackPolicy();
@@ -105,8 +117,8 @@ public class Localization {
     }
 
     /**
-     * @return the robot's pose, brought forward to the newest odometry, or nothing before the localizer has one and once it has given none for
-     * {@link LocalizationConstants#POSE_HISTORY_SECONDS}. While no camera sees a tag, it follows the wheels and the gyro, so check
+     * @return the robot's pose, brought forward to the newest odometry, or nothing before the localizer has one and once it has given none for a
+     * second. While no camera sees a tag, it follows the wheels and the gyro, so check
      * {@link #getHealth} before relying on it for an accurate shot.
      */
     public Optional<Pose2d> getPose() {
@@ -189,7 +201,7 @@ public class Localization {
     private boolean shouldStartWithReadyCameras() {
         final long readyCameraCount = Arrays.stream(LocalizationConstants.CAMERAS).filter(LocalizationCamera::hasCalibration).count();
         final int startedCameraCount = hasStarted() ? config.cameras.size() : 0;
-        final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > LocalizationConstants.CAMERA_CALIBRATION_TIMEOUT_SECONDS;
+        final boolean hasTimedOut = Timer.getFPGATimestamp() - creationTimeSeconds > CAMERA_CALIBRATION_TIMEOUT_SECONDS;
         return readyCameraCount > startedCameraCount && (readyCameraCount == LocalizationConstants.CAMERAS.length || hasTimedOut);
     }
 
@@ -223,7 +235,7 @@ public class Localization {
     }
 
     private static PoseReset createReset(Pose2d robotPose, double timeSeconds) {
-        return new PoseReset(timeSeconds, new Pose3d(robotPose), LocalizationConstants.RESET_STANDARD_DEVIATIONS);
+        return new PoseReset(timeSeconds, new Pose3d(robotPose), RESET_STANDARD_DEVIATIONS);
     }
 
     private void setReset(PoseReset reset) {

@@ -15,6 +15,26 @@ namespace {
 }
 
 /**
+ * The Java config has the settings a team leaves alone under advanced, and each camera's noise under noiseValues.
+ */
+TEST(ConfigOverridesTest, groupedFieldsAreReadWhereTheJavaConfigHasThem) {
+    LocalizerConfig config = createConfig();
+    const nlohmann::json overrides = nlohmann::json::parse(R"({
+        "advanced": {"relinearizeSkip": 3, "gyroTilt": {"isEnabled": false}},
+        "cameras": {"all": {"noiseValues": {"pixelStandardDeviation": 2}}}
+    })");
+    std::string errorMessage;
+
+    ASSERT_TRUE(applyConfigOverrides(overrides, config, errorMessage, OverrideScope::BENCHMARK)) << errorMessage;
+
+    EXPECT_EQ(3, config.relinearizeSkip);
+    EXPECT_FALSE(config.gyroTilt.isEnabled);
+    EXPECT_DOUBLE_EQ(2, config.cameras.at(0).pixelStandardDeviation);
+    EXPECT_FALSE(applyConfigOverrides(nlohmann::json::parse(R"({"advanced": {"smootherLagSeconds": 5}})"), config, errorMessage, OverrideScope::CALIBRATION))
+            << "a field the command's flags set is refused there too";
+}
+
+/**
  * The benchmark compares settings, so it may change how the solve is set up too: the smoother's window and the gauge.
  */
 TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {

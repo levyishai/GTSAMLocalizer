@@ -119,7 +119,7 @@ class GTSAMLocalizerTest {
     @Test
     void invalidConfigGivesFaultResults() {
         final GTSAMLocalizerConfig config = new GTSAMLocalizerConfig();
-        config.poseKeyRateHertz = -1;
+        config.advanced.poseKeyRateHertz = -1;
         try (GTSAMLocalizer localizer = new GTSAMLocalizer(config, "")) {
             assertTrue(localizer.process(TestBatches.createDrivingBatch(1, 1)).isFaulted());
         }

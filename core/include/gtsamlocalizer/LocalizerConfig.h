@@ -203,7 +203,7 @@ namespace gtsamlocalizer {
          * standard deviations instead of the two above: the tags show how high the robot stands, and what the gyro's tilt is wrong by.
          */
         struct GyroTilt {
-            bool isEnabled = false;
+            bool isEnabled = true;
             double heightStandardDeviationMeters = 0.1;
             double tiltStandardDeviationRadians = 2 * 3.14159265358979323846 / 180;
         };
