@@ -43,7 +43,8 @@ namespace gtsamlocalizer::tools {
         const std::set<std::string> OTHER_STEP_BUILDER_FIELDS = {
                 "unexpectedGyroJumpThresholdRadians", "expectedGyroJumpThresholdRadians", "expectedGyroJumpWindowSeconds",
                 "collisionHorizontalAccelerationThresholdG", "collisionTiltThresholdDegrees", "collisionHoldSeconds",
-                "isMidpointSteeringAngleEnabled", "moduleSlipRejectionSpeedMetersPerSecond", "shouldRecordModuleReadings"
+                "isMidpointSteeringAngleEnabled", "moduleSlipRejectionSpeedMetersPerSecond", "wheelGripLagSeconds",
+                "wheelGripMaximumAccelerationMetersPerSecondSquared", "shouldRecordModuleReadings"
         };
     }
 

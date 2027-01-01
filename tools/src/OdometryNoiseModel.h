@@ -16,13 +16,13 @@ namespace gtsamlocalizer::tools {
      */
     struct OdometryNoiseModel {
         double translationStandardDeviationFloorMetersPerSquareRootSecond = 0.003;
-        double translationStandardDeviationMetersPerSquareRootMeter = 0.12;
-        double kinematicResidualSpeedGainSquareRootSeconds = 0.12;
+        double translationStandardDeviationMetersPerSquareRootMeter = 0.1;
+        double kinematicResidualSpeedGainSquareRootSeconds = 0.1;
         double yawMismatchSpeedGainMeterSquareRootSecondsPerRadian = 0.015;
         double rotationStandardDeviationFloorRadiansPerSquareRootSecond = 0.0015;
         double rotationStandardDeviationRadiansPerSquareRootRadian = 0.002;
         double gyroJumpRotationStandardDeviationRadians = 2 * 3.14159265358979323846 / 180;
-        double collisionStandardDeviationFactor = 10;
+        double collisionStandardDeviationFactor = 3;
 
         double calculateTranslationStandardDeviationMeters(double durationSeconds, double lengthMeters, double kinematicResidualMeters,
                                                            double yawMismatchRadians, bool isCollision) const;

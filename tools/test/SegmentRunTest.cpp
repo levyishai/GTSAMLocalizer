@@ -163,6 +163,7 @@ TEST(SegmentRunTest, aCalibrationHoldsTheRobotStrictlyToTheFloor) {
     for (LocalizerConfig config : {tilting, loose, shifting}) {
         holdToCalibrationConditions(config);
         EXPECT_FALSE(config.gyroTilt.isEnabled);
+        EXPECT_EQ(10, config.relinearizeSkip);
         EXPECT_DOUBLE_EQ(LocalizerConfig().planarHeightStandardDeviationMeters, config.getFloorHeightStandardDeviationMeters());
         EXPECT_DOUBLE_EQ(LocalizerConfig().planarTiltStandardDeviationRadians, config.getFloorTiltStandardDeviationRadians());
         for (const auto &[cameraID, camera] : config.cameras)

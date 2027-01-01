@@ -403,6 +403,9 @@ class GTSAMOdometryStepBuilderTest {
                 () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, zeroFloor));
         assertTrue(floorError.getMessage().contains("translationStandardDeviationFloorMetersPerSquareRootSecond"), floorError.getMessage());
         assertThrows(IllegalArgumentException.class, () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, negativeGain));
+        final OdometryStepConfig noGrip = new OdometryStepConfig();
+        noGrip.wheelGripMaximumAccelerationMetersPerSecondSquared = 0;
+        assertThrows(IllegalArgumentException.class, () -> new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, noGrip));
     }
 
     @Test

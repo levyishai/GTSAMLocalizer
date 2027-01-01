@@ -16,4 +16,6 @@ collisionHoldSeconds
 collisionStandardDeviationFactor
 isMidpointSteeringAngleEnabled
 moduleSlipRejectionSpeedMetersPerSecond
+wheelGripLagSeconds
+wheelGripMaximumAccelerationMetersPerSecondSquared
 shouldRecordModuleReadings

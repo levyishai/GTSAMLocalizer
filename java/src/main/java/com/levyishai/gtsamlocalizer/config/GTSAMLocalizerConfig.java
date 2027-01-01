@@ -35,7 +35,7 @@ public class GTSAMLocalizerConfig {
     /** How far back in time the smoother keeps robot poses, in seconds. Frames captured before that are rejected. */
     public double smootherLagSeconds = 2.0;
     /** How many smoother updates pass between relinearizations. */
-    public int relinearizeSkip = 10;
+    public int relinearizeSkip = 1;
     /** The shortest time between recalculations of the pose covariance, which costs solver time, in seconds. */
     public double covarianceIntervalSeconds = 0.1;
     /**

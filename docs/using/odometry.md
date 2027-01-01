@@ -67,7 +67,7 @@ Nothing else leaves a sample out: a gyro jump, a collision and the [slip rejecti
 built, and every valid sample still ends one.
 
 Each step's rotation comes from the gyro, and its translation from the rigid motion that fits the module displacements best, like
-WPILib's swerve odometry. Each step also carries four **quality signals**, which the localizer does not use but `gtsamcalibrator` does:
+WPILib's swerve odometry, corrected for the [wheels' grip](#the-wheels-grip). Each step also carries four **quality signals**, which the localizer does not use but `gtsamcalibrator` does:
 
 | Signal | What it is |
 | --- | --- |
@@ -139,8 +139,8 @@ applies only on a gyro jump. Each term covers one way in which wheels go wrong:
   each other. A slip twice as fast gives twice the standard deviation, and one that lasts four times as long gives twice as well.
 - **The mismatch speed:** the same for the wheel versus gyro yaw mismatch, in radians per second.
 
-For example, with the defaults, one second at 2 m/s without a slip gives `√(0.003² × 1 + 0.12² × 2)`, 170 mm. With the wheels
-disagreeing at 0.3 m/s for that second, `0.12² × 0.3² × 1` is added to the variance: 174 mm.
+For example, with the defaults, one second at 2 m/s without a slip gives `√(0.003² × 1 + 0.1² × 2)`, 141 mm. With the wheels
+disagreeing at 0.3 m/s for that second, `0.1² × 0.3² × 1` is added to the variance: 145 mm.
 
 **The odometry rate hardly matters.** A second of driving cut into 50 steps or into 250 gives the same sum, so one set of values holds
 for a 50 Hz loop and for a 250 Hz odometry thread. Only the signals themselves differ a little between rates, since the residual and
@@ -175,7 +175,7 @@ also correct how the robot drives; the library has no setting for them. `gtsamca
 
 ## The builder's options
 
-Three options change how a step is built or what it carries. The defaults suit most robots.
+Four options change how a step is built or what it carries. The defaults suit most robots.
 
 ### The midpoint steering angle
 
@@ -228,7 +228,28 @@ fifth at twice that. The setting is a speed, so it means the same at any odometr
   than three modules, keep the fit of all modules. With an off-center module layout the translation also differs slightly from
   the fit's whenever the wheels' yaw change differs from the gyro's, since it takes the gyro's.
 
-It is off by default (`0`): the gain is not the same on every robot, so try it on your own logs first.
+### The wheels' grip
+
+A tire only pushes while it slips a little. While a robot speeds up, its wheels run ahead of it, and while it brakes they fall behind, so
+the wheels measure a motion the robot does not make: at 5 m/s² they are off by about 0.15 m/s, and wheels that spin up at once by far
+more. Taken as the robot's motion, that moves the pose a little too far in every hard start, stop and turn, and the tags pull it back.
+
+The step builder follows the robot instead: its velocity follows the wheels' velocity with a short lag, `wheelGripLagSeconds`, and never
+changes faster than the tires' grip allows, `wheelGripMaximumAccelerationMetersPerSecondSquared`. The translation of a step is that
+robot's.
+
+- **When it helps:** in every acceleration, and the most when the wheels spin up or lock.
+- **When it does nothing:** at a steady velocity the robot and its wheels move alike, so distances, the
+  [wheel scale](#the-wheel-scale) and calm driving stay as they were.
+- **When it does not help:** in a collision, or when pushing another robot. What stops the robot then is not its wheels, and the robot
+  slows down faster than any grip. The tags correct that.
+- **Choosing the values:** the defaults suit rubber or nitrile tread on carpet. The lag grows as the tread wears, and its exact value
+  matters little. The grip is about the friction coefficient times 9.8 m/s². A value that is too low is worse than one that is too high,
+  since it holds the pose back in real accelerations; above the real grip the model only limits less.
+- **What stays as it was:** the step's rotation, which comes from the gyro, and its quality signals. The noise formula takes the length of
+  the robot's motion.
+
+`wheelGripLagSeconds = 0` turns it off: the robot then moves exactly as its wheels, as in WPILib's swerve odometry.
 
 ### The raw readings
 
@@ -280,7 +301,7 @@ difference fell by 0.4, 1.2 and 2.5 mm.
 ## The settings
 
 `OdometryStepConfig` holds the noise formula's values, the builder's thresholds and its options. The builder checks them when it is
-created: the floors, the collision factor and the four thresholds must be above zero, and the other values zero or more. A floor of zero
+created: the floors, the collision factor, the four thresholds and the grip's acceleration must be above zero, and the other values zero or more. A floor of zero
 would give a robot at rest a standard deviation of zero.
 
 The [noise formula](#the-noise-formula):
@@ -288,13 +309,13 @@ The [noise formula](#the-noise-formula):
 | Field | Default | What it does |
 | --- | --- | --- |
 | `translationStandardDeviationFloorMetersPerSquareRootSecond` | 0.003 | The translation noise after one second at rest. |
-| `translationStandardDeviationMetersPerSquareRootMeter` | 0.12 | The translation noise after driving one meter. Far more than a good drive's on a calm lap: it is what hard driving, pushes and slips leave. |
-| `kinematicResidualSpeedGainSquareRootSeconds` | 0.12 | The translation noise, in meters, after one second of wheels disagreeing at 1 m/s. |
+| `translationStandardDeviationMetersPerSquareRootMeter` | 0.1 | The translation noise after driving one meter. Far more than a good drive's on a calm lap: it is what hard driving, pushes and slips leave. |
+| `kinematicResidualSpeedGainSquareRootSeconds` | 0.1 | The translation noise, in meters, after one second of wheels disagreeing at 1 m/s. |
 | `yawMismatchSpeedGainMeterSquareRootSecondsPerRadian` | 0.015 | The translation noise, in meters, after one second of wheels and gyro disagreeing at 1 rad/s. |
 | `rotationStandardDeviationFloorRadiansPerSquareRootSecond` | 0.0015 | The rotation noise after one second without turning. |
 | `rotationStandardDeviationRadiansPerSquareRootRadian` | 0.002 | The rotation noise after turning one radian. |
 | `gyroJumpRotationStandardDeviationRadians` | 0.035 (2°) | The rotation noise of a gyro jump's step, which takes its rotation from the wheels. |
-| `collisionStandardDeviationFactor` | 10 | What the standard deviations are multiplied by during a collision. |
+| `collisionStandardDeviationFactor` | 3 | What the standard deviations are multiplied by during a collision. |
 
 The thresholds of a gyro jump and a collision:
 
@@ -313,4 +334,6 @@ The [options](#the-builders-options):
 | --- | --- | --- |
 | `isMidpointSteeringAngleEnabled` | `true` | Whether a module's displacement is the chord along its [midpoint steering angle](#the-midpoint-steering-angle) instead of the driven distance along its end angle. |
 | `moduleSlipRejectionSpeedMetersPerSecond` | 0.5 | Above zero, a module whose translation is this speed times the step's duration away from the others' gets half the weight in the step's translation: the [slip rejection](#the-slip-rejection). |
+| `wheelGripLagSeconds` | 0.03 | How long the robot's velocity takes to follow its wheels': the [wheels' grip](#the-wheels-grip). Zero turns it off. |
+| `wheelGripMaximumAccelerationMetersPerSecondSquared` | 10 | The acceleration the tires' grip allows. Above zero. |
 | `shouldRecordModuleReadings` | `true` | Whether every step carries [what each module read](#the-raw-readings), for `gtsamcalibrator swerve`. The motion is the same either way. |

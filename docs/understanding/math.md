@@ -200,11 +200,23 @@ not the fit's. Module $i$ at $(x_i, y_i)$ with displacement $m_i$ implies the tr
 and the step's translation $t$ is their weighted mean with Cauchy weights $w_i = 1 / (1 + \lVert t_i - t \rVert^2 / (v \, \Delta t)^2)$,
 iterated six times from the median of each coordinate. $e_k$ and $\delta\psi$ stay those of the least-squares fit.
 
+The step's motion is the robot's, not the wheels'. With $v_w$ the wheels' velocity over the step (from $t$ or from the fit), $v$ the
+robot's and $s = v_w - v$ the slip, all in a frame that does not turn with the robot, the tires give
+
+$$
+\dot v = \min\!\left( \frac{\lVert s \rVert}{\tau}, \, a_{\max} \right) \frac{s}{\lVert s \rVert}
+$$
+
+with $v_w$ constant over the step. The slip keeps its direction, and its size first falls at $a_{\max}$ until it is $\tau \, a_{\max}$,
+then decays as $e^{-t / \tau}$; the translation is $v_w \, \Delta t$ less the slip's integral, in closed form, so cutting a step into
+parts changes nothing. Under a steady acceleration $a$ the slip settles at $\tau a$.
+
 | Symbol | `OdometryStepConfig` field |
 | --- | --- |
 | $a$, $b$ | `translationStandardDeviationFloorMetersPerSquareRootSecond`, `translationStandardDeviationMetersPerSquareRootMeter` |
 | $g$, $m$ | `kinematicResidualSpeedGainSquareRootSeconds`, `yawMismatchSpeedGainMeterSquareRootSecondsPerRadian` |
 | $a_\theta$, $b_\theta$ | `rotationStandardDeviationFloorRadiansPerSquareRootSecond`, `rotationStandardDeviationRadiansPerSquareRootRadian` |
+| $\tau$, $a_{\max}$ | `wheelGripLagSeconds`, `wheelGripMaximumAccelerationMetersPerSecondSquared` |
 | $\sigma_{\text{jump}}$, $\phi$ | `gyroJumpRotationStandardDeviationRadians`, `collisionStandardDeviationFactor` |
 
 **In practice:** the coefficients are fitted from logs by
