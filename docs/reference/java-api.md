@@ -37,7 +37,7 @@ All in the root package.
 ## Configuration
 
 In the `config` package: `GTSAMLocalizerConfig`, `CameraConfig`, `TagConfig`, `TagEstimationConfig`, `ReinitConfig`,
-`OdometryStepConfig`, and the enums `EstimationMode`, `TagGauge` and `ReferenceTagHold`. See the
+`GyroTiltConfig`, `OdometryStepConfig`, and the enums `EstimationMode`, `TagGauge` and `ReferenceTagHold`. See the
 [configuration reference](../using/configuration.md).
 
 ## Results

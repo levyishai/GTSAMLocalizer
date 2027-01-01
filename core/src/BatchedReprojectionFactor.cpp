@@ -55,6 +55,30 @@ namespace gtsamlocalizer {
         /** The first steps of that search, in which a Newton step between the bounds is taken as it is, however slowly it shrinks. */
         constexpr int NEWTON_ONLY_CAPTURE_TIME_ITERATIONS = 8;
 
+        constexpr size_t CORNERS_PER_TAG = 4;
+
+        /**
+         * The part of a tag's mean that whitening its corners takes from each of them, along one axis: with the shift's variance b^2 in units
+         * of the corners' own and n corners in view, (I + b^2 1 1^T)^(-1/2) = I - (1 - 1 / sqrt(1 + n b^2)) 1 1^T / n.
+         */
+        inline double calculateTagMeanCut(size_t cornersInView, double relativeTagShiftVariance) {
+            return 1.0 - 1.0 / std::sqrt(1.0 + static_cast<double>(cornersInView) * relativeTagShiftVariance);
+        }
+
+        /**
+         * Calls the consumer with each tag's first corner and its corners in view, by the flags of the corners in view.
+         */
+        template<typename Consumer>
+        void forEachTagInView(size_t cornerCount, const uint8_t *inViewFlags, const Consumer &consumer) {
+            for (size_t first = 0; first < cornerCount; first += CORNERS_PER_TAG) {
+                size_t cornersInView = 0;
+                for (size_t i = first; i < first + CORNERS_PER_TAG; i++)
+                    cornersInView += inViewFlags[i] != 0 ? 1 : 0;
+                if (cornersInView > 0)
+                    consumer(first, cornersInView);
+            }
+        }
+
         /** How a corner's point gets into the camera's frame, from its tag's frame or from the field's. */
         struct PointTransform {
             gtsam::Matrix3 rotation;
@@ -270,7 +294,7 @@ namespace gtsamlocalizer {
             gtsam::Vector6 cameraVelocity;
             /** Where to write each row's derivative by the capture time, for its uncertainty; null when it is known exactly. */
             double *timeDerivatives;
-            /** 1 for in-view corners, 0 for out-of-view; non-null only when timeDerivatives != nullptr. */
+            /** 1 for in-view corners, 0 for out-of-view; non-null only when the corners share an error (the capture time or a tag's shift). */
             uint8_t *inViewFlags;
             double fx;
             double maxRadius;
@@ -348,12 +372,12 @@ namespace gtsamlocalizer {
             const auto &corner = (*ctx.corners)[idx];
             const Eigen::Vector2d residual = predPixel - corner.pixel;
             double scale;
-            if (ctx.timeDerivatives == nullptr) {
+            if (ctx.inViewFlags == nullptr) {
                 const double d = residual.norm() * ctx.invPixelSigma;
                 scale = huberSqrtWeight(d, ctx.huberK) * ctx.invPixelSigma;
             } else {
-                // With timing noise the Huber weights are those of the residuals with the frame's timing error taken out, so they
-                // are applied once that error is solved, and the row is only whitened here.
+                // With an error the corners share, the Huber weights are those of the residuals with that error taken out, so they are
+                // applied once it is known, and the row is only scaled here.
                 scale = ctx.invPixelSigma;
                 ctx.inViewFlags[idx] = 1;
             }
@@ -468,6 +492,60 @@ namespace gtsamlocalizer {
                 Eigen::RowVectorXd projection(Ab.cols());
                 projection.noalias() = alpha * (u.transpose() * Ab);
                 Ab.noalias() -= u * projection;
+            }
+        }
+
+        /**
+         * Whitens each tag's rows, and their derivatives by the capture time when there are any, by the noise its corners share.
+         */
+        template<typename MatrixType>
+        void whitenTagShifts(MatrixType &Ab, double *timeDerivatives, const uint8_t *inViewFlags, size_t cornerCount,
+                             double relativeTagShiftVariance) {
+            std::array<double, 64> stackMean;
+            std::vector<double> heapMean;
+            if (Ab.cols() > static_cast<Eigen::Index>(stackMean.size()))
+                heapMean.resize(static_cast<size_t>(Ab.cols()));
+            Eigen::Map<Eigen::RowVectorXd> mean(heapMean.empty() ? stackMean.data() : heapMean.data(), Ab.cols());
+            forEachTagInView(cornerCount, inViewFlags, [&](size_t first, size_t cornersInView) {
+                const double factor = calculateTagMeanCut(cornersInView, relativeTagShiftVariance) / static_cast<double>(cornersInView);
+                for (Eigen::Index axis = 0; axis < 2; axis++) {
+                    mean.setZero();
+                    double timeMean = 0.0;
+                    for (size_t i = first; i < first + CORNERS_PER_TAG; i++) {
+                        const Eigen::Index row = static_cast<Eigen::Index>(i * 2) + axis;
+                        if (inViewFlags[i] == 0)
+                            continue;
+                        mean += Ab.row(row);
+                        if (timeDerivatives != nullptr)
+                            timeMean += timeDerivatives[row];
+                    }
+                    mean *= factor;
+                    timeMean *= factor;
+                    for (size_t i = first; i < first + CORNERS_PER_TAG; i++) {
+                        const Eigen::Index row = static_cast<Eigen::Index>(i * 2) + axis;
+                        if (inViewFlags[i] == 0)
+                            continue;
+                        Ab.row(row) -= mean;
+                        if (timeDerivatives != nullptr)
+                            timeDerivatives[row] -= timeMean;
+                    }
+                }
+            });
+        }
+
+        /**
+         * Scales each row in view by the square root of its corner's Huber weight at its whitened residual.
+         */
+        template<typename MatrixType>
+        void applyHuberWeights(MatrixType &Ab, const uint8_t *inViewFlags, size_t cornerCount, Eigen::Index totalCols, double huberThreshold) {
+            for (size_t i = 0; i < cornerCount; i++) {
+                const Eigen::Index row = static_cast<Eigen::Index>(i * 2);
+                const double distance = std::hypot(Ab(row, totalCols), Ab(row + 1, totalCols));
+                if (inViewFlags[i] == 0 || !(distance > huberThreshold))
+                    continue;
+                const double weightSquareRoot = std::sqrt(huberThreshold / distance);
+                Ab.row(row) *= weightSquareRoot;
+                Ab.row(row + 1) *= weightSquareRoot;
             }
         }
 
@@ -640,6 +718,7 @@ namespace gtsamlocalizer {
               huberThreshold(noise.huberThreshold),
               captureTimeStandardDeviation(noise.captureTimeStandardDeviationSeconds),
               captureTimeVariance(noise.captureTimeStandardDeviationSeconds * noise.captureTimeStandardDeviationSeconds),
+              relativeTagShiftVariance(std::pow(noise.tagShiftStandardDeviationPixels / noise.pixelStandardDeviation, 2)),
               variableTagPoseKeys(std::move(variableTagPoseKeys)),
               robotToCamera(robotToCamera),
               intrinsics(intrinsics),
@@ -651,6 +730,10 @@ namespace gtsamlocalizer {
             throw std::invalid_argument("BatchedReprojectionFactor: the capture time standard deviation must be finite and not negative");
         if (!(noise.pixelStandardDeviation > 0) || !std::isfinite(noise.pixelStandardDeviation))
             throw std::invalid_argument("BatchedReprojectionFactor: the pixel standard deviation must be finite and positive");
+        if (!(noise.tagShiftStandardDeviationPixels >= 0) || !std::isfinite(relativeTagShiftVariance))
+            throw std::invalid_argument("BatchedReprojectionFactor: the tag shift standard deviation must be finite and not negative");
+        if (relativeTagShiftVariance > 0 && this->corners.size() % CORNERS_PER_TAG != 0)
+            throw std::invalid_argument("BatchedReprojectionFactor: with a tag shift, every tag must give its four corners");
         for (size_t i = 0; i < this->variableTagPoseKeys.size(); i++) {
             for (size_t j = i + 1; j < this->variableTagPoseKeys.size(); j++) {
                 if (this->variableTagPoseKeys[i] == this->variableTagPoseKeys[j])
@@ -764,8 +847,8 @@ namespace gtsamlocalizer {
         };
 
         const size_t n = corners.size();
-        if (captureTimeVariance > 0.0)
-            return calculateErrorWithCaptureTimeNoise(cameraModel, fx, getSlotValue(robotToCamera, values), toCamera);
+        if (captureTimeVariance > 0.0 || relativeTagShiftVariance > 0.0)
+            return calculateErrorWithSharedNoise(cameraModel, fx, getSlotValue(robotToCamera, values), toCamera);
 
         double totalLoss = 0.0;
         size_t c = 0;
@@ -803,12 +886,12 @@ namespace gtsamlocalizer {
     }
 
     /**
-     * The frame's error with timing noise: the least, over the frame's timing error, of its corners' Huber loss with the timing error's
-     * prior, which is what linearize() eliminates. Each corner in view gives its whitened residual and that residual's derivative by
-     * the capture time; a corner out of view keeps its fixed loss, which no timing error changes.
+     * The frame's error with an error its corners share: the corners' Huber loss, whitened by their tags' shifts, and with timing noise the
+     * least of it over the frame's timing error with that error's prior, which is what linearize() eliminates. Each corner in view gives
+     * its residual and that residual's derivative by the capture time; a corner out of view keeps its fixed loss, which neither changes.
      */
     template<typename ToCamera>
-    double BatchedReprojectionFactor::calculateErrorWithCaptureTimeNoise(const CameraModel &cameraModel, double fx,
+    double BatchedReprojectionFactor::calculateErrorWithSharedNoise(const CameraModel &cameraModel, double fx,
                                                                          const gtsam::Pose3 &robotToCameraValue,
                                                                          const ToCamera &toCamera) const {
         const size_t cornerCount = corners.size();
@@ -822,17 +905,20 @@ namespace gtsamlocalizer {
         std::array<Eigen::Vector2d, MAXIMUM_FIXED_SIZE_CORNERS> stackTimeDerivatives;
         std::vector<Eigen::Vector2d> heapResiduals;
         std::vector<Eigen::Vector2d> heapTimeDerivatives;
+        std::array<uint8_t, MAXIMUM_FIXED_SIZE_CORNERS> stackInViewFlags;
+        std::vector<uint8_t> heapInViewFlags;
         Eigen::Vector2d *residuals = stackResiduals.data();
         Eigen::Vector2d *timeDerivatives = stackTimeDerivatives.data();
+        uint8_t *inViewFlags = stackInViewFlags.data();
         if (cornerCount > MAXIMUM_FIXED_SIZE_CORNERS) {
             heapResiduals.resize(cornerCount);
             heapTimeDerivatives.resize(cornerCount);
+            heapInViewFlags.resize(cornerCount);
             residuals = heapResiduals.data();
             timeDerivatives = heapTimeDerivatives.data();
+            inViewFlags = heapInViewFlags.data();
         }
 
-        double timeDerivativeDotResidual = 0.0;
-        double squaredTimeDerivativeNorm = 0.0;
         double outOfViewLoss = 0.0;
         projectCorners(
                 cornerCount, cameraModel, maximumNormalizedRadius, toCamera,
@@ -845,16 +931,47 @@ namespace gtsamlocalizer {
                             pixelByCam, pCam, cameraAngularVelocity, cameraLinearVelocity);
                     residuals[index] = residual;
                     timeDerivatives[index] = timeDerivative;
-                    timeDerivativeDotResidual += timeDerivative.dot(residual);
-                    squaredTimeDerivativeNorm += timeDerivative.squaredNorm();
+                    inViewFlags[index] = 1;
                 },
                 [&](size_t index) {
                     const double distance = ReprojectionFactor::createOutOfViewResidual(fx).norm() * inversePixelStandardDeviation;
                     outOfViewLoss += huberLoss(distance, huberThreshold);
                     residuals[index] = Eigen::Vector2d::Zero();
                     timeDerivatives[index] = Eigen::Vector2d::Zero();
+                    inViewFlags[index] = 0;
                 });
 
+        if (relativeTagShiftVariance > 0.0) {
+            forEachTagInView(cornerCount, inViewFlags, [&](size_t first, size_t cornersInView) {
+                const double factor = calculateTagMeanCut(cornersInView, relativeTagShiftVariance) / static_cast<double>(cornersInView);
+                Eigen::Vector2d residualCut = Eigen::Vector2d::Zero();
+                Eigen::Vector2d timeDerivativeCut = Eigen::Vector2d::Zero();
+                // A corner out of view has zeros here, so it adds nothing to the sums.
+                for (size_t i = first; i < first + CORNERS_PER_TAG; i++) {
+                    residualCut += factor * residuals[i];
+                    timeDerivativeCut += factor * timeDerivatives[i];
+                }
+                for (size_t i = first; i < first + CORNERS_PER_TAG; i++) {
+                    if (inViewFlags[i] == 0)
+                        continue;
+                    residuals[i] -= residualCut;
+                    timeDerivatives[i] -= timeDerivativeCut;
+                }
+            });
+        }
+        if (!(captureTimeVariance > 0.0)) {
+            double loss = outOfViewLoss;
+            for (size_t i = 0; i < cornerCount; i++)
+                loss += huberLoss(residuals[i].norm(), huberThreshold);
+            return loss;
+        }
+
+        double timeDerivativeDotResidual = 0.0;
+        double squaredTimeDerivativeNorm = 0.0;
+        for (size_t i = 0; i < cornerCount; i++) {
+            timeDerivativeDotResidual += timeDerivatives[i].dot(residuals[i]);
+            squaredTimeDerivativeNorm += timeDerivatives[i].squaredNorm();
+        }
         return outOfViewLoss + solveCaptureTimeError(cornerCount, residuals, timeDerivatives, timeDerivativeDotResidual,
                                                      squaredTimeDerivativeNorm, huberThreshold, captureTimeStandardDeviation,
                                                      captureTimeVariance).loss;
@@ -894,15 +1011,32 @@ namespace gtsamlocalizer {
             if (totalRows <= MAXIMUM_FIXED_SIZE_ROWS) {
                 stackTimeDerivatives.fill(0.0);
                 ctx.timeDerivatives = stackTimeDerivatives.data();
-                stackInViewFlags.fill(0);
-                ctx.inViewFlags = stackInViewFlags.data();
             } else {
                 heapTimeDerivatives = Eigen::VectorXd::Zero(totalRows);
                 ctx.timeDerivatives = heapTimeDerivatives.data();
+            }
+        }
+        if (captureTimeVariance > 0.0 || relativeTagShiftVariance > 0.0) {
+            if (totalRows <= MAXIMUM_FIXED_SIZE_ROWS) {
+                stackInViewFlags.fill(0);
+                ctx.inViewFlags = stackInViewFlags.data();
+            } else {
                 heapInViewFlags.assign(cornerCount, 0);
                 ctx.inViewFlags = heapInViewFlags.data();
             }
         }
+        // Finishes the rows of corners that share an error: whitens them by their tags' shifts, weighs them, and eliminates the timing error.
+        const auto finishSharedNoise = [&](auto &Ab) {
+            if (ctx.inViewFlags == nullptr)
+                return;
+            if (relativeTagShiftVariance > 0.0)
+                whitenTagShifts(Ab, ctx.timeDerivatives, ctx.inViewFlags, cornerCount, relativeTagShiftVariance);
+            if (ctx.timeDerivatives != nullptr)
+                applyHuberWeightsAndEliminateCaptureTimeError(Ab, ctx.timeDerivatives, ctx.inViewFlags, cornerCount, ctx.totalCols, huberThreshold,
+                                                              captureTimeStandardDeviation, captureTimeVariance);
+            else
+                applyHuberWeights(Ab, ctx.inViewFlags, cornerCount, ctx.totalCols, huberThreshold);
+        };
         if (ctx.isTimeVar || ctx.timeDerivatives != nullptr)
             ctx.cameraVelocity = getSlotValue(robotToCamera, values).inverse().AdjointMap() * captureVelocity;
 
@@ -985,10 +1119,8 @@ namespace gtsamlocalizer {
             gtsam::VerticalBlockMatrix vbm = makeVerticalBlockMatrix(stackColDims, heapColDims, numKeys, totalRows);
             vbm.matrix().setZero();
             fillAugmentedMatrix(vbm.matrix(), ctx);
-            if (ctx.timeDerivatives != nullptr)
-                applyHuberWeightsAndEliminateCaptureTimeError(
-                        vbm.matrix(), ctx.timeDerivatives, ctx.inViewFlags, cornerCount, totalCols, huberThreshold,
-                        captureTimeStandardDeviation, captureTimeVariance);
+            auto &matrix = vbm.matrix();
+            finishSharedNoise(matrix);
             return std::make_shared<gtsam::JacobianFactor>(keys(), std::move(vbm), gtsam::SharedDiagonal());
         }
 
@@ -998,10 +1130,7 @@ namespace gtsamlocalizer {
             using StackVec = Eigen::Matrix<double, Eigen::Dynamic, 1, Eigen::ColMajor, MAXIMUM_FIXED_SIZE_COLUMNS, 1>;
             StackAb Ab = StackAb::Zero(totalRows, totalCols + 1);
             fillAugmentedMatrix(Ab, ctx);
-            if (ctx.timeDerivatives != nullptr)
-                applyHuberWeightsAndEliminateCaptureTimeError(
-                        Ab, ctx.timeDerivatives, ctx.inViewFlags, cornerCount, totalCols, huberThreshold,
-                        captureTimeStandardDeviation, captureTimeVariance);
+            finishSharedNoise(Ab);
 
             StackVec hCoeffs(totalCols + 1);
             double temp[MAXIMUM_FIXED_SIZE_COLUMNS];
@@ -1016,10 +1145,7 @@ namespace gtsamlocalizer {
         // A frame larger than the fixed size: the same compression in a matrix from the heap.
         Eigen::MatrixXd Ab = Eigen::MatrixXd::Zero(totalRows, totalCols + 1);
         fillAugmentedMatrix(Ab, ctx);
-        if (ctx.timeDerivatives != nullptr)
-            applyHuberWeightsAndEliminateCaptureTimeError(
-                    Ab, ctx.timeDerivatives, ctx.inViewFlags, cornerCount, totalCols, huberThreshold,
-                    captureTimeStandardDeviation, captureTimeVariance);
+        finishSharedNoise(Ab);
         Eigen::VectorXd hCoeffs(totalCols + 1);
         Eigen::VectorXd temp(totalCols + 1);
         Eigen::internal::householder_qr_inplace_unblocked(Ab, hCoeffs, temp.data());

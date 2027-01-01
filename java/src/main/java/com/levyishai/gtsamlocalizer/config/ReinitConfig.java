@@ -22,7 +22,8 @@ public class ReinitConfig {
     public double maximumSingleTagAmbiguity = 0.2;
     /**
      * A single-tag candidate is trusted only when its heading is within this angle of the localizer's (gyro) heading, in radians, which
-     * rejects the flipped one of a single tag's two possible solutions.
+     * rejects the flipped one of a single tag's two possible solutions. The candidate then takes that heading, since a single tag shows where
+     * the robot is far better than which way it faces.
      */
     public double singleTagHeadingToleranceRadians = 10 * Math.PI / 180;
     /**
@@ -43,9 +44,9 @@ public class ReinitConfig {
     public double cooldownSeconds = 2.0;
     /**
      * A localizer that has a pose also reinitializes before it is LOST, once it accepted no frame for this long, in seconds, while the
-     * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see. The agreeing candidates must
-     * then come from at least two different tags, so one tag that was moved cannot pull the robot with it. A value of
-     * {@link GTSAMLocalizerConfig#lostAfterSeconds} or more turns it off.
+     * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see, or wheels that turned without
+     * moving the robot. One tag is enough, since that is often all a camera sees, so a tag that was moved by more than the gate allows takes
+     * the pose with it while it is the only one in sight. A value of {@link GTSAMLocalizerConfig#lostAfterSeconds} or more turns it off.
      */
     public double contradictionSeconds = 0.5;
     /** The standard deviation, in meters, of the prior a reinitialization puts on the new pose's position. */

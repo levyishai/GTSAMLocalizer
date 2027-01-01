@@ -87,6 +87,8 @@ namespace gtsamlocalizer::tools {
                     camera.pixelStandardDeviation = readPositiveNumber(value, fieldPath);
                 } else if (name == "captureTimeStandardDeviationSeconds") {
                     camera.captureTimeStandardDeviationSeconds = readNonNegativeNumber(value, fieldPath);
+                } else if (name == "tagShiftStandardDeviationPixels") {
+                    camera.tagShiftStandardDeviationPixels = readNonNegativeNumber(value, fieldPath);
                 } else if (name == "timeOffsetPriorStandardDeviationSeconds") {
                     camera.timeOffsetPriorStandardDeviationSeconds = readPositiveNumber(value, fieldPath);
                 } else if (name == "mountPriorStandardDeviations") {
@@ -128,6 +130,24 @@ namespace gtsamlocalizer::tools {
                     tagEstimation.referenceTagHoldStandardDeviation = readPositiveNumber(value, fieldPath);
                 else
                     throwUnknownField(fieldPath);
+            }
+        }
+
+        void applyGyroTilt(const nlohmann::json &json, LocalizerConfig::GyroTilt &gyroTilt) {
+            requireObject(json, "gyroTilt");
+            for (const auto &[name, value] : json.items()) {
+                const std::string fieldPath = "gyroTilt." + name;
+                if (name == "isEnabled") {
+                    if (!value.is_boolean())
+                        throw OverrideError(fieldPath + " must be true or false, not " + value.dump());
+                    gyroTilt.isEnabled = value.get<bool>();
+                } else if (name == "heightStandardDeviationMeters") {
+                    gyroTilt.heightStandardDeviationMeters = readPositiveNumber(value, fieldPath);
+                } else if (name == "tiltStandardDeviationRadians") {
+                    gyroTilt.tiltStandardDeviationRadians = readPositiveNumber(value, fieldPath);
+                } else {
+                    throwUnknownField(fieldPath);
+                }
             }
         }
 
@@ -193,6 +213,8 @@ namespace gtsamlocalizer::tools {
                         throw OverrideError(name + " must be 1 or more, not " + value.dump());
                 } else if (name == "tagEstimation") {
                     applyTagEstimation(value, config.tagEstimation, scope);
+                } else if (name == "gyroTilt") {
+                    applyGyroTilt(value, config.gyroTilt);
                 } else if (name == "cameras") {
                     applyCameras(value, config);
                 } else {

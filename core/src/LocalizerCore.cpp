@@ -79,8 +79,8 @@ namespace gtsamlocalizer {
               smootherFactory(std::move(smootherFactory)),
               quantities(carryOver.has_value() ? EstimatedQuantities(config, std::move(carryOver.value())) : EstimatedQuantities(config)),
               planarNoise(gtsam::noiseModel::Diagonal::Sigmas(
-                      gtsam::Vector3(config.planarHeightStandardDeviationMeters, config.planarTiltStandardDeviationRadians,
-                                     config.planarTiltStandardDeviationRadians))) {
+                      gtsam::Vector3(config.getFloorHeightStandardDeviationMeters(), config.getFloorTiltStandardDeviationRadians(),
+                                     config.getFloorTiltStandardDeviationRadians()))) {
         // The corners in the tag frame (x out of the face, y left, z up), in PhotonLib's TargetModel order: point 0 is at
         // (0, -size / 2, -size / 2), which a camera facing the tag sees at the bottom left, and the rest go counter-clockwise in the image.
         for (const auto &[tagID, tagConfig] : config.tags)
@@ -213,6 +213,10 @@ namespace gtsamlocalizer {
         if (!isCoreInitialized)
             return 0;
         return std::max(0.0, getCurrentTimeSeconds() - lastAcceptedFrameTimeSeconds);
+    }
+
+    double LocalizerCore::getLastAcceptedFrameTimeSeconds() const {
+        return lastAcceptedFrameTimeSeconds;
     }
 
     int LocalizerCore::getContradictingFrameCount() const {
@@ -425,6 +429,12 @@ namespace gtsamlocalizer {
         return scaleMotion(odometryChain.getMotion(fromTimeSeconds, toTimeSeconds));
     }
 
+    gtsam::Rot3 LocalizerCore::getTilt(double timeSeconds) const {
+        if (!config.usesGyroTilt() || !odometryChain.covers(timeSeconds))
+            return gtsam::Rot3();
+        return odometryChain.getTilt(timeSeconds);
+    }
+
     void LocalizerCore::addPosesUpToLatestOdometry() {
         const double latestTimeSeconds = odometryChain.getLatestTimeSeconds();
 
@@ -525,6 +535,14 @@ namespace gtsamlocalizer {
             measurementTemplate.captureVelocity = odometryChain.getVelocity(captureTimeSeconds, CAPTURE_VELOCITY_HALF_WINDOW_SECONDS);
             measurementTemplate.captureVelocity.tail<3>() *= quantities.getOdometryScale();
         }
+        // The camera is mounted on the tilted robot, so the motion to the capture ends at it. The velocity is then the tilted robot's too,
+        // Exp(v dt) T = T Exp(Ad(T^-1) v dt), and gains the tilt's own change.
+        if (config.usesGyroTilt()) {
+            const gtsam::Pose3 tilt(getTilt(captureTimeSeconds), gtsam::Point3(0, 0, 0));
+            measurementTemplate.keyToCapture = measurementTemplate.keyToCapture * tilt;
+            measurementTemplate.captureVelocity = tilt.inverse().AdjointMap() * measurementTemplate.captureVelocity;
+            measurementTemplate.captureVelocity.head<3>() += odometryChain.getTiltVelocity(captureTimeSeconds, CAPTURE_VELOCITY_HALF_WINDOW_SECONDS);
+        }
         measurementTemplate.maximumNormalizedRadius = cameraMaximumNormalizedRadii.at(frame.cameraID);
 
         bool hasVariableTag = false;
@@ -570,6 +588,11 @@ namespace gtsamlocalizer {
         double utu = 0.0;
         double utr = 0.0;
         double totalSqError = 0.0;
+        // A tag's shift, in units of the corners' own noise: the inverse of the corners' covariance along one axis, I + b^2 1 1^T, is
+        // I - b^2 / (1 + 4 b^2) 1 1^T, so the sums over the tag's four corners take that part back from the sums of the products.
+        const double relativeTagShiftVariance = std::pow(camera.tagShiftStandardDeviationPixels / camera.pixelStandardDeviation, 2);
+        const double tagShiftCut = relativeTagShiftVariance / (1.0 + 4.0 * relativeTagShiftVariance);
+        double whitenedSqError = 0.0;
 
         const bool needsPixelVelocity = isTimeVar || hasCaptureTimeNoise;
         const gtsam::Vector6 cameraVelocity = needsPixelVelocity
@@ -594,6 +617,9 @@ namespace gtsamlocalizer {
             const auto &cornersInTag = tagCornersInTagFrame.at(tag->tagID);
 
             double tagSqErr = 0.0;
+            Eigen::Matrix<double, 2, 6> summedH = Eigen::Matrix<double, 2, 6>::Zero();
+            Eigen::Vector2d summedResidual = Eigen::Vector2d::Zero();
+            Eigen::Vector2d summedTimeDerivative = Eigen::Vector2d::Zero();
             for (int pair = 0; pair < 4; pair += 2) {
                 const Eigen::Vector3d pCam0 = Rct * cornersInTag[pair] + tct;
                 const Eigen::Vector3d pCam1 = Rct * cornersInTag[pair + 1] + tct;
@@ -633,6 +659,9 @@ namespace gtsamlocalizer {
                             utu += pixelByTime.squaredNorm();
                             utr += pixelByTime.dot(res);
                         }
+                        summedH += H;
+                        summedResidual += res;
+                        summedTimeDerivative += pixelByTime;
                         return;
                     }
 
@@ -655,6 +684,15 @@ namespace gtsamlocalizer {
             }
             tagSqErrors[tagIndex] = tagSqErr;
             totalSqError += tagSqErr;
+            whitenedSqError += tagSqErr;
+            if (isOnlyPoseUncertain && tagShiftCut > 0.0) {
+                HtH.noalias() -= tagShiftCut * summedH.transpose() * summedH;
+                Htr.noalias() -= tagShiftCut * summedH.transpose() * summedResidual;
+                Htu.noalias() -= tagShiftCut * summedH.transpose() * summedTimeDerivative;
+                utu -= tagShiftCut * summedTimeDerivative.squaredNorm();
+                utr -= tagShiftCut * summedTimeDerivative.dot(summedResidual);
+                whitenedSqError -= tagShiftCut * summedResidual.squaredNorm();
+            }
         }
 
         if (isOnlyPoseUncertain) {
@@ -667,10 +705,10 @@ namespace gtsamlocalizer {
                 GtG << HtH, Htu, Htu.transpose(), utu;
                 Eigen::Matrix<double, 7, 1> Gtr;
                 Gtr << Htr, utr;
-                report.chiSquare = ChiSquare::calculateWoodburyStatistic<7>(GtG, Gtr, totalSqError, covariance,
+                report.chiSquare = ChiSquare::calculateWoodburyStatistic<7>(GtG, Gtr, whitenedSqError, covariance,
                                                                             camera.pixelStandardDeviation);
             } else {
-                report.chiSquare = ChiSquare::calculateWoodburyStatistic<6>(HtH, Htr, totalSqError, poseCovariance,
+                report.chiSquare = ChiSquare::calculateWoodburyStatistic<6>(HtH, Htr, whitenedSqError, poseCovariance,
                                                                             camera.pixelStandardDeviation);
             }
         } else {
@@ -688,7 +726,7 @@ namespace gtsamlocalizer {
         }
 
         const BatchedReprojectionFactor::Noise noise{camera.pixelStandardDeviation, config.huberThreshold,
-                                                     camera.captureTimeStandardDeviationSeconds};
+                                                     camera.captureTimeStandardDeviationSeconds, camera.tagShiftStandardDeviationPixels};
         if (hasCaptureTimeNoise && hasVariableTag) {
             // Every tag in the frame shares the same shutter instant, so when timestamps are uncertain all known tags (estimated and
             // fixed) go into one factor to eliminate that single capture-time error jointly.
@@ -786,6 +824,14 @@ namespace gtsamlocalizer {
         Eigen::MatrixXd innovationCovariance(residualsByPose.rows(), residualsByPose.rows());
         innovationCovariance.noalias() = (residualsByPose * getGatePoseCovariance(keyTimeSeconds)) * residualsByPose.transpose();
         innovationCovariance.diagonal().array() += pixelStandardDeviation * pixelStandardDeviation;
+        const double tagShiftVariance = camera.tagShiftStandardDeviationPixels * camera.tagShiftStandardDeviationPixels;
+        if (tagShiftVariance > 0) {
+            // Corners of one tag share its shift along each axis, and a tag's rows are its corners' x and y in turn.
+            for (Eigen::Index firstRow = 0; firstRow < innovationCovariance.rows(); firstRow += 8)
+                for (Eigen::Index row = 0; row < 8; row++)
+                    for (Eigen::Index column = row % 2; column < 8; column += 2)
+                        innovationCovariance(firstRow + row, firstRow + column) += tagShiftVariance;
+        }
         if (hasVariableTag) {
             for (size_t tagIndex = 0; tagIndex < tags.size(); tagIndex++) {
                 const FactorSlot<gtsam::Pose3> tagSlot = quantities.getTagSlot(tags[tagIndex]->tagID);

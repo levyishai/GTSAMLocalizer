@@ -31,6 +31,12 @@ namespace gtsamlocalizer {
      * by the capture time. linearize() takes each corner's Huber weight at its residual with that epsilon taken out, and whitens the
      * weighted rows by (I + sigma_t^2 u u^T)^(-1/2). A camera moving fast thus trusts its frames less along the direction a timing error
      * moves the corners, and as much as before across it; and a frame that is only late is not taken for a frame of outliers.
+     * <p>
+     * A whole tag can also be shifted in the picture, by Noise::tagShiftStandardDeviationPixels along each axis: a tag a little off its
+     * place, a camera pointed a little off or a leaning robot move its four corners alike. The corners' noise is then sigma^2 I along an
+     * axis plus the shift's variance between every two corners of the tag, and whitening by it takes most of the tag's mean residual out
+     * of its corners. The tag's size and shape in the picture keep what they say; where it is says less. The Huber loss is that of the
+     * whitened corners, and the capture time is eliminated from them.
      */
     class BatchedReprojectionFactor : public gtsam::NonlinearFactor {
     public:
@@ -42,12 +48,14 @@ namespace gtsamlocalizer {
 
         /** How the detected corners are uncertain. */
         struct Noise {
-            /** The noise of each detected corner coordinate, in pixels. */
+            /** The noise of each detected corner coordinate, in pixels, independent of the others. */
             double pixelStandardDeviation;
             /** The Huber loss's threshold, in standard deviations of a corner's pixel error. */
             double huberThreshold;
             /** How far the frame's real capture time may be from the one it reports; zero for a timestamp known exactly. */
             double captureTimeStandardDeviationSeconds;
+            /** How far a whole tag may be shifted in the picture, all four corners alike, in pixels along each axis; zero for none. */
+            double tagShiftStandardDeviationPixels = 0;
         };
 
         BatchedReprojectionFactor(gtsam::Key robotPoseKey,
@@ -62,6 +70,8 @@ namespace gtsamlocalizer {
                                   std::vector<Corner> corners);
 
         /**
+         * With a tag shift, the corners come tag by tag, four each.
+         * <p>
          * A factor of a whole frame with several estimated tags, for a frame whose capture time is uncertain. Each corner says through
          * its tagSlotIndex which of the tag keys it is on, or that it is on a fixed tag and already in the field frame.
          */
@@ -102,10 +112,11 @@ namespace gtsamlocalizer {
 
         /**
          * @param toCamera gives a corner's point in the camera's frame, by the corner's index
-         * @return the error of a frame whose capture time is uncertain, at the camera the caller has already placed
+         * @return the error of a frame whose corners share an error, its capture time's or their tags' shifts, at the camera the caller has
+         * already placed
          */
         template<typename ToCamera>
-        double calculateErrorWithCaptureTimeNoise(const CameraModel &cameraModel, double fx, const gtsam::Pose3 &robotToCameraValue,
+        double calculateErrorWithSharedNoise(const CameraModel &cameraModel, double fx, const gtsam::Pose3 &robotToCameraValue,
                                                   const ToCamera &toCamera) const;
 
         gtsam::Pose3 keyToCapture;
@@ -119,6 +130,8 @@ namespace gtsamlocalizer {
         double huberThreshold;
         double captureTimeStandardDeviation;
         double captureTimeVariance;
+        /** The tag shift's variance, in units of the corners' own. */
+        double relativeTagShiftVariance;
         bool hasPrecomputedKeyToCamera = false;
         bool hasFixedTagCorners = false;
         std::vector<gtsam::Key> variableTagPoseKeys;

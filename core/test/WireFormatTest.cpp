@@ -99,6 +99,7 @@ namespace {
             camera.intrinsicsPriorStandardDeviations = values.nextIntrinsics();
             camera.timeOffsetPriorStandardDeviationSeconds = values.nextDouble();
             camera.captureTimeStandardDeviationSeconds = values.nextDouble();
+            camera.tagShiftStandardDeviationPixels = values.nextDouble();
             config.cameras[cameraID] = camera;
         }
         config.fieldLengthMeters = values.nextDouble();
@@ -148,6 +149,9 @@ namespace {
             location.yMeters = values.nextDouble();
             config.swerveModuleLocations.push_back(location);
         }
+        config.gyroTilt.isEnabled = true;
+        config.gyroTilt.heightStandardDeviationMeters = values.nextDouble();
+        config.gyroTilt.tiltStandardDeviationRadians = values.nextDouble();
         return config;
     }
 
@@ -185,6 +189,8 @@ namespace {
                 reading.endSteeringAngleRadians = values.nextDouble();
                 step.moduleReadings.push_back(reading);
             }
+            step.gyroRollRadians = values.nextDouble();
+            step.gyroPitchRadians = values.nextDouble();
             batch.odometry.push_back(step);
         }
         PoseReset reset;
@@ -367,6 +373,8 @@ namespace {
     constexpr size_t ROOT_RECORD_OFFSET = 3;
     /** The reinitialization settings' record before contradictionSeconds, with its length: a boolean, an integer and 13 doubles. */
     constexpr size_t OLDER_REINIT_RECORD_SIZE = 4 + 1 + 4 + 13 * 8;
+    /** The gyro tilt's record at the end of a config: its length, a boolean and two doubles. */
+    constexpr int GYRO_TILT_RECORD_SIZE = 4 + 1 + 2 * 8;
     /** The bytes of a record's length, which come before its fields. */
     constexpr size_t RECORD_LENGTH_SIZE = 4;
 
@@ -548,10 +556,10 @@ TEST(WireFormatTest, fieldsAppendedByANewerWriterAreSkipped) {
 TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     const LocalizerConfig config = createDistinctConfig();
     const std::vector<uint8_t> original = WireFormat::encodeConfig(config);
-    // The reinit record, which has gained a double, and the module locations: their count and two doubles each.
+    // The reinit record, which has gained a double, the module locations: their count and two doubles each, and the gyro tilt's record.
     const size_t reinitRecordSize = OLDER_REINIT_RECORD_SIZE + 8;
     const size_t moduleLocationsSize = 4 + config.swerveModuleLocations.size() * 2 * 8;
-    const size_t missingSize = reinitRecordSize + moduleLocationsSize;
+    const size_t missingSize = reinitRecordSize + moduleLocationsSize + GYRO_TILT_RECORD_SIZE;
     std::vector<uint8_t> older(original.begin(), original.end() - static_cast<std::ptrdiff_t>(missingSize));
     writeUint32(older, ROOT_RECORD_OFFSET, readUint32(original, ROOT_RECORD_OFFSET) - static_cast<uint32_t>(missingSize));
     std::string errorMessage;
@@ -562,6 +570,8 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     LocalizerConfig expected = config;
     expected.reinit = LocalizerConfig::Reinit();
     expected.swerveModuleLocations.clear();
+    expected.reinit.contradictionSeconds = std::numeric_limits<double>::infinity();
+    expected.gyroTilt = LocalizerConfig::GyroTilt();
     EXPECT_EQ(WireFormat::encodeConfig(expected), WireFormat::encodeConfig(decoded.value()));
 }
 
@@ -575,15 +585,17 @@ TEST(WireFormatTest, odometryStepsWithoutQualitySignalsReadAsUnknown) {
     step.kinematicResidualMeters = 0.25;
     step.isCollisionDetected = true;
     step.isGyroJump = true;
+    step.gyroRollRadians = 0.25;
+    step.gyroPitchRadians = 0.5;
     step.gyroYawChangeRadians = 0.75;
     step.moduleReadings.assign(4, SwerveModuleReading{0.5, 0.25, 0.125});
     batch.odometry.push_back(step);
     const std::vector<uint8_t> original = WireFormat::encodeBatch(batch);
     // The step's record length follows the root record's length, the cycle ID, the cycle time and the odometry count. The record ends with
     // the quality signals, two doubles and two booleans, then the raw readings: the gyro's double, the module count and three doubles
-    // per module.
+    // per module, and last the gyro's roll and pitch.
     const size_t stepRecordOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4;
-    const size_t qualitySignalsSize = 2 * 8 + 2 + 8 + 4 + step.moduleReadings.size() * 3 * 8;
+    const size_t qualitySignalsSize = 2 * 8 + 2 + 8 + 4 + step.moduleReadings.size() * 3 * 8 + 2 * 8;
     const size_t stepEnd = stepRecordOffset + 4 + readUint32(original, stepRecordOffset);
     std::vector<uint8_t> older(original.begin(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd - qualitySignalsSize));
     older.insert(older.end(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd), original.end());
@@ -601,6 +613,8 @@ TEST(WireFormatTest, odometryStepsWithoutQualitySignalsReadAsUnknown) {
     EXPECT_FALSE(decoded->odometry.front().isGyroJump);
     EXPECT_TRUE(std::isnan(decoded->odometry.front().gyroYawChangeRadians));
     EXPECT_TRUE(decoded->odometry.front().moduleReadings.empty());
+    EXPECT_TRUE(std::isnan(decoded->odometry.front().gyroRollRadians));
+    EXPECT_TRUE(std::isnan(decoded->odometry.front().gyroPitchRadians));
 }
 
 /**
@@ -617,7 +631,7 @@ TEST(WireFormatTest, odometryStepsWithoutRawReadingsKeepTheirQualitySignals) {
     batch.odometry.push_back(step);
     const std::vector<uint8_t> original = WireFormat::encodeBatch(batch);
     const size_t stepRecordOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4;
-    const size_t rawReadingsSize = 8 + 4 + step.moduleReadings.size() * 3 * 8;
+    const size_t rawReadingsSize = 8 + 4 + step.moduleReadings.size() * 3 * 8 + 2 * 8;
     const size_t stepEnd = stepRecordOffset + 4 + readUint32(original, stepRecordOffset);
     std::vector<uint8_t> older(original.begin(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd - rawReadingsSize));
     older.insert(older.end(), original.begin() + static_cast<std::ptrdiff_t>(stepEnd), original.end());
@@ -662,6 +676,8 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
     for (const OdometryStep &step : batch->odometry) {
         EXPECT_TRUE(std::isnan(step.gyroYawChangeRadians));
         EXPECT_TRUE(step.moduleReadings.empty());
+        EXPECT_TRUE(std::isnan(step.gyroRollRadians));
+        EXPECT_TRUE(std::isnan(step.gyroPitchRadians));
     }
     EXPECT_EQ(1u, batch->resets.size());
     EXPECT_EQ(2u, batch->tagFrames.size());
@@ -669,16 +685,34 @@ TEST(WireFormatTest, filesWrittenBeforeTheRawReadingsStillRead) {
     EXPECT_TRUE(batch->shouldReinit);
 
     EXPECT_TRUE(config->swerveModuleLocations.empty());
-    EXPECT_EQ(LocalizerConfig::Reinit().contradictionSeconds, config->reinit.contradictionSeconds);
+    EXPECT_FALSE(config->gyroTilt.isEnabled);
+    EXPECT_EQ(std::numeric_limits<double>::infinity(), config->reinit.contradictionSeconds);
     // Encoding it again gives the older bytes, the setting added since at the end of the reinitialization's record, which the older file ends
-    // with, and an empty list of module locations: nothing else moved.
+    // with, an empty list of module locations, the gyro tilt's record at its defaults, and a tag shift of zero at the end of
+    // each camera's record: nothing else moved. The cameras are followed by an integer, the config's 24 plain numbers and the reinitialization's record.
     std::vector<uint8_t> expectedConfig = olderConfig;
-    const std::vector<uint8_t> contradictionSeconds = {0, 0, 0, 0, 0, 0, 0xE0, 0x3F};
-    expectedConfig.insert(expectedConfig.end(), contradictionSeconds.begin(), contradictionSeconds.end());
-    expectedConfig.insert(expectedConfig.end(), {0, 0, 0, 0});
+    LocalizerConfig oneCamera;
+    oneCamera.cameras[0] = CameraConfig();
+    const size_t olderCameraSize = WireFormat::encodeConfig(oneCamera).size() - WireFormat::encodeConfig(LocalizerConfig()).size() - 8;
+    size_t cameraEnd = olderConfig.size() - OLDER_REINIT_RECORD_SIZE - 24 * 8 - 4;
+    for (size_t camera = 0; camera < config->cameras.size(); camera++) {
+        const size_t cameraOffset = cameraEnd - olderCameraSize;
+        ASSERT_EQ(olderCameraSize - RECORD_LENGTH_SIZE, readUint32(olderConfig, cameraOffset));
+        writeUint32(expectedConfig, cameraOffset, static_cast<uint32_t>(olderCameraSize - RECORD_LENGTH_SIZE + 8));
+        expectedConfig.insert(expectedConfig.begin() + static_cast<std::ptrdiff_t>(cameraEnd), 8, 0);
+        cameraEnd = cameraOffset;
+    }
+    const size_t tagShiftsSize = 8 * config->cameras.size();
+    // The last bytes of a default config without the later settings are the same: the contradiction's double, the empty list's count and the tilt's record.
+    LocalizerConfig withoutLaterSettings;
+    withoutLaterSettings.gyroTilt.isEnabled = false;
+    withoutLaterSettings.reinit.contradictionSeconds = std::numeric_limits<double>::infinity();
+    const std::vector<uint8_t> defaultConfig = WireFormat::encodeConfig(withoutLaterSettings);
+    const size_t addedSize = 8 + 4 + GYRO_TILT_RECORD_SIZE;
+    expectedConfig.insert(expectedConfig.end(), defaultConfig.end() - static_cast<std::ptrdiff_t>(addedSize), defaultConfig.end());
     const size_t reinitRecordOffset = olderConfig.size() - OLDER_REINIT_RECORD_SIZE;
-    writeUint32(expectedConfig, reinitRecordOffset, readUint32(olderConfig, reinitRecordOffset) + 8);
-    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, readUint32(olderConfig, ROOT_RECORD_OFFSET) + 12);
+    writeUint32(expectedConfig, reinitRecordOffset + tagShiftsSize, readUint32(olderConfig, reinitRecordOffset) + 8);
+    writeUint32(expectedConfig, ROOT_RECORD_OFFSET, static_cast<uint32_t>(readUint32(olderConfig, ROOT_RECORD_OFFSET) + addedSize + tagShiftsSize));
     EXPECT_EQ(expectedConfig, WireFormat::encodeConfig(config.value()));
 }
 
@@ -893,7 +927,7 @@ TEST(WireFormatTest, theLocalizersDecoderLeavesOutTheModuleReadingsOnly) {
     oneStep.odometry.push_back(step);
     std::vector<uint8_t> tooMany = WireFormat::encodeBatch(oneStep);
     const size_t stepRecordOffset = ROOT_RECORD_OFFSET + 4 + 8 + 8 + 4;
-    const size_t countOffset = stepRecordOffset + 4 + readUint32(tooMany, stepRecordOffset) - 2 * 3 * 8 - 4;
+    const size_t countOffset = stepRecordOffset + 4 + readUint32(tooMany, stepRecordOffset) - 2 * 8 - 2 * 3 * 8 - 4;
     ASSERT_EQ(2u, readUint32(tooMany, countOffset));
     writeUint32(tooMany, countOffset, 3);
     EXPECT_FALSE(WireFormat::decodeBatchWithoutModuleReadings(tooMany.data(), tooMany.size(), errorMessage).has_value());

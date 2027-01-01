@@ -67,6 +67,14 @@ namespace gtsamlocalizer {
         double gyroYawChangeRadians = std::numeric_limits<double>::quiet_NaN();
         /** What each swerve module read over the step, in the order of the config's swerve module locations. */
         std::vector<SwerveModuleReading> moduleReadings;
+
+        /**
+         * The robot's roll and pitch at the step's end as the gyro read them, in radians, optional: positive roll leans the robot to its
+         * right and positive pitch puts its nose down. The localizer uses them only with LocalizerConfig::GyroTilt::isEnabled, and takes a
+         * step without them (NaN) as level.
+         */
+        double gyroRollRadians = std::numeric_limits<double>::quiet_NaN();
+        double gyroPitchRadians = std::numeric_limits<double>::quiet_NaN();
     };
 
     /**

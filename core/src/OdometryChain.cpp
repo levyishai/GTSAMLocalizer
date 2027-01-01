@@ -1,6 +1,7 @@
 #include "gtsamlocalizer/OdometryChain.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace gtsamlocalizer {
@@ -21,8 +22,11 @@ namespace gtsamlocalizer {
         if (step.endTimeSeconds <= startTimeSeconds)
             return false;
 
+        const bool isTiltKnown = std::isfinite(step.gyroRollRadians) && std::isfinite(step.gyroPitchRadians);
+        const RollAndPitch endTilt = isTiltKnown ? RollAndPitch{step.gyroRollRadians, step.gyroPitchRadians} : RollAndPitch();
+        const RollAndPitch startTilt = steps.empty() ? endTilt : steps.back().endTilt;
         steps.push_back({startTimeSeconds, step.endTimeSeconds, step.motion, step.motion.inverse().AdjointMap(),
-                         gtsam::Pose3::Logmap(step.motion), toCovariance(step.standardDeviations)});
+                         gtsam::Pose3::Logmap(step.motion), toCovariance(step.standardDeviations), startTilt, endTilt});
         return true;
     }
 
@@ -82,6 +86,24 @@ namespace gtsamlocalizer {
             return step.twist / (step.endTimeSeconds - step.startTimeSeconds);
         }
         return gtsam::Pose3::Logmap(getMotion(fromTimeSeconds, toTimeSeconds)) / (toTimeSeconds - fromTimeSeconds);
+    }
+
+    gtsam::Rot3 OdometryChain::getTilt(double timeSeconds) const {
+        const Step &step = steps[findStepIndex(timeSeconds)];
+        const double fraction = (timeSeconds - step.startTimeSeconds) / (step.endTimeSeconds - step.startTimeSeconds);
+        const auto interpolate = [fraction](double start, double end) {
+            return start + fraction * (end - start);
+        };
+        return gtsam::Rot3::RzRyRx(interpolate(step.startTilt.rollRadians, step.endTilt.rollRadians),
+                                   interpolate(step.startTilt.pitchRadians, step.endTilt.pitchRadians), 0);
+    }
+
+    gtsam::Vector3 OdometryChain::getTiltVelocity(double timeSeconds, double halfWindowSeconds) const {
+        const double fromTimeSeconds = std::max(getStartTimeSeconds(), timeSeconds - halfWindowSeconds);
+        const double toTimeSeconds = std::min(getLatestTimeSeconds(), timeSeconds + halfWindowSeconds);
+        if (!(toTimeSeconds - fromTimeSeconds > CONTINUITY_TOLERANCE_SECONDS))
+            return gtsam::Vector3::Zero();
+        return gtsam::Rot3::Logmap(getTilt(fromTimeSeconds).between(getTilt(toTimeSeconds))) / (toTimeSeconds - fromTimeSeconds);
     }
 
     void OdometryChain::removeStepsBefore(double timeSeconds) {

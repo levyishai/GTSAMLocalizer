@@ -130,7 +130,10 @@ code submits a reset.
 
 A push or a wrong reset can leave a pose that is wrong and still confident: every frame then contradicts it, and is rejected. The localizer
 does not wait until it is LOST there. After half a second of it (`contradictionSeconds`) and at least five such frames, it recovers as soon
-as agreeing candidates come from at least two different tags. That is usually within a second, also after a reset to the other alliance's
-side of the field; a heading far off can take about two, since the candidates have to disagree with the gyro for a while first. A single
-tag that was moved contradicts the pose in the same way, so with only one tag in sight it waits until it is LOST. Robot code sees the pose
-jump back, and the event in `reinitEvents`.
+as candidates captured since then agree. That is usually within a second, also after a reset to the other alliance's side of the field; a
+heading far off can take about two, since the candidates have to disagree with the gyro for a while first. Robot code sees the pose jump
+back, and the event in `reinitEvents`.
+
+One tag in sight is enough for it. A tag that was moved by more than the [frame gate](../understanding/how-it-works.md) allows therefore
+takes the pose with it while the cameras see no other. On a field whose tags are not where the layout says,
+[learn them](learning.md) first.

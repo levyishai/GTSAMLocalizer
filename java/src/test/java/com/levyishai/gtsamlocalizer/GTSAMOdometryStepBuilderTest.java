@@ -53,6 +53,26 @@ class GTSAMOdometryStepBuilderTest {
         return builder.addSamples(positions, gyroRotations, timestamps, NO_SIGNAL, NO_SIGNAL, horizontalAccelerationsG);
     }
 
+    /**
+     * A step carries the gyro's roll and pitch at its end, in radians, and NaN for what was not given.
+     */
+    @Test
+    void stepsCarryTheGyrosTiltAtTheirEnd() {
+        final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG);
+        final SwerveModulePosition[][] positions = {createStraightPositions(0), createStraightPositions(STRAIGHT_STEP_METERS),
+                createStraightPositions(2 * STRAIGHT_STEP_METERS)};
+        final Rotation2d[] gyroRotations = {Rotation2d.kZero, Rotation2d.kZero, Rotation2d.kZero};
+
+        final List<OdometryStep> steps = builder.addSamples(positions, gyroRotations, new double[]{0, STEP_SECONDS, 2 * STEP_SECONDS},
+                new double[]{1, -2, 3}, new double[]{4, 5}, NO_SIGNAL);
+
+        assertEquals(2, steps.size());
+        assertEquals(Math.toRadians(-2), steps.get(0).gyroPitchRadians(), 1e-12);
+        assertEquals(Math.toRadians(5), steps.get(0).gyroRollRadians(), 1e-12);
+        assertEquals(Math.toRadians(3), steps.get(1).gyroPitchRadians(), 1e-12);
+        assertTrue(Double.isNaN(steps.get(1).gyroRollRadians()));
+    }
+
     @Test
     void straightDriveHasOnlyTheFloorAndTheDistancesNoise() {
         final List<OdometryStep> steps = addStraightSamples(new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, CONFIG), 2, NO_SIGNAL);

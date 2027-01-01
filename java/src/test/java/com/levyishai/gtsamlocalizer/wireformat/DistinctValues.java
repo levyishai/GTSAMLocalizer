@@ -79,6 +79,7 @@ public class DistinctValues {
             camera.intrinsicsPriorStandardDeviations = values.nextDoubles(12);
             camera.timeOffsetPriorStandardDeviationSeconds = values.nextDouble();
             camera.captureTimeStandardDeviationSeconds = values.nextDouble();
+            camera.tagShiftStandardDeviationPixels = values.nextDouble();
             config.cameras.put(cameraID, camera);
         }
         config.fieldLengthMeters = values.nextDouble();
@@ -127,6 +128,9 @@ public class DistinctValues {
             final double xMeters = values.nextDouble();
             config.swerveModuleLocations[i] = new Translation2d(xMeters, values.nextDouble());
         }
+        config.gyroTilt.isEnabled = true;
+        config.gyroTilt.heightStandardDeviationMeters = values.nextDouble();
+        config.gyroTilt.tiltStandardDeviationRadians = values.nextDouble();
         return config;
     }
 
@@ -144,8 +148,10 @@ public class DistinctValues {
                 final double driveDistanceChangeMeters = values.nextDouble(), startSteeringAngleRadians = values.nextDouble();
                 moduleReadings.add(new SwerveModuleReading(driveDistanceChangeMeters, startSteeringAngleRadians, values.nextDouble()));
             }
+            final double gyroRollRadians = values.nextDouble(), gyroPitchRadians = values.nextDouble();
             batch.addOdometry(new OdometryStep(startTimeSeconds, endTimeSeconds, new Transform3d(motion.getTranslation(), motion.getRotation()),
-                    standardDeviations, wheelYawChangeRadians, kinematicResidualMeters, i == 0, i == 1, gyroYawChangeRadians, moduleReadings));
+                    standardDeviations, wheelYawChangeRadians, kinematicResidualMeters, i == 0, i == 1, gyroYawChangeRadians, moduleReadings,
+                    gyroRollRadians, gyroPitchRadians));
         }
         final double resetTimeSeconds = values.nextDouble();
         final Pose3d resetPose = values.nextPose();

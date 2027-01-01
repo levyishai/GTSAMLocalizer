@@ -23,12 +23,13 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
         "odometryScalePriorStandardDeviation": 0.02,
         "smootherLagSeconds": 12,
         "relinearizeSkip": 3,
+        "gyroTilt": {"isEnabled": true, "heightStandardDeviationMeters": 0.1},
         "tagEstimation": {"gauge": "REFERENCE_TAG", "referenceTagID": 31, "referenceTagHold": "PLANAR_POSE",
                           "priorPositionStandardDeviationMeters": 0.05},
         "cameras": {
             "all": {"mountPriorStandardDeviations": {"x": 0.03, "yaw": 0.07}, "timeOffsetPriorStandardDeviationSeconds": 0.01,
                     "captureTimeStandardDeviationSeconds": 0.004},
-            "3": {"timeOffsetPriorStandardDeviationSeconds": 0.02, "pixelStandardDeviation": 0.5, "captureTimeStandardDeviationSeconds": 0,
+            "3": {"timeOffsetPriorStandardDeviationSeconds": 0.02, "pixelStandardDeviation": 0.5, "tagShiftStandardDeviationPixels": 6, "captureTimeStandardDeviationSeconds": 0,
                   "intrinsicsPriorStandardDeviations": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}
         }
     })");
@@ -39,6 +40,9 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
     EXPECT_DOUBLE_EQ(0.02, config.odometryScalePriorStandardDeviation);
     EXPECT_DOUBLE_EQ(12, config.smootherLagSeconds);
     EXPECT_EQ(3, config.relinearizeSkip);
+    EXPECT_TRUE(config.gyroTilt.isEnabled);
+    EXPECT_DOUBLE_EQ(0.1, config.gyroTilt.heightStandardDeviationMeters);
+    EXPECT_DOUBLE_EQ(LocalizerConfig().gyroTilt.tiltStandardDeviationRadians, config.gyroTilt.tiltStandardDeviationRadians);
     EXPECT_EQ(TagGauge::REFERENCE_TAG, config.tagEstimation.gauge);
     EXPECT_EQ(31, config.tagEstimation.referenceTagID);
     EXPECT_EQ(ReferenceTagHold::PLANAR_POSE, config.tagEstimation.referenceTagHold);
@@ -51,6 +55,8 @@ TEST(ConfigOverridesTest, fieldsAreSetByTheJavaConfigsNames) {
     EXPECT_DOUBLE_EQ(0.01, config.cameras.at(0).timeOffsetPriorStandardDeviationSeconds);
     EXPECT_DOUBLE_EQ(0.02, config.cameras.at(3).timeOffsetPriorStandardDeviationSeconds) << "a named camera comes after all";
     EXPECT_DOUBLE_EQ(0.5, config.cameras.at(3).pixelStandardDeviation);
+    EXPECT_DOUBLE_EQ(6, config.cameras.at(3).tagShiftStandardDeviationPixels);
+    EXPECT_DOUBLE_EQ(CameraConfig().tagShiftStandardDeviationPixels, config.cameras.at(0).tagShiftStandardDeviationPixels);
     EXPECT_DOUBLE_EQ(0.004, config.cameras.at(0).captureTimeStandardDeviationSeconds);
     EXPECT_DOUBLE_EQ(0, config.cameras.at(3).captureTimeStandardDeviationSeconds) << "zero, for exact timestamps, is a value";
     EXPECT_DOUBLE_EQ(12, config.cameras.at(3).intrinsicsPriorStandardDeviations(11));
@@ -68,6 +74,8 @@ TEST(ConfigOverridesTest, mistakesAreRefusedAndChangeNothing) {
             {R"({"huberThreshold": "3"})", "huberThreshold must be a number"},
             {R"({"relinearizeSkip": 2.5})", "relinearizeSkip must be an integer"},
             {R"({"relinearizeSkip": 0})", "relinearizeSkip must be 1 or more"},
+            {R"({"gyroTilt": {"isEnabled": 1}})", "gyroTilt.isEnabled must be true or false"},
+            {R"({"gyroTilt": {"tiltStandardDeviationRadians": 0}})", "gyroTilt.tiltStandardDeviationRadians must be above zero"},
             {R"({"tagEstimation": {"mode": "ESTIMATE"}})", "tagEstimation.mode"},
             {R"({"smootherLagSeconds": 3})", "use --lag"},
             {R"({"tagEstimation": {"gauge": "AVERAGE"}})", "use --gauge"},

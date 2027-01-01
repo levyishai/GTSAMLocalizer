@@ -13,6 +13,10 @@ namespace gtsamlocalizer {
         constexpr double SAME_CAPTURE_TOLERANCE_SECONDS = 1e-6;
         /** The pose is contradicted only by this many rejected frames, so a few bad images while no other tag is seen are not enough. */
         constexpr int MINIMUM_CONTRADICTING_FRAMES = 5;
+        /** With the gyro's tilt, how high a candidate may stand above the floor, in standard deviations of the height. */
+        constexpr double MAXIMUM_HEIGHT_STANDARD_DEVIATIONS = 3;
+        /** About how accurate a candidate is. One that doubted odometry moved by much more than this counts for little. */
+        constexpr double CANDIDATE_ACCURACY_METERS = 0.03;
 
         double calculateAngleDifferenceRadians(double firstRadians, double secondRadians) {
             return std::abs(std::remainder(firstRadians - secondRadians, 2 * 3.14159265358979323846));
@@ -20,6 +24,10 @@ namespace gtsamlocalizer {
     }
 
     ReinitManager::ReinitManager(const LocalizerConfig &config) : config(config) {
+    }
+
+    void ReinitManager::setConfig(const LocalizerConfig &newConfig) {
+        config = newConfig;
     }
 
     void ReinitManager::addCandidates(const std::vector<PoseCandidate> &newCandidates, const std::vector<TagFrame> &frames) {
@@ -73,38 +81,54 @@ namespace gtsamlocalizer {
         std::vector<PoseCandidate> trustedCandidates;
         std::vector<const StoredCandidate *> trustedStoredCandidates;
         for (const StoredCandidate &storedCandidate : candidates) {
-            if (!isTrusted(storedCandidate, core))
+            // A contradicted pose fitted the frames up to the last accepted one. Candidates from before it only repeat that pose, moved by the
+            // odometry that has gone wrong since.
+            if (!isRecoveryDue && storedCandidate.candidate.timeSeconds <= core.getLastAcceptedFrameTimeSeconds())
                 continue;
-            trustedCandidates.push_back(storedCandidate.candidate);
+            if (!isHeadingPlausible(storedCandidate.candidate, core))
+                continue;
+            StoredCandidate turnedCandidate = storedCandidate;
+            turnToGraphHeading(turnedCandidate, core);
+            if (!isTrusted(turnedCandidate, core))
+                continue;
+            trustedCandidates.push_back(turnedCandidate.candidate);
             trustedStoredCandidates.push_back(&storedCandidate);
         }
         if (trustedCandidates.empty())
             return std::nullopt;
-        const std::vector<PoseCandidate> receivedCandidates = trustedCandidates;
 
         const double referenceTimeSeconds = std::max_element(trustedCandidates.begin(), trustedCandidates.end(), [](const PoseCandidate &first, const PoseCandidate &second) {
             return first.timeSeconds < second.timeSeconds;
         })->timeSeconds;
         // Each candidate is moved to the reference time with odometry. It keeps its own capture time, which tells how long a set spans.
-        for (PoseCandidate &candidate : trustedCandidates)
-            candidate.fieldToRobot = candidate.fieldToRobot * core.getMotion(candidate.timeSeconds, referenceTimeSeconds);
+        // The usual reason a pose is wrong is wheels that turned without moving the robot, and they move the candidates wrongly too.
+        const bool isOdometryInDoubt = core.isInitialized() && !isRequested;
+        std::vector<double> odometryDistanceMeters;
+        for (PoseCandidate &candidate : trustedCandidates) {
+            const gtsam::Pose3 motion = core.getMotion(candidate.timeSeconds, referenceTimeSeconds);
+            candidate.fieldToRobot = candidate.fieldToRobot * motion;
+            if (isOdometryInDoubt)
+                odometryDistanceMeters.push_back(motion.translation().head<2>().norm());
+        }
 
-        const AgreeingSet agreeingSet = findLargestAgreeingSet(trustedCandidates, config.reinit);
+        const AgreeingSet agreeingSet = findLargestAgreeingSet(trustedCandidates, odometryDistanceMeters, config.reinit);
         const bool doCandidatesAgree = agreeingSet.candidateCount >= config.reinit.minimumAgreeingCandidates ||
                                        (agreeingSet.cameraCount >= 2 && agreeingSet.candidateCount >= 2);
         if (!doCandidatesAgree)
             return std::nullopt;
-        if (!isRecoveryDue) {
+        // Without a graph pose there is no gyro heading to tell a single tag's two solutions apart, and the flipped one repeats, so one tag's
+        // candidates agree with each other even when all of them are flipped. Different tags' flipped solutions are in different places.
+        const std::optional<gtsam::Pose3> graphPose = core.getPoseAt(referenceTimeSeconds);
+        if (!graphPose.has_value()) {
             std::vector<const StoredCandidate *> agreeingCandidates;
             for (const size_t index : agreeingSet.candidateIndices)
                 agreeingCandidates.push_back(trustedStoredCandidates[index]);
-            if (!areFromDifferentTags(agreeingCandidates))
+            if (!areFromDifferentTags(agreeingCandidates, core))
                 return std::nullopt;
         }
 
         // A reinit corrects the position. The heading comes from the gyro, so the graph's heading is kept, unless the candidates disagree
         // with it over a long enough span that the gyro heading itself must be wrong, for example after a reset with a wrong heading.
-        const std::optional<gtsam::Pose3> graphPose = core.getPoseAt(referenceTimeSeconds);
         const bool isHeadingContradicted = graphPose.has_value() &&
                                            calculateAngleDifferenceRadians(graphPose->rotation().yaw(), agreeingSet.meanYawRadians) > config.reinit.headingCorrectionMinimumAngleRadians;
         const bool isHeadingCorrected = isHeadingContradicted &&
@@ -133,7 +157,7 @@ namespace gtsamlocalizer {
         decision.event.agreeingCandidates = agreeingSet.candidateCount;
         decision.event.agreeingCameras = agreeingSet.cameraCount;
         for (const size_t index : agreeingSet.candidateIndices)
-            decision.event.candidates.push_back(receivedCandidates[index]);
+            decision.event.candidates.push_back(trustedStoredCandidates[index]->candidate);
         decision.event.isHeadingCorrected = isHeadingCorrected;
 
         lastReinitTimeSeconds = currentTimeSeconds;
@@ -146,21 +170,26 @@ namespace gtsamlocalizer {
                core.getContradictingFrameCount() >= MINIMUM_CONTRADICTING_FRAMES;
     }
 
-    bool ReinitManager::areFromDifferentTags(const std::vector<const StoredCandidate *> &agreeingCandidates) const {
+    bool ReinitManager::areFromDifferentTags(const std::vector<const StoredCandidate *> &agreeingCandidates, const LocalizerCore &core) const {
         std::set<int> tagIDs;
         for (const StoredCandidate *storedCandidate : agreeingCandidates) {
             if (storedCandidate->candidate.tagCount >= 2)
                 return true;
             if (!storedCandidate->frame.has_value())
                 continue;
-            for (const TagObservation &tag : storedCandidate->frame->tags)
-                if (config.tags.count(tag.tagID) > 0)
-                    tagIDs.insert(tag.tagID);
+            const std::optional<int> tagID = findSolvedTagID(*storedCandidate, core);
+            if (tagID.has_value())
+                tagIDs.insert(tagID.value());
         }
         return tagIDs.size() >= 2;
     }
 
-    ReinitManager::AgreeingSet ReinitManager::findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates, const LocalizerConfig::Reinit &config) {
+    ReinitManager::AgreeingSet ReinitManager::findLargestAgreeingSet(const std::vector<PoseCandidate> &candidates,
+                                                                    const std::vector<double> &odometryDistanceMeters,
+                                                                    const LocalizerConfig::Reinit &config) {
+        const auto getOdometryDistanceMeters = [&](size_t index) {
+            return odometryDistanceMeters.empty() ? 0.0 : odometryDistanceMeters[index];
+        };
         AgreeingSet largestSet;
         // An eligible set beats one that is not; then the set with more candidates, then the one seen by more cameras.
         const auto getRank = [&](const AgreeingSet &agreeingSet) {
@@ -169,17 +198,19 @@ namespace gtsamlocalizer {
             return std::make_tuple(isEligible, agreeingSet.candidateCount, agreeingSet.cameraCount);
         };
 
-        for (const PoseCandidate &center : candidates) {
+        for (size_t centerIndex = 0; centerIndex < candidates.size(); centerIndex++) {
+            const PoseCandidate &center = candidates[centerIndex];
             AgreeingSet set;
             set.earliestTimeSeconds = center.timeSeconds;
             set.latestTimeSeconds = center.timeSeconds;
             std::set<int> cameras;
-            double sinSum = 0, cosSum = 0;
+            double weightSum = 0, sinSum = 0, cosSum = 0;
             for (size_t otherIndex = 0; otherIndex < candidates.size(); otherIndex++) {
                 const PoseCandidate &other = candidates[otherIndex];
                 const double distanceMeters = (center.fieldToRobot.translation() - other.fieldToRobot.translation()).head<2>().norm();
                 const double angleRadians = calculateAngleDifferenceRadians(center.fieldToRobot.rotation().yaw(), other.fieldToRobot.rotation().yaw());
-                if (distanceMeters > config.agreementDistanceMeters || angleRadians > config.agreementAngleRadians)
+                const double odometryDifferenceMeters = std::abs(getOdometryDistanceMeters(centerIndex) - getOdometryDistanceMeters(otherIndex));
+                if (distanceMeters > config.agreementDistanceMeters + odometryDifferenceMeters || angleRadians > config.agreementAngleRadians)
                     continue;
 
                 set.candidateIndices.push_back(otherIndex);
@@ -187,17 +218,19 @@ namespace gtsamlocalizer {
                 cameras.insert(other.cameraID);
                 set.earliestTimeSeconds = std::min(set.earliestTimeSeconds, other.timeSeconds);
                 set.latestTimeSeconds = std::max(set.latestTimeSeconds, other.timeSeconds);
-                set.meanX += other.fieldToRobot.x();
-                set.meanY += other.fieldToRobot.y();
-                sinSum += std::sin(other.fieldToRobot.rotation().yaw());
-                cosSum += std::cos(other.fieldToRobot.rotation().yaw());
+                const double weight = 1 / std::pow(1 + getOdometryDistanceMeters(otherIndex) / CANDIDATE_ACCURACY_METERS, 2);
+                weightSum += weight;
+                set.meanX += weight * other.fieldToRobot.x();
+                set.meanY += weight * other.fieldToRobot.y();
+                sinSum += weight * std::sin(other.fieldToRobot.rotation().yaw());
+                cosSum += weight * std::cos(other.fieldToRobot.rotation().yaw());
             }
 
             set.cameraCount = static_cast<int>(cameras.size());
             if (!(getRank(set) > getRank(largestSet)))
                 continue;
-            set.meanX /= set.candidateCount;
-            set.meanY /= set.candidateCount;
+            set.meanX /= weightSum;
+            set.meanY /= weightSum;
             set.meanYawRadians = std::atan2(sinSum, cosSum);
             largestSet = set;
         }
@@ -207,10 +240,9 @@ namespace gtsamlocalizer {
 
     /**
      * A candidate is trusted when it is inside the field, it moved a plausible distance since its camera's previous candidate, its time is
-     * covered by odometry, and it comes from several tags, or from one tag with a low ambiguity whose heading fits the graph's (gyro) heading,
-     * which rejects the flipped solution. Without a graph pose, a single-tag candidate is never trusted. When its own frame arrived with it,
-     * its camera must also have been close enough to the tags, and the frame's corners must reproject well from the candidate's pose on the
-     * floor. A candidate without its frame, such as from a camera that does not report corners, skips those two checks.
+     * covered by odometry, and it comes from several tags, or from one tag with a low ambiguity. When its own frame arrived with it, its
+     * camera must also have been close enough to the tags, and the frame's corners must reproject well from the candidate's pose on the floor.
+     * A candidate without its frame, such as from a camera that does not report corners, skips those two checks.
      */
     bool ReinitManager::isTrusted(const StoredCandidate &storedCandidate, const LocalizerCore &core) const {
         const PoseCandidate &candidate = storedCandidate.candidate;
@@ -225,22 +257,53 @@ namespace gtsamlocalizer {
             const std::optional<double> meanTagDistanceMeters = core.calculateMeanTagDistanceMeters(storedCandidate.frame.value(), candidate.fieldToRobot);
             if (!meanTagDistanceMeters.has_value() || meanTagDistanceMeters.value() > config.reinit.maximumCandidateTagDistanceMeters)
                 return false;
+            // On a ramp the robot stands above the floor, as high as its candidate says within what the height may vary by.
+            const double maximumHeightMeters = config.usesGyroTilt() ? MAXIMUM_HEIGHT_STANDARD_DEVIATIONS * config.gyroTilt.heightStandardDeviationMeters : 0;
+            const double heightMeters = std::clamp(candidate.fieldToRobot.z(), -maximumHeightMeters, maximumHeightMeters);
             const gtsam::Pose3 poseOnTheFloor(gtsam::Rot3::Yaw(candidate.fieldToRobot.rotation().yaw()),
-                                              gtsam::Point3(candidate.fieldToRobot.x(), candidate.fieldToRobot.y(), 0));
-            const std::optional<double> reprojectionErrorPixels = core.calculateReprojectionErrorPixels(storedCandidate.frame.value(), poseOnTheFloor);
+                                              gtsam::Point3(candidate.fieldToRobot.x(), candidate.fieldToRobot.y(), heightMeters));
+            const std::optional<double> reprojectionErrorPixels = core.calculateReprojectionErrorPixels(
+                    storedCandidate.frame.value(), poseOnTheFloor * gtsam::Pose3(core.getTilt(candidate.timeSeconds), gtsam::Point3(0, 0, 0)));
             if (!reprojectionErrorPixels.has_value() || reprojectionErrorPixels.value() > config.reinit.maximumCandidateReprojectionErrorPixels)
                 return false;
         }
-        if (candidate.tagCount >= 2)
-            return true;
-        if (candidate.tagCount < 1 || candidate.ambiguity > config.reinit.maximumSingleTagAmbiguity)
-            return false;
+        return candidate.tagCount >= 2 || (candidate.tagCount == 1 && candidate.ambiguity <= config.reinit.maximumSingleTagAmbiguity);
+    }
 
-        // Without a graph pose there is no gyro heading to tell a single tag's two solutions apart, and flipped solutions repeat, so they
-        // could agree with each other: only multi-tag candidates can start a graph.
+    bool ReinitManager::isHeadingPlausible(const PoseCandidate &candidate, const LocalizerCore &core) const {
         const std::optional<gtsam::Pose3> graphPose = core.getPoseAt(candidate.timeSeconds);
-        return graphPose.has_value() &&
+        return candidate.tagCount >= 2 || !graphPose.has_value() ||
                calculateAngleDifferenceRadians(graphPose->rotation().yaw(), candidate.fieldToRobot.rotation().yaw()) <= config.reinit.singleTagHeadingToleranceRadians;
+    }
+
+    std::optional<int> ReinitManager::findSolvedTagID(const StoredCandidate &storedCandidate, const LocalizerCore &core) const {
+        std::optional<int> solvedTagID;
+        double smallestErrorPixels = std::numeric_limits<double>::infinity();
+        for (const TagObservation &tag : storedCandidate.frame->tags) {
+            TagFrame frameOfTag = storedCandidate.frame.value();
+            frameOfTag.tags = {tag};
+            const std::optional<double> errorPixels = core.calculateReprojectionErrorPixels(frameOfTag, storedCandidate.candidate.fieldToRobot);
+            if (errorPixels.has_value() && errorPixels.value() < smallestErrorPixels) {
+                smallestErrorPixels = errorPixels.value();
+                solvedTagID = tag.tagID;
+            }
+        }
+        return solvedTagID;
+    }
+
+    void ReinitManager::turnToGraphHeading(StoredCandidate &storedCandidate, const LocalizerCore &core) const {
+        PoseCandidate &candidate = storedCandidate.candidate;
+        const std::optional<gtsam::Pose3> graphPose = core.getPoseAt(candidate.timeSeconds);
+        if (candidate.tagCount != 1 || !storedCandidate.frame.has_value() || !graphPose.has_value())
+            return;
+        const std::optional<int> tagID = findSolvedTagID(storedCandidate, core);
+        if (!tagID.has_value())
+            return;
+
+        const gtsam::Point3 fieldToTag = core.getEstimatedQuantities().getTagPose(tagID.value()).translation();
+        const gtsam::Rot3 fieldToRobotRotation = gtsam::Rot3::Yaw(graphPose->rotation().yaw()) * core.getTilt(candidate.timeSeconds);
+        const gtsam::Point3 robotToTag = candidate.fieldToRobot.transformTo(fieldToTag);
+        candidate.fieldToRobot = gtsam::Pose3(gtsam::Rot3::Yaw(graphPose->rotation().yaw()), fieldToTag - fieldToRobotRotation.rotate(robotToTag));
     }
 
     /**

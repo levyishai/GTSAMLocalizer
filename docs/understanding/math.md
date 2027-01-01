@@ -211,6 +211,28 @@ iterated six times from the median of each coordinate. $e_k$ and $\delta\psi$ st
 `gtsamcalibrator odometry --fit-noise` or `robot --fit-noise` (see
 [the odometry noise](../calibration/calibrating-a-robot.md#the-odometry-noise)).
 
+## Whole-tag shifts
+
+With `tagShiftStandardDeviationPixels` $s$ set, the four corners of a tag also share an error along each image axis,
+$\epsilon_x, \epsilon_y \sim \mathcal{N}(0, s^2)$, on top of their own of $\sigma$. Along one axis the corners' covariance is then
+
+$$
+\Sigma = \sigma^2 I_4 + s^2\, \mathbf{1} \mathbf{1}^\top ,
+\qquad
+\Sigma^{-1} = \frac{1}{\sigma^2} \left( I_4 - \frac{\beta}{1 + 4 \beta}\, \mathbf{1} \mathbf{1}^\top \right),
+\quad \beta = \frac{s^2}{\sigma^2} .
+$$
+
+The mean of the corners, which is where the tag is in the picture, has the variance $s^2 + \sigma^2 / 4$, and the differences between
+them, which hold the tag's size and shape, keep $\sigma^2$. For $s \gg \sigma$ a tag's bearing is thus known to $s$ pixels however many
+corners it has, while its distance is known as well as before.
+
+The factor whitens the rows of each tag by $\Sigma^{-1/2}$, a rank-one change per axis like that of the
+[capture time](#capture-time-noise), and takes the corners' Huber weights at the whitened residuals. One bad corner therefore counts
+against its whole tag: with a shift set, the robust loss turns down the tag, not the corner. The gate adds the same term to $S$.
+
+**In practice:** see [pixel noise](../using/cameras.md#pixel-noise).
+
 ## Estimated quantities, priors and the gauge
 
 An estimated quantity has a prior factor at its configured value, with the configured standard deviations. A quantity is reported as

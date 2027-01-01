@@ -6,6 +6,7 @@
 #include <functional>
 
 #include <cmath>
+#include <array>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -85,6 +86,58 @@ TEST(LocalizerTest, estimationSwitchesAreValidatedAndTradeOffsAreWarnedAbout) {
     missingReferenceConfig.tagEstimation.referenceTagID = 99;
     EXPECT_TRUE(Localizer(missingReferenceConfig).isFaulted());
     EXPECT_TRUE(Localizer(createConfig()).getConfigWarnings().empty());
+}
+
+/**
+ * The gyro's tilt is there at any time the odometry covers, and a bridged gap keeps the one before it, since a robot on a ramp is still
+ * there after a CAN dropout. With the setting off the cameras are level.
+ */
+TEST(LocalizerTest, theGyrosTiltIsKeptAcrossAnOdometryGap) {
+    const auto createTiltedBatch = [](int64_t cycleID) {
+        CycleBatch batch = createDrivingBatch(cycleID, 1);
+        for (OdometryStep &step : batch.odometry) {
+            step.gyroRollRadians = 0.05;
+            step.gyroPitchRadians = -0.2;
+        }
+        return batch;
+    };
+    for (const bool isEnabled : {true, false}) {
+        LocalizerConfig config = createConfig();
+        config.gyroTilt.isEnabled = isEnabled;
+        Localizer localizer(config);
+        for (const int64_t cycle : {1, 2, 3, 13, 14})
+            localizer.process(createTiltedBatch(cycle));
+
+        const gtsam::Rot3 expected = isEnabled ? gtsam::Rot3::Ypr(0, -0.2, 0.05) : gtsam::Rot3();
+        for (const double timeSeconds : {0.05, 0.15, 0.27})
+            EXPECT_TRUE(gtsam::assert_equal(expected, localizer.getTiltAt(timeSeconds), 1e-9)) << timeSeconds << " s";
+    }
+}
+
+/**
+ * The floor is what keeps estimated tags and mounts level, so while any is estimated the cameras do not tilt, and the robot is held to the
+ * floor as it is without the setting.
+ */
+TEST(LocalizerTest, theGyrosTiltIsNotUsedWhileTagsOrMountsAreEstimated) {
+    LocalizerConfig config = createConfig();
+    config.gyroTilt.isEnabled = true;
+    EXPECT_TRUE(config.usesGyroTilt());
+    LocalizerConfig tagsConfig = config;
+    tagsConfig.tagEstimation.mode = EstimationMode::ESTIMATED;
+    LocalizerConfig mountConfig = config;
+    mountConfig.cameras[0].mountMode = EstimationMode::ESTIMATED;
+    for (const LocalizerConfig &estimatingConfig : {tagsConfig, mountConfig}) {
+        EXPECT_FALSE(estimatingConfig.usesGyroTilt());
+        EXPECT_DOUBLE_EQ(config.planarHeightStandardDeviationMeters, estimatingConfig.getFloorHeightStandardDeviationMeters());
+        EXPECT_DOUBLE_EQ(config.planarTiltStandardDeviationRadians, estimatingConfig.getFloorTiltStandardDeviationRadians());
+        Localizer localizer(estimatingConfig);
+        CycleBatch batch = createDrivingBatch(1, 1);
+        for (OdometryStep &step : batch.odometry)
+            step.gyroPitchRadians = -0.2;
+        localizer.process(batch);
+        EXPECT_TRUE(gtsam::assert_equal(gtsam::Rot3(), localizer.getTiltAt(0.01), 1e-9));
+        EXPECT_TRUE(localizer.getConfigWarnings().empty());
+    }
 }
 
 TEST(LocalizerTest, aRewindBufferShorterThanTheCandidateWindowIsWarnedAbout) {
@@ -743,6 +796,100 @@ TEST(ReinitManagerTest, singleTagCandidateWithoutCornersMustFitTheGyroHeading) {
     EXPECT_TRUE(runRequestedReinit(1.0).reinitEvents.empty());
 }
 
+namespace {
+    /** @return a tag as the config's camera 0 sees it from a robot pose, without noise */
+    TagObservation observeTag(const LocalizerConfig &config, int tagID, const gtsam::Pose3 &fieldToRobot) {
+        const double halfSizeMeters = config.tags.at(tagID).sizeMeters / 2;
+        const Eigen::Vector3d cornersInTagFrame[] = {{0, -halfSizeMeters, -halfSizeMeters}, {0, halfSizeMeters, -halfSizeMeters},
+                                                     {0, halfSizeMeters, halfSizeMeters}, {0, -halfSizeMeters, halfSizeMeters}};
+        TagObservation tag;
+        tag.tagID = tagID;
+        for (int corner = 0; corner < 4; corner++) {
+            ReprojectionFactor::Measurement measurement;
+            measurement.cornerInTagFrame = cornersInTagFrame[corner];
+            const Eigen::Vector2d pixel = ReprojectionFactor::predictPixel(fieldToRobot, measurement, config.tags.at(tagID).fieldToTag,
+                                                                           config.cameras.at(0).robotToCamera, config.cameras.at(0).intrinsics,
+                                                                           0).value();
+            tag.cornersPixels[corner * 2] = pixel.x();
+            tag.cornersPixels[corner * 2 + 1] = pixel.y();
+        }
+        return tag;
+    }
+
+    const gtsam::Pose3 TWO_TAGS_POSE(gtsam::Rot3::Yaw(3.14159265358979323846 / 2), gtsam::Point3(12.27, 0.43, 0));
+
+    /** @return a config with two tags, 1.5 m apart, both in camera 0's view from TWO_TAGS_POSE */
+    LocalizerConfig createTwoTagsConfig() {
+        LocalizerConfig config = createConfig();
+        config.tags[9].fieldToTag = gtsam::Pose3(config.tags.at(8).fieldToTag.rotation(), gtsam::Point3(10.77, 3.43, 1.12));
+        return config;
+    }
+
+    /**
+     * @return a batch with three frames that see both tags, each with a single-tag candidate solved from the tag given for it: right about
+     * that tag, and turned about it by the given angle
+     */
+    CycleBatch createTwoTagsBatch(const LocalizerConfig &config, int64_t cycleID, const std::array<int, 3> &solvedTagIDs, double turnRadians) {
+        CycleBatch batch = createDrivingBatch(cycleID, 0);
+        for (size_t i = 0; i < solvedTagIDs.size(); i++) {
+            TagFrame frame;
+            frame.cameraID = 0;
+            frame.captureTimeSeconds = cycleID * LOOP_PERIOD_SECONDS - 0.016 + 0.005 * static_cast<double>(i);
+            frame.tags = {observeTag(config, 8, TWO_TAGS_POSE), observeTag(config, 9, TWO_TAGS_POSE)};
+            const gtsam::Point3 tagPosition = config.tags.at(solvedTagIDs[i]).fieldToTag.translation();
+            const gtsam::Pose3 turn = gtsam::Pose3(gtsam::Rot3(), tagPosition) * gtsam::Pose3(gtsam::Rot3::Yaw(turnRadians), gtsam::Point3(0, 0, 0)) *
+                                      gtsam::Pose3(gtsam::Rot3(), -tagPosition);
+            PoseCandidate candidate = createCandidate(0, frame.captureTimeSeconds, turn * TWO_TAGS_POSE);
+            candidate.tagCount = 1;
+            candidate.ambiguity = 0.05;
+            batch.tagFrames.push_back(frame);
+            batch.poseCandidates.push_back(candidate);
+        }
+        return batch;
+    }
+}
+
+/**
+ * A single tag's solve gets the robot's heading a few degrees wrong, and with it the place, turned about the tag. Turned back to the gyro's
+ * heading about the tag it was solved from, also when that is not the frame's first tag, it is right.
+ */
+TEST(ReinitManagerTest, singleTagCandidateIsTurnedToTheGyroHeadingAboutItsOwnTag) {
+    const LocalizerConfig config = createTwoTagsConfig();
+    for (const int solvedTagID : {8, 9}) {
+        Localizer localizer(config);
+        CycleBatch firstBatch = createDrivingBatch(1, 0);
+        firstBatch.resets.push_back(createReset(0, gtsam::Pose3(TWO_TAGS_POSE.rotation(), TWO_TAGS_POSE.translation() + gtsam::Point3(-1, 0, 0))));
+        localizer.process(firstBatch);
+        for (int64_t cycle = 2; cycle <= 10; cycle++)
+            localizer.process(createDrivingBatch(cycle, 0));
+        CycleBatch batch = createTwoTagsBatch(config, 11, {solvedTagID, solvedTagID, solvedTagID}, 0.1);
+        batch.shouldReinit = true;
+        const CycleResult result = localizer.process(batch);
+
+        ASSERT_EQ(1u, result.reinitEvents.size()) << "tag " << solvedTagID;
+        EXPECT_LT((result.fieldToRobot.translation() - TWO_TAGS_POSE.translation()).norm(), 0.01) << "tag " << solvedTagID;
+    }
+}
+
+/**
+ * A frame that sees two tags does not make a candidate solved from one of them evidence of both: without a pose, the candidates themselves
+ * must come from different tags.
+ */
+TEST(ReinitManagerTest, candidatesOfOneTagDoNotStartTheGraphWhenTheirFramesSeeAnother) {
+    const LocalizerConfig config = createTwoTagsConfig();
+    const auto start = [&config](const std::array<int, 3> &solvedTagIDs) {
+        Localizer localizer(config);
+        for (int64_t cycle = 1; cycle <= 10; cycle++)
+            localizer.process(createDrivingBatch(cycle, 0));
+        return localizer.process(createTwoTagsBatch(config, 11, solvedTagIDs, 0.01));
+    };
+
+    EXPECT_FALSE(start({9, 9, 9}).hasPose);
+    const CycleResult startedByBoth = start({9, 8, 9});
+    ASSERT_TRUE(startedByBoth.hasPose);
+    EXPECT_LT((startedByBoth.fieldToRobot.translation() - TWO_TAGS_POSE.translation()).norm(), 0.05);
+}
+
 /**
  * A frame's corners reproject exactly from the pose they were taken at, and far off from a pose turned by 3 degrees.
  */
@@ -750,23 +897,9 @@ TEST(LocalizerCoreTest, frameReprojectsOnlyFromItsOwnPose) {
     const LocalizerConfig config = createConfig();
     const LocalizerCore core(config);
     const gtsam::Pose3 truePose(gtsam::Rot3::Yaw(3.14159265358979323846 / 2), gtsam::Point3(12.27, 0.43, 0));
-    const double halfSizeMeters = config.tags.at(8).sizeMeters / 2;
-    const Eigen::Vector3d cornersInTagFrame[] = {{0, -halfSizeMeters, -halfSizeMeters}, {0, halfSizeMeters, -halfSizeMeters},
-                                                 {0, halfSizeMeters, halfSizeMeters}, {0, -halfSizeMeters, halfSizeMeters}};
-
     TagFrame frame;
     frame.cameraID = 0;
-    TagObservation tag;
-    tag.tagID = 8;
-    for (int corner = 0; corner < 4; corner++) {
-        ReprojectionFactor::Measurement measurement;
-        measurement.cornerInTagFrame = cornersInTagFrame[corner];
-        const Eigen::Vector2d pixel = ReprojectionFactor::predictPixel(truePose, measurement, config.tags.at(8).fieldToTag,
-                                                                       config.cameras.at(0).robotToCamera, config.cameras.at(0).intrinsics, 0).value();
-        tag.cornersPixels[corner * 2] = pixel.x();
-        tag.cornersPixels[corner * 2 + 1] = pixel.y();
-    }
-    frame.tags.push_back(tag);
+    frame.tags.push_back(observeTag(config, 8, truePose));
 
     EXPECT_NEAR(0, core.calculateReprojectionErrorPixels(frame, truePose).value(), 1e-6);
     EXPECT_GT(core.calculateReprojectionErrorPixels(frame, truePose * gtsam::Pose3(gtsam::Rot3::Yaw(0.05), gtsam::Point3::Zero())).value(), 20);
@@ -916,6 +1049,8 @@ TEST(LocalizerTest, everyInvalidConfigValueFaultsWithAMessageThatNamesIt) {
             {"degradedAfterSeconds must be below lostAfterSeconds", [=](LocalizerConfig &config) { config.lostAfterSeconds = config.degradedAfterSeconds; }},
             {"maximumFrameWaitSeconds", [=](LocalizerConfig &config) { config.maximumFrameWaitSeconds = infinity; }},
             {"planarTiltStandardDeviationRadians", [=](LocalizerConfig &config) { config.planarTiltStandardDeviationRadians = 0; }},
+            {"gyroTilt.heightStandardDeviationMeters", [=](LocalizerConfig &config) { config.gyroTilt.heightStandardDeviationMeters = 0; }},
+            {"gyroTilt.tiltStandardDeviationRadians", [=](LocalizerConfig &config) { config.gyroTilt.tiltStandardDeviationRadians = NAN; }},
             {"minimumStandardDeviation", [=](LocalizerConfig &config) { config.minimumStandardDeviation = 0; }},
             {"minimumStandardDeviation must be at least 1e-9", [=](LocalizerConfig &config) { config.minimumStandardDeviation = 1e-200; }},
             {"maximumStandardDeviation", [=](LocalizerConfig &config) { config.maximumStandardDeviation = notANumber; }},

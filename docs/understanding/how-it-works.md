@@ -32,7 +32,8 @@ uncertainty; after a longer jump in its clock the localizer has no pose until th
 The robot's pose is an unknown every 20 ms (a time grid at `poseKeyRateHertz`, 50 Hz), whatever rate the odometry arrives at. The
 odometry steps between two grid poses are composed into one motion, with its uncertainty growing step by step, and that motion is the
 factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the
-floor does not move that way and the sensors see those directions poorly.
+floor does not move that way and the sensors see those directions poorly. On a field with ramps, the cameras can be
+[tilted with the robot by its gyro](../using/odometry.md#ramps-and-bumps), while the pose itself stays on the floor.
 
 The window keeps the last two seconds of grid poses (`smootherLagSeconds`). Older poses are folded into a single factor on what remains
 (the oldest pose in the window, and any estimated quantity they saw).
@@ -93,16 +94,20 @@ They are used only to recover, when the localizer is LOST, when the frames keep 
 
 - A candidate must be believable on its own: a multi-tag solve, or a single tag's with a low ambiguity whose heading agrees with the
   gyro; its tags must be close enough (5 m), and its own frame's corners must fit it.
-- Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°.
-- Before the localizer is LOST, they must also come from at least two different tags, and the frames must have contradicted the pose for
-  half a second (none accepted, and at least five rejected by the gate or out of view from the pose), so one tag that was moved is not
-  enough.
+- A single tag's candidate is turned around its tag to the gyro's heading. A camera measures the direction and distance of a tag well, and
+  the way the tag faces poorly, and the pose solve takes the robot's place from both.
+- Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°, once the odometry has
+  moved them to the same time.
+- Before the localizer is LOST, the frames must have contradicted the pose for half a second: none accepted, and at least five rejected by
+  the gate or out of view from the pose. Only candidates newer than the last accepted frame count then, since the older ones fit the pose
+  that has gone wrong. What usually made it wrong is wheels that turned without moving the robot, so the candidates may also differ by the
+  distance the wheels report between them, and the newest count most.
 - Then the estimate is rebuilt from their time, and the inputs since then, which the localizer keeps for five seconds, are replayed into
   it, so nothing since is lost.
 
 The gyro's heading is kept through a recovery unless the candidates consistently disagree with it by more than 15° for half a second, as
-after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once a camera sees two or more tags within
-5 m: single-tag solves cannot start it, since there is no heading yet to reject a flipped one.
+after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once its cameras have seen two tags within 5 m,
+in one frame or one after the other. One tag's solves cannot start it, since there is no heading yet to reject a flipped one.
 
 <figure>
 <video controls autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>

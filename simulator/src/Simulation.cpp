@@ -166,6 +166,30 @@ namespace gtsamlocalizer::simulator {
             return step;
         }
 
+        /** The robot's roll, pitch and height on the scenario's bumps. */
+        struct Tilt {
+            double rollRadians = 0;
+            double pitchRadians = 0;
+            double heightMeters = 0;
+
+            /** @return the tilted robot's pose in the frame of its pose on the flat floor */
+            gtsam::Pose3 toPose() const {
+                return gtsam::Pose3(gtsam::Rot3::RzRyRx(rollRadians, pitchRadians, 0), gtsam::Point3(0, 0, heightMeters));
+            }
+        };
+
+        Tilt getTilt(const ScenarioConfig &scenario, double timeSeconds) {
+            for (const ScenarioConfig::Bump &bump : scenario.bumps) {
+                const double progress = (timeSeconds - bump.startTimeSeconds) / bump.durationSeconds;
+                if (progress <= 0 || progress >= 1)
+                    continue;
+                // A nose that points up is a negative pitch.
+                const double tilt = std::sin(2 * PI * progress);
+                return {bump.peakRollRadians * tilt, -bump.peakPitchRadians * tilt, bump.peakHeightMeters * square(std::sin(PI * progress))};
+            }
+            return {};
+        }
+
         gtsam::Pose3 addPlanarNoise(const gtsam::Pose3 &pose, double positionNoiseMeters, double headingNoiseRadians, Random &random) {
             // One draw per statement, last argument first, as in createNoisyOdometryStep.
             const double yNoise = random.normal(positionNoiseMeters);
@@ -340,10 +364,15 @@ namespace gtsamlocalizer::simulator {
                 const double startSeconds = odometrySampleIndex * odometryPeriodSeconds;
                 const double endSeconds = (odometrySampleIndex + 1) * odometryPeriodSeconds;
                 const gtsam::Pose3 trueMotion = trajectory.getSmoothPose(startSeconds).between(trajectory.getSmoothPose(endSeconds));
-                const OdometryStep step = scenario.odometryNoiseFormula.isEnabled
+                OdometryStep step = scenario.odometryNoiseFormula.isEnabled
                                           ? createFormulaOdometryStep(scenario, trueMotion, startSeconds, endSeconds, random, qualitySignalRandom,
                                                                       slipRandom, slipState)
                                           : createNoisyOdometryStep(scenario, trueMotion, startSeconds, endSeconds, random, qualitySignalRandom);
+                if (scenario.isGyroTiltReported) {
+                    const Tilt tilt = getTilt(scenario, endSeconds);
+                    step.gyroRollRadians = tilt.rollRadians + scenario.gyroTiltErrorRadians;
+                    step.gyroPitchRadians = tilt.pitchRadians + scenario.gyroTiltErrorRadians;
+                }
                 odometryOnlyPose = odometryOnlyPose * step.motion;
                 batch.odometry.push_back(step);
                 odometrySampleIndex++;
@@ -367,8 +396,8 @@ namespace gtsamlocalizer::simulator {
                     if (isInBlackout(scenario, captureTimeSeconds))
                         continue;
                     std::optional<PendingDelivery> delivery = captureFrame(
-                            scenario, scenario.cameras[i], trajectory.getTruePose(captureTimeSeconds), captureTimeSeconds, random, captureTimeRandom,
-                            result);
+                            scenario, scenario.cameras[i], trajectory.getTruePose(captureTimeSeconds) * getTilt(scenario, captureTimeSeconds).toPose(),
+                            captureTimeSeconds, random, captureTimeRandom, result);
                     if (delivery.has_value())
                         pendingDeliveries.push_back(std::move(delivery.value()));
                 }

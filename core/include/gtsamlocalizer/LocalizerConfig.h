@@ -5,6 +5,7 @@
 
 #include <gtsam/geometry/Pose3.h>
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -115,6 +116,12 @@ namespace gtsamlocalizer {
          * default, trusts the timestamps exactly; a timing noise set where there is none costs the frames information on every fast turn.
          */
         double captureTimeStandardDeviationSeconds = 0;
+        /**
+         * How far a whole tag may be shifted in this camera's picture, all four corners alike, as a standard deviation in pixels along each
+         * axis: a tag a little off its place, a camera pointed a little off, a robot that leans. Unlike the corners' own noise it does not
+         * average out over the corners. Zero for none.
+         */
+        double tagShiftStandardDeviationPixels = 0;
 
         EstimationMode mountMode = EstimationMode::FIXED;
         EstimationMode intrinsicsMode = EstimationMode::FIXED;
@@ -190,6 +197,39 @@ namespace gtsamlocalizer {
         double planarHeightStandardDeviationMeters = 0.001;
         double planarTiltStandardDeviationRadians = 0.001;
 
+        /**
+         * For a field with ramps or bumps: the cameras tilt with the robot, by the roll and pitch the gyro read (OdometryStep::gyroRollRadians
+         * and gyroPitchRadians). The robot's pose stays the one on the flat floor. It is held there less tightly than without, by these
+         * standard deviations instead of the two above: the tags show how high the robot stands, and what the gyro's tilt is wrong by.
+         */
+        struct GyroTilt {
+            bool isEnabled = false;
+            double heightStandardDeviationMeters = 0.05;
+            double tiltStandardDeviationRadians = 3.14159265358979323846 / 180;
+        };
+        GyroTilt gyroTilt;
+
+        /**
+         * @return whether the cameras tilt with the gyro. While tags or camera mounts are estimated they do not: the floor is what keeps those
+         * level, so the robot is then held to it strictly
+         */
+        bool usesGyroTilt() const {
+            return gyroTilt.isEnabled && tagEstimation.mode != EstimationMode::ESTIMATED &&
+                   std::none_of(cameras.begin(), cameras.end(), [](const auto &camera) {
+                       return camera.second.mountMode == EstimationMode::ESTIMATED;
+                   });
+        }
+
+        /** @return how much a pose's height may vary, with the gyro's tilt used or not */
+        double getFloorHeightStandardDeviationMeters() const {
+            return usesGyroTilt() ? gyroTilt.heightStandardDeviationMeters : planarHeightStandardDeviationMeters;
+        }
+
+        /** @return how much a pose's roll and pitch may vary, with the gyro's tilt used or not */
+        double getFloorTiltStandardDeviationRadians() const {
+            return usesGyroTilt() ? gyroTilt.tiltStandardDeviationRadians : planarTiltStandardDeviationRadians;
+        }
+
         /** Health becomes DEGRADED after this long without an accepted tag frame, and LOST after the second limit. */
         double degradedAfterSeconds = 1.5;
         double lostAfterSeconds = 5.0;
@@ -264,9 +304,9 @@ namespace gtsamlocalizer {
             double cooldownSeconds = 2.0;
             /**
              * A localizer that has a pose may also reinitialize before it is LOST, once no frame was accepted for this long while the
-             * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see. The agreeing
-             * candidates must then come from at least two different tags, so one tag that was moved cannot pull the robot with it. A value
-             * of lostAfterSeconds or more turns it off.
+             * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see, or wheels that turned
+             * without moving the robot. One tag is enough, since that is often all a camera sees, so a tag that was moved by more than the
+             * gate allows takes the pose with it while it is the only one in sight. A value of lostAfterSeconds or more turns it off.
              */
             double contradictionSeconds = 0.5;
             /** The standard deviations of the prior that a reinit puts on the candidate pose: x, y, z, roll, pitch, yaw. */

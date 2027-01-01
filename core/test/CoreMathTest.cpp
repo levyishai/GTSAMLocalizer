@@ -97,6 +97,41 @@ TEST(OdometryChainTest, velocityIsAveragedOverTheWindowItCovers) {
 }
 
 /**
+ * Each step gives the tilt at its end, and between them it is interpolated: the same rotation order as WPILib's, the roll first. A step
+ * without a tilt counts as level.
+ */
+TEST(OdometryChainTest, tiltIsInterpolatedBetweenTheStepsEnds) {
+    const auto createTiltedStep = [](double startTimeSeconds, double rollRadians, double pitchRadians) {
+        OdometryStep step = createStep(startTimeSeconds, startTimeSeconds + 0.1, gtsam::Pose3(), 0.01);
+        step.gyroRollRadians = rollRadians;
+        step.gyroPitchRadians = pitchRadians;
+        return step;
+    };
+    OdometryChain chain;
+    ASSERT_TRUE(chain.add(createTiltedStep(0.0, 0.1, -0.2)));
+    ASSERT_TRUE(chain.add(createTiltedStep(0.1, 0.3, 0.0)));
+    ASSERT_TRUE(chain.add(createStep(0.2, 0.3, gtsam::Pose3(), 0.01)));
+
+    EXPECT_TRUE(gtsam::assert_equal(gtsam::Rot3::Ypr(0, -0.2, 0.1), chain.getTilt(0.0), 1e-12)) << "before the first step's end: its own";
+    EXPECT_TRUE(gtsam::assert_equal(gtsam::Rot3::Ypr(0, -0.1, 0.2), chain.getTilt(0.15), 1e-12));
+    EXPECT_TRUE(gtsam::assert_equal(gtsam::Rot3(), chain.getTilt(0.3), 1e-12)) << "a step without a tilt";
+
+    // A negative pitch lifts the nose, and a positive roll lifts the left side.
+    OdometryChain climbingChain;
+    ASSERT_TRUE(climbingChain.add(createTiltedStep(0.0, 0, -0.2)));
+    EXPECT_NEAR(std::sin(0.2), climbingChain.getTilt(0.1).rotate(gtsam::Point3(1, 0, 0)).z(), 1e-12);
+    OdometryChain leaningChain;
+    ASSERT_TRUE(leaningChain.add(createTiltedStep(0.0, 0.2, 0)));
+    EXPECT_NEAR(std::sin(0.2), leaningChain.getTilt(0.1).rotate(gtsam::Point3(0, 1, 0)).z(), 1e-12);
+
+    OdometryChain rollingChain;
+    for (int i = 0; i < 4; i++)
+        ASSERT_TRUE(rollingChain.add(createTiltedStep(0.1 * i, 0.05 * (i + 1), 0)));
+    EXPECT_TRUE(gtsam::assert_equal(gtsam::Vector3(0.5, 0, 0), rollingChain.getTiltVelocity(0.25, 0.05), 1e-9));
+    EXPECT_TRUE(gtsam::assert_equal(gtsam::Vector3(0, 0, 0), rollingChain.getTiltVelocity(0.25, 0), 1e-9)) << "no window";
+}
+
+/**
  * The smoother's marginal factors are linear and hold no linearization point, so a batch solve would see them as zero error and the same
  * system wherever it is; with the smoother's linearization point, they keep their error and follow the solve.
  */

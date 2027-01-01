@@ -117,6 +117,11 @@ public final class WireFormat {
                 writer.writeDouble(moduleLocation.getX());
                 writer.writeDouble(moduleLocation.getY());
             }
+            writer.writeRecord(() -> {
+                writer.writeBool(config.gyroTilt.isEnabled);
+                writer.writeDouble(config.gyroTilt.heightStandardDeviationMeters);
+                writer.writeDouble(config.gyroTilt.tiltStandardDeviationRadians);
+            });
         });
         return writer.toByteArray();
     }
@@ -174,6 +179,8 @@ public final class WireFormat {
                         writer.writeDouble(reading.startSteeringAngleRadians());
                         writer.writeDouble(reading.endSteeringAngleRadians());
                     }
+                    writer.writeDouble(step.gyroRollRadians());
+                    writer.writeDouble(step.gyroPitchRadians());
                 });
             }
             writer.writeCount(batch.getResets().size());
@@ -238,6 +245,7 @@ public final class WireFormat {
             writer.writeDoubles(camera.intrinsicsPriorStandardDeviations);
             writer.writeDouble(camera.timeOffsetPriorStandardDeviationSeconds);
             writer.writeDouble(camera.captureTimeStandardDeviationSeconds);
+            writer.writeDouble(camera.tagShiftStandardDeviationPixels);
         });
     }
 

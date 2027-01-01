@@ -437,6 +437,7 @@ namespace gtsamlocalizer {
                 writeIntrinsics(writer, camera.intrinsicsPriorStandardDeviations);
                 writer.writeDouble(camera.timeOffsetPriorStandardDeviationSeconds);
                 writer.writeDouble(camera.captureTimeStandardDeviationSeconds);
+                writer.writeDouble(camera.tagShiftStandardDeviationPixels);
             });
         }
 
@@ -454,7 +455,9 @@ namespace gtsamlocalizer {
             camera.mountPriorStandardDeviations = readStandardDeviations(reader, camera.mountPriorStandardDeviations);
             camera.intrinsicsPriorStandardDeviations = readIntrinsics(reader, camera.intrinsicsPriorStandardDeviations);
             camera.timeOffsetPriorStandardDeviationSeconds = reader.readDouble(camera.timeOffsetPriorStandardDeviationSeconds);
-            camera.captureTimeStandardDeviationSeconds = reader.readDouble(camera.captureTimeStandardDeviationSeconds);
+            // A config from before these settings ran without them, whatever the defaults are now.
+            camera.captureTimeStandardDeviationSeconds = reader.readDouble(0);
+            camera.tagShiftStandardDeviationPixels = reader.readDouble(0);
             return {cameraID, camera};
         }
 
@@ -485,10 +488,29 @@ namespace gtsamlocalizer {
             for (double *value : {&reinit.maximumSingleTagAmbiguity, &reinit.singleTagHeadingToleranceRadians,
                                   &reinit.maximumCandidateTagDistanceMeters, &reinit.maximumCandidateReprojectionErrorPixels,
                                   &reinit.headingCorrectionMinimumAngleRadians, &reinit.headingCorrectionMinimumSpanSeconds,
-                                  &reinit.cooldownSeconds, &reinit.positionStandardDeviationMeters, &reinit.headingStandardDeviationRadians,
-                                  &reinit.contradictionSeconds})
+                                  &reinit.cooldownSeconds, &reinit.positionStandardDeviationMeters, &reinit.headingStandardDeviationRadians})
                 *value = reader.readDouble(*value);
+            // A config from before the setting recovered only when LOST, whatever the default is now.
+            reinit.contradictionSeconds = reader.readDouble(std::numeric_limits<double>::infinity());
             return reinit;
+        }
+
+        void writeGyroTilt(Writer &writer, const LocalizerConfig::GyroTilt &gyroTilt) {
+            writer.writeRecord([&] {
+                writer.writeBool(gyroTilt.isEnabled);
+                writer.writeDouble(gyroTilt.heightStandardDeviationMeters);
+                writer.writeDouble(gyroTilt.tiltStandardDeviationRadians);
+            });
+        }
+
+        LocalizerConfig::GyroTilt readGyroTilt(Reader &parent) {
+            Reader reader = parent.readRecord(false);
+            LocalizerConfig::GyroTilt gyroTilt;
+            // A config from before the setting ran without it, whatever the default is now.
+            gyroTilt.isEnabled = reader.readBool(false);
+            gyroTilt.heightStandardDeviationMeters = reader.readDouble(gyroTilt.heightStandardDeviationMeters);
+            gyroTilt.tiltStandardDeviationRadians = reader.readDouble(gyroTilt.tiltStandardDeviationRadians);
+            return gyroTilt;
         }
 
         /**
@@ -833,6 +855,7 @@ namespace gtsamlocalizer {
                 writer.writeDouble(*value);
             writeReinit(writer, config.reinit);
             writeModuleLocations(writer, config.swerveModuleLocations);
+            writeGyroTilt(writer, config.gyroTilt);
         });
         return writer.takeBytes();
     }
@@ -865,6 +888,7 @@ namespace gtsamlocalizer {
                 *value = reader.readDouble(*value);
             config.reinit = readReinit(reader);
             config.swerveModuleLocations = readModuleLocations(reader);
+            config.gyroTilt = readGyroTilt(reader);
             return config;
         });
     }
@@ -901,6 +925,8 @@ namespace gtsamlocalizer {
                     writer.writeBool(step.isGyroJump);
                     writer.writeDouble(step.gyroYawChangeRadians);
                     writeModuleReadings(writer, step.moduleReadings);
+                    writer.writeDouble(step.gyroRollRadians);
+                    writer.writeDouble(step.gyroPitchRadians);
                 });
             }
             writer.writeCount(batch.resets.size());
@@ -950,6 +976,8 @@ namespace gtsamlocalizer {
                         step.moduleReadings = readModuleReadings(stepReader);
                     else
                         skipModuleReadings(stepReader);
+                    step.gyroRollRadians = stepReader.readDouble(step.gyroRollRadians);
+                    step.gyroPitchRadians = stepReader.readDouble(step.gyroPitchRadians);
                     batch.odometry.push_back(std::move(step));
                 }
                 const uint32_t resetCount = reader.readCount(POSE_RESET_SIZE);

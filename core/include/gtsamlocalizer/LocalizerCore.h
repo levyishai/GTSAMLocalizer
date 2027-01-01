@@ -80,6 +80,11 @@ namespace gtsamlocalizer {
         double getSecondsSinceLastAcceptedFrame() const;
 
         /**
+         * @return the capture time of the newest accepted frame, or the time the graph started when it has accepted none since
+         */
+        double getLastAcceptedFrameTimeSeconds() const;
+
+        /**
          * @return how many frames the gate rejected for not fitting the pose since the last accepted frame, or since the graph started
          */
         int getContradictingFrameCount() const;
@@ -152,6 +157,12 @@ namespace gtsamlocalizer {
          * @return the robot's motion between two times the odometry covers, with the odometry scale applied
          */
         gtsam::Pose3 getMotion(double fromTimeSeconds, double toTimeSeconds) const;
+
+        /**
+         * @return the robot's tilt at a time, by its gyro, which turns the cameras and not the robot's pose: the rotation from the pose to
+         * the tilted robot. Level without LocalizerConfig::GyroTilt::isEnabled, or at a time the odometry does not cover
+         */
+        gtsam::Rot3 getTilt(double timeSeconds) const;
 
         /**
          * @return the estimation report now, whatever the report interval

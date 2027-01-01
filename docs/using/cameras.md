@@ -25,8 +25,25 @@ part of the config a localizer is created from, so when a camera reports its cal
 that has it too, and a reset to the pose the robot knows. Without that, all of the camera's frames are rejected for the rest of the run.
 The [examples](../getting-started/examples.md) do this.
 
-`pixelStandardDeviation` (1 px by default) is how much a detected corner wanders. It weighs the cameras against the odometry: lower
-it for a sharp, well-calibrated camera, raise it for a blurry or poorly calibrated one.
+## Pixel noise
+
+Two settings say how far the corners a camera reports may be from where they should be, in pixels of the resolution it runs at:
+
+| Setting | The error it describes | Typical causes |
+| --- | --- | --- |
+| `pixelStandardDeviation` (1 px) | Each corner on its own | Blur, a noisy picture, a poor calibration |
+| `tagShiftStandardDeviationPixels` (0, off) | All four corners of a tag together, in the same direction | A tag a few centimeters off its place on the field, a camera pointed a little off, a robot that leans |
+
+They weigh the cameras against the odometry: lower values trust the cameras more.
+
+The second kind is usually the larger one on a real field, and it does not average out: a tag that hangs 2 cm off, seen from 1 m, is
+off by the same 15 px or so in every frame. With only the first setting, the localizer believes four corners that agree with each other,
+so the pose steps a few centimeters whenever another tag comes into view, and the closer the tags, the harder it is pulled. With the
+second one set, a tag's size and shape in the picture still count in full, and its place in the picture counts less
+([the math](../understanding/math.md#whole-tag-shifts)).
+
+Leave it at zero while [calibrating](../calibration/calibrating-a-robot.md) or [learning the field](learning.md), where those errors are
+what is being measured.
 
 ## Limelight
 
@@ -163,8 +180,10 @@ if (result.getMultiTagResult().isEmpty()) {
 
 What the localizer asks of them, with the [defaults](configuration.md#recovery):
 
-- **To start without a reset, it needs multi-tag candidates.** A single tag's is trusted only when its ambiguity is under 0.2 and its
-  heading is within 10° of the gyro's, and before the first pose there is no heading to compare with.
+- **To start without a reset, it needs two tags:** a multi-tag candidate's, or those of single-tag candidates of different tags that agree.
+  A single tag has two possible solutions, and before the first pose there is no heading to tell the flipped one by.
+- A single tag's candidate is trusted only when its ambiguity is under 0.2 and its heading is within 10° of the gyro's. The localizer then
+  turns it to the gyro's heading around the tag.
 - Three candidates within one second must agree to 10 cm and 2°, or two from different cameras.
 - Each one's camera must be within 5 m of the tags it saw, on average, and the frame's corners must fit the candidate. Pass a candidate in
   the same batch as its frame, so this can be checked.

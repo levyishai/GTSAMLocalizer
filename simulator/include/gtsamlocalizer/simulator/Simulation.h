@@ -80,6 +80,24 @@ namespace gtsamlocalizer::simulator {
         };
         NoiseFormula odometryNoiseFormula;
 
+        /**
+         * A bump the robot drives over: its front rises, then its back, while its center rises and comes down again. The robot's true pose
+         * stays the one on the flat floor; its cameras move with the tilted robot.
+         */
+        struct Bump {
+            double startTimeSeconds = 0;
+            double durationSeconds = 1;
+            double peakPitchRadians = 0;
+            /** The roll goes with the pitch, as when the robot climbs the bump at an angle. */
+            double peakRollRadians = 0;
+            double peakHeightMeters = 0;
+        };
+        std::vector<Bump> bumps;
+        /** A constant error of the roll and the pitch each odometry step carries, which otherwise are the true ones. */
+        double gyroTiltErrorRadians = 0;
+        /** Whether the odometry steps carry the gyro's roll and pitch at all. */
+        bool isGyroTiltReported = true;
+
         struct Reset {
             double timeSeconds = 0;
             /** Applied to the true pose, to give the localizer a wrong reset pose. */

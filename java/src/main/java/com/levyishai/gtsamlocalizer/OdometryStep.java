@@ -34,12 +34,39 @@ import java.util.Objects;
  * @param moduleReadings          what each swerve module read over the step, in the order of the drivetrain's module locations, or an empty
  *                                list when unknown, never null. The step keeps a copy that cannot change (a list that cannot
  *                                change, as {@link List#of} gives, is kept as it is)
+ * @param gyroRollRadians         the robot's roll at the step's end as the gyro read it, in radians, positive when it leans to its right,
+ *                                or NaN when unknown. The localizer uses it and the pitch only with
+ *                                {@link com.levyishai.gtsamlocalizer.config.GyroTiltConfig#isEnabled}
+ * @param gyroPitchRadians        the robot's pitch at the step's end as the gyro read it, in radians, positive when its nose points down, or
+ *                                NaN when unknown
  */
 public record OdometryStep(double startTimeSeconds, double endTimeSeconds, Transform3d motion, PoseStandardDeviations standardDeviations,
                            double wheelYawChangeRadians, double kinematicResidualMeters, boolean isCollisionDetected, boolean isGyroJump,
-                           double gyroYawChangeRadians, List<SwerveModuleReading> moduleReadings) {
+                           double gyroYawChangeRadians, List<SwerveModuleReading> moduleReadings, double gyroRollRadians,
+                           double gyroPitchRadians) {
     /**
-     * Creates a step with quality signals and raw readings, keeping a copy of the readings that cannot change.
+     * Creates a step with quality signals, raw readings and the gyro's tilt, keeping a copy of the readings that cannot change.
+     *
+     * @param startTimeSeconds        the robot clock time the motion starts, in seconds
+     * @param endTimeSeconds          the robot clock time the motion ends, in seconds
+     * @param motion                  the motion in the robot's frame at the start time
+     * @param standardDeviations      the motion's uncertainty, in the robot's frame at the end time; every value must be above zero
+     * @param wheelYawChangeRadians   the yaw change the wheels alone imply over the step, in radians, or NaN when unknown
+     * @param kinematicResidualMeters what the wheels measured that no rigid motion of the chassis explains, in meters, or NaN when unknown
+     * @param isCollisionDetected     whether a collision or airtime was detected during the step or shortly before it
+     * @param isGyroJump              whether the gyro was set during the step, so its rotation came from the wheels instead
+     * @param gyroYawChangeRadians    the gyro's yaw change over the step as it was read, in radians, or NaN when unknown
+     * @param moduleReadings          what each swerve module read over the step, or an empty list when unknown, never null
+     * @param gyroRollRadians         the robot's roll at the step's end, in radians, positive when it leans to its right, or NaN when unknown
+     * @param gyroPitchRadians        the robot's pitch at the step's end, in radians, positive when its nose points down, or NaN when unknown
+     */
+    public OdometryStep {
+        moduleReadings = List.copyOf(Objects.requireNonNull(moduleReadings,
+                "OdometryStep.moduleReadings must not be null: give an empty list when the readings are unknown"));
+    }
+
+    /**
+     * Creates a step with quality signals and raw readings, and without the gyro's tilt.
      *
      * @param startTimeSeconds        the robot clock time the motion starts, in seconds
      * @param endTimeSeconds          the robot clock time the motion ends, in seconds
@@ -52,9 +79,11 @@ public record OdometryStep(double startTimeSeconds, double endTimeSeconds, Trans
      * @param gyroYawChangeRadians    the gyro's yaw change over the step as it was read, in radians, or NaN when unknown
      * @param moduleReadings          what each swerve module read over the step, or an empty list when unknown, never null
      */
-    public OdometryStep {
-        moduleReadings = List.copyOf(Objects.requireNonNull(moduleReadings,
-                "OdometryStep.moduleReadings must not be null: give an empty list when the readings are unknown"));
+    public OdometryStep(double startTimeSeconds, double endTimeSeconds, Transform3d motion, PoseStandardDeviations standardDeviations,
+                        double wheelYawChangeRadians, double kinematicResidualMeters, boolean isCollisionDetected, boolean isGyroJump,
+                        double gyroYawChangeRadians, List<SwerveModuleReading> moduleReadings) {
+        this(startTimeSeconds, endTimeSeconds, motion, standardDeviations, wheelYawChangeRadians, kinematicResidualMeters, isCollisionDetected,
+                isGyroJump, gyroYawChangeRadians, moduleReadings, Double.NaN, Double.NaN);
     }
 
     /**

@@ -187,15 +187,16 @@ namespace gtsamlocalizer::tools {
                 const std::optional<gtsam::Pose3> pose = localizer.getPoseAt(captureTimeSeconds);
                 if (!pose.has_value())
                     return;
+                const gtsam::Pose3 tilt(localizer.getTiltAt(captureTimeSeconds), gtsam::Point3(0, 0, 0));
                 if (options.shouldRecordFrames)
-                    result.frames.push_back(FrameSample{pending.frame, captureTimeSeconds, pose.value(), pending.isAccepted});
+                    result.frames.push_back(FrameSample{pending.frame, captureTimeSeconds, pose.value(), pending.isAccepted, tilt});
                 for (const TagObservation &tag : pending.frame.tags) {
                     if (options.sightingTagIDs.count(tag.tagID) > 0) {
                         result.sightings.push_back(TagSighting{pending.frame.cameraID, pending.frame.captureTimeSeconds, pose.value(),
-                                                               pending.frame.robotToCamera.value_or(camera->second.robotToCamera), tag});
+                                                               tilt * pending.frame.robotToCamera.value_or(camera->second.robotToCamera), tag});
                         continue;
                     }
-                    std::optional<TagResidual> residual = calculateTagResidual(pending.frame, tag, pose.value(), config);
+                    std::optional<TagResidual> residual = calculateTagResidual(pending.frame, tag, pose.value() * tilt, config);
                     if (!residual.has_value())
                         continue;
                     residual->wasFrameAccepted = pending.isAccepted;
@@ -209,6 +210,21 @@ namespace gtsamlocalizer::tools {
             std::deque<PendingFrame> pendingFrames;
             std::optional<double> nextSampleTimeSeconds;
         };
+    }
+
+    bool holdToCalibrationConditions(LocalizerConfig &config) {
+        const LocalizerConfig defaults;
+        const bool isLoose = config.gyroTilt.isEnabled || config.planarHeightStandardDeviationMeters > defaults.planarHeightStandardDeviationMeters ||
+                             config.planarTiltStandardDeviationRadians > defaults.planarTiltStandardDeviationRadians;
+        bool hasTagShift = false;
+        for (auto &[cameraID, camera] : config.cameras) {
+            hasTagShift = hasTagShift || camera.tagShiftStandardDeviationPixels > 0;
+            camera.tagShiftStandardDeviationPixels = 0;
+        }
+        config.gyroTilt.isEnabled = false;
+        config.planarHeightStandardDeviationMeters = std::min(config.planarHeightStandardDeviationMeters, defaults.planarHeightStandardDeviationMeters);
+        config.planarTiltStandardDeviationRadians = std::min(config.planarTiltStandardDeviationRadians, defaults.planarTiltStandardDeviationRadians);
+        return isLoose || hasTagShift;
     }
 
     LocalizerConfig getStartConfig(const LogSegment &segment, std::string *mapErrorMessage) {

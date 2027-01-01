@@ -1,3 +1,4 @@
+#include "gtsamlocalizer/Localizer.h"
 #include "gtsamlocalizer/simulator/Simulation.h"
 
 #include <gtest/gtest.h>
@@ -413,6 +414,36 @@ TEST(ReinitScenarioTest, recoversQuicklyFromAPushTheOdometryDidNotSee) {
 }
 
 /**
+ * The robot is held in place for a second while its wheels keep turning, as against a field element or another robot, and odometry reports
+ * the whole drive. The pose must follow the cameras while it lasts, and be right as soon as it is over: what was seen before the wheels
+ * slipped only repeats the wrong pose.
+ */
+TEST(ReinitScenarioTest, recoversWhileAndAfterTheWheelsTurnInPlace) {
+    const double startSeconds = 8.0, endSeconds = 9.0, stepSeconds = 0.01;
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 14;
+    const Trajectory smooth(scenario.trajectory, {});
+    double hiddenMeters = 0;
+    for (double timeSeconds = startSeconds; timeSeconds < endSeconds; timeSeconds += stepSeconds) {
+        const gtsam::Point3 driven = smooth.getSmoothPose(timeSeconds + stepSeconds).translation() - smooth.getSmoothPose(timeSeconds).translation();
+        scenario.shifts.push_back({timeSeconds + stepSeconds, -driven.x(), -driven.y(), 0});
+        hiddenMeters += driven.norm();
+    }
+
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.reinit.cooldownSeconds = 0.2;
+    const SimulationResult result = Simulation::run(scenario, config);
+    const SimulationResult waitingResult = Simulation::run(scenario, createConfigWithoutQuickRecovery(scenario));
+    printSummary("wheels turning in place", result, endSeconds + 0.75);
+    printSummary("wheels turning in place, waiting", waitingResult, endSeconds + 0.75);
+
+    ASSERT_GT(hiddenMeters, 1.0);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(startSeconds), 0.8 * hiddenMeters);
+    EXPECT_LT(result.calculateMaximumPositionErrorMeters(endSeconds + 0.75), 0.08);
+    EXPECT_GT(waitingResult.calculateMaximumPositionErrorMeters(endSeconds + 0.75), 0.8 * hiddenMeters);
+}
+
+/**
  * A confident reset to the other alliance's side has the cameras see tags where the pose puts them behind the robot. Those frames contradict
  * the pose as much as tags at the wrong place in the image do, so the localizer does not wait until it is LOST.
  */
@@ -433,10 +464,11 @@ TEST(ReinitScenarioTest, recoversQuicklyFromAResetToTheOtherAlliancesSide) {
 }
 
 /**
- * The robot stands in front of one tag that was moved by 40 cm, so every frame contradicts its right pose, and the candidates solved from
- * the tag agree with each other. One tag is no reason for a quick recovery, so the pose holds until the localizer is LOST.
+ * The robot stands in front of one tag that was moved by 40 cm, so every frame contradicts its pose, and the candidates solved from the tag
+ * agree with each other. A robot that was pushed while it sees one tag looks just the same, and that is the common case in a match, so the
+ * pose moves to where the tag says it is, once and quickly.
  */
-TEST(ReinitScenarioTest, aSingleMovedTagDoesNotStartAQuickRecovery) {
+TEST(ReinitScenarioTest, oneTagThatKeepsContradictingThePoseMovesIt) {
     const gtsam::Pose3 fieldToRobot(gtsam::Rot3::Yaw(PI), gtsam::Point3(2, 4, 0));
     const gtsam::Pose3 tagShift(gtsam::Rot3(), gtsam::Point3(0, 0.4, 0));
     ScenarioConfig scenario = Simulation::createDefaultScenario();
@@ -458,9 +490,9 @@ TEST(ReinitScenarioTest, aSingleMovedTagDoesNotStartAQuickRecovery) {
     const SimulationResult result = Simulation::run(scenario, config);
     printSummary("one moved tag", result, 1.0);
 
-    EXPECT_GT(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 100);
-    ASSERT_GE(result.reinitEvents.size(), 1u) << "the candidates are good enough for the recovery of a LOST localizer";
-    EXPECT_GE(result.reinitEvents.front().timeSeconds, config.lostAfterSeconds - 0.1);
+    ASSERT_EQ(1u, result.reinitEvents.size());
+    EXPECT_LT(result.reinitEvents.front().timeSeconds, 1.0);
+    EXPECT_NEAR(result.reinitEvents.front().distanceMeters, 0.4, 0.05);
 }
 
 TEST(ReinitScenarioTest, recoversAfterABlackoutWithDrift) {
@@ -557,15 +589,43 @@ TEST(ReinitScenarioTest, flippedSingleTagCandidatesAreRejectedByTheGyroHeading) 
 }
 
 /**
- * Without a gyro heading nothing tells a single tag's two solutions apart, and flipped solutions repeat and agree with each other, so single-tag
- * candidates alone must not start the graph: it stays LOST rather than lock onto a flipped pose.
+ * Without a gyro heading nothing tells a single tag's two solutions apart, and flipped solutions repeat and agree with each other. Those of
+ * different tags are in different places though, so single-tag candidates start the graph only once those of two tags agree, and at the
+ * right pose.
  */
-TEST(ReinitScenarioTest, singleTagCandidatesAloneCannotStartAKidnappedRobot) {
+TEST(ReinitScenarioTest, singleTagCandidatesOfDifferentTagsStartAKidnappedRobot) {
+    for (const double flippedProbability : {0.0, 0.5, 0.7}) {
+        ScenarioConfig scenario = Simulation::createDefaultScenario();
+        scenario.durationSeconds = 8;
+        scenario.resets.clear();
+        scenario.areCandidatesSingleTag = true;
+        scenario.flippedSingleTagCandidateProbability = flippedProbability;
+
+        const SimulationResult result = runScenario(scenario);
+
+        ASSERT_EQ(1u, result.reinitEvents.size()) << flippedProbability;
+        EXPECT_FALSE(result.reinitEvents.front().hadPreviousPose);
+        EXPECT_LT(result.calculateMaximumPositionErrorMeters(result.reinitEvents.front().timeSeconds + 1), 0.08) << flippedProbability;
+    }
+}
+
+/**
+ * One tag's candidates agree with each other even when all of them are flipped, so a robot that has no pose and sees one tag stays LOST.
+ */
+TEST(ReinitScenarioTest, singleTagCandidatesOfOneTagCannotStartAKidnappedRobot) {
+    const gtsam::Pose3 fieldToRobot(gtsam::Rot3::Yaw(PI), gtsam::Point3(2, 4, 0));
     ScenarioConfig scenario = Simulation::createDefaultScenario();
-    scenario.durationSeconds = 8;
+    scenario.durationSeconds = 4;
     scenario.resets.clear();
+    scenario.trajectory = Trajectory::Config();
+    scenario.trajectory.centerXMeters = fieldToRobot.x();
+    scenario.trajectory.centerYMeters = fieldToRobot.y();
+    scenario.trajectory.amplitudeXMeters = scenario.trajectory.amplitudeYMeters = 0;
+    scenario.trajectory.headingAmplitudeRadians = scenario.trajectory.spinRadiansPerSecond = 0;
+    scenario.trajectory.initialHeadingRadians = PI;
+    scenario.trueLayout.tags = {{7, TagConfig()}};
+    scenario.trueLayout.tags.at(7).fieldToTag = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(0, 4, 0.6));
     scenario.areCandidatesSingleTag = true;
-    scenario.flippedSingleTagCandidateProbability = 0.7;
 
     const SimulationResult result = runScenario(scenario);
 
@@ -666,4 +726,147 @@ TEST(SoakTest, DISABLED_LongSoakTenMinutes) {
 
     EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.03);
     EXPECT_LT(result.cycleResults.back().variableCount, 200u);
+}
+
+namespace {
+    /**
+     * @return a robot that drives over a bump every 3 s, each tilting it by up to 15 degrees along its heading and some across it, and
+     * raising its center by 8 cm
+     */
+    ScenarioConfig createBumpScenario() {
+        ScenarioConfig scenario = Simulation::createDefaultScenario();
+        scenario.durationSeconds = 20;
+        for (double startTimeSeconds = 3; startTimeSeconds < 19; startTimeSeconds += 3) {
+            ScenarioConfig::Bump bump;
+            bump.startTimeSeconds = startTimeSeconds;
+            bump.durationSeconds = 0.8;
+            bump.peakPitchRadians = 15 * PI / 180;
+            bump.peakRollRadians = (scenario.bumps.size() % 2 == 0 ? 6 : -6) * PI / 180;
+            bump.peakHeightMeters = 0.08;
+            scenario.bumps.push_back(bump);
+        }
+        return scenario;
+    }
+
+    SimulationResult runWithGyroTilt(const ScenarioConfig &scenario, bool isGyroTiltEnabled) {
+        LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+        config.gyroTilt.isEnabled = isGyroTiltEnabled;
+        return Simulation::run(scenario, config);
+    }
+}
+
+/**
+ * On a bump the cameras tilt and rise with the robot. With the gyro's tilt every frame taken there fits the pose; without, they contradict
+ * it, and the pose is left to the wheels.
+ */
+TEST(GyroTiltScenarioTest, framesOnBumpsAreUsedWithTheGyrosTilt) {
+    const ScenarioConfig scenario = createBumpScenario();
+
+    const SimulationResult withTilt = runWithGyroTilt(scenario, true);
+    const SimulationResult withoutTilt = runWithGyroTilt(scenario, false);
+    printSummary("bumps, gyro tilt", withTilt, 1.0);
+    printSummary("bumps, no gyro tilt", withoutTilt, 1.0);
+
+    EXPECT_LT(withTilt.calculateRmsPositionErrorMeters(1.0), 0.01);
+    EXPECT_LT(withTilt.calculateMaximumPositionErrorMeters(1.0), 0.02);
+    EXPECT_LT(countDecisions(withTilt, FrameDecision::REJECTED_CHI_SQUARE), 10);
+    EXPECT_GT(countDecisions(withoutTilt, FrameDecision::REJECTED_CHI_SQUARE), 100);
+    EXPECT_TRUE(withTilt.reinitEvents.empty());
+    for (const CycleRecord &record : withTilt.records) {
+        ASSERT_LT(std::abs(record.estimatedPose.z()), 0.15) << "the pose stays the one on the floor, at " << record.timeSeconds;
+        ASSERT_LT(gtsam::Rot3::Logmap(gtsam::Rot3::Yaw(-record.estimatedPose.rotation().yaw()) * record.estimatedPose.rotation()).norm(), 3 * PI / 180);
+    }
+}
+
+/**
+ * The tilt sits between the robot's pose and the camera's mount, so it goes with everything that changes a camera's place or time: a time
+ * offset and noisy timestamps, while the robot tilts at up to 120 degrees per second, and a camera whose pose comes with each frame.
+ */
+TEST(GyroTiltScenarioTest, theTiltGoesWithTimeOffsetsTimingNoiseAndMovingCameras) {
+    ScenarioConfig scenario = createBumpScenario();
+    scenario.shouldRecordBatches = true;
+    for (SimulatedCamera::Config &camera : scenario.cameras) {
+        camera.clockOffsetSeconds = 0.03;
+        camera.captureTimeStandardDeviationSeconds = 0.004;
+    }
+    LocalizerConfig config = Simulation::createLocalizerConfig(scenario);
+    config.gyroTilt.isEnabled = true;
+    for (auto &[cameraID, camera] : config.cameras) {
+        camera.timeOffsetSeconds = 0.03;
+        camera.captureTimeStandardDeviationSeconds = 0.004;
+    }
+
+    const SimulationResult result = Simulation::run(scenario, config);
+    printSummary("bumps, 30 ms offset, 4 ms timing noise", result, 1.0);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.015);
+    // The tilt changes at a steady rate over the offset only roughly, so a frame in a hundred taken in the middle of a bump does not fit.
+    EXPECT_LT(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 30);
+
+    // The same batches, with every camera's pose in its frames and a wrong mount in the config, give the same poses.
+    LocalizerConfig movingConfig = config;
+    for (auto &[cameraID, camera] : movingConfig.cameras)
+        camera.robotToCamera = gtsam::Pose3();
+    Localizer localizer(movingConfig);
+    CycleResult last;
+    for (CycleBatch batch : result.batches) {
+        for (TagFrame &frame : batch.tagFrames)
+            frame.robotToCamera = config.cameras.at(frame.cameraID).robotToCamera;
+        last = localizer.process(batch);
+    }
+    EXPECT_TRUE(gtsam::assert_equal(result.cycleResults.back().fieldToRobot, last.fieldToRobot, 1e-9));
+}
+
+/**
+ * A gyro whose level is off tilts the cameras by that on the flat floor too. The tags show it, since a pose's roll and pitch are held only
+ * as tightly as the gyro's are trusted.
+ */
+TEST(GyroTiltScenarioTest, aGyroThatReadsHalfADegreeOffCostsLittle) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.gyroTiltErrorRadians = 0.5 * PI / 180;
+
+    const SimulationResult result = runWithGyroTilt(scenario, true);
+    printSummary("gyro tilt off by 0.5 deg", result, 1.0);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.01);
+    EXPECT_LT(countDecisions(result, FrameDecision::REJECTED_CHI_SQUARE), 10);
+    EXPECT_TRUE(result.reinitEvents.empty());
+}
+
+/**
+ * Steps that carry no tilt count as level, so the setting is safe with odometry that does not know it.
+ */
+TEST(GyroTiltScenarioTest, stepsWithoutATiltCountAsLevel) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.isGyroTiltReported = false;
+
+    const SimulationResult result = runWithGyroTilt(scenario, true);
+    printSummary("no tilt reported", result, 1.0);
+
+    EXPECT_LT(result.calculateRmsPositionErrorMeters(1.0), 0.01);
+}
+
+/**
+ * The recovery checks each candidate against its own frame's corners from a pose on the floor, which must be tilted as the robot was: a
+ * robot that loses its pose on a ramp is found while it still stands on it.
+ */
+TEST(GyroTiltScenarioTest, recoversWhileTheRobotStandsOnARamp) {
+    ScenarioConfig scenario = Simulation::createDefaultScenario();
+    scenario.durationSeconds = 8;
+    scenario.resets[0].error = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(2, 1, 0));
+    ScenarioConfig::Bump ramp;
+    ramp.startTimeSeconds = -4;
+    ramp.durationSeconds = 32;
+    ramp.peakPitchRadians = 15 * PI / 180;
+    ramp.peakHeightMeters = 0.15;
+    scenario.bumps.push_back(ramp);
+
+    const SimulationResult withTilt = runWithGyroTilt(scenario, true);
+    const SimulationResult withoutTilt = runWithGyroTilt(scenario, false);
+    printSummary("recovery on a ramp, gyro tilt", withTilt, 3.0);
+    printSummary("recovery on a ramp, no gyro tilt", withoutTilt, 3.0);
+
+    ASSERT_FALSE(withTilt.reinitEvents.empty());
+    EXPECT_TRUE(withoutTilt.reinitEvents.empty());
+    EXPECT_LT(withTilt.calculateMaximumPositionErrorMeters(3.0), 0.05);
 }
