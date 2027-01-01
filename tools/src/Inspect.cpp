@@ -118,6 +118,12 @@ namespace gtsamlocalizer::tools {
             out << "\n  turning in place: " << format("%.2f", spinYawRadians / (2 * PI)) << " turns over " << format("%.1f", spinSeconds)
                 << " s; of them, the odometry calibration uses " << stretches.size() << " stretches: " << format("%.2f", leftYawRadians / (2 * PI))
                 << " turns left and " << format("%.2f", rightYawRadians / (2 * PI)) << " right\n";
+            const TiltingFrames tiltingFrames = countTiltingFrames(segment);
+            if (!tiltingFrames.isTiltKnown)
+                out << "  tilting: unknown, as the steps do not carry the gyro's pitch and roll\n";
+            else
+                out << "  tilting: in " << tiltingFrames.tiltingFrameCount << " of " << tiltingFrames.frameCount
+                    << " frames with tags, which a calibration leaves out\n";
             out << "  resets: " << resetCount << "; pose candidates: " << candidateCount << " (" << multiTagCandidateCount
                 << " multi-tag)\n";
             if (frameCounts.empty())

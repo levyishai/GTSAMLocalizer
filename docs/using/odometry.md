@@ -112,8 +112,9 @@ without.
   that is a little off, does not push the position. `heightStandardDeviationMeters` and `tiltStandardDeviationRadians` in the
   [configuration reference](configuration.md#the-gyros-tilt) say how much.
 - **Calibrating and learning leave it out:** a camera tilted by a degree looks the same as a robot that leans by a degree, so while a camera's
-  mount or a tag is estimated, the robot is taken as standing level on a flat floor, whatever the setting. The commands of `gtsamcalibrator`
-  that calibrate do the same. Calibrate and learn on flat floor, and not over bumps.
+  mount or a tag is estimated, the robot is taken as standing level on a flat floor, whatever the setting. Learn on flat floor, and not over
+  bumps. `gtsamcalibrator` leaves out the moments in which the robot leans; see
+  [a robot that leans](../calibration/gtsamcalibrator.md#a-robot-that-leans).
 - **Do not tilt the cameras twice:** a camera whose pose robot code sends with every frame must send it relative to the robot, without
   the robot's own tilt.
 

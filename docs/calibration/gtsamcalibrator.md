@@ -65,12 +65,29 @@ wrote.
 | --- | --- |
 | `--output <folder>` | Where the result and the report go. The default is `gtsamcalibrator-output` in the current folder; files of the same command there are replaced. After a command that failed, a warning says when an earlier run's files are still there. |
 | `--apply <result.json>` | Applies an earlier command's result to the batches before solving, such as the `odometry` result to `cameras`, or a `robot` result to `tags`. May be given more than once; later files win. Only what the result estimated is applied. A camera it did not calibrate, and an odometry scale or an odometry noise it did not confirm, are skipped, with a note. |
-| `--priors <file>` | Changes priors and solver settings, by the Java config's field names, such as `{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}`. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused. A calibration holds the robot to the flat floor as strictly as the defaults do, with the [gyro's tilt](../using/odometry.md#ramps-and-bumps) and the cameras' [tag shift](../using/cameras.md#pixel-noise) and timing noise off, whatever the batch file's config says; this file can change that too. |
+| `--priors <file>` | Changes priors and solver settings, by the Java config's field names, such as `{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}`. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused. A calibration holds the robot to the flat floor as strictly as the defaults do, with the [gyro's tilt](#a-robot-that-leans) and the cameras' [tag shift](../using/cameras.md#pixel-noise) and timing noise off, whatever the batch file's config says; this file can change that too. |
 | `--lag <seconds>` | The smoother's window during the solves, at least 3 s. The default holds each whole log, so the batch solve at the end of each run uses all of it; a shorter window uses less memory on very long logs. |
 | `--maximum-tag-distance <m>` | Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has. |
+| `--allow-tilting` | Uses the frames taken while the robot leans, which are [left out otherwise](#a-robot-that-leans). |
 
 Every value comes with its standard deviation and whether the data tightened it, and every result is checked on data it was not fitted on
 (see [what confirmed means](calibrating-a-robot.md#what-confirmed-means)). The reports print the priors the estimates used.
+
+### A robot that leans
+
+A robot that crosses a bump or is pushed leans, and a camera on a leaning robot looks the same as a camera mounted at an angle. So a
+calibration takes the robot as standing level, and leaves out the frames that do not fit that: those taken while the robot leans by more
+than 3°, and for half a second before and after. It finds them by the gyro's pitch and roll in the log, measured from their usual value in
+that log, and prints how many it left out. You need to do nothing, and a log with a few bumps calibrates as well as one without.
+
+`--allow-tilting` uses those frames too, and tilts the cameras with the robot by the gyro, if the log's config has `gyroTilt` on (it is on by
+default). The cameras' angles then depend on the gyro: one that reads half a degree off on flat floor turns every camera by about as much,
+and the result can still be confirmed, since every part of the log agrees on it. Use it only when the robot leans in most of the log, and the
+gyro reads zero on flat floor.
+
+- A log whose config has `gyroTilt` off gives a warning with `--allow-tilting`, since its leaning frames are then taken as level.
+- A log whose steps carry no pitch and roll gives a note: nothing can be left out of it. Calibrate it from a drive on flat floor.
+- `benchmark` runs a log as the robot did, leaning frames included.
 
 ## odometry
 

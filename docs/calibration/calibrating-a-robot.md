@@ -47,6 +47,9 @@ upright and square to the floor.
 3. While a camera sees the tag, turn in place both ways: turning is what tells a camera's time offset from a yaw of its mount.
 4. Do it all twice through: the result is checked on each half of the log against the other.
 
+Drive on flat floor. A moment in which the robot leans, such as on a bump, is
+[left out by itself](gtsamcalibrator.md#a-robot-that-leans).
+
 Other tags in view help: each is estimated as a free tag, so it adds information without needing a known pose.
 
 **Run it:**

@@ -155,6 +155,7 @@ namespace gtsamlocalizer::tools {
                     }}},
                     {"lag", {solvingCommands, readPositiveNumber(&Options::lagSeconds)}},
                     {"maximum-tag-distance", {join(solvingCommands, {Command::INSPECT}), readPositiveNumber(&Options::maximumTagDistanceMeters)}},
+                    {"allow-tilting", {CALIBRATION_COMMANDS, setFlag(&Options::isTiltingAllowed), false}},
                     {"tag", {{Command::CAMERAS, Command::ROBOT, Command::TAGS, Command::ALL}, [](const std::string &value, Options &options) {
                         const std::optional<double> number = parseNumber(value);
                         if (!number.has_value() || number.value() != std::floor(number.value()) || std::abs(number.value()) > 1e6)
@@ -245,6 +246,9 @@ Options for every calibration command:
                                A batch file holds only the tags the robot code passed on, so this can only tighten a cutoff the robot
                                code already has; to loosen it, write the batch file again from the log with the robot code's cutoff
                                raised.
+  --allow-tilting              Uses the frames taken while the robot leans, with the gyro's tilt as the log's config has it. Without
+                               it, a calibration takes the robot as level, and leaves out the frames taken while it leans by more than
+                               3 degrees, and half a second around them: a lean would look like a wrong camera mount.
 
 Every result is checked on logs it was not fitted on when there are several (or on the other half of a single log), and is reported as
 confirmed or not confirmed, with the reason. Each value comes with its standard deviation and whether the data tightened it.

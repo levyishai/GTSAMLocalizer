@@ -172,6 +172,20 @@ TEST(SegmentRunTest, aCalibrationHoldsTheRobotStrictlyToTheFloor) {
 }
 
 /**
+ * With tilting allowed, the gyro's tilt is used as the config has it, also while the calibration estimates the cameras.
+ */
+TEST(SegmentRunTest, aCalibrationThatAllowsTiltingKeepsTheConfigsTilt) {
+    for (const bool isEnabled : {true, false}) {
+        LocalizerConfig config;
+        config.gyroTilt.isEnabled = isEnabled;
+        config.cameras[0].mountMode = EstimationMode::ESTIMATED;
+        EXPECT_FALSE(config.usesGyroTilt()) << "on a robot, estimating a mount turns it off";
+        holdToCalibrationConditions(config, true);
+        EXPECT_EQ(isEnabled, config.usesGyroTilt());
+    }
+}
+
+/**
  * A batch file whose robot drove over bumps, recorded with the gyro's tilt off, solved again with it on: the residuals and the sightings
  * place each camera on the tilted robot, as the localizer did.
  */
