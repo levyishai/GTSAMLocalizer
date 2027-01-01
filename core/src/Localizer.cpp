@@ -454,6 +454,7 @@ namespace gtsamlocalizer {
             camera.timeOffsetMode = EstimationMode::FIXED;
         }
         config = frozenConfig;
+        reinitManager->setConfig(config);
         std::unique_ptr<LocalizerCore> frozenCore = std::make_unique<LocalizerCore>(config);
         frozenCore->continueFrom(*core);
         core = std::move(frozenCore);
@@ -714,7 +715,8 @@ namespace gtsamlocalizer {
         reset.standardDeviations.yaw = config.reinit.headingStandardDeviationRadians;
 
         // What the old graph learned about tags and cameras carries over. It already holds the buffered frames, which the replay adds
-        // again: a slight double counting of a few seconds of frames, accepted because a reinit is rare.
+        // again: a slight double counting of a few seconds of frames, accepted because it lasts only until
+        // those frames leave the window.
         std::unique_ptr<LocalizerCore> rebuiltCore = std::make_unique<LocalizerCore>(config, core->createCarryOver());
         bool hasAddedReset = false;
         std::vector<FrameReport> replayFrameReports;

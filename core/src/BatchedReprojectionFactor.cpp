@@ -501,8 +501,11 @@ namespace gtsamlocalizer {
         template<typename MatrixType>
         void whitenTagShifts(MatrixType &Ab, double *timeDerivatives, const uint8_t *inViewFlags, size_t cornerCount,
                              double relativeTagShiftVariance) {
-            using Row = Eigen::Matrix<double, 1, Eigen::Dynamic, Eigen::RowMajor>;
-            Row mean(Ab.cols());
+            std::array<double, 64> stackMean;
+            std::vector<double> heapMean;
+            if (Ab.cols() > static_cast<Eigen::Index>(stackMean.size()))
+                heapMean.resize(static_cast<size_t>(Ab.cols()));
+            Eigen::Map<Eigen::RowVectorXd> mean(heapMean.empty() ? stackMean.data() : heapMean.data(), Ab.cols());
             forEachTagInView(cornerCount, inViewFlags, [&](size_t first, size_t cornersInView) {
                 const double factor = calculateTagMeanCut(cornersInView, relativeTagShiftVariance) / static_cast<double>(cornersInView);
                 for (Eigen::Index axis = 0; axis < 2; axis++) {
