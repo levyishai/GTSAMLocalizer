@@ -32,6 +32,8 @@ namespace gtsamlocalizer::tools {
         std::vector<std::string> applyFiles;
         std::optional<double> lagSeconds;
         std::optional<double> maximumTagDistanceMeters;
+        /** Whether a calibration uses the frames taken while the robot tilts, with the gyro's tilt as the config has it. */
+        bool isTiltingAllowed = false;
 
         /** The trusted tag of cameras, robot and all, or the reference tag of tags. */
         std::optional<int> tagID;

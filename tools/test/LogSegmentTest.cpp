@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <limits>
 
 using namespace gtsamlocalizer;
 using namespace gtsamlocalizer::tools;
@@ -164,6 +165,74 @@ TEST(LogSegmentTest, farTagsAreLeftOutByTheirSizeInTheImage) {
     EXPECT_DOUBLE_EQ(4, frames[2].captureTimeSeconds);
     ASSERT_EQ(1u, segment.batches[0].poseCandidates.size()) << "the candidate solved with a far tag goes";
     EXPECT_DOUBLE_EQ(4, segment.batches[0].poseCandidates[0].timeSeconds);
+}
+
+/**
+ * The gyro is mounted 2 degrees off level, and the robot leans by 6 degrees more for 0.2 s. The frames in that time and half a second around
+ * it are left out with their pose candidates, and the odometry stays.
+ */
+TEST(LogSegmentTest, framesOfATiltingRobotAreLeftOut) {
+    constexpr double STEP_SECONDS = 0.02, LEVEL_ROLL_RADIANS = 2 * 3.14159265358979323846 / 180, LEAN_RADIANS = 6 * 3.14159265358979323846 / 180;
+    LogSegment segment;
+    for (int i = 0; i < 250; i++) {
+        CycleBatch batch;
+        OdometryStep step;
+        step.startTimeSeconds = i * STEP_SECONDS;
+        step.endTimeSeconds = (i + 1) * STEP_SECONDS;
+        const bool isLeaning = step.startTimeSeconds >= 2 - 1e-9 && step.endTimeSeconds <= 2.2 + 1e-9;
+        step.gyroRollRadians = LEVEL_ROLL_RADIANS;
+        step.gyroPitchRadians = isLeaning ? LEAN_RADIANS : 0;
+        batch.odometry.push_back(step);
+        TagFrame frame;
+        frame.captureTimeSeconds = step.endTimeSeconds - STEP_SECONDS / 2;
+        frame.tags.emplace_back();
+        batch.tagFrames.push_back(frame);
+        PoseCandidate candidate;
+        candidate.timeSeconds = frame.captureTimeSeconds;
+        batch.poseCandidates.push_back(candidate);
+        segment.batches.push_back(batch);
+    }
+
+    const TiltingFrames counted = countTiltingFrames(segment);
+    const TiltingFrames removed = removeTiltingFrames(segment);
+
+    EXPECT_TRUE(counted.isTiltKnown);
+    EXPECT_EQ(250, counted.frameCount);
+    EXPECT_EQ(60, counted.tiltingFrameCount) << "0.2 s of leaning and 0.5 s on both sides, at 50 frames a second";
+    EXPECT_EQ(counted.tiltingFrameCount, removed.tiltingFrameCount);
+    size_t frameCount = 0, candidateCount = 0, stepCount = 0;
+    for (const CycleBatch &batch : segment.batches) {
+        for (const TagFrame &frame : batch.tagFrames)
+            EXPECT_TRUE(frame.captureTimeSeconds < 1.5 || frame.captureTimeSeconds > 2.7) << frame.captureTimeSeconds;
+        frameCount += batch.tagFrames.size();
+        candidateCount += batch.poseCandidates.size();
+        stepCount += batch.odometry.size();
+    }
+    EXPECT_EQ(190u, frameCount);
+    EXPECT_EQ(190u, candidateCount);
+    EXPECT_EQ(250u, stepCount);
+    EXPECT_EQ(0, countTiltingFrames(segment).tiltingFrameCount);
+}
+
+TEST(LogSegmentTest, withoutTheGyrosTiltNoFrameIsLeftOut) {
+    LogSegment segment;
+    CycleBatch batch;
+    OdometryStep step;
+    step.endTimeSeconds = 1;
+    step.gyroRollRadians = step.gyroPitchRadians = std::numeric_limits<double>::quiet_NaN();
+    batch.odometry.push_back(step);
+    TagFrame frame;
+    frame.captureTimeSeconds = 0.5;
+    frame.tags.emplace_back();
+    batch.tagFrames.push_back(frame);
+    segment.batches.push_back(batch);
+
+    const TiltingFrames frames = removeTiltingFrames(segment);
+
+    EXPECT_FALSE(frames.isTiltKnown);
+    EXPECT_EQ(1, frames.frameCount);
+    EXPECT_EQ(0, frames.tiltingFrameCount);
+    EXPECT_EQ(1u, segment.batches[0].tagFrames.size());
 }
 
 /**

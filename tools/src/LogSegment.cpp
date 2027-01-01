@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <optional>
 
 namespace gtsamlocalizer::tools {
     namespace {
@@ -125,5 +126,98 @@ namespace gtsamlocalizer::tools {
             batch.tagFrames = std::move(keptFrames);
         }
         return removedTagCount;
+    }
+
+    namespace {
+        struct TimeInterval {
+            double startSeconds;
+            double endSeconds;
+        };
+
+        bool isTiltKnown(const OdometryStep &step) {
+            return std::isfinite(step.gyroRollRadians) && std::isfinite(step.gyroPitchRadians);
+        }
+
+        double calculateMedian(std::vector<double> values) {
+            const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
+            std::nth_element(values.begin(), middle, values.end());
+            return *middle;
+        }
+
+        /**
+         * @return the times around a tilting robot, in order and apart from each other, or nothing when no step carries the gyro's tilt
+         */
+        std::optional<std::vector<TimeInterval>> findTiltingIntervals(const LogSegment &segment) {
+            std::vector<double> rolls, pitches;
+            for (const CycleBatch &batch : segment.batches) {
+                for (const OdometryStep &step : batch.odometry) {
+                    if (!isTiltKnown(step))
+                        continue;
+                    rolls.push_back(step.gyroRollRadians);
+                    pitches.push_back(step.gyroPitchRadians);
+                }
+            }
+            if (rolls.empty())
+                return std::nullopt;
+            const double levelRollRadians = calculateMedian(std::move(rolls));
+            const double levelPitchRadians = calculateMedian(std::move(pitches));
+            const double tiltingRadians = TILTING_DEGREES * 3.14159265358979323846 / 180;
+
+            std::vector<TimeInterval> intervals;
+            for (const CycleBatch &batch : segment.batches) {
+                for (const OdometryStep &step : batch.odometry) {
+                    if (!isTiltKnown(step) ||
+                        std::hypot(step.gyroRollRadians - levelRollRadians, step.gyroPitchRadians - levelPitchRadians) <= tiltingRadians)
+                        continue;
+                    const double startSeconds = step.startTimeSeconds - TILTING_MARGIN_SECONDS;
+                    const double endSeconds = step.endTimeSeconds + TILTING_MARGIN_SECONDS;
+                    if (!intervals.empty() && startSeconds >= intervals.back().startSeconds && startSeconds <= intervals.back().endSeconds)
+                        intervals.back().endSeconds = std::max(intervals.back().endSeconds, endSeconds);
+                    else
+                        intervals.push_back({startSeconds, endSeconds});
+                }
+            }
+            return intervals;
+        }
+
+        bool isInside(const std::vector<TimeInterval> &intervals, double timeSeconds) {
+            return std::any_of(intervals.begin(), intervals.end(), [timeSeconds](const TimeInterval &interval) {
+                return timeSeconds >= interval.startSeconds && timeSeconds <= interval.endSeconds;
+            });
+        }
+
+        TiltingFrames countFramesInside(const LogSegment &segment, const std::optional<std::vector<TimeInterval>> &intervals) {
+            TiltingFrames frames;
+            frames.isTiltKnown = intervals.has_value();
+            for (const CycleBatch &batch : segment.batches) {
+                for (const TagFrame &frame : batch.tagFrames) {
+                    if (frame.tags.empty())
+                        continue;
+                    frames.frameCount++;
+                    frames.tiltingFrameCount += intervals.has_value() && isInside(intervals.value(), frame.captureTimeSeconds) ? 1 : 0;
+                }
+            }
+            return frames;
+        }
+    }
+
+    TiltingFrames countTiltingFrames(const LogSegment &segment) {
+        return countFramesInside(segment, findTiltingIntervals(segment));
+    }
+
+    TiltingFrames removeTiltingFrames(LogSegment &segment) {
+        const std::optional<std::vector<TimeInterval>> intervals = findTiltingIntervals(segment);
+        const TiltingFrames frames = countFramesInside(segment, intervals);
+        if (!intervals.has_value())
+            return frames;
+        for (CycleBatch &batch : segment.batches) {
+            batch.tagFrames.erase(std::remove_if(batch.tagFrames.begin(), batch.tagFrames.end(), [&](const TagFrame &frame) {
+                return isInside(intervals.value(), frame.captureTimeSeconds);
+            }), batch.tagFrames.end());
+            batch.poseCandidates.erase(std::remove_if(batch.poseCandidates.begin(), batch.poseCandidates.end(), [&](const PoseCandidate &candidate) {
+                return isInside(intervals.value(), candidate.timeSeconds);
+            }), batch.poseCandidates.end());
+        }
+        return frames;
     }
 }

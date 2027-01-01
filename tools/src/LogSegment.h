@@ -60,4 +60,31 @@ namespace gtsamlocalizer::tools {
      * @return how many tags were left out
      */
     int removeFarTags(LogSegment &segment, double maximumDistanceMeters);
+
+    /** A robot that leans by more than this, in degrees, is tilting: more than driving hard on a flat floor does. */
+    constexpr double TILTING_DEGREES = 3;
+    /** A frame this close in time to a tilting robot, in seconds, counts as taken while it tilts: it lands from a bump and sways after it. */
+    constexpr double TILTING_MARGIN_SECONDS = 0.5;
+
+    struct TiltingFrames {
+        /** The frames with tags, and how many of them were taken while the robot tilts. */
+        int frameCount = 0;
+        int tiltingFrameCount = 0;
+        /** Whether any odometry step carries the gyro's roll and pitch. Without them no frame counts. */
+        bool isTiltKnown = false;
+    };
+
+    /**
+     * Counts the frames taken while the robot tilts, by the gyro's roll and pitch on its odometry steps. The tilt is measured from the log's
+     * median roll and pitch, so a gyro mounted a little off level does not count as a leaning robot.
+     */
+    TiltingFrames countTiltingFrames(const LogSegment &segment);
+
+    /**
+     * Leaves out the frames that countTiltingFrames counts, with their pose candidates. A calibration takes the robot as level, so in these
+     * frames a lean would look like a wrong mount. The odometry stays.
+     *
+     * @return the counts before the frames were left out
+     */
+    TiltingFrames removeTiltingFrames(LogSegment &segment);
 }

@@ -206,16 +206,26 @@ namespace gtsamlocalizer {
             bool isEnabled = true;
             double heightStandardDeviationMeters = 0.1;
             double tiltStandardDeviationRadians = 2 * 3.14159265358979323846 / 180;
+            /**
+             * Whether the cameras tilt with the gyro also while tags or camera mounts are estimated, for the offline calibrations. Messages
+             * and batch files do not carry it.
+             */
+            bool isUsedWhileEstimating = false;
         };
         GyroTilt gyroTilt;
 
         /**
-         * @return whether the cameras tilt with the gyro. While tags or camera mounts are estimated they do not: the floor is what keeps those
-         * level, so the robot is then held to it strictly
+         * @return whether the cameras tilt with the gyro. While tags or camera mounts are estimated they do not, unless an offline
+         * calibration asks for it: the floor is what keeps those level, so the robot is then held to it strictly
          */
         bool usesGyroTilt() const {
-            return gyroTilt.isEnabled && tagEstimation.mode != EstimationMode::ESTIMATED &&
-                   std::none_of(cameras.begin(), cameras.end(), [](const auto &camera) {
+            return gyroTilt.isEnabled && (gyroTilt.isUsedWhileEstimating || !isLevelEstimated());
+        }
+
+        /** @return whether tags or camera mounts are estimated, which the floor keeps level */
+        bool isLevelEstimated() const {
+            return tagEstimation.mode == EstimationMode::ESTIMATED ||
+                   std::any_of(cameras.begin(), cameras.end(), [](const auto &camera) {
                        return camera.second.mountMode == EstimationMode::ESTIMATED;
                    });
         }

@@ -1,4 +1,5 @@
 #include "CamerasCalibration.h"
+#include "SegmentRun.h"
 #include "TestOutput.h"
 #include "ToolScenarios.h"
 
@@ -98,6 +99,47 @@ TEST(CamerasCalibrationTest, mountsAreRecoveredAgainstOneTrustedTag) {
     for (const auto &[tagID, pose] : calibration.result.otherTags)
         EXPECT_LT((pose.translation() - calibration.scenario.trueLayout.tags.at(tagID).fieldToTag.translation()).norm(), 0.01) << tagID;
     EXPECT_FALSE(hasWarningAbout(calibration.result, "look about")) << "no camera is late here";
+}
+
+/**
+ * A robot that crosses a bump every 6 s while it is calibrated. With the frames of those moments left out, as the command does, the mounts come
+ * back whatever the gyro's level. With tilting allowed, they come back too, but only as exact as the gyro is level.
+ */
+TEST(CamerasCalibrationTest, aLogWithBumpsCalibratesWithAndWithoutItsTiltingFrames) {
+    const auto getWorstAngleDegrees = [](bool isTiltingAllowed, double gyroErrorRadians) {
+        simulator::ScenarioConfig scenario = createHomeScenario(60);
+        scenario.gyroTiltErrorRadians = gyroErrorRadians;
+        for (double startTimeSeconds = 4; startTimeSeconds < 56; startTimeSeconds += 6) {
+            simulator::ScenarioConfig::Bump bump;
+            bump.startTimeSeconds = startTimeSeconds;
+            bump.durationSeconds = 1.2;
+            bump.peakPitchRadians = 12 * DEGREES;
+            bump.peakRollRadians = 5 * DEGREES;
+            bump.peakHeightMeters = 0.05;
+            scenario.bumps.push_back(bump);
+        }
+        LocalizerConfig robotConfig = createHomeRobotConfig(scenario);
+        robotConfig.gyroTilt.isEnabled = true;
+        for (auto &[cameraID, camera] : robotConfig.cameras)
+            camera.robotToCamera = camera.robotToCamera * createMountError(cameraID);
+        LogSegment segment = createSegment(simulator::Simulation::run(scenario, robotConfig), robotConfig, "bumps");
+        if (!isTiltingAllowed)
+            EXPECT_GT(removeTiltingFrames(segment).tiltingFrameCount, 100) << "premise: the robot leans";
+        holdToCalibrationConditions(robotConfig, isTiltingAllowed);
+        std::ostringstream log;
+        std::string errorMessage;
+        const std::optional<CamerasCalibrationResult> result = calibrateCameras({segment}, {robotConfig}, CamerasOptions(), CalibrationSettings(),
+                                                                                log, errorMessage);
+        EXPECT_TRUE(result.has_value()) << errorMessage;
+        double worstAngleDegrees = result.has_value() ? 0 : 180;
+        for (const simulator::SimulatedCamera::Config &trueCamera : scenario.cameras)
+            if (result.has_value())
+                worstAngleDegrees = std::max(worstAngleDegrees, getAngleDegrees(trueCamera.robotToCamera.between(result->cameras.at(trueCamera.cameraID).mount)));
+        return worstAngleDegrees;
+    };
+
+    EXPECT_LT(getWorstAngleDegrees(false, 0.5 * DEGREES), 0.15);
+    EXPECT_LT(getWorstAngleDegrees(true, 0), 0.1);
 }
 
 /**

@@ -171,7 +171,7 @@ TEST(CommandLineTest, helpNeedsNoBatchFiles) {
  */
 TEST(CommandLineTest, everyCommandsHelpNamesItsOptions) {
     const std::vector<std::pair<Command, std::vector<std::string>>> commandOptions = {
-            {Command::ODOMETRY, {"--fit-noise", "--output", "--apply", "--priors", "--lag", "--maximum-tag-distance"}},
+            {Command::ODOMETRY, {"--fit-noise", "--output", "--apply", "--priors", "--lag", "--maximum-tag-distance", "--allow-tilting"}},
             {Command::SWERVE, {"--output"}},
             {Command::CAMERAS, {"--tag ", "--tag-height", "--tag-roll", "--tag-pitch", "--refine-intrinsics", "--keep-time-offsets", "--ignore-other-tags",
                                  "--apply"}},

@@ -126,6 +126,33 @@ namespace gtsamlocalizer::tools {
             std::optional<OdometryNoiseModel> odometryNoise;
         };
 
+        /** With more than this share of a log's frames taken while the robot leans, what is left may not be enough. */
+        constexpr double MUCH_TILTING_SHARE = 0.5;
+
+        void leaveOutTiltingFrames(LogSegment &segment) {
+            const TiltingFrames frames = removeTiltingFrames(segment);
+            if (!frames.isTiltKnown && frames.frameCount > 0)
+                std::cerr << "note: " << segment.name << ": its steps do not carry the gyro's pitch and roll, so frames taken while the robot "
+                          << "leaned cannot be left out\n";
+            if (frames.tiltingFrameCount > 0)
+                std::cout << segment.name << ": " << frames.tiltingFrameCount << " of " << frames.frameCount
+                          << " frames with tags left out, taken while the robot leans\n";
+            if (frames.tiltingFrameCount > MUCH_TILTING_SHARE * frames.frameCount)
+                std::cerr << "warning: " << segment.name << ": the robot leans in much of this log. Calibrate from a drive on flat floor\n";
+        }
+
+        void describeAllowedTilting(const LogSegment &segment, const LocalizerConfig &config) {
+            if (config.gyroTilt.isEnabled) {
+                std::cout << segment.name << ": the cameras tilt with the gyro, so their angles can only be as exact as the gyro is level\n";
+                return;
+            }
+            const TiltingFrames frames = countTiltingFrames(segment);
+            if (frames.tiltingFrameCount > 0)
+                std::cerr << "warning: " << segment.name << ": the robot leans in " << frames.tiltingFrameCount << " of " << frames.frameCount
+                          << " frames with tags, and the config has the gyro's tilt off, so they are taken as level. Leave out --allow-tilting, "
+                          << "or turn gyroTilt on in a --priors file\n";
+        }
+
         bool loadInputs(const Options &options, Inputs &inputs, std::string &errorMessage) {
             for (size_t i = 0; i < options.batchFiles.size(); i++) {
                 for (size_t j = 0; j < i; j++) {
@@ -152,6 +179,8 @@ namespace gtsamlocalizer::tools {
                 results.push_back(result);
             }
             const bool isBenchmark = options.command == Command::BENCHMARK;
+            // The other calibration, swerve, uses no frames.
+            const bool isCalibration = !isBenchmark && options.command != Command::INSPECT && options.command != Command::SWERVE;
             const OverrideScope scope = isBenchmark ? OverrideScope::BENCHMARK : OverrideScope::CALIBRATION;
             for (const std::string &path : options.priorsFiles) {
                 nlohmann::json overrides;
@@ -168,6 +197,8 @@ namespace gtsamlocalizer::tools {
                     std::cout << segment.name << ": " << removedTagCount << " tag detections past " << options.maximumTagDistanceMeters.value()
                               << " m left out\n";
                 }
+                if (isCalibration && !options.isTiltingAllowed)
+                    leaveOutTiltingFrames(segment);
                 std::string mapError;
                 LocalizerConfig config = getStartConfig(segment, &mapError);
                 if (!mapError.empty())
@@ -181,7 +212,7 @@ namespace gtsamlocalizer::tools {
                     if (hasOwnTimingNoise)
                         std::cerr << "note: " << segment.name << ": a calibration leaves out the cameras' timing noise "
                                   << "(captureTimeStandardDeviationSeconds). To calibrate with it, set it in a --priors file\n";
-                    holdToCalibrationConditions(config);
+                    holdToCalibrationConditions(config, options.isTiltingAllowed);
                 }
                 for (size_t i = 0; i < results.size(); i++) {
                     std::vector<std::string> notes;
@@ -200,6 +231,14 @@ namespace gtsamlocalizer::tools {
                         errorMessage = options.priorsFiles[i] + ", for " + segment.name + ": " + errorMessage;
                         return false;
                     }
+                }
+                if (isCalibration && options.isTiltingAllowed) {
+                    LocalizerConfig configWithPriors = config;
+                    std::string ignoredError;
+                    // A --priors file that cannot be applied is reported by the calibration.
+                    if (inputs.priorOverrides.has_value())
+                        applyConfigOverrides(inputs.priorOverrides.value(), configWithPriors, ignoredError, scope);
+                    describeAllowedTilting(segment, configWithPriors);
                 }
                 inputs.startConfigs.push_back(config);
             }

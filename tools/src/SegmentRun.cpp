@@ -217,14 +217,15 @@ namespace gtsamlocalizer::tools {
         constexpr int CALIBRATION_RELINEARIZE_SKIP = 10;
     }
 
-    void holdToCalibrationConditions(LocalizerConfig &config) {
+    void holdToCalibrationConditions(LocalizerConfig &config, bool isTiltingAllowed) {
         const LocalizerConfig defaults;
         config.relinearizeSkip = std::max(config.relinearizeSkip, CALIBRATION_RELINEARIZE_SKIP);
         for (auto &[cameraID, camera] : config.cameras) {
             camera.tagShiftStandardDeviationPixels = 0;
             camera.captureTimeStandardDeviationSeconds = 0;
         }
-        config.gyroTilt.isEnabled = false;
+        config.gyroTilt.isEnabled = config.gyroTilt.isEnabled && isTiltingAllowed;
+        config.gyroTilt.isUsedWhileEstimating = isTiltingAllowed;
         config.planarHeightStandardDeviationMeters = std::min(config.planarHeightStandardDeviationMeters, defaults.planarHeightStandardDeviationMeters);
         config.planarTiltStandardDeviationRadians = std::min(config.planarTiltStandardDeviationRadians, defaults.planarTiltStandardDeviationRadians);
     }

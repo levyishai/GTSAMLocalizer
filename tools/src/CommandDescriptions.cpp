@@ -60,7 +60,8 @@ namespace gtsamlocalizer::tools {
                     createJsonFile("priors", "file.json", "Changes priors and solver settings, by the Java config's field names."),
                     createNumber("lag", "seconds", "The smoother's window during the solves, at least 3 s (default: each whole log)."),
                     createMaximumTagDistanceOption("Leaves out tags estimated, from their size in the image, to be farther than this from "
-                                                   "their camera.")};
+                                                   "their camera."),
+                    createFlag("allow-tilting", "Uses the frames taken while the robot leans, with its gyro's tilt. They are left out otherwise.")};
         }
 
         std::vector<OptionDescription> createTrustedTagOptions() {
