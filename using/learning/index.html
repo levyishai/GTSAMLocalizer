@@ -1002,13 +1002,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#saving-and-loading-a-map" class="md-nav__link">
+  <a href="#using-the-learned-field" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Saving and loading a map
+        Using the learned field
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Using the learned field">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#going-on-learning-from-an-earlier-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Going on learning from an earlier run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#freezing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Freezing
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1113,7 +1141,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1670,13 +1698,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#saving-and-loading-a-map" class="md-nav__link">
+  <a href="#using-the-learned-field" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Saving and loading a map
+        Using the learned field
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Using the learned field">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#going-on-learning-from-an-earlier-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Going on learning from an earlier run
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#freezing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Freezing
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1731,7 +1787,7 @@
 <p>Real fields are not built exactly to their layout: a tag mounted by hand can be a few centimeters and a degree or two off, and a degree
 of a tag's yaw moves the robot's estimate by about 7 cm at 4 m. The localizer can learn where the tags really are, and how the cameras
 are mounted, from ordinary driving: the same measurements that constrain the robot's pose also constrain anything marked as unknown.</p>
-<p>Every quantity has its own switch, <code>FIXED</code> (a known constant, the default) or <code>ESTIMATE</code> (an unknown with a prior around its configured
+<p>Every quantity has its own switch, <code>FIXED</code> (a known constant, the default) or <code>ESTIMATED</code> (an unknown with a prior around its configured
 value):</p>
 <table>
 <thead>
@@ -1769,8 +1825,8 @@ at once and checks the result on data it was not fitted on. Live learning is for
 <tbody>
 <tr>
 <td>Match</td>
-<td>Tags <code>FIXED</code>, with a learned map loaded</td>
-<td>Matches: nothing moves the map.</td>
+<td>Tags <code>FIXED</code>, at their poses in the learned layout</td>
+<td>Matches: nothing moves the tags.</td>
 </tr>
 <tr>
 <td>Learn</td>
@@ -1790,7 +1846,7 @@ at once and checks the result on data it was not fitted on. Live learning is for
 <p>Drive past every tag from several distances and angles, slowly; a tag seen only from far away or from one side keeps most of its prior.
 Learning is for practice and calibration time, not for matches: it <a href="../../results/performance/#what-drives-the-cost">costs solver time</a>.</p>
 <figure>
-<video autoplay loop muted playsinline src="../../media/learning-the-field.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/learning-the-field.mp4"></video>
 <figcaption>A simulated drive on a field whose tags are off the official layout, with one tag measured (a reference-tag gauge). The
 close-ups follow, from above and at their true scale, the six tags the official layout puts farthest off: each learned position (green)
 moves from the official one (×) toward where the tag really is (blue).</figcaption>
@@ -1807,71 +1863,78 @@ moves from the official one (×) toward where the tag really is (blue).</figcapt
   (<code>referenceTagHold</code>), and the rest of the map is placed relative to it. Use a tag whose pose you measured: half a degree of error in
   that one tag turns the whole map, about 7 cm at 8 m.</li>
 </ul>
-<h2 id="saving-and-loading-a-map">Saving and loading a map<a class="headerlink" href="#saving-and-loading-a-map" title="Permanent link">&para;</a></h2>
-<p>A learned map carries over from practice into matches:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1">// After practice: save what was learned. The callback runs once the map is ready: on the solver's thread with GTSAMAsyncRunner,</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="c1">// and inside getStatus(), on the robot loop, with GTSAMCoprocessorRunner.</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">runner</span><span class="p">.</span><span class="na">exportMap</span><span class="p">().</span><span class="na">thenAccept</span><span class="p">(</span><span class="n">mapText</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span>
+<h2 id="using-the-learned-field">Using the learned field<a class="headerlink" href="#using-the-learned-field" title="Permanent link">&para;</a></h2>
+<p>What was learned in practice is saved as a WPILib field layout, the file every part of the robot code already reads. The offline
+<a href="../../calibration/gtsamcalibrator/#tags"><code>gtsamcalibrator tags</code></a> writes one from a log, and a running localizer exports one:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1">// After practice. The callback runs once the layout is ready: on the solver's thread with GTSAMAsyncRunner, and inside getStatus(), on</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="c1">// the robot loop, with GTSAMCoprocessorRunner.</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">runner</span><span class="p">.</span><span class="na">exportLayoutJson</span><span class="p">().</span><span class="na">thenAccept</span><span class="p">(</span><span class="n">layoutJson</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="c1">// An empty text means no localizer is running, it is faulted, or the export got no answer: keep the file that is there.</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">mapText</span><span class="p">.</span><span class="na">isEmpty</span><span class="p">())</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">layoutJson</span><span class="p">.</span><span class="na">isEmpty</span><span class="p">())</span>
 <a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">        </span><span class="k">return</span><span class="p">;</span>
 <a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">        </span><span class="n">Files</span><span class="p">.</span><span class="na">writeString</span><span class="p">(</span><span class="n">Filesystem</span><span class="p">.</span><span class="na">getOperatingDirectory</span><span class="p">().</span><span class="na">toPath</span><span class="p">().</span><span class="na">resolve</span><span class="p">(</span><span class="s">"learned-map.txt"</span><span class="p">),</span><span class="w"> </span><span class="n">mapText</span><span class="p">);</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">        </span><span class="n">Files</span><span class="p">.</span><span class="na">writeString</span><span class="p">(</span><span class="n">Filesystem</span><span class="p">.</span><span class="na">getOperatingDirectory</span><span class="p">().</span><span class="na">toPath</span><span class="p">().</span><span class="na">resolve</span><span class="p">(</span><span class="s">"learned-layout.json"</span><span class="p">),</span><span class="w"> </span><span class="n">layoutJson</span><span class="p">);</span>
 <a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">IOException</span><span class="w"> </span><span class="n">exception</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">        </span><span class="n">DriverStation</span><span class="p">.</span><span class="na">reportWarning</span><span class="p">(</span><span class="s">"The map cannot be saved: "</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exception</span><span class="p">,</span><span class="w"> </span><span class="kc">false</span><span class="p">);</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">        </span><span class="n">DriverStation</span><span class="p">.</span><span class="na">reportWarning</span><span class="p">(</span><span class="s">"The layout cannot be saved: "</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exception</span><span class="p">,</span><span class="w"> </span><span class="kc">false</span><span class="p">);</span>
 <a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">    </span><span class="p">}</span>
 <a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="p">});</span>
-<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>
-<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="c1">// Before a match: load it (from a copy in src/main/deploy, say), with the tags FIXED.</span>
-<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="n">config</span><span class="p">.</span><span class="na">tagEstimation</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">TagEstimationConfig</span><span class="p">();</span>
-<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="n">runner</span><span class="p">.</span><span class="na">start</span><span class="p">(</span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="n">Files</span><span class="p">.</span><span class="na">readString</span><span class="p">(</span><span class="n">Filesystem</span><span class="p">.</span><span class="na">getDeployDirectory</span><span class="p">().</span><span class="na">toPath</span><span class="p">().</span><span class="na">resolve</span><span class="p">(</span><span class="s">"map.txt"</span><span class="p">)));</span>
 </code></pre></div>
-<p><code>exportMap</code> returns a <code>CompletableFuture</code>, since the solver's thread produces the map. The library never reads or writes a map file
-itself: robot code does, and should log the map text it loaded, so a replay loads the same map. The
-<a href="../../getting-started/examples/#advanced">advanced example</a> does both, and the
-<a href="../../getting-started/examples/#advantagekit">AdvantageKit example</a> does both behind its IO layer, with the map text as a logged
-input. <code>GTSAMLocalizer.calculateMapHash(mapText)</code> gives
-a short hash to log.</p>
-<p>After starting with a map, read <code>runner.getWarnings()</code> once it is done: a map text that cannot be read is ignored, the localizer
-starts from the config's tags, and only the warnings say so.</p>
-<p>Two more exports are for people:</p>
+<p>Copy the file to <code>src/main/deploy/gtsam/layout.json</code>, and use it in place of the official layout, with the tags <code>FIXED</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">AprilTagFieldLayout</span><span class="w"> </span><span class="n">fieldLayout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">AprilTagFieldLayout</span><span class="p">(</span><span class="n">Filesystem</span><span class="p">.</span><span class="na">getDeployDirectory</span><span class="p">().</span><span class="na">toPath</span><span class="p">().</span><span class="na">resolve</span><span class="p">(</span><span class="s">"gtsam/layout.json"</span><span class="p">));</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">GTSAMLocalizerConfig</span><span class="w"> </span><span class="n">config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GTSAMLocalizerConfig</span><span class="p">.</span><span class="na">createFromLayout</span><span class="p">(</span><span class="n">fieldLayout</span><span class="p">);</span>
+</code></pre></div>
+<p>Give the same file to PhotonVision, and use the same <code>fieldLayout</code> in the rest of the robot code, such as for aiming, so everything
+agrees on where the tags are. The <a href="../../getting-started/examples/#advanced">advanced</a> and <a href="../../getting-started/examples/#advantagekit">AdvantageKit</a> examples
+save the layout from a dashboard button and load it when it is in the deploy folder.</p>
+<p><code>runner.exportCalibrationJson()</code> is for people: every estimated quantity with its start value, its estimate, its standard deviation, and
+whether the data actually pinned it down.</p>
+<h3 id="going-on-learning-from-an-earlier-run">Going on learning from an earlier run<a class="headerlink" href="#going-on-learning-from-an-earlier-run" title="Permanent link">&para;</a></h3>
+<p>A layout holds where the tags are, not how sure the localizer is of each. That is all fixed tags need. A localizer that starts from a layout
+and learns again takes every tag as equally uncertain. To carry the certainty over as well, there is the library's own map text:
+<code>runner.exportMap()</code> gives it, <code>gtsamcalibrator</code> writes it as <code>map.txt</code> with <code>--map</code>, and <code>runner.start(config, mapText)</code> starts from it.
+Most teams never need it: pass <code>""</code>.</p>
 <ul>
-<li><code>runner.exportLayoutJson()</code>: the learned tags as a WPILib <code>AprilTagFieldLayout</code> JSON, which robot code and PhotonVision load.</li>
-<li><code>runner.exportCalibrationJson()</code>: every estimated quantity with its start value, its estimate, its standard deviation, and whether the
-  data actually pinned it down.</li>
+<li>The map's values replace the config's: the tag poses, and also the camera mounts, lens calibrations, time offsets and wheel scale it
+  was saved with. So a mount corrected in the robot code later has no effect until the map is learned again.</li>
+<li>A map text that cannot be read is ignored: the localizer starts from the config's tags, and <code>runner.getWarnings()</code> says so. It returns a
+  <code>CompletableFuture</code>, so handle it with <code>thenAccept</code>; never wait for one on the robot loop's thread.</li>
+<li>The library reads and writes no map file itself. Robot code does, and should log the text it loaded, so a replay starts from the same
+  map. <code>GTSAMLocalizer.calculateMapHash(mapText)</code> gives a short hash of it.</li>
 </ul>
+<h3 id="freezing">Freezing<a class="headerlink" href="#freezing" title="Permanent link">&para;</a></h3>
 <p><code>batch.freezeMap()</code> stops learning mid-run and keeps the pose: everything learned so far becomes fixed.</p>
 <h2 id="learning-a-cameras-mount">Learning a camera's mount<a class="headerlink" href="#learning-a-cameras-mount" title="Permanent link">&para;</a></h2>
 <p>Prefer the offline <a href="../../calibration/calibrating-a-robot/">calibration</a>, which finds the mounts from a log and checks them on data they
-were not fitted on. To learn a mount live, drive in view of tags whose poses are right, with its <code>mountMode</code> set to <code>ESTIMATE</code>. Its
+were not fitted on. To learn a mount live, drive in view of tags whose poses are right, with its <code>mountMode</code> set to <code>ESTIMATED</code>. Its
 prior says how far the configured mount may be off, in the camera's own frame:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">CameraConfig</span><span class="w"> </span><span class="n">camera</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="na">cameras</span><span class="p">.</span><span class="na">get</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">camera</span><span class="p">.</span><span class="na">mountMode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">EstimationMode</span><span class="p">.</span><span class="na">ESTIMATE</span><span class="p">;</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">camera</span><span class="p">.</span><span class="na">timeOffsetMode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">EstimationMode</span><span class="p">.</span><span class="na">ESTIMATE</span><span class="p">;</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1">// x, y and z in meters, then roll, pitch and yaw in radians: wider than the default of 1 cm and 1 degree, for a mount measured by hand.</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">camera</span><span class="p">.</span><span class="na">mountPriorStandardDeviations</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">PoseStandardDeviations</span><span class="p">(</span><span class="mf">0.02</span><span class="p">,</span><span class="w"> </span><span class="mf">0.02</span><span class="p">,</span><span class="w"> </span><span class="mf">0.02</span><span class="p">,</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">        </span><span class="n">Math</span><span class="p">.</span><span class="na">toRadians</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="na">toRadians</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="na">toRadians</span><span class="p">(</span><span class="mi">2</span><span class="p">));</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">runner</span><span class="p">.</span><span class="na">start</span><span class="p">(</span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="c1">// Later: every estimated quantity, with its standard deviations, as JSON.</span>
-<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="n">runner</span><span class="p">.</span><span class="na">exportCalibrationJson</span><span class="p">().</span><span class="na">thenAccept</span><span class="p">(</span><span class="n">json</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="cm">/* save it */</span><span class="w"> </span><span class="p">});</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">CameraConfig</span><span class="w"> </span><span class="n">camera</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="na">cameras</span><span class="p">.</span><span class="na">get</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">camera</span><span class="p">.</span><span class="na">mountMode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">EstimationMode</span><span class="p">.</span><span class="na">ESTIMATED</span><span class="p">;</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">camera</span><span class="p">.</span><span class="na">timeOffsetMode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">EstimationMode</span><span class="p">.</span><span class="na">ESTIMATED</span><span class="p">;</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="c1">// x, y and z in meters, then roll, pitch and yaw in radians: wider than the default of 1 cm and 1 degree, for a mount measured by hand.</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">camera</span><span class="p">.</span><span class="na">mountPriorStandardDeviations</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">PoseStandardDeviations</span><span class="p">(</span><span class="mf">0.02</span><span class="p">,</span><span class="w"> </span><span class="mf">0.02</span><span class="p">,</span><span class="w"> </span><span class="mf">0.02</span><span class="p">,</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">        </span><span class="n">Math</span><span class="p">.</span><span class="na">toRadians</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="na">toRadians</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="na">toRadians</span><span class="p">(</span><span class="mi">2</span><span class="p">));</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">runner</span><span class="p">.</span><span class="na">start</span><span class="p">(</span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="c1">// Later: every estimated quantity, with its standard deviations, as JSON.</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">runner</span><span class="p">.</span><span class="na">exportCalibrationJson</span><span class="p">().</span><span class="na">thenAccept</span><span class="p">(</span><span class="n">json</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="cm">/* save it */</span><span class="w"> </span><span class="p">});</span>
 </code></pre></div>
 <p>While the robot turns, a camera whose frames are stamped late looks like a camera turned on its mount, so the time offset is estimated
 with the mount unless the camera's clock is known to be right.</p>
 <figure>
-<video autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/learning-a-camera-mount.mp4"></video>
 <figcaption>Simulated, at half speed: one of four cameras with its configured mount 2.2 cm and 1.9° off. Its angle is found from its
 first frames and its position within 2.5 s. With the configured mount kept instead, the frame gate rejects every one of the camera's
 frames.</figcaption>
 </figure>
 
-<p>Once the mount is learned, copy it into the robot code and set the mode back to <code>FIXED</code>: while anything is estimated, the smoother
-updates at most every <code>estimationUpdateIntervalSeconds</code> (0.1 s), so frames wait up to that long before they correct the pose, and the
-slow loops get slower (see <a href="../../results/performance/#what-drives-the-cost">performance</a>). The <a href="../../getting-started/examples/#advanced">advanced example</a> does both live
-steps: <code>LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS</code>, and a dashboard button that saves the calibration JSON.</p>
+<p>Once the mount is learned, copy it into the robot code and set the mode back to <code>FIXED</code>: while anything is estimated, the smoother updates
+at most every <code>estimationUpdateIntervalSeconds</code> (0.1 s), so frames wait up to that long before they correct the pose, and the slow loops
+get slower (see <a href="../../results/performance/#what-drives-the-cost">performance</a>). The <a href="../../getting-started/examples/#advanced">advanced
+example</a> does both live steps: <code>LocalizationConstants.SHOULD_LEARN_CAMERA_MOUNTS</code>, and a
+dashboard button that saves the calibration JSON.</p>
 <h2 id="watching-it-learn">Watching it learn<a class="headerlink" href="#watching-it-learn" title="Permanent link">&para;</a></h2>
 <p>When anything is estimated, a result carries an <strong>estimation report</strong> once a second (<code>result.estimationReport()</code>), and
-<code>runner.createEstimationReport()</code> makes one on demand. For each quantity it gives the value, its standard deviations next to its
+<code>runner.createEstimationReport()</code> makes one on demand, as a <code>CompletableFuture</code>. For each quantity it gives the value, its standard deviations next to its
 prior's, and whether the data <strong>tightened</strong> it (some standard deviation fell below half its prior's). For each tag it also says how it
 was seen: how many frames, from what distances and angles, with what pixel error.</p>
 <p>A quantity that is not tightened is mostly its prior: the data did not see enough of it to say.</p>
@@ -1952,7 +2015,7 @@ which trade off (the principal point against the mount's rotation).</p>
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

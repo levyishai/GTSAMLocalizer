@@ -1000,7 +1000,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1554,17 +1554,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#releases" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Releases
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -1679,17 +1668,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#releases" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Releases
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -1718,7 +1696,7 @@
 <h1 id="versions-and-releases">Versions and releases<a class="headerlink" href="#versions-and-releases" title="Permanent link">&para;</a></h1>
 <h2 id="version-numbers">Version numbers<a class="headerlink" href="#version-numbers" title="Permanent link">&para;</a></h2>
 <p>Versions follow the FRC season, like WPILib's vendor libraries: <code>&lt;year&gt;.&lt;minor&gt;.&lt;patch&gt;</code>, where the year is the WPILib season the
-release is built for (<code>26</code> for 2026), as in <code>26.0.2</code>.</p>
+release is built for, as in <code>2026.0.2</code>.</p>
 <table>
 <thead>
 <tr>
@@ -1731,21 +1709,23 @@ release is built for (<code>26</code> for 2026), as in <code>26.0.2</code>.</p>
 <tr>
 <td>Full release</td>
 <td><code>&lt;year&gt;.&lt;minor&gt;.&lt;patch&gt;</code></td>
-<td><code>26.1.0</code></td>
+<td><code>2026.1.0</code></td>
 </tr>
 <tr>
 <td>Pre-release</td>
 <td><code>-alpha-&lt;n&gt;</code>, <code>-beta-&lt;n&gt;</code> or <code>-rc-&lt;n&gt;</code> added</td>
-<td><code>26.0.0-alpha-1</code>, <code>27.0.0-beta-2</code></td>
+<td><code>2026.1.0-alpha-1</code>, <code>2027.0.0-beta-2</code></td>
 </tr>
 <tr>
 <td><a href="#development-builds">Development build</a></td>
 <td><code>-dev-&lt;commits&gt;-g&lt;commit&gt;</code> added to the version in the repository</td>
-<td><code>26.0.0-alpha-3-dev-12-g1a2b3c4</code></td>
+<td><code>2026.0.1-dev-0012-g1a2b3c4</code></td>
 </tr>
 </tbody>
 </table>
 <p>Within a year, <code>minor</code> grows with new features and <code>patch</code> with fixes. A new season starts a new year, built for that season's WPILib.</p>
+<p>Robot code written for a full release keeps compiling with the later full releases of its season, and their <code>gtsamcalibrator</code> reads its
+batch files. The one exception is code that constructs the library's result records itself, as a test may: a record can gain a field.</p>
 <h2 id="update-channels">Update channels<a class="headerlink" href="#update-channels" title="Permanent link">&para;</a></h2>
 <p>Each release is on the library's site, at its own address, and in its season's channels:</p>
 <table>
@@ -1799,7 +1779,8 @@ release. No vendordep is offered another season's version, and no release is off
 <li>the <a href="../../getting-started/examples/">example projects</a>, each a zip with the release's vendordep, attached to the release;</li>
 <li><code>SHA256SUMS.txt</code>, and GitHub's build attestations for every file, which <code>gh attestation verify &lt;file&gt; -R levyishai/GTSAMLocalizer</code>
   checks;</li>
-<li>the release notes: the pull requests merged since the previous version, with their authors, and a link to the full changelog.</li>
+<li>the release notes: the pull requests merged since the previous version, with their authors, and a link to the full changelog. The
+  <a href="https://github.com/levyishai/GTSAMLocalizer/releases">releases page</a> lists every release with its notes.</li>
 </ul>
 <p>A published version never changes: CI refuses to publish a version twice, and release tags cannot be moved.</p>
 <h2 id="development-builds">Development builds<a class="headerlink" href="#development-builds" title="Permanent link">&para;</a></h2>
@@ -1811,10 +1792,10 @@ and differs in three things:</p>
   event, use a release.</li>
 <li><strong>Its version names its commit</strong>: the version in the repository's <code>version.txt</code> (the last release, or the next one once its number is
   raised), then <code>-dev-</code>, the number of commits since the newest release, and <code>-g</code> with the commit's short hash, as in
-  <code>26.0.0-alpha-3-dev-12-g1a2b3c4</code>. It is never a release's version. <code>GTSAMLocalizerVersion.VERSION</code> and the native library report
+  <code>2026.0.1-dev-0012-g1a2b3c4</code>. It is never a release's version. <code>GTSAMLocalizerVersion.VERSION</code> and the native library report
   it, so a log says which commit ran.</li>
 <li><strong>Only the newest one is kept.</strong> Its vendordep is always at <code>vendordeps/GTSAMLocalizer-dev.json</code>; its files are on the one GitHub
-  pre-release <a href="https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev">Development build</a>, under the tag <code>dev</code>, which moves with
+  pre-release <a href="https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev">Latest Development Build</a>, under the tag <code>dev</code>, which moves with
   each build; and the build before it is removed from the site's Maven repository. A project whose vendordep names a removed build
   keeps building on a computer that already downloaded it, and fails to download it on any other: update the vendordep, which
   <strong>Check for updates (online)</strong> does.</li>
@@ -1822,77 +1803,6 @@ and differs in three things:</p>
 <p>The release's notes name the commit and list the pull requests merged since the newest release. The coprocessor program, the
 calibrator and the examples attached to it are that build's; the coprocessor program must be the same build as the vendordep, as with
 any version. To go back to releases, install a release's vendordep over the development build's.</p>
-<h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Version</th>
-<th>Date</th>
-<th>Changes</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>26.0.0-alpha-4</td>
-<td>2026-12-27</td>
-<td>The runner status and the result as WPILib protobuf types, to log as one value; midpoint steering angle and slip rejection in the step builder; the module readings in batch files, and <code>gtsamcalibrator swerve</code>, which calibrates the modules against each other; development builds of the main branch; the AdvantageKit example with the advanced example's features, a coprocessor IO and an untested Limelight IO. Tested in simulation only, and the slip rejection also on recorded matches replayed offline.</td>
-</tr>
-<tr>
-<td>26.0.0-alpha-3</td>
-<td>2026-12-27</td>
-<td>The core hardened, and its mean time per loop a third to four fifths lower; camera timing noise (<code>captureTimeStandardDeviationSeconds</code>) and the far-tag results explained; <code>gtsamcalibrator</code> in the browser and for Linux and macOS, with the vendordep's native library for both; solving on an ARM64 coprocessor with <code>GTSAMCoprocessorRunner</code>; release notes that list the merged pull requests. Tested in simulation only.</td>
-</tr>
-<tr>
-<td>26.0.0-alpha-2</td>
-<td>2026-12-25</td>
-<td>The documentation site, with its results and animations, and the basic, advanced and AdvantageKit example projects, each attached to the release as a zip. The library itself is unchanged apart from its Javadoc. Tested in simulation only.</td>
-</tr>
-<tr>
-<td>26.0.0-alpha-1</td>
-<td>2026-12-24</td>
-<td>The first public pre-release: the localizer, the Java API and its runners, the fallback policy, the step builder, live learning, batch files, and <code>gtsamcalibrator</code>. Tested in simulation only.</td>
-</tr>
-</tbody>
-</table>
-<p><strong>From 26.0.0-alpha-3 to 26.0.0-alpha-4</strong>, what is new:</p>
-<ul>
-<li>The runner status and the localizer's result are WPILib protobuf types, so the whole status is
-  <a href="../../using/logging-and-replay/#what-to-log">logged as one value</a>.</li>
-<li>Two options of <code>GTSAMOdometryStepBuilder</code>, both off by default: the
-  <a href="../../using/odometry/#the-midpoint-steering-angle">midpoint steering angle</a> and the
-  <a href="../../using/odometry/#the-slip-rejection">slip rejection</a>.</li>
-<li>Every step from the step builder carries <a href="../../using/odometry/#the-raw-readings">what the gyro and each module read</a>, and
-  <code>config.swerveModuleLocations</code> puts the module locations in the batch file. <code>shouldRecordModuleReadings = false</code> leaves the module
-  readings out.</li>
-<li><a href="../../calibration/calibrating-a-robot/#the-swerve-modules"><code>gtsamcalibrator swerve</code></a> measures each module's wheel radius and steering
-  offset against the others from such a file.</li>
-<li>The AdvantageKit example has an IO for a <a href="../../using/cameras/#limelight">Limelight</a> that runs its own software, not tested with a
-  real one.</li>
-</ul>
-<p>Batch files written by 26.0.0-alpha-3 can still be read. What robot code written for 26.0.0-alpha-3 must change:</p>
-<ul>
-<li><code>RunnerStatus</code> is a WPILib protobuf type that holds its result, to log as one value (see
-  <a href="../../using/logging-and-replay/#what-to-log">logging and replay</a>). It is a class, no longer a record; its constructor no longer takes
-  the result's bytes, and takes <code>wasLatestBatchDropped</code> and <code>wasLatestVisionDropped</code> at its end; and <code>latestResultMessage()</code> is gone,
-  since <code>latestResult()</code> in a logged status replaces decoding the bytes.</li>
-<li><code>GTSAMLocalizerResult</code> is a WPILib protobuf type too, and still a record, so AdvantageKit's <code>Logger.recordOutput(key, result)</code> and
-  <code>LogTable.put(key, result)</code> no longer compile for it. Pass the type: <code>Logger.recordOutput(key, GTSAMLocalizerResult.proto, result)</code>.</li>
-<li><code>GTSAMAsyncRunner</code> gives the localizer the reset of a batch it dropped for a full queue, with the next batch it takes. Robot code
-  that gave such a reset again can stop.</li>
-<li>The AdvantageKit example logs the status as one input, so a log recorded with the earlier example does not replay with this one.</li>
-</ul>
-<p><strong>From 26.0.0-alpha-2 to 26.0.0-alpha-3:</strong></p>
-<ul>
-<li>Robot code builds unchanged: the Java API only gained classes, methods and one setting.</li>
-<li>That setting, <code>captureTimeStandardDeviationSeconds</code>, is zero by default, so camera timing noise is not modeled, as in alpha-2.</li>
-<li>Batch files and logged results written by alpha-2 can still be read: the binary format only gained a field at the end of a
-  camera's settings.</li>
-<li><code>GTSAMOdometryStepBuilder</code> now also skips a sample whose wheel positions or gyro rotation are missing or not finite, or that does not
-  hold one position per module, and counts it in <code>getDroppedSampleCount()</code>.</li>
-<li><code>gtsamcalibrator</code>'s new Linux and macOS downloads are <code>.tar.gz</code> archives; the Windows one is still an <code>.exe</code>.</li>
-<li>With <code>GTSAMCoprocessorRunner</code>, new in this release, the coprocessor program must be the vendordep's version, or the runner reports
-  <code>NATIVE_LIBRARY_UNAVAILABLE</code>: update both together.</li>
-</ul>
 
 
 
@@ -1968,7 +1878,7 @@ any version. To go back to releases, install a release's vendordep over the deve
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

@@ -1118,7 +1118,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1738,8 +1738,8 @@
 
 
 <h1 id="health-uncertainty-and-fallback">Health, uncertainty and fallback<a class="headerlink" href="#health-uncertainty-and-fallback" title="Permanent link">&para;</a></h1>
-<p>Every result says how sure the localizer is, and the library has ready-made helpers to fall back to another estimator and to read the
-pose at the right time.</p>
+<p>Every result says how sure the localizer is, and the library has ready-made helpers to read the pose at the right time and, for teams that
+want one, to fall back to another estimator.</p>
 <h2 id="health">Health<a class="headerlink" href="#health" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1763,11 +1763,13 @@ pose at the right time.</p>
 <tr>
 <td><code>LOST</code></td>
 <td>No frame accepted for 5 s, or no pose yet.</td>
-<td>Use another pose source. The localizer recovers by itself when cameras see tags again (see <a href="#recovery">recovery</a>).</td>
+<td>Do not rely on the pose for precise actions: it still follows odometry, with its error growing. The localizer recovers when cameras see tags again and robot code passes <a href="../cameras/#pose-candidates">pose candidates</a> (see <a href="#recovery">recovery</a>).</td>
 </tr>
 </tbody>
 </table>
-<p>The thresholds are <code>degradedAfterSeconds</code> and <code>lostAfterSeconds</code>. <code>result.secondsSinceLastAcceptedFrame()</code> gives the time directly.</p>
+<p>The thresholds are <code>degradedAfterSeconds</code> and <code>lostAfterSeconds</code>. <code>result.secondsSinceLastAcceptedFrame()</code> gives the time directly. It also
+starts again at a reset and at a recovery, and it is 0 while there is no pose.</p>
+<p>With no camera connected, or none that sees a tag, the localizer goes on with odometry alone, as any pose estimator does.</p>
 <h2 id="uncertainty">Uncertainty<a class="headerlink" href="#uncertainty" title="Permanent link">&para;</a></h2>
 <p>Each result has the pose's covariance (6×6, in the order roll, pitch, yaw, x, y, z, in the robot's frame), and for convenience the
 standard deviations in the field's x and y and in heading:</p>
@@ -1776,17 +1778,21 @@ standard deviations in the field's x and y and in heading:</p>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kt">double</span><span class="w"> </span><span class="n">headingStandardDeviationRadians</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">result</span><span class="p">.</span><span class="na">headingStandardDeviationRadians</span><span class="p">();</span>
 </code></pre></div>
 <p>If the noise settings are right, the true position is within one standard deviation about 68% of the time per axis, and within two
-about 95%.
-Typical uses: weigh the pose in another estimator, or hold a shot until the pose is sure enough. The covariance is recalculated every
-0.1 s (<code>covarianceIntervalSeconds</code>); <code>result.covarianceAgeSeconds()</code> says how old it is.</p>
+about 95%. Typical uses: weigh the pose in another estimator, or hold a shot until the pose is sure enough. The covariance is recalculated
+every 0.1 s (<code>covarianceIntervalSeconds</code>); <code>result.covarianceAgeSeconds()</code> says how old it is.</p>
 <figure>
-<video autoplay loop muted playsinline src="../../media/pose-uncertainty.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/pose-uncertainty.mp4"></video>
 <figcaption>Simulated: no camera sees a tag for 8 seconds. The pose rides on odometry and its 95% ellipse grows with the distance driven;
 the first frame after it pulls the pose back in. In this run the true position stayed inside the ellipse throughout.</figcaption>
 </figure>
 
 <h2 id="fallback">Fallback<a class="headerlink" href="#fallback" title="Permanent link">&para;</a></h2>
-<p>Keep another pose estimator running, such as WPILib's <code>SwerveDrivePoseEstimator</code> or the drivetrain's own, so falling back is instant.
+<p>Optional, and most robots probably do not need it: the localizer as the only pose estimator is the normal setup. Without tags it follows
+odometry, and it <a href="#recovery">recovers</a> from a wrong pose, so a second estimator helps only when the solver itself stops: a fault, or a
+processor too busy to keep up. For a cautious team, or one that solves on a <a href="../coprocessor/">coprocessor</a>, whose connection can also
+fail, the library can switch between two estimators. Until the library has been <a href="../../results/real-robot/">verified on a robot</a>, keeping
+one is a sensible precaution.</p>
+<p>Keep the other pose estimator running, such as WPILib's <code>SwerveDrivePoseEstimator</code> or the drivetrain's own, so falling back is instant.
 <code>GTSAMFallbackPolicy</code> decides each loop which pose to use:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">GTSAMFallbackPolicy</span><span class="w"> </span><span class="n">fallbackPolicy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GTSAMFallbackPolicy</span><span class="p">();</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
@@ -1794,7 +1800,7 @@ the first frame after it pulls the pose back in. In this run the true position s
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">RunnerStatus</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">runner</span><span class="p">.</span><span class="na">getStatus</span><span class="p">();</span>
 <a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">FallbackDecision</span><span class="w"> </span><span class="n">decision</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fallbackPolicy</span><span class="p">.</span><span class="na">update</span><span class="p">(</span><span class="n">isLocalizerEnabled</span><span class="p">,</span><span class="w"> </span><span class="n">status</span><span class="p">);</span>
 <a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">decision</span><span class="p">.</span><span class="na">shouldRestart</span><span class="p">())</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="n">runner</span><span class="p">.</span><span class="na">start</span><span class="p">(</span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="n">mapText</span><span class="p">);</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="n">runner</span><span class="p">.</span><span class="na">start</span><span class="p">(</span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
 <a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">    </span><span class="c1">// then submit a reset from the other estimator's pose</span>
 <a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="p">}</span>
 <a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">Pose2d</span><span class="w"> </span><span class="n">pose</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">decision</span><span class="p">.</span><span class="na">isUsingLocalizer</span><span class="p">()</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">localizerPose</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">otherEstimatorPose</span><span class="p">;</span>
@@ -1822,7 +1828,7 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 <td>The localizer or its native library faulted.</td>
 </tr>
 <tr>
-<td><code>STALL</code></td>
+<td><code>STALLED</code></td>
 <td>A batch has waited longer than the runner's stall limit (0.2 s for <code>GTSAMAsyncRunner</code>).</td>
 </tr>
 <tr>
@@ -1843,14 +1849,14 @@ usable for 25 loops in a row (half a second at 50 Hz), so the choice does not fl
 </tr>
 </tbody>
 </table>
-<p>After a fault, the policy asks for a restart, at most twice over its life.
+<p>After a fault, the policy asks for a restart, at most twice over its life. One restart before the localizer's first result, as when a
+coprocessor boots long after the robot, does not count.
 <code>new GTSAMFallbackPolicy(cyclesToSwitchBack, maximumRestarts)</code> changes the 25 and the 2. A fault a restart cannot fix, such as a native
 library that cannot load, is not restarted. The poses are not blended, so the pose can jump at a switch; log <code>decision.hasChanged()</code>
 to see when. The runner's own limits are in the <a href="../configuration/#runner-limits">configuration reference</a>.</p>
 <h2 id="the-pose-now">The pose now<a class="headerlink" href="#the-pose-now" title="Permanent link">&para;</a></h2>
 <p>With <code>GTSAMAsyncRunner</code> or <code>GTSAMCoprocessorRunner</code>, the newest result is a loop or more old by the time it is read, and the robot has
-kept moving.
-<code>GTSAMSmartPoseProvider</code> moves it forward by the odometry since its time:</p>
+kept moving. <code>GTSAMSmartPoseProvider</code> moves it forward by the odometry since its time:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">GTSAMSmartPoseProvider</span><span class="w"> </span><span class="n">poseProvider</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GTSAMSmartPoseProvider</span><span class="p">(</span><span class="mf">1.0</span><span class="p">);</span><span class="w">   </span><span class="c1">// seconds of odometry history to keep</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="c1">// Every loop, with the same steps and resets that go into the batch:</span>
@@ -1862,17 +1868,37 @@ kept moving.
 <a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">Optional</span><span class="o">&lt;</span><span class="n">Pose3d</span><span class="o">&gt;</span><span class="w"> </span><span class="n">poseAtCapture</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">poseProvider</span><span class="p">.</span><span class="na">getPoseAt</span><span class="p">(</span><span class="n">status</span><span class="p">.</span><span class="na">latestResult</span><span class="p">(),</span><span class="w"> </span><span class="n">captureTimeSeconds</span><span class="p">);</span>
 </code></pre></div>
 <p><code>getNewestPose</code> gives the pose at the newest odometry; <code>getPoseAt</code> at any recent time, such as when a game piece camera captured a frame.
-After a reset, until a result that includes it arrives, poses start from the reset. The provider uses only the values it is given, so it
-works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread.</p>
+After a reset, until a result that includes it arrives, poses start from the reset, so give the provider the reset in the loop that makes
+it. The provider uses only the values it is given, so it
+works the same with every runner and in an AdvantageKit replay. Call it from the robot loop's thread. If the config has an
+<a href="../odometry/#the-wheel-scale"><code>odometryScale</code></a>, give it to the provider too: <code>new GTSAMSmartPoseProvider(1.0, config.odometryScale)</code>.</p>
 <h2 id="resets">Resets<a class="headerlink" href="#resets" title="Permanent link">&para;</a></h2>
 <p>A <code>PoseReset</code> is a pose robot code knows, with its standard deviations: the autonomous starting pose, or a driver's reset against a wall.
 The history before it is discarded, so the localizer cannot be pulled back to the old pose. Give honest standard deviations: a starting
 pose measured by placing the robot by eye is good to a few centimeters, not millimeters, and a reset that claims more than it knows
 holds the localizer to a wrong pose until frames overrule it.</p>
+<p>Two things a reset is not for:</p>
+<ul>
+<li><strong>"I do not know where the robot is".</strong> A reset with huge standard deviations still says where the robot probably is, and from a pose far
+  off, the frames may never be accepted. Submit no reset instead, and let the localizer find itself from
+  <a href="../cameras/#pose-candidates">pose candidates</a>.</li>
+<li><strong>Repeating a pose the localizer already has.</strong> Every reset counts as a new measurement. Resetting to the localizer's own pose, or to
+  another estimator's, many times a second while the <a href="../learning/">tags are being learned</a> slowly moves the whole learned map.</li>
+</ul>
 <h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
 <p>When the localizer is LOST, or when a batch calls <code>requestReinit()</code> (from a button, say), it rebuilds the estimate from pose candidates
 that agree (<a href="../../understanding/how-it-works/#8-recovery">how</a>; <a href="../cameras/#pose-candidates">passing candidates</a>). The same path gives
 a first pose to a localizer started without a reset. Each recovery is in the result's <code>reinitEvents</code>, with the candidates that agreed.</p>
+<p><strong>Without pose candidates there is no recovery:</strong> a localizer with a wrong pose, or one started without a reset, then stays LOST until robot
+code submits a reset.</p>
+<p>A push or a wrong reset can leave a pose that is wrong and still confident: every frame then contradicts it, and is rejected. The localizer
+does not wait until it is LOST there. After 0.2 s of it (<code>contradictionSeconds</code>) and at least five such frames, it recovers as soon
+as candidates captured since then agree. That is usually within a second, also after a reset to the other alliance's side of the field; a
+heading far off can take about two, since the candidates have to disagree with the gyro for a while first. Robot code sees the pose jump
+back, and the event in <code>reinitEvents</code>.</p>
+<p>One tag in sight is enough for it. A tag that was moved by more than the <a href="../../understanding/how-it-works/">frame gate</a> allows therefore
+takes the pose with it while the cameras see no other. On a field whose tags are not where the layout says,
+<a href="../learning/">learn them</a> first.</p>
 
 
 
@@ -1948,7 +1974,7 @@ a first pose to a localizer started without a reset. Each recovery is in the res
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

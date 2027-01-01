@@ -1000,7 +1000,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1760,9 +1760,9 @@
 
 
 <h1 id="java-api">Java API<a class="headerlink" href="#java-api" title="Permanent link">&para;</a></h1>
-<p>The full Javadoc is at <strong><a href="https://levyishai.github.io/GTSAMLocalizer/javadoc/">levyishai.github.io/GTSAMLocalizer/javadoc</a></strong>, built from
-the main branch, so it can be ahead of an installed release. Everything is in <code>com.levyishai.gtsamlocalizer</code> and its packages. This
-page is a map of the classes a robot program uses.</p>
+<p>The full Javadoc is at <strong><a href="https://levyishai.github.io/GTSAMLocalizer/javadoc/">levyishai.github.io/GTSAMLocalizer/javadoc</a></strong>, built with
+the newest release or development build, so it can be ahead of an installed release. Everything is in <code>com.levyishai.gtsamlocalizer</code> and
+its packages. This page is a map of the classes a robot program uses.</p>
 <h2 id="running-the-localizer">Running the localizer<a class="headerlink" href="#running-the-localizer" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1776,7 +1776,7 @@ page is a map of the classes a robot program uses.</p>
 <tr>
 <td><code>GTSAMLocalizerRunner</code></td>
 <td><code>runner</code></td>
-<td>The interface robot code talks to: <code>start</code>, <code>submit</code>, <code>getStatus</code>, the map exports, <code>startWritingBatches</code>, <code>close</code>.</td>
+<td>The interface robot code talks to: <code>start</code>, <code>submit</code>, <code>getStatus</code>, the exports, <code>startWritingBatches</code>, <code>close</code>.</td>
 </tr>
 <tr>
 <td><code>GTSAMAsyncRunner</code></td>
@@ -1791,7 +1791,7 @@ page is a map of the classes a robot program uses.</p>
 <tr>
 <td><code>GTSAMInlineRunner</code></td>
 <td><code>runner</code></td>
-<td>Solves on the calling thread: for robots whose solve fits the loop, and for replays.</td>
+<td>Solves on the calling thread: for replays and tests, and for robots whose solve fits the loop and that learn nothing.</td>
 </tr>
 <tr>
 <td><code>RunnerStatus</code>, <code>FaultCode</code></td>
@@ -1871,7 +1871,7 @@ page is a map of the classes a robot program uses.</p>
 </table>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <p>In the <code>config</code> package: <code>GTSAMLocalizerConfig</code>, <code>CameraConfig</code>, <code>TagConfig</code>, <code>TagEstimationConfig</code>, <code>ReinitConfig</code>,
-<code>OdometryStepConfig</code>, and the enums <code>EstimationMode</code>, <code>TagGauge</code> and <code>ReferenceTagHold</code>. See the
+<code>GyroTiltConfig</code>, <code>OdometryStepConfig</code>, <code>AdvancedConfig</code>, <code>CameraNoiseConfig</code>, and the enums <code>EstimationMode</code>, <code>TagGauge</code> and <code>ReferenceTagHold</code>. See the
 <a href="../../using/configuration/">configuration reference</a>.</p>
 <h2 id="results">Results<a class="headerlink" href="#results" title="Permanent link">&para;</a></h2>
 <p>In the <code>result</code> package:</p>
@@ -1999,7 +1999,7 @@ exports inside <code>getStatus()</code>, so never wait for one on that thread. <
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

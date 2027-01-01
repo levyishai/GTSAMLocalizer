@@ -1096,7 +1096,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1697,9 +1697,8 @@
 <p>The localizer is deterministic: it reads no clock, file or random number, so the same inputs give the same outputs, bit for bit, on
 the same build. With AdvantageKit, that makes a match replayable exactly, and lets a log be solved again with other settings.</p>
 <h2 id="what-to-log">What to log<a class="headerlink" href="#what-to-log" title="Permanent link">&para;</a></h2>
-<p>At startup, log what ties a log to the library and map it ran with:</p>
+<p>At startup, log the version of the library, which ties the log to it:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">Logger</span><span class="p">.</span><span class="na">recordMetadata</span><span class="p">(</span><span class="s">"GTSAMLocalizerVersion"</span><span class="p">,</span><span class="w"> </span><span class="n">GTSAMLocalizerVersion</span><span class="p">.</span><span class="na">VERSION</span><span class="p">);</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">Logger</span><span class="p">.</span><span class="na">recordMetadata</span><span class="p">(</span><span class="s">"GTSAMLocalizerMapHash"</span><span class="p">,</span><span class="w"> </span><span class="n">GTSAMLocalizer</span><span class="p">.</span><span class="na">calculateMapHash</span><span class="p">(</span><span class="n">mapText</span><span class="p">));</span>
 </code></pre></div>
 <p>Then, every loop:</p>
 <ul>
@@ -1713,8 +1712,8 @@ inputs:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nd">@AutoLog</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kd">public</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">class</span> <span class="nc">LocalizerIOInputs</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">RunnerStatus</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">RunnerStatus</span><span class="p">.</span><span class="na">EMPTY</span><span class="p">;</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="cm">/** The map the localizer started from. */</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">mapText</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">""</span><span class="p">;</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="cm">/** What the running localizer warned about. */</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="o">[]</span><span class="w"> </span><span class="n">warnings</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">String</span><span class="o">[</span><span class="mi">0</span><span class="o">]</span><span class="p">;</span>
 <a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="p">}</span>
 </code></pre></div>
 <p>The real IO fills it with <code>inputs.status = runner.getStatus()</code>, and the code above the IO reads <code>inputs.status.latestResult()</code> and
@@ -1723,8 +1722,8 @@ passes <code>inputs.status</code> to the fallback policy, in a real run and in a
 <li>The field starts as <code>RunnerStatus.EMPTY</code>, never as null: AdvantageKit finds the protobuf type from the field's value.</li>
 <li>AdvantageKit warns when a protobuf type is logged for the first time while the robot is enabled, because that first value takes
   longer. Process the inputs from the first loop on, as an IO layer does, and the first status is logged while the robot is disabled.</li>
-<li>The map file is read from the disk when the localizer starts, so its text is an input of its own, as are the runner's warnings:
-  a replay then needs no file.</li>
+<li>The runner's warnings are an input of their own, since the runner gives them some loops after the start. So is the text of a
+  <a href="../learning/#going-on-learning-from-an-earlier-run">map</a>, in robot code that loads one from a file: a replay then needs no file.</li>
 </ul>
 <p>The status also says whether the batch submitted last was dropped, or lost its tag frames (<code>wasLatestBatchDropped()</code> and
 <code>wasLatestVisionDropped()</code>), so the log holds what <code>submit</code> returned without another input. A whole batch is dropped in four cases:</p>
@@ -1760,7 +1759,7 @@ as a ghost over the robot:</p>
 AdvantageKit and advanced examples do. Log the pose that <code>GTSAMSmartPoseProvider</code> brings forward to the newest odometry, as above, not
 the result's own, which is a loop or more old and trails the other estimator's in every turn.</p>
 <figure>
-<video autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/advantagescope-comparison.mp4"></video>
 <figcaption>AdvantageScope's 3D field replaying a 90-second run in PhotonVision's simulation, at three times real speed, with the
 learned tag poses drawn as axes, on a field whose
 tags are off the official layout (the run in the <a href="../../results/simulation/#against-wpilibs-estimator">simulation results</a>).
@@ -1772,7 +1771,7 @@ GTSAMLocalizer's pose stays on the robot; WPILib's estimator, fed with PhotonVis
 exactly as it ran. Use it to debug robot code. It is exact: a status read back from the log is the logged one bit for bit, the poses in
 its result included.</p>
 <p><strong>Solving again.</strong> In a replay, a <code>GTSAMInlineRunner</code> can solve the logged batches again, with the same or other settings, next to the
-logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned map or a
+logged results. Log its results under another name and compare them in AdvantageScope. Use it to try a setting, a learned layout or a
 calibration on a real match before deploying it. It is close, not identical: a computer's build of the library differs from the
 robot's in the last bits (x86 and ARM, and even two Windows builds, each with its own compiled copy of inline functions), and an
 asynchronous runner on a loaded robot may have dropped a late batch, or its frames, that a replay solves.</p>
@@ -1807,14 +1806,15 @@ localizer saw.</p>
 </tr>
 </tbody>
 </table>
-<p>A file written by an earlier release still reads: what it does not hold, such as the raw readings, is unknown.</p>
+<p>A file written by 26.0.0-alpha-1 or later still reads: what it does not hold, such as the raw readings, is unknown.</p>
 <p>Batch files are what <a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a> reads. A runner on the robot can write them, but writing
 them from a replay that solves again is the better way: the robot program stays unchanged, and nothing writes to the robot's disk
 during a match. <code>gtsamcalibrator inspect</code> lists what a file holds. The C++ <code>BatchFile</code> reads them too.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>A replay must run with the constants the log was recorded with, such as the camera mounts and the odometry settings, since the
-batches are rebuilt from the logged inputs by the replaying code.</p>
+batches are rebuilt from the logged inputs by the replaying code. A learned <code>layout.json</code> in the deploy folder is one of them: a replay
+reads the one on the computer.</p>
 </div>
 
 
@@ -1891,7 +1891,7 @@ batches are rebuilt from the logged inputs by the replaying code.</p>
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

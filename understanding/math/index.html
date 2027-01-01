@@ -873,6 +873,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whole-tag-shifts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Whole-tag shifts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#estimated-quantities-priors-and-the-gauge" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1173,7 +1184,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1790,6 +1801,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#whole-tag-shifts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Whole-tag shifts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#estimated-quantities-priors-and-the-gauge" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1860,7 +1882,9 @@ covariance <span class="arithmatex">\(\Sigma_i\)</span>. Under Gaussian noise, t
 update. Its incremental solver, iSAM2, maintains the factorization (a Bayes tree) between loops: new factors re-eliminate only the
 cliques they affect, and variables are relinearized when their estimate has moved past a threshold (checked every <code>relinearizeSkip</code>
 updates). The localizer factors by QR rather than Cholesky, which stays well conditioned when an uncertain reset is chained to precise
-odometry.</p>
+odometry. While tags or cameras are estimated, each clique takes over a large factor on all of them that is triangular already; the
+library's elimination keeps that triangle and folds only the clique's new rows into it, instead of factoring the whole matrix again,
+which gives the same factorization up to rounding in about a third of the time.</p>
 <p><strong>In practice:</strong> every configured standard deviation is a weight. A factor's weight is its inverse covariance, so doubling a standard
 deviation divides its weight by four.</p>
 <h2 id="poses-and-their-errors">Poses and their errors<a class="headerlink" href="#poses-and-their-errors" title="Permanent link">&para;</a></h2>
@@ -1906,7 +1930,8 @@ u &amp;= f_x x' + c_x, \qquad v = f_y y' + c_y
 <p>The residual is the predicted pixel <span class="arithmatex">\((u, v)\)</span> minus the detected one, with an isotropic noise of the camera's pixel standard deviation.
 Every quantity in the chain (the robot's pose, the mount, the tag's pose, the intrinsics and the camera's time offset) can be a variable
 of the factor, so one factor serves localization, field learning and calibration, with analytic Jacobians for each. A frame's corners
-form one factor (one per tag when tags are estimated); when its whitened rows <span class="arithmatex">\([A \mid b]\)</span> outnumber its columns, they are compressed
+form one factor (one per tag when tags are estimated and the capture time is exact); when its whitened rows <span class="arithmatex">\([A \mid b]\)</span> outnumber its
+columns, they are compressed
 by QR to as many rows as columns before they reach the smoother, which loses nothing. The distortion model is used only within the
 radius where the distorted radius still increases with <span class="arithmatex">\(\rho\)</span>; past it the rational model folds back, and a frame whose corners the
 estimate places there, or behind the camera, is rejected as out of view.</p>
@@ -1917,8 +1942,8 @@ estimate places there, or behind the camera, is rejected as out of view.</p>
 \ell(e) = \begin{cases} \tfrac{1}{2} e^2 &amp; |e| \le c \\ c\,|e| - \tfrac{1}{2} c^2 &amp; |e| &gt; c \end{cases}, \qquad c = 1.345 ,
 \]</div>
 <p>applied to the norm of the corner's 2-vector and solved by iteratively reweighted least squares. Within <span class="arithmatex">\(c\)</span> it is least squares;
-beyond it, a corner's influence stops growing. The value 1.345 keeps 95% asymptotic efficiency relative to least squares under Gaussian
-noise.</p>
+beyond it, a corner's influence stops growing. For a scalar residual, the value 1.345 keeps 95% asymptotic efficiency relative to least
+squares under Gaussian noise.</p>
 <p><strong>In practice:</strong> a corner that passes the gate cannot move the pose far. <code>huberThreshold</code> rarely needs changing.</p>
 <h2 id="the-frame-gate">The frame gate<a class="headerlink" href="#the-frame-gate" title="Permanent link">&para;</a></h2>
 <p>Before a frame is added, its stacked corners <span class="arithmatex">\(z\)</span> are compared with the corners <span class="arithmatex">\(\bar{z}\)</span> predicted from the current estimate. With
@@ -1963,24 +1988,42 @@ created, the standard approximation of fixed-lag smoothing; in exchange, the pro
 quality signals:</p>
 <div class="arithmatex">\[
 \begin{aligned}
-\sigma_{\text{translation}} &amp;= \phi \left( a \sqrt{\Delta t} + b \, L + g \, e_k + m \, |\delta\psi| \right) \\
-\sigma_{\text{rotation}} &amp;= \phi \left( a_\theta \sqrt{\Delta t} + b_\theta \, |\Delta\theta| + \sigma_{\text{jump}} \right)
+\sigma_{\text{translation}}^2 &amp;= \phi^2 \left( a^2 \, \Delta t + b^2 \, L + g^2 \, \frac{e_k^2}{\Delta t}
+  + m^2 \, \frac{\delta\psi^2}{\Delta t} \right) \\
+\sigma_{\text{rotation}}^2 &amp;= \phi^2 \left( a_\theta^2 \, \Delta t + b_\theta^2 \, |\Delta\theta| + \sigma_{\text{jump}}^2 \right)
 \end{aligned}
 \]</div>
 <p>with <span class="arithmatex">\(\Delta t\)</span> the step's duration, <span class="arithmatex">\(L\)</span> its length, <span class="arithmatex">\(e_k\)</span> the kinematic residual of the least-squares chassis fit to the module
 displacements, <span class="arithmatex">\(\delta\psi\)</span> the wheels' yaw change minus the gyro's, <span class="arithmatex">\(\Delta\theta\)</span> the step's rotation, <span class="arithmatex">\(\sigma_{\text{jump}}\)</span> a
-term applied only to a step across a gyro reset, and <span class="arithmatex">\(\phi\)</span> the collision factor while a collision is flagged (1 otherwise). The
-floor terms grow with <span class="arithmatex">\(\sqrt{\Delta t}\)</span>, as for a random walk, so the variance accumulated over an interval does not depend on the
-odometry rate.</p>
-<p>A module's displacement in the fit is its drive distance change <span class="arithmatex">\(d\)</span> along its steering angle at the step's end, <span class="arithmatex">\(\theta_1\)</span>. With
-<code>isMidpointSteeringAngleEnabled</code> it is the chord of the arc a module drives while it steers at a steady rate from <span class="arithmatex">\(\theta_0\)</span> to
-<span class="arithmatex">\(\theta_1\)</span>: with <span class="arithmatex">\(\Delta\)</span> the steering change wrapped to <span class="arithmatex">\((-\pi, \pi]\)</span>, a length of <span class="arithmatex">\(d \, \sin(\Delta / 2) / (\Delta / 2)\)</span> along
-<span class="arithmatex">\(\theta_0 + \Delta / 2\)</span>. The end angle's direction is off by <span class="arithmatex">\(\Delta / 2\)</span>, an error of first order in the steering change, which the
-chord does not have. For <span class="arithmatex">\(|\Delta| &gt; \pi / 2\)</span> the end angle is used.</p>
+term applied only to a step across a gyro reset, and <span class="arithmatex">\(\phi\)</span> the collision factor while a collision is flagged (1 otherwise). In the two
+quotients <span class="arithmatex">\(\Delta t\)</span> is at least 1 ms.</p>
+<p>The steps' errors are taken as independent, so their variances add up, and each term is built so that the sum over an interval does not
+depend on the number of steps it is cut into. The floors, the length and the rotation are random walks in time, distance and angle.
+With <span class="arithmatex">\(e_k = \dot e_k \, \Delta t\)</span>, a slip whose residual grows at the speed <span class="arithmatex">\(\dot e_k\)</span> contributes
+<span class="arithmatex">\(g^2 \, \dot e_k^2 \, \Delta t\)</span>: a random walk in time whose density follows the slip's speed, and the same for <span class="arithmatex">\(\delta\psi\)</span>. A
+fraction of a step has that fraction of its variance, which is how the localizer splits a step at a frame's capture time.</p>
+<p>What does depend on the rate is the part of <span class="arithmatex">\(e_k\)</span> and <span class="arithmatex">\(\delta\psi\)</span> that is not a slip: the sensors' noise and unequal sampling times do
+not shrink with the step as a slip's share does, and <span class="arithmatex">\(\Delta t\)</span> in the denominator weighs them more at a high rate. On recorded matches
+of two swerve robots, thinned from 250 Hz, values fitted at 250 Hz predicted a standard deviation over 0.5 to 2 s of 0.85 to 0.95 times
+its size at 100 Hz, and 0.80 to 0.93 times at 50 Hz. A term linear in <span class="arithmatex">\(e_k\)</span> (a random walk in the distance slipped) varies less with the
+rate, but predicted the odometry's real errors on those matches a little worse on average, whatever the rate.</p>
+<p>A module's displacement in the fit is the chord of the arc it drives while it steers at a steady rate from <span class="arithmatex">\(\theta_0\)</span> to <span class="arithmatex">\(\theta_1\)</span>: with
+<span class="arithmatex">\(d\)</span> its drive distance change and <span class="arithmatex">\(\Delta\)</span> the steering change wrapped to <span class="arithmatex">\((-\pi, \pi]\)</span>, a length of
+<span class="arithmatex">\(d \, \sin(\Delta / 2) / (\Delta / 2)\)</span> along <span class="arithmatex">\(\theta_0 + \Delta / 2\)</span>. The end angle's direction is off by <span class="arithmatex">\(\Delta / 2\)</span>, an error of first
+order in the steering change, which the chord does not have. For <span class="arithmatex">\(|\Delta| &gt; \pi / 2\)</span>, and with <code>isMidpointSteeringAngleEnabled</code> off, the
+displacement is <span class="arithmatex">\(d\)</span> along <span class="arithmatex">\(\theta_1\)</span>.</p>
 <p>With <code>moduleSlipRejectionSpeedMetersPerSecond</code> set to <span class="arithmatex">\(v\)</span>, the translation of a step whose rotation is the gyro's <span class="arithmatex">\(\Delta\theta\)</span> is
 not the fit's. Module <span class="arithmatex">\(i\)</span> at <span class="arithmatex">\((x_i, y_i)\)</span> with displacement <span class="arithmatex">\(m_i\)</span> implies the translation <span class="arithmatex">\(t_i = m_i + \Delta\theta \, (y_i, -x_i)\)</span>,
 and the step's translation <span class="arithmatex">\(t\)</span> is their weighted mean with Cauchy weights <span class="arithmatex">\(w_i = 1 / (1 + \lVert t_i - t \rVert^2 / (v \, \Delta t)^2)\)</span>,
 iterated six times from the median of each coordinate. <span class="arithmatex">\(e_k\)</span> and <span class="arithmatex">\(\delta\psi\)</span> stay those of the least-squares fit.</p>
+<p>The step's motion is the robot's, not the wheels'. With <span class="arithmatex">\(v_w\)</span> the wheels' velocity over the step (from <span class="arithmatex">\(t\)</span> or from the fit), <span class="arithmatex">\(v\)</span> the
+robot's and <span class="arithmatex">\(s = v_w - v\)</span> the slip, all in a frame that does not turn with the robot, the tires give</p>
+<div class="arithmatex">\[
+\dot v = \min\!\left( \frac{\lVert s \rVert}{\tau}, \, a_{\max} \right) \frac{s}{\lVert s \rVert}
+\]</div>
+<p>with <span class="arithmatex">\(v_w\)</span> constant over the step. The slip keeps its direction, and its size first falls at <span class="arithmatex">\(a_{\max}\)</span> until it is <span class="arithmatex">\(\tau \, a_{\max}\)</span>,
+then decays as <span class="arithmatex">\(e^{-t / \tau}\)</span>; the translation is <span class="arithmatex">\(v_w \, \Delta t\)</span> less the slip's integral, in closed form, so cutting a step into
+parts changes nothing. Under a steady acceleration <span class="arithmatex">\(a\)</span> the slip settles at <span class="arithmatex">\(\tau a\)</span>.</p>
 <table>
 <thead>
 <tr>
@@ -1991,15 +2034,19 @@ iterated six times from the median of each coordinate. <span class="arithmatex">
 <tbody>
 <tr>
 <td><span class="arithmatex">\(a\)</span>, <span class="arithmatex">\(b\)</span></td>
-<td><code>translationStandardDeviationFloorMetersPerSquareRootSecond</code>, <code>translationStandardDeviationPerMeter</code></td>
+<td><code>translationStandardDeviationFloorMetersPerSquareRootSecond</code>, <code>translationStandardDeviationMetersPerSquareRootMeter</code></td>
 </tr>
 <tr>
 <td><span class="arithmatex">\(g\)</span>, <span class="arithmatex">\(m\)</span></td>
-<td><code>kinematicResidualGain</code>, <code>yawMismatchGainMetersPerRadian</code></td>
+<td><code>kinematicResidualSpeedGainSquareRootSeconds</code>, <code>yawMismatchSpeedGainMeterSquareRootSecondsPerRadian</code></td>
 </tr>
 <tr>
 <td><span class="arithmatex">\(a_\theta\)</span>, <span class="arithmatex">\(b_\theta\)</span></td>
-<td><code>rotationStandardDeviationFloorRadiansPerSquareRootSecond</code>, <code>rotationStandardDeviationPerRadian</code></td>
+<td><code>rotationStandardDeviationFloorRadiansPerSquareRootSecond</code>, <code>rotationStandardDeviationRadiansPerSquareRootRadian</code></td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(\tau\)</span>, <span class="arithmatex">\(a_{\max}\)</span></td>
+<td><code>wheelGripLagSeconds</code>, <code>wheelGripMaximumAccelerationMetersPerSecondSquared</code></td>
 </tr>
 <tr>
 <td><span class="arithmatex">\(\sigma_{\text{jump}}\)</span>, <span class="arithmatex">\(\phi\)</span></td>
@@ -2010,6 +2057,22 @@ iterated six times from the median of each coordinate. <span class="arithmatex">
 <p><strong>In practice:</strong> the coefficients are fitted from logs by
 <code>gtsamcalibrator odometry --fit-noise</code> or <code>robot --fit-noise</code> (see
 <a href="../../calibration/calibrating-a-robot/#the-odometry-noise">the odometry noise</a>).</p>
+<h2 id="whole-tag-shifts">Whole-tag shifts<a class="headerlink" href="#whole-tag-shifts" title="Permanent link">&para;</a></h2>
+<p>With <code>tagShiftStandardDeviationPixels</code> <span class="arithmatex">\(s\)</span> set, the four corners of a tag also share an error along each image axis,
+<span class="arithmatex">\(\epsilon_x, \epsilon_y \sim \mathcal{N}(0, s^2)\)</span>, on top of their own of <span class="arithmatex">\(\sigma\)</span>. Along one axis the corners' covariance is then</p>
+<div class="arithmatex">\[
+\Sigma = \sigma^2 I_4 + s^2\, \mathbf{1} \mathbf{1}^\top ,
+\qquad
+\Sigma^{-1} = \frac{1}{\sigma^2} \left( I_4 - \frac{\beta}{1 + 4 \beta}\, \mathbf{1} \mathbf{1}^\top \right),
+\quad \beta = \frac{s^2}{\sigma^2} .
+\]</div>
+<p>The mean of the corners, which is where the tag is in the picture, has the variance <span class="arithmatex">\(s^2 + \sigma^2 / 4\)</span>, and the differences between
+them, which hold the tag's size and shape, keep <span class="arithmatex">\(\sigma^2\)</span>. For <span class="arithmatex">\(s \gg \sigma\)</span> a tag's bearing is thus known to <span class="arithmatex">\(s\)</span> pixels however many
+corners it has, while its distance is known as well as before.</p>
+<p>The factor whitens the rows of each tag by <span class="arithmatex">\(\Sigma^{-1/2}\)</span>, a rank-one change per axis like that of the
+<a href="#capture-time-noise">capture time</a>, and takes the corners' Huber weights at the whitened residuals. One bad corner therefore counts
+against its whole tag: with a shift set, the robust loss turns down the tag, not the corner. The gate adds the same term to <span class="arithmatex">\(S\)</span>.</p>
+<p><strong>In practice:</strong> see <a href="../../using/cameras/#pixel-noise">pixel noise</a>.</p>
 <h2 id="estimated-quantities-priors-and-the-gauge">Estimated quantities, priors and the gauge<a class="headerlink" href="#estimated-quantities-priors-and-the-gauge" title="Permanent link">&para;</a></h2>
 <p>An estimated quantity has a prior factor at its configured value, with the configured standard deviations. A quantity is reported as
 <strong>tightened</strong> when one of its standard deviations has fallen below half its prior's: the data, rather than the prior, determined it.</p>
@@ -2032,29 +2095,40 @@ noisy step out of it.</p>
 <p><strong>In practice:</strong> a time offset is separable from a mount error only while the robot moves, and best while it turns in place in both
 directions with a tag in view.</p>
 <h2 id="capture-time-noise">Capture-time noise<a class="headerlink" href="#capture-time-noise" title="Permanent link">&para;</a></h2>
-<p>A frame's timestamp can also be off at random, by <span class="arithmatex">\(\epsilon \sim \mathcal{N}(0, \sigma_t^2)\)</span> that all the corners of a factor share.
-To first order the factor's whitened residuals are then <span class="arithmatex">\(r + \dot{r}\,\epsilon\)</span>, where <span class="arithmatex">\(\dot{r} = \partial r / \partial t\)</span> stacks
-their derivatives by the capture time: each corner's image velocity, whitened, with the Huber weights of the current residuals.
-Marginalizing <span class="arithmatex">\(\epsilon\)</span> leaves residuals with covariance <span class="arithmatex">\(I + \sigma_t^2 \dot{r} \dot{r}^\top\)</span>, so the factor whitens its rows by</p>
+<p>A frame's timestamp can also be off at random, by <span class="arithmatex">\(\epsilon \sim \mathcal{N}(0, \sigma_t^2)\)</span> that all the corners of the frame share.
+To first order a corner's whitened residual is then <span class="arithmatex">\(r_i + \dot{r}_i\,\epsilon\)</span>, where <span class="arithmatex">\(\dot{r}_i = \partial r_i / \partial t\)</span> is the
+corner's image velocity, whitened. The frame's error is the least over <span class="arithmatex">\(\epsilon\)</span> of its corners' robust loss with the prior of
+<span class="arithmatex">\(\epsilon\)</span>:</p>
 <div class="arithmatex">\[
-W = \left(I + \sigma_t^2 \dot{r} \dot{r}^\top\right)^{-1/2} = I - \gamma\,\frac{\dot{r} \dot{r}^\top}{\lVert \dot{r} \rVert^2},
-\qquad \gamma = 1 - \frac{1}{\sqrt{1 + \sigma_t^2 \lVert \dot{r} \rVert^2}},
+E = \min_{\epsilon} \left[ \sum_i \ell\!\left(\lVert r_i + \dot{r}_i\,\epsilon \rVert\right) + \frac{\epsilon^2}{2 \sigma_t^2} \right] .
 \]</div>
-<p>a rank-one change to <span class="arithmatex">\([A \mid b]\)</span> before its QR compression. Its error is</p>
+<p>The prior makes the bracket strictly convex in <span class="arithmatex">\(\epsilon\)</span>, so it has one minimum, <span class="arithmatex">\(\hat{\epsilon}\)</span>. With every corner within the Huber
+threshold there, it is the closed form <span class="arithmatex">\(\hat{\epsilon} = -\dot{r}^\top r / (\dot{r}^\top \dot{r} + \sigma_t^{-2})\)</span> and</p>
 <div class="arithmatex">\[
-\tfrac{1}{2} \lVert W r \rVert^2 = \tfrac{1}{2} \lVert r \rVert^2 - \frac{(\dot{r}^\top r)^2}{2 \left(\dot{r}^\top \dot{r} + \sigma_t^{-2}\right)} ,
+E = \tfrac{1}{2} \lVert r \rVert^2 - \frac{(\dot{r}^\top r)^2}{2 \left(\dot{r}^\top \dot{r} + \sigma_t^{-2}\right)} ;
 \]</div>
-<p>the least over <span class="arithmatex">\(\epsilon\)</span> of <span class="arithmatex">\(\tfrac{1}{2} \lVert r + \dot{r}\,\epsilon \rVert^2 + \epsilon^2 / (2 \sigma_t^2)\)</span>. For corners beyond the
-Huber threshold, <span class="arithmatex">\(r\)</span> and <span class="arithmatex">\(\dot{r}\)</span> carry the weights of the current residuals, as in the reweighted least squares itself.</p>
+<p>otherwise <span class="arithmatex">\(\hat{\epsilon}\)</span> is found by Newton steps in one dimension, kept between two bounds that close in on the minimum.</p>
+<p>Each corner's Huber weight <span class="arithmatex">\(w_i\)</span> is taken at <span class="arithmatex">\(\lVert r_i + \dot{r}_i\,\hat{\epsilon} \rVert\)</span>: the residual with the timing error taken
+out. A frame that is only late moves every corner along its image velocity by many pixels; weights taken at <span class="arithmatex">\(r_i\)</span> would treat all of
+them as outliers and discount the whole frame, also across the shift, where it is as good as any. With <span class="arithmatex">\(r\)</span> and <span class="arithmatex">\(\dot{r}\)</span> the stacked
+rows scaled by <span class="arithmatex">\(\sqrt{w_i}\)</span>, marginalizing <span class="arithmatex">\(\epsilon\)</span> leaves residuals with covariance <span class="arithmatex">\(I + \sigma_t^2 \dot{r} \dot{r}^\top\)</span>, so the
+factor whitens its rows by</p>
+<div class="arithmatex">\[
+W = \left(I + \sigma_t^2 \dot{r} \dot{r}^\top\right)^{-1/2} = I - \alpha\,\dot{r} \dot{r}^\top,
+\qquad \alpha = \frac{\sigma_t^2}{\rho\,(1 + \rho)}, \quad \rho = \sqrt{1 + \sigma_t^2 \lVert \dot{r} \rVert^2},
+\]</div>
+<p>a rank-one change to <span class="arithmatex">\([A \mid b]\)</span> before its QR compression. Because <span class="arithmatex">\(\hat{\epsilon}\)</span> is the minimum, the gradient of the linearized
+factor equals the gradient of <span class="arithmatex">\(E\)</span>, up to the change of the image velocities with the pose, which is left out.</p>
 <p>The frame loses information only along <span class="arithmatex">\(\dot{r}\)</span>: a turning camera keeps what its corners say across the turn, and loses only the
 part a timing error could fake. On a turn, a timing error moves the corners by the same number of pixels at any distance, but the
 sideways step that explains them grows with the tags' distance.</p>
-<p>With estimated tags a frame has one factor per tag, and each eliminates its own <span class="arithmatex">\(\epsilon\)</span>: the solve then treats the tags' timing
-errors as independent. The gate always takes one <span class="arithmatex">\(\epsilon\)</span> for the whole frame: it adds <span class="arithmatex">\(\sigma_t^2\, \dot{\bar{z}} \dot{\bar{z}}^\top\)</span>
-to <span class="arithmatex">\(S\)</span>, with <span class="arithmatex">\(\dot{\bar{z}}\)</span> the predicted corners' image velocities. When only the pose is uncertain, the gate evaluates <span class="arithmatex">\(d^2\)</span> by
-the Woodbury identity on the 6×6 <span class="arithmatex">\(P\)</span> instead of on <span class="arithmatex">\(S\)</span>, and <span class="arithmatex">\(\dot{\bar{z}}\)</span> is then a seventh column beside <span class="arithmatex">\(H\)</span>'s six, with variance
-<span class="arithmatex">\(\sigma_t^2\)</span>.</p>
-<p><strong>In practice:</strong> set <code>captureTimeStandardDeviationSeconds</code> to the timestamps' scatter, and leave it at zero when they are exact (see
+<p>With estimated tags and timing noise, the frame's corners form one factor with a key for every estimated tag, so one <span class="arithmatex">\(\epsilon\)</span> is
+eliminated from all of them, as the gate takes it: the gate adds <span class="arithmatex">\(\sigma_t^2\, \dot{\bar{z}} \dot{\bar{z}}^\top\)</span> to <span class="arithmatex">\(S\)</span>, with
+<span class="arithmatex">\(\dot{\bar{z}}\)</span> the predicted corners' image velocities. A factor per tag would give each tag a timing error of its own, which counts
+the frame's timing as known several times over and loses that the tags of one frame are seen at one moment. When only the pose is
+uncertain, the gate evaluates <span class="arithmatex">\(d^2\)</span> by the Woodbury identity on the 6×6 <span class="arithmatex">\(P\)</span> instead of on <span class="arithmatex">\(S\)</span>, and <span class="arithmatex">\(\dot{\bar{z}}\)</span> is then a seventh
+column beside <span class="arithmatex">\(H\)</span>'s six, with variance <span class="arithmatex">\(\sigma_t^2\)</span>.</p>
+<p><strong>In practice:</strong> set <code>captureTimeStandardDeviationSeconds</code> to the timestamps' scatter, and to zero when they are exact (see
 <a href="../../using/cameras/#time">cameras</a>). Far tags on a fast turn show the difference first.</p>
 
 
@@ -2131,7 +2205,7 @@ the Woodbury identity on the 6×6 <span class="arithmatex">\(P\)</span> instead 
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

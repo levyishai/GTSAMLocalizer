@@ -1151,7 +1151,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1806,7 +1806,7 @@
 <h1 id="how-the-localizer-works">How the localizer works<a class="headerlink" href="#how-the-localizer-works" title="Permanent link">&para;</a></h1>
 <p>This page follows one robot loop through the localizer, from the batch robot code submits to the pose it reads back. The defaults named
 here are the config's; the <a href="../../using/configuration/">configuration reference</a> lists them all.</p>
-<pre class="mermaid"><code>flowchart LR
+<pre class="mermaid"><code>flowchart TB
     A[Batch: odometry, frames, resets, candidates] --&gt; B[Check inputs]
     B --&gt; C[Odometry joins the 50 Hz poses]
     C --&gt; D[Each frame meets the pose at its capture time]
@@ -1816,7 +1816,7 @@ here are the config's; the <a href="../../using/configuration/">configuration re
     F --&gt; H[Smoother update]
     H --&gt; I[Pose, covariance, health]
     A --&gt; J[Candidates: recovery only]
-    J --&gt; K{Lost, or asked to?}
+    J --&gt; K{Lost, contradicted or asked to?}
     K -- yes --&gt; M{Candidates agree?}
     M -- yes --&gt; L[Rebuild from the candidates, replay the last seconds]
     L --&gt; H</code></pre>
@@ -1829,32 +1829,34 @@ uncertainty; after a longer jump in its clock the localizer has no pose until th
 <p>The robot's pose is an unknown every 20 ms (a time grid at <code>poseKeyRateHertz</code>, 50 Hz), whatever rate the odometry arrives at. The
 odometry steps between two grid poses are composed into one motion, with its uncertainty growing step by step, and that motion is the
 factor between them. Height, roll and pitch get a tight factor that holds them near zero (1 mm and 0.06°), because a robot on the
-floor does not move that way and the sensors see those directions poorly.</p>
+floor does not move that way and the sensors see those directions poorly. On a field with ramps, the cameras can be
+<a href="../../using/odometry/#ramps-and-bumps">tilted with the robot by its gyro</a>, while the pose itself stays on the floor.</p>
 <p>The window keeps the last two seconds of grid poses (<code>smootherLagSeconds</code>). Older poses are folded into a single factor on what remains
 (the oldest pose in the window, and any estimated quantity they saw).</p>
 <h2 id="3-a-frame-meets-the-pose-at-its-capture-time">3. A frame meets the pose at its capture time<a class="headerlink" href="#3-a-frame-meets-the-pose-at-its-capture-time" title="Permanent link">&para;</a></h2>
 <p>A frame's capture time (plus the camera's time offset, when one is set or estimated) usually falls between two grid poses. The pose at
-that moment is the earlier grid pose moved by the odometry up to the capture time, so a frame is never applied at the wrong time, even
-when it arrives 100 ms late. A frame newer than the odometry so far waits for it, up to 0.1 s. When a camera's timestamps scatter,
-<a href="../../using/cameras/#time"><code>captureTimeStandardDeviationSeconds</code></a> lets a frame count less along the direction a timing error would
-move its corners.</p>
+that moment is the earlier grid pose moved by the odometry up to the capture time (across the camera's time offset, by the robot's
+velocity), so a frame is never applied at the wrong time, even when it arrives 100 ms late. A frame newer than the odometry so far waits
+for it, up to 0.1 s. When a camera's timestamps scatter, <a href="../../using/cameras/#time"><code>captureTimeStandardDeviationSeconds</code></a> lets a frame
+count less along the direction a timing error would move its corners.</p>
 <h2 id="4-the-gate">4. The gate<a class="headerlink" href="#4-the-gate" title="Permanent link">&para;</a></h2>
 <p>Before a frame joins the graph, its corners are predicted from the current estimate and compared with the detected ones. The comparison
 accounts for how sure the pose is right now: right after a reset, when the pose is uncertain, a frame that disagrees by many pixels can
-still be right; when the pose is sure, the same disagreement is a blunder. A frame whose disagreement chance alone would produce less
-than once in a thousand frames is rejected, and its report says so. Each frame's report (accepted, or rejected and why) is in the
-result.</p>
+still be right; when the pose is sure, the same disagreement is a blunder.</p>
+<p>Even a good frame disagrees with the pose a little, because detected corners are never exact. The localizer works out how rare a
+disagreement this large would be for a good frame. If fewer than one good frame in a thousand would disagree this much, the frame is
+rejected, and its report says why. Each frame's report, accepted or rejected, is in the result.</p>
 <p>This is what stops a flipped detection, a misread tag ID or a reflection from moving the pose.</p>
 <figure>
-<video autoplay loop muted playsinline src="../../media/rejecting-bad-detections.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/rejecting-bad-detections.mp4"></video>
 <figcaption>Simulated: one frame in ten is a mirrored detection and one in three has a corner 40 px off. The gate rejects the frames that
 disagree, the robust loss limits the rest, and the position error stays under a centimeter.</figcaption>
 </figure>
 
 <h2 id="5-corners-become-factors">5. Corners become factors<a class="headerlink" href="#5-corners-become-factors" title="Permanent link">&para;</a></h2>
-<p>An accepted frame's corners become one factor (one per tag while tags are learned), which says of each corner: "this point of this
-tag, projected through this camera's lens from this pose, lands at this pixel, give or take the camera's pixel noise" (1 px by
-default). The projection uses the camera's full calibration, so lens distortion is modeled, not ignored. A robust loss (Huber) limits
+<p>An accepted frame's corners become one factor (one per tag while tags are learned, unless the camera has
+<a href="../math/#capture-time-noise">timing noise</a> set), which says of each corner: "this point of this
+tag, projected through this camera's lens from this pose, lands at this pixel, give or take the camera's <a href="../../using/cameras/#pixel-noise">pixel noise</a>". The projection uses the camera's full calibration, so lens distortion is modeled, not ignored. A robust loss (Huber) limits
 how hard any one corner can pull, so a corner that slips past the gate still cannot drag the pose.</p>
 <h2 id="6-the-smoother-update">6. The smoother update<a class="headerlink" href="#6-the-smoother-update" title="Permanent link">&para;</a></h2>
 <p>The new factors go to the smoother (GTSAM's iSAM2, over the window), which updates only the part of the window they touch. The
@@ -1866,23 +1868,32 @@ result's pose is at the newest odometry time: the newest grid pose, moved by the
 <li><strong>DEGRADED</strong> after 1.5 s without an accepted frame: the pose rides on odometry alone, and its uncertainty grows.</li>
 <li><strong>LOST</strong> after 5 s without one, or before the localizer has a pose at all.</li>
 </ul>
-<p>Robot code decides what to do with the health; <a href="../../using/health-and-fallback/#fallback"><code>GTSAMFallbackPolicy</code></a> is a ready-made policy.</p>
+<p>Robot code decides what to do with the health, such as holding a shot while it is not OK.
+<a href="../../using/health-and-fallback/#fallback"><code>GTSAMFallbackPolicy</code></a> is a ready-made policy for robots that keep a second estimator.</p>
 <h2 id="8-recovery">8. Recovery<a class="headerlink" href="#8-recovery" title="Permanent link">&para;</a></h2>
 <p>Pose candidates are camera pose solves robot code passes along, such as PhotonVision's multi-tag result. They never correct the estimate.
-They are used only to recover, when the localizer is LOST or robot code asks for it:</p>
+They are used only to recover, when the localizer is LOST, when the frames keep contradicting its pose, or when robot code asks for it:</p>
 <ul>
 <li>A candidate must be believable on its own: a multi-tag solve, or a single tag's with a low ambiguity whose heading agrees with the
-  gyro; its tags must be close enough (5 m), and its own frame's corners must fit it.</li>
-<li>Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°.</li>
-<li>Then the estimate is rebuilt from their time, and the last five seconds of inputs are replayed into it, so nothing since is lost.</li>
+  gyro; its tags must be close enough (8 m), and its own frame's corners must fit it.</li>
+<li>A single tag's candidate is turned around its tag to the gyro's heading. A camera measures the direction and distance of a tag well, and
+  the way the tag faces poorly, and the pose solve takes the robot's place from both.</li>
+<li>Three candidates within one second, or two from different cameras, must agree with each other, to 15 cm and 2°, once the odometry has
+  moved them to the same time.</li>
+<li>Before the localizer is LOST, the frames must have contradicted the pose for 0.2 s: none accepted, and at least five rejected by
+  the gate or out of view from the pose. Only candidates newer than the last accepted frame count then, since the older ones fit the pose
+  that has gone wrong. What usually made it wrong is wheels that turned without moving the robot, so the candidates may also differ by the
+  distance the wheels report between them, and the newest count most.</li>
+<li>Then the estimate is rebuilt from their time, and the inputs since then, which the localizer keeps for five seconds, are replayed into
+  it, so nothing since is lost.</li>
 </ul>
 <p>The gyro's heading is kept through a recovery unless the candidates consistently disagree with it by more than 15° for half a second, as
-after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once a camera sees two or more tags within
-5 m: single-tag solves cannot start it, since there is no heading yet to reject a flipped one.</p>
+after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once its cameras have seen two tags within 8 m,
+in one frame or one after the other. One tag's solves cannot start it, since there is no heading yet to reject a flipped one.</p>
 <figure>
-<video autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>
+<video controls autoplay loop muted playsinline src="../../media/recovering-from-a-collision.mp4"></video>
 <figcaption>Simulated: a collision moves the robot 58 cm, which odometry cannot see. The frames now disagree with the pose, so the gate
-rejects them; five seconds later the health is LOST, and the candidates rebuild the estimate.</figcaption>
+rejects them; about half a second later, the candidates rebuild the estimate.</figcaption>
 </figure>
 
 <h2 id="9-what-robot-code-reads">9. What robot code reads<a class="headerlink" href="#9-what-robot-code-reads" title="Permanent link">&para;</a></h2>
@@ -1967,7 +1978,7 @@ read, and <code>GTSAMSmartPoseProvider</code> moves it forward by the odometry s
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

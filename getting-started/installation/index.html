@@ -1096,7 +1096,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1749,7 +1749,7 @@ full release.</p>
 <p><strong>A specific version:</strong></p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-&lt;version&gt;.json
 </code></pre></div>
-<p>For example <code>GTSAMLocalizer-26.0.0-alpha-3.json</code>. Every version is listed on the
+<p>For example <code>GTSAMLocalizer-26.0.0-alpha-4.json</code>. Every version is listed on the
 <a href="https://github.com/levyishai/GTSAMLocalizer/releases">releases page</a>, with its vendordep attached.</p>
 <p><strong>The development build</strong> (the newest commit of the main branch):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>https://levyishai.github.io/GTSAMLocalizer/vendordeps/GTSAMLocalizer-dev.json
@@ -1761,7 +1761,7 @@ the newest development build can be downloaded, so update the vendordep (<strong
 <a href="../../reference/versions/#development-builds">development builds</a>.</p>
 </div>
 <p>Its calibrator, coprocessor program and examples are attached to the
-<a href="https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev">Development build</a> pre-release.</p>
+<a href="https://github.com/levyishai/GTSAMLocalizer/releases/tag/dev">Latest Development Build</a> pre-release.</p>
 <p>Then:</p>
 <ol>
 <li>Build the project once with an internet connection, so Gradle downloads the library.</li>
@@ -1770,7 +1770,7 @@ the newest development build can be downloaded, so update the vendordep (<strong
 <li>Log <code>GTSAMLocalizerVersion.VERSION</code>, so every log says which version ran.</li>
 </ol>
 <h2 id="versions-and-updates">Versions and updates<a class="headerlink" href="#versions-and-updates" title="Permanent link">&para;</a></h2>
-<p>Versions follow the FRC season, as in <code>26.0.2</code> for WPILib 2026 (see <a href="../../reference/versions/#version-numbers">version numbers</a>).</p>
+<p>Versions follow the FRC season, as in <code>2026.0.2</code> for WPILib 2026 (see <a href="../../reference/versions/#version-numbers">version numbers</a>).</p>
 <p>WPILib's <strong>Check for updates (online)</strong> looks at the address in the vendordep's <code>jsonUrl</code>:</p>
 <ul>
 <li>a full release is offered the newest full release of its season;</li>
@@ -1779,7 +1779,7 @@ the newest development build can be downloaded, so update the vendordep (<strong
 <li>a development build is offered the newest development build, and never a release.</li>
 </ul>
 <p>No vendordep is ever offered another season's version, which needs that season's WPILib. See
-<a href="../../reference/versions/">Versions and releases</a> for the details and the changes in each release.</p>
+<a href="../../reference/versions/">Versions and releases</a> for the details.</p>
 <h2 id="a-version-you-built-yourself">A version you built yourself<a class="headerlink" href="#a-version-you-built-yourself" title="Permanent link">&para;</a></h2>
 <p>To use a library you built from source (see the repository's README), run <code>scripts/PublishLocal.ps1</code> on Windows. It builds the Windows
 and RoboRIO libraries and publishes them to your local Maven repository (<code>~/.m2</code>). Copy <code>java/build/vendordep/GTSAMLocalizer.json</code> into
@@ -1859,7 +1859,7 @@ the robot project's <code>vendordeps</code> folder, and add <code>mavenLocal()</
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

@@ -1000,7 +1000,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1783,7 +1783,9 @@ the repository's README).</p>
 </code></pre></div>
 <h2 id="threads-and-determinism">Threads and determinism<a class="headerlink" href="#threads-and-determinism" title="Permanent link">&para;</a></h2>
 <p>The core has no threads of its own; a <code>Localizer</code> must be used from one thread at a time. It reads no clock, file or random number and
-uses ordered containers only, so the same inputs give the same outputs, bit for bit, on the same build.</p>
+uses ordered containers only, so the same inputs give the same outputs, bit for bit, on the same build. For the same reason it sets the cache
+sizes Eigen splits large matrix products by (<code>Eigen::setCpuCacheSizes</code>) to Eigen's defaults as it loads, for the whole program: Eigen
+would otherwise ask the processor, and round differently on another one, or on another kind of core of the same one.</p>
 
 
 
@@ -1859,7 +1861,7 @@ uses ordered containers only, so the same inputs give the same outputs, bit for 
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

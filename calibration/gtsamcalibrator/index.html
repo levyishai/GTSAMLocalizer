@@ -1000,7 +1000,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1225,6 +1225,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Options of every calibration command">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-robot-that-leans" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A robot that leans
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1721,6 +1738,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Options of every calibration command">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-robot-that-leans" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A robot that leans
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1852,9 +1886,10 @@
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>gtsamcalibrator &lt;command&gt; --help
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>gtsamcalibrator gui [--port &lt;port&gt;] [--no-browser]
 </code></pre></div>
-<p>It reads <a href="../../using/logging-and-replay/#batch-files">batch files</a>, runs them through the same localizer the robot runs (<code>odometry</code>
-and <code>swerve</code> read the odometry steps only), and prints a report. A calibration command also writes its result as JSON, which a person reviews and <code>--apply</code> reads. Options and batch files come
-in any order; an option's value follows it or is joined with <code>=</code> (<code>--tag=8</code>). A batch file may be a pattern, such as <code>logs/*.batches</code>.</p>
+<p>It reads <a href="../../using/logging-and-replay/#batch-files">batch files</a>, runs them through the same localizer the robot runs (<code>odometry</code> and
+<code>swerve</code> read the odometry steps only), and prints a report. A calibration command also writes its result as JSON, which a person reviews
+and <code>--apply</code> reads. Options and batch files come in any order; an option's value follows it or is joined with <code>=</code> (<code>--tag=8</code>). A batch
+file may be a pattern, such as <code>logs/*.batches</code>.</p>
 <table>
 <thead>
 <tr>
@@ -1904,14 +1939,19 @@ in any order; an option's value follows it or is joined with <code>=</code> (<co
 <p>Without arguments it prints its help. Opened from Windows' File Explorer, which gives it none, it runs <code>gui</code> instead.</p>
 <h2 id="in-the-browser">In the browser<a class="headerlink" href="#in-the-browser" title="Permanent link">&para;</a></h2>
 <p><code>gtsamcalibrator gui</code> serves a page and opens it in the browser: the same commands as a form. Pick a command, add the batch files
-(Browse… opens a file picker; a pattern such as <code>logs/*.batches</code> also works), set the options it needs, and Run. The page shows:</p>
+(Browse… opens a file picker; a pattern such as <code>logs/*.batches</code> also works), set the options it needs, and Run. On Windows the picker
+lists the other drives, such as a USB stick, in a drive's top folder (<code>C:\</code>). The page shows:</p>
 <ul>
 <li>the exact command line it runs, so the same run can be repeated from a terminal or a script;</li>
 <li>the report, as it is written;</li>
+<li>the values for the robot code, once the run ends: each camera's mount and time offset, the wheel scale and, with <code>--fit-noise</code>, the
+  odometry noise, each with a Copy button, and <strong>Copy all</strong>. A value that is not confirmed says why, and the copied lines say so too, in
+  a comment;</li>
+<li><strong>Save layout…</strong>, after <code>tags</code> and <code>all</code>, which saves the learned field layout where you choose;</li>
 <li>the files the run wrote, each with View and Show in folder.</li>
 </ul>
 <figure>
-<img src="../../media/calibrator-page.png" alt="gtsamcalibrator's page in a browser: the command buttons, the batch file and the options on the left; the command line, Run and the report of a finished cameras run on the right">
+<img src="../../media/calibrator-page.png" alt="gtsamcalibrator's page in a browser: the command buttons, the batch file and the options on the left; the command line, Run, four cameras' mounts and time offsets with copy buttons, and the report on the right">
 <figcaption>The page after a <code>cameras</code> run on a simulated home log.</figcaption>
 </figure>
 
@@ -1936,8 +1976,9 @@ in any order; an option's value follows it or is joined with <code>=</code> (<co
 <p>One command runs at a time. To stop the calibrator, close its terminal window or press Ctrl+C in it; a command that is running stops
 with it.</p>
 <p>The page is served on this computer only (127.0.0.1), at the address the calibrator prints. That address carries a token made for the
-run, and nothing is served without it, so neither another website open in the browser nor another user of the computer can start a
-command or read a file. The page views and reveals only the files its last command wrote.</p>
+run, and nothing is served without it, so another website open in the browser cannot start a command or read a file. Another user logged in
+to the same computer may be able to see the address while the browser opens. The page views and reveals only the files its last command
+wrote.</p>
 <h2 id="options-of-every-calibration-command">Options of every calibration command<a class="headerlink" href="#options-of-every-calibration-command" title="Permanent link">&para;</a></h2>
 <p><code>swerve</code> takes <code>--output</code> only.</p>
 <table>
@@ -1950,15 +1991,15 @@ command or read a file. The page views and reveals only the files its last comma
 <tbody>
 <tr>
 <td><code>--output &lt;folder&gt;</code></td>
-<td>Where the result and the report go. The default is <code>gtsamcalibrator-output</code> in the current folder; files of the same command there are replaced.</td>
+<td>Where the result and the report go. The default is <code>gtsamcalibrator-output</code> in the current folder; files of the same command there are replaced. After a command that failed, a warning says when an earlier run's files are still there.</td>
 </tr>
 <tr>
 <td><code>--apply &lt;result.json&gt;</code></td>
-<td>Applies an earlier command's result to the batches before solving, such as the <code>odometry</code> result to <code>cameras</code>, or a <code>robot</code> result to <code>tags</code>. May be given more than once; later files win. A camera the result did not calibrate is skipped, with a note.</td>
+<td>Applies an earlier command's result to the batches before solving, such as the <code>odometry</code> result to <code>cameras</code>, or a <code>robot</code> result to <code>tags</code>. May be given more than once; later files win. Only what the result estimated is applied. A camera it did not calibrate, and an odometry scale or an odometry noise it did not confirm, are skipped, with a note.</td>
 </tr>
 <tr>
 <td><code>--priors &lt;file&gt;</code></td>
-<td>Changes priors and solver settings, by the Java config's field names, such as <code>{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}</code>. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused.</td>
+<td>Changes priors and solver settings, by the Java config's field names, such as <code>{"cameras": {"all": {"mountPriorStandardDeviations": {"x": 0.03}}}}</code>. Every standard deviation must be above zero. The gauge, the reference tag, its hold and the smoother's window are set by the command's flags, so a file that sets them is refused. A calibration holds the robot to the flat floor as strictly as the defaults do, with the <a href="#a-robot-that-leans">gyro's tilt</a> and the cameras' <a href="../../using/cameras/#pixel-noise">tag shift</a> and timing noise off, whatever the batch file's config says; this file can change that too.</td>
 </tr>
 <tr>
 <td><code>--lag &lt;seconds&gt;</code></td>
@@ -1968,14 +2009,33 @@ command or read a file. The page views and reveals only the files its last comma
 <td><code>--maximum-tag-distance &lt;m&gt;</code></td>
 <td>Leaves out tags estimated, from their size in the image, to be farther than this from their camera. A batch file holds only what the robot code passed on, so this can only tighten a cutoff the robot code already has.</td>
 </tr>
+<tr>
+<td><code>--allow-tilting</code></td>
+<td>Uses the frames taken while the robot leans, which are <a href="#a-robot-that-leans">left out otherwise</a>.</td>
+</tr>
 </tbody>
 </table>
 <p>Every value comes with its standard deviation and whether the data tightened it, and every result is checked on data it was not fitted on
 (see <a href="../calibrating-a-robot/#what-confirmed-means">what confirmed means</a>). The reports print the priors the estimates used.</p>
+<h3 id="a-robot-that-leans">A robot that leans<a class="headerlink" href="#a-robot-that-leans" title="Permanent link">&para;</a></h3>
+<p>A robot that crosses a bump or is pushed leans, and a camera on a leaning robot looks the same as a camera mounted at an angle. So a
+calibration takes the robot as standing level, and leaves out the frames that do not fit that: those taken while the robot leans by more
+than 3°, and for half a second before and after. It finds them by the gyro's pitch and roll in the log, measured from their usual value in
+that log, and prints how many it left out. You need to do nothing, and a log with a few bumps calibrates as well as one without.</p>
+<p><code>--allow-tilting</code> uses those frames too, and tilts the cameras with the robot by the gyro, if the log's config has <code>gyroTilt</code> on (it is on by
+default). The cameras' angles then depend on the gyro: one that reads half a degree off on flat floor turns every camera by about as much,
+and the result can still be confirmed, since every part of the log agrees on it. Use it only when the robot leans in most of the log, and the
+gyro reads zero on flat floor.</p>
+<ul>
+<li>A log whose config has <code>gyroTilt</code> off gives a warning with <code>--allow-tilting</code>, since its leaning frames are then taken as level.</li>
+<li>A log whose steps carry no pitch and roll gives a note: nothing can be left out of it. Calibrate it from a drive on flat floor.</li>
+<li><code>benchmark</code> runs a log as the robot did, leaning frames included.</li>
+</ul>
 <h2 id="odometry">odometry<a class="headerlink" href="#odometry" title="Permanent link">&para;</a></h2>
 <p>The wheel scale: how much farther the robot really moves than its wheels report. Each stretch of turning in place (at least a quarter
 turn, moving less than 0.1 m/s) gives its own scale, from the gyro's yaw against the wheels'; steps that drive, collide or set the gyro
-are left out. It needs three or more turns in all, both ways; it is confirmed when the turns both ways agree.</p>
+are left out. It is confirmed with three or more stretches and three or more turns in all, some each way, when the turns both ways agree. <code>robot</code> and <code>all</code> use it for
+the cameras only when it is confirmed.</p>
 <table>
 <thead>
 <tr>
@@ -1986,7 +2046,7 @@ are left out. It needs three or more turns in all, both ways; it is confirmed wh
 <tbody>
 <tr>
 <td><code>--fit-noise</code></td>
-<td>Also fits the odometry noise formula. The logs need driving with tags in view, calibrated cameras (<code>--apply</code> a <code>cameras</code> or <code>robot</code> result) and tags where the config says they are. At home, use <code>robot --fit-noise</code> instead.</td>
+<td>Also fits the <a href="../calibrating-a-robot/#the-odometry-noise">odometry noise formula</a>. Optional; most teams can skip it. The translation's floor and value per square root of a meter are not recommended below the library's defaults. The logs need driving with tags in view, calibrated cameras (<code>--apply</code> a <code>cameras</code> or <code>robot</code> result) and tags where the config says they are. At home, use <code>robot --fit-noise</code> instead.</td>
 </tr>
 </tbody>
 </table>
@@ -2016,6 +2076,11 @@ of it.</p>
   parts (alternating eighths), solved alone, lower the kinematic residual in more of the other part's windows than chance gives.
   Values that are noise lower it in about half of the windows; the count has to be above half by three standard deviations of a
   count of coin flips (94 of 150 windows). The report gives both counts.</li>
+<li>Steering angles that are older or newer than the distances they come with, such as signals of two devices that are not read
+  synchronized, look like steering offsets while the modules steer more one way than the other. So the lag between them is fitted
+  too, in milliseconds with its standard deviation, from how the misfit follows the steering rate. No offset is confirmed when a clear
+  lag (three standard deviations and 2 ms) moves one of them by more than 0.25°, or when the driving does not tell the two apart. The
+  factors, which a lag barely reaches, still can be. A clear lag is also a warning of its own, since it makes the odometry worse.</li>
 <li>A drivetrain with nothing to correct is reported as "not confirmed: the logs show no module error to correct": its values are
   noise. So is a log whose module errors do not hold from one eighth to the next.</li>
 </ul>
@@ -2053,7 +2118,8 @@ of it.</p>
 </table>
 <p>Each value has its standard deviation, the two parts' values, and whether it is confirmed. The result also has the kinematic
 residual without and with the values, and for each part (<code>heldOutParts</code>) its windows, how many of them the other part's values
-lower, and how many it takes. <code>--apply</code> does not take <code>swerve.json</code>.</p>
+lower, and how many it takes, and <code>steeringLagSeconds</code>, how much older the steering angles are than the distances. <code>--apply</code> does not
+take <code>swerve.json</code>.</p>
 <p>Limits:</p>
 <ul>
 <li>The factors' mean is 1: driving cannot tell the scale all wheels share. <a href="#odometry"><code>odometry</code></a> finds that scale, so applying both
@@ -2063,14 +2129,17 @@ lower, and how many it takes. <code>--apply</code> does not take <code>swerve.js
 <li>The module locations are taken as exact.</li>
 <li>A wheel that spins more than the others through the whole log reports more than it drove, and reads as a smaller wheel (a factor
   below 1); one that drags reads as a larger one. Slip now and then is weighted down; slip all the way through is not.</li>
-<li>A module whose readings arrive later than the gyro's reads as a steering offset while the robot turns one way. Turning both ways
-  cancels it.</li>
+<li>Modules whose distances and angles both arrive later than the gyro's read as a steering offset while the robot turns one way. Turning
+  both ways cancels it.</li>
 <li>The part of the steering offsets that all modules share shows only while the robot turns, and is the least certain.</li>
 </ul>
 <h2 id="cameras">cameras<a class="headerlink" href="#cameras" title="Permanent link">&para;</a></h2>
 <p>Each camera's mount and time offset, against one trusted tag whose height, roll and pitch are known; its x, y and yaw define the solve's
 field. In stages: the mounts, then the time offsets with the mounts fixed, then a short joint solve. Each stage is kept, per camera,
-only if the trusted tag's residuals did not get worse and the data tightened the values. Other tags in view are estimated as free tags.</p>
+only if the trusted tag's residuals did not get worse and the data tightened the values. Other tags in view are estimated as free tags;
+one that no calibrated camera sees is left out of the result. The solve starts from a <a href="../../using/cameras/#pose-candidates">pose candidate</a>
+of a frame that sees the trusted tag, so the logs must hold one: a multi-tag solve, or a single tag's with an ambiguity under 0.15. The
+robot code may have solved it with the tag at another height than <code>--tag-height</code>.</p>
 <table>
 <thead>
 <tr>
@@ -2106,7 +2175,8 @@ only if the trusted tag's residuals did not get worse and the data tightened the
 </tbody>
 </table>
 <p>Result: <code>cameras.json</code>, per camera its mount (x, y, z in meters; roll, pitch, yaw in radians), time offset and intrinsics, each with the
-start value, the estimate and its standard deviations, the stages and whether each was kept, the coverage, and the check.</p>
+start value, the estimate and its standard deviations, the stages and whether each was kept, the coverage, and the check. A mount's
+standard deviations are along the camera's own axes, in the order roll, pitch, yaw, x, y, z.</p>
 <h2 id="robot">robot<a class="headerlink" href="#robot" title="Permanent link">&para;</a></h2>
 <p><code>odometry</code>, then <code>cameras</code> with the odometry result, on the same batch files. Takes the <code>cameras</code> options, and:</p>
 <table>
@@ -2119,7 +2189,7 @@ start value, the estimate and its standard deviations, the stages and whether ea
 <tbody>
 <tr>
 <td><code>--fit-noise</code></td>
-<td>After the cameras, fits the odometry noise formula against them, then calibrates the cameras again with the fitted noise, while that changes them by more than half a standard deviation (at most three passes).</td>
+<td>After the cameras, fits the odometry noise formula against them, then calibrates the cameras again with the fitted noise, while that changes them by more than half a standard deviation (at most three passes). A noise that is not confirmed is reported, and not used.</td>
 </tr>
 </tbody>
 </table>
@@ -2146,10 +2216,22 @@ start value, the estimate and its standard deviations, the stages and whether ea
 <td><code>--hold &lt;planar\|full&gt;</code></td>
 <td>What the reference tag holds: its x, y and yaw (the default here, unlike the live config's <code>FULL_POSE</code>), or its whole pose.</td>
 </tr>
+<tr>
+<td><code>--map</code></td>
+<td>Also writes <code>map.txt</code>, the library's own map, for a localizer that <a href="../../using/learning/#going-on-learning-from-an-earlier-run">goes on learning</a> from it.</td>
+</tr>
 </tbody>
 </table>
-<p>Results: <code>tags.json</code> (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged), <code>map.txt</code>
-(a map the localizer loads) and <code>layout.json</code> (a WPILib AprilTag field layout).</p>
+<p>A tag the logs hardly saw keeps its layout pose in every result file: one whose angle is known to worse than 1.5° (one standard deviation),
+or whose position to worse than 2 cm beyond what all tags share through the gauge. The report says where the logs put it. A tag that is
+clearly away from its layout pose keeps its estimate.</p>
+<p>Results: <code>tags.json</code> (every tag's start, estimate, standard deviations and deviation from the layout, with large ones flagged) and
+<code>layout.json</code> (the learned tags as a WPILib AprilTag field layout, to <a href="../../using/learning/#using-the-learned-field">use</a> in the robot
+code and in PhotonVision).</p>
+<p>With several logs, each must cover the whole field: their results are combined one tag at a time, so what a log measured between its
+tags is lost, and logs of two halves of the field do not line up with each other. From one log, <code>map.txt</code> holds the
+solve's joint covariance, so a localizer that goes on learning from it knows the distances between tags better than each tag's place.
+With several, it holds each tag's own covariance only.</p>
 <h2 id="all">all<a class="headerlink" href="#all" title="Permanent link">&para;</a></h2>
 <p>The staged run on field logs with one tag whose height, roll and pitch are trusted: the odometry (when the logs turn in place), the
 cameras against that tag, the tags with those cameras, then one joint solve of the cameras and the tags. The joint solve holds the
@@ -2169,7 +2251,7 @@ not <code>--ignore-other-tags</code>) and the <code>tags</code> options, and:</p
 </tr>
 </tbody>
 </table>
-<p>Results: <code>all.json</code>, <code>map.txt</code> and <code>layout.json</code>.</p>
+<p>Results: <code>all.json</code> and <code>layout.json</code>, and with <code>--map</code> also <code>map.txt</code>.</p>
 <h2 id="benchmark">benchmark<a class="headerlink" href="#benchmark" title="Permanent link">&para;</a></h2>
 <p>Runs the batch files through the localizer at full speed, with the config they hold, and reports the time per loop (mean, 99th
 percentile and maximum), the loops over twice the median by what happened in them (a recovery, a covariance, an estimation report,
@@ -2203,8 +2285,8 @@ many frames), the slowest loops, and the peak memory. Times are the computer's; 
 <p>It exits with an error when a localizer faults, since its times are then not those of a working localizer.</p>
 <h2 id="inspect">inspect<a class="headerlink" href="#inspect" title="Permanent link">&para;</a></h2>
 <p>Lists what each batch file holds: its localizers (one per localizer the robot code created), cameras and layout, estimation switches,
-time span, odometry rate, frames per camera and the tags in them, resets and pose candidates, the turning in place the odometry
-calibration can use, and which inputs a calibration needs are missing. <code>--maximum-tag-distance</code> counts the tags as a calibration with that
+time span, odometry rate, frames per camera with their tags and pose candidates, resets, the turning in place the odometry calibration
+can use, and which inputs a calibration needs are missing. <code>--maximum-tag-distance</code> counts the tags as a calibration with that
 option would see them.</p>
 <h2 id="exit-codes">Exit codes<a class="headerlink" href="#exit-codes" title="Permanent link">&para;</a></h2>
 <table>
@@ -2217,7 +2299,7 @@ option would see them.</p>
 <tbody>
 <tr>
 <td>0</td>
-<td>Done.</td>
+<td>Done. The result may still be not confirmed: the report and the result file's <code>confirmed</code> say so.</td>
 </tr>
 <tr>
 <td>1</td>
@@ -2229,7 +2311,7 @@ option would see them.</p>
 </tr>
 <tr>
 <td>3</td>
-<td>The command stopped on an unexpected problem; please report it with the message.</td>
+<td>The command stopped on an unexpected problem; please <a href="https://github.com/levyishai/GTSAMLocalizer/issues">report it</a> with the message.</td>
 </tr>
 </tbody>
 </table>
@@ -2308,7 +2390,7 @@ option would see them.</p>
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

@@ -901,6 +901,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pixel-noise" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pixel noise
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limelight" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1118,7 +1129,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1658,6 +1669,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pixel-noise" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pixel noise
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limelight" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1752,9 +1774,42 @@ placed as accurately as one in the middle. A poor calibration shows up as residu
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">    </span><span class="n">cameraConfig</span><span class="p">.</span><span class="na">setIntrinsics</span><span class="p">(</span><span class="n">cameraMatrix</span><span class="p">.</span><span class="na">get</span><span class="p">().</span><span class="na">getData</span><span class="p">(),</span><span class="w"> </span><span class="n">distortion</span><span class="p">.</span><span class="na">get</span><span class="p">().</span><span class="na">getData</span><span class="p">());</span>
 </code></pre></div>
 <p>Start the localizer once every camera has reported its calibration, or after a timeout with the cameras that have; a camera without a
-calibration cannot be used.</p>
-<p><code>pixelStandardDeviation</code> (1 px by default) is how much a detected corner wanders. It weighs the cameras against the odometry: lower
-it for a sharp, well-calibrated camera, raise it for a blurry or poorly calibrated one.</p>
+calibration cannot be used. PhotonVision often connects long after robot code starts, and one camera after the other. The cameras are
+part of the config a localizer is created from, so when a camera reports its calibration later, start the localizer again with a config
+that has it too, and a reset to the pose the robot knows. Without that, all of the camera's frames are rejected for the rest of the run.
+The <a href="../../getting-started/examples/">examples</a> do this.</p>
+<h2 id="pixel-noise">Pixel noise<a class="headerlink" href="#pixel-noise" title="Permanent link">&para;</a></h2>
+<p>Two settings say how far the corners a camera reports may be from where they should be, in pixels of the resolution it runs at:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>The error it describes</th>
+<th>Typical causes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pixelStandardDeviation</code> (1.5 px)</td>
+<td>Each corner on its own</td>
+<td>Blur, a noisy picture, a poor calibration</td>
+</tr>
+<tr>
+<td><code>tagShiftStandardDeviationPixels</code> (15 px)</td>
+<td>All four corners of a tag together, in the same direction</td>
+<td>A tag a few centimeters off its place on the field, a camera pointed a little off, a robot that leans</td>
+</tr>
+</tbody>
+</table>
+<p>They weigh the cameras against the odometry: lower values trust the cameras more.</p>
+<p>The second kind is usually the larger one on a real field, and it does not average out: a tag that hangs 2 cm off, seen from 1 m, is
+off by the same 15 px or so in every frame. With only the first setting, the localizer believes four corners that agree with each other,
+so the pose steps a few centimeters whenever another tag comes into view, and the closer the tags, the harder it is pulled. With the
+second one set, a tag's size and shape in the picture still count in full, and its place in the picture counts less
+(<a href="../../understanding/math/#whole-tag-shifts">the math</a>).</p>
+<p>The defaults are for cameras that run at about 1280×800. At another resolution, scale both with the picture's width: half the width, half
+the values. Set the second to zero in a simulation whose tags are exactly where the layout says. The calibrating commands of
+<a href="../../calibration/gtsamcalibrator/"><code>gtsamcalibrator</code></a> leave it out by themselves, since those errors are what they measure.</p>
 <h2 id="limelight">Limelight<a class="headerlink" href="#limelight" title="Permanent link">&para;</a></h2>
 <p>The localizer takes frames from any vision software that gives each tag's four raw corners, the capture time and the calibration. For a
 Limelight there are two ways:</p>
@@ -1771,6 +1826,9 @@ Limelight there are two ways:</p>
 are raw, the format of its calibration file, or whether every frame is published; the IO takes them from results and calibration files
 that teams published. Its Javadoc lists each of these and how to check them. Do so before you trust the pose.</p>
 </div>
+<p><code>VisionIOLimelight</code> gives a MegaTag 1 pose the largest ambiguity of the tags in its results, and counts a tag without one as fully
+ambiguous. With a LimelightOS version whose results have no ambiguity, single-tag MegaTag 1 poses are therefore not used, neither by the
+drive's own estimator nor to start or recover the localizer.</p>
 <p>It needs three things set up:</p>
 <ol>
 <li>The JSON results and the corners, turned on in the Output tab of every pipeline you use.</li>
@@ -1808,7 +1866,7 @@ time sync with the robot runs, which it does by default. Two settings correct a 
 <td><a href="../../calibration/calibrating-a-robot/"><code>gtsamcalibrator</code></a> measures it.</td>
 </tr>
 <tr>
-<td><code>captureTimeStandardDeviationSeconds</code></td>
+<td><code>captureTimeStandardDeviationSeconds</code> (0.01)</td>
 <td>Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags.</td>
 <td>In a replay that <a href="../logging-and-replay/#two-ways-to-replay">solves again</a>, try a few values, such as 0.004, 0.008 and 0.012, and keep the smallest past which the <code>REJECTED_CHI_SQUARE</code> frames and the pose's jumps on fast turns hardly fall any more. <a href="../../results/simulation/#when-timestamps-scatter">This run</a> compares such values against the true pose.</td>
 </tr>
@@ -1818,10 +1876,11 @@ time sync with the robot runs, which it does by default. Two settings correct a 
 which is 6 cm at 6 m; since the gyro holds the heading, the localizer reads it as that sideways step. With
 <code>captureTimeStandardDeviationSeconds</code> set, a frame counts less only along the direction a timing error moves its corners, and the
 frame gate allows for it (<a href="../../understanding/math/#capture-time-noise">the math</a>).</p>
-<p>Leave it at zero when the timestamps are exact: a timing noise that is not there costs the frames information on every fast turn.
-PhotonVision's simulation is not such a case as it ships: it stamps a frame up to 20 ms after the pose it rendered (see
-<a href="../../results/simulation/#photonvisions-simulated-timestamps">its timestamps</a>). In the C++ simulator, modeling an 8 ms scatter halved
-the error far from the tags and kept the 27% of the frames the gate otherwise rejected (<a href="../../results/simulation/#timing">result</a>).</p>
+<p>Set it to zero when the timestamps are exact: a timing noise that is not there costs the frames information on every fast turn.
+PhotonVision's simulation is not such a case as it ships: it stamps a frame up to 20 ms after the pose it rendered (see <a href="../../results/simulation/#photonvisions-simulated-timestamps">its
+timestamps</a>). In the C++ simulator, modeling an 8 ms scatter cut the error
+far from the tags from 1.3 to 0.5 cm and kept the 27% of the frames the gate otherwise rejected
+(<a href="../../results/simulation/#timing">result</a>).</p>
 <h2 id="far-tags">Far tags<a class="headerlink" href="#far-tags" title="Permanent link">&para;</a></h2>
 <p>A corner's error is measured in pixels, so a far tag already counts less: one pixel spans more distance the farther the tag is. Far tags
 are still the least accurate, and the ones most likely to be misread. Robot code can leave out tags beyond a distance before adding the
@@ -1856,16 +1915,37 @@ cutoff.</p>
 </div>
 <h2 id="pose-candidates">Pose candidates<a class="headerlink" href="#pose-candidates" title="Permanent link">&para;</a></h2>
 <p>A camera's own pose solve, such as PhotonVision's multi-tag result, can be passed as a <code>PoseCandidate</code>. Candidates never correct the
-pose; they are used only for <a href="../../understanding/how-it-works/#8-recovery">recovery</a>, when the localizer is lost or at startup without
-a reset.</p>
+pose; they are used only for <a href="../../understanding/how-it-works/#8-recovery">recovery</a>, when the pose is wrong or lost or at startup without
+a reset, and by <a href="../../calibration/calibrating-a-robot/"><code>gtsamcalibrator</code></a> to start from. Pass them: without them the localizer cannot
+recover.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">result</span><span class="p">.</span><span class="na">getMultiTagResult</span><span class="p">().</span><span class="na">ifPresent</span><span class="p">(</span><span class="n">multiTag</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">    </span><span class="n">Pose3d</span><span class="w"> </span><span class="n">fieldToCamera</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Pose3d</span><span class="p">().</span><span class="na">plus</span><span class="p">(</span><span class="n">multiTag</span><span class="p">.</span><span class="na">estimatedPose</span><span class="p">.</span><span class="na">best</span><span class="p">);</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="n">Pose3d</span><span class="w"> </span><span class="n">fieldToRobot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fieldToCamera</span><span class="p">.</span><span class="na">plus</span><span class="p">(</span><span class="n">robotToCamera</span><span class="p">.</span><span class="na">inverse</span><span class="p">());</span>
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="n">batch</span><span class="p">.</span><span class="na">addPoseCandidate</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">PoseCandidate</span><span class="p">(</span><span class="n">cameraID</span><span class="p">,</span><span class="w"> </span><span class="n">result</span><span class="p">.</span><span class="na">getTimestampSeconds</span><span class="p">(),</span><span class="w"> </span><span class="n">fieldToRobot</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">multiTag</span><span class="p">.</span><span class="na">fiducialIDsUsed</span><span class="p">.</span><span class="na">size</span><span class="p">()));</span>
 <a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="p">});</span>
 </code></pre></div>
-<p>A single tag's solve can be a candidate too, with its ambiguity and a tag count of 1; it is trusted only when its ambiguity is low and its
-heading agrees with the gyro.</p>
+<p>A frame with one tag has no multi-tag result. Its solve can be a candidate too, with its ambiguity and a tag count of 1:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">result</span><span class="p">.</span><span class="na">getMultiTagResult</span><span class="p">().</span><span class="na">isEmpty</span><span class="p">())</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">PhotonTrackedTarget</span><span class="w"> </span><span class="n">target</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">result</span><span class="p">.</span><span class="na">getTargets</span><span class="p">())</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">        </span><span class="n">Optional</span><span class="o">&lt;</span><span class="n">Pose3d</span><span class="o">&gt;</span><span class="w"> </span><span class="n">fieldToTag</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fieldLayout</span><span class="p">.</span><span class="na">getTagPose</span><span class="p">(</span><span class="n">target</span><span class="p">.</span><span class="na">getFiducialId</span><span class="p">());</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">        </span><span class="c1">// PhotonVision gives an ambiguity below zero when it has no solve.</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">fieldToTag</span><span class="p">.</span><span class="na">isEmpty</span><span class="p">()</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">target</span><span class="p">.</span><span class="na">getPoseAmbiguity</span><span class="p">()</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">            </span><span class="k">continue</span><span class="p">;</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">        </span><span class="n">Pose3d</span><span class="w"> </span><span class="n">fieldToRobot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fieldToTag</span><span class="p">.</span><span class="na">get</span><span class="p">().</span><span class="na">plus</span><span class="p">(</span><span class="n">target</span><span class="p">.</span><span class="na">getBestCameraToTarget</span><span class="p">().</span><span class="na">inverse</span><span class="p">()).</span><span class="na">plus</span><span class="p">(</span><span class="n">robotToCamera</span><span class="p">.</span><span class="na">inverse</span><span class="p">());</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">        </span><span class="n">batch</span><span class="p">.</span><span class="na">addPoseCandidate</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">PoseCandidate</span><span class="p">(</span><span class="n">cameraID</span><span class="p">,</span><span class="w"> </span><span class="n">result</span><span class="p">.</span><span class="na">getTimestampSeconds</span><span class="p">(),</span><span class="w"> </span><span class="n">fieldToRobot</span><span class="p">,</span><span class="w"> </span><span class="n">target</span><span class="p">.</span><span class="na">getPoseAmbiguity</span><span class="p">(),</span><span class="w"> </span><span class="mi">1</span><span class="p">));</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="p">}</span>
+</code></pre></div>
+<p>What the localizer asks of them, with the <a href="../configuration/#recovery">defaults</a>:</p>
+<ul>
+<li><strong>To start without a reset, it needs two tags:</strong> a multi-tag candidate's, or those of single-tag candidates of different tags that agree.
+  A single tag has two possible solutions, and before the first pose there is no heading to tell the flipped one by.</li>
+<li>A single tag's candidate is trusted only when its ambiguity is under 0.2 and its heading is within 10° of the gyro's. The localizer then
+  turns it to the gyro's heading around the tag.</li>
+<li>Three candidates within one second must agree to 15 cm and 2°, or two from different cameras.</li>
+<li>Each one's camera must be within 8 m of the tags it saw, on average, and the frame's corners must fit the candidate. Pass a candidate in
+  the same batch as its frame, so this can be checked.</li>
+</ul>
 
 
 
@@ -1941,7 +2021,7 @@ heading agrees with the gyro.</p>
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

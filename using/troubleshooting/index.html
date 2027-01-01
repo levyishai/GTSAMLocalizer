@@ -1005,7 +1005,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1145,6 +1145,17 @@
     <span class="md-ellipsis">
       
         Inputs are dropped
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#something-else" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Something else
       
     </span>
   </a>
@@ -1712,6 +1723,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#something-else" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Something else
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1746,16 +1768,23 @@ than the Java library; the fault message says which. A version mismatch means st
 (<code>gradlew clean build</code>) and check that <code>vendordeps/GTSAMLocalizer.json</code> has the version you expect. The native library ships for
 the platforms on the <a href="../../getting-started/installation/#requirements">installation</a> page.</p>
 <p><strong>The status has <code>CREATE_FAILED</code>.</strong> The config cannot make a localizer, for example a camera without a calibration or a standard
-deviation of zero for something estimated, or the saved map holds values the localizer cannot use, such as a tag with an invalid pose.
-The fault message names the problem. A restart with the same config and map cannot fix it.</p>
-<p><strong>A saved map seems to be ignored.</strong> A map text that cannot be read is not a fault: the localizer starts from the config alone, and
-<code>runner.getWarnings()</code> says why. Read the warnings once after <code>start</code>, and log them.</p>
+deviation of zero for something estimated, or a map text holds values the localizer cannot use, such as a tag with an invalid pose.
+The fault message names the problem. A restart with the same config and map cannot fix it. The localizer is created with the first batch, so
+the status right after <code>start</code> does not show it yet.</p>
+<p><strong>The status has <code>NATIVE_CALL_FAILED</code> or <code>UNEXPECTED_EXCEPTION</code>.</strong> The solver failed, or a config or batch could not be handed to it. Start
+the runner again, with a reset. It should not happen: please <a href="#something-else">report it</a> with the fault message.</p>
+<p><strong>A map text seems to be ignored.</strong> One that cannot be read is not a fault: the localizer starts from the config alone, and
+<code>runner.getWarnings()</code> says why. It returns a <code>CompletableFuture</code>: once after <code>start</code>, log what it gives with <code>thenAccept</code>, and never wait for
+it on the robot loop's thread.</p>
 <p><strong>With <code>GTSAMCoprocessorRunner</code>,</strong> the faults and the stall each have their own cause: see
 <a href="../coprocessor/#when-something-goes-wrong">when something goes wrong</a>.</p>
 <h2 id="no-pose-or-lost-at-startup">No pose, or LOST at startup<a class="headerlink" href="#no-pose-or-lost-at-startup" title="Permanent link">&para;</a></h2>
 <p>The localizer needs a first pose: a <code>PoseReset</code>, or pose candidates that agree (see <a href="../health-and-fallback/#recovery">recovery</a>). Until
 then every frame is <code>REJECTED_NOT_INITIALIZED</code> and the health is LOST. Submit a reset at the start of autonomous, or pass the cameras'
-multi-tag solves as candidates.</p>
+solves as candidates. Those of one tag alone cannot give a first pose (see <a href="../cameras/#pose-candidates">what a candidate needs</a>).</p>
+<p>A reset the localizer cannot use is dropped, and <code>result.inputProblemCounts().resets()</code> counts it: one with a standard deviation of zero
+(all six must be above zero, also those of z, roll and pitch), or with a time that is older than the odometry the localizer keeps or more
+than half a second ahead of it, such as a time that is not in FPGA seconds.</p>
 <h2 id="frames-are-rejected">Frames are rejected<a class="headerlink" href="#frames-are-rejected" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1782,6 +1811,11 @@ multi-tag solves as candidates.</p>
 <td>Measure the camera's time offset first, then set <a href="../cameras/#time"><code>captureTimeStandardDeviationSeconds</code></a> to the scatter.</td>
 </tr>
 <tr>
+<td><code>REJECTED_CHI_SQUARE</code>, mostly on ramps and bumps or when the robot is pushed</td>
+<td>The gyro's pitch or roll has the wrong sign, the two are swapped, or they are not passed.</td>
+<td><a href="../odometry/#ramps-and-bumps">Check the signs</a>.</td>
+</tr>
+<tr>
 <td><code>REJECTED_TOO_NEW</code></td>
 <td>The frame's time is ahead of the odometry by more than 0.1 s: its timestamp is not in FPGA time.</td>
 <td>Check PhotonVision's time sync; use <code>result.getTimestampSeconds()</code>.</td>
@@ -1793,8 +1827,8 @@ multi-tag solves as candidates.</p>
 </tr>
 <tr>
 <td><code>REJECTED_UNKNOWN_CAMERA</code></td>
-<td>The frame's camera ID is not in <code>config.cameras</code>.</td>
-<td>Use the same ID in both.</td>
+<td>The frame's camera ID is not in <code>config.cameras</code>: another ID, or a camera that reported its calibration only after the localizer started.</td>
+<td>Use the same ID in both; <a href="../cameras/">start the localizer again</a> once a late camera reports its calibration.</td>
 </tr>
 <tr>
 <td><code>REJECTED_NO_KNOWN_TAGS</code></td>
@@ -1814,17 +1848,25 @@ multi-tag solves as candidates.</p>
 </tbody>
 </table>
 <h2 id="the-pose-is-off">The pose is off<a class="headerlink" href="#the-pose-is-off" title="Permanent link">&para;</a></h2>
+<p><strong>It jumps or drifts on ramps and bumps, and is fine on flat floor.</strong> The gyro's pitch and roll tilt the cameras with the robot, and with a
+wrong sign they tilt them the other way. <a href="../odometry/#ramps-and-bumps">Check the signs</a>.</p>
 <p><strong>It shifts when one camera sees a tag.</strong> That camera's mount is slightly wrong: calibrate it.</p>
 <p><strong>It is off by a few centimeters everywhere on a real field, the same way.</strong> The field's tags are not where the layout says. Learn the
 field; with the average gauge, the learned map follows the layout's average, so measure one tag and use it as the reference for the
 best result (see <a href="../learning/#gauges">gauges</a>).</p>
+<p><strong>It trembles by a few centimeters while the robot drives.</strong> Each frame pulls the pose a little differently. Say how much a whole tag may
+be shifted (<a href="../cameras/#pixel-noise">pixel noise</a>) and how much the timestamps scatter (<a href="../cameras/#time">time</a>).</p>
 <p><strong>It drifts between frames, or lags in turns.</strong> The odometry's standard deviations are too small, so the cameras cannot correct it, or
 the wheel scale is off. Calibrate the <a href="../../calibration/calibrating-a-robot/#the-wheel-scale">wheel scale</a> and the
 <a href="../../calibration/calibrating-a-robot/#the-odometry-noise">odometry noise</a>.</p>
 <p><strong>It lags in turns while one camera sees tags.</strong> That camera's clock is off: measure its time offset with the calibrator.</p>
+<p><strong>It jumps back to the right place again and again while driving fast.</strong> Each jump is a recovery, listed in <code>reinitEvents</code>. Many of them
+usually mean that the frames' times are far off, by some 50 ms or more: check the cameras' time sync and
+<a href="../cameras/#time">time offsets</a>.</p>
+<p><strong>It stays wrong and never recovers.</strong> The localizer gets no <a href="../cameras/#pose-candidates">pose candidates</a>, or none it can trust.</p>
 <h2 id="the-runner-falls-behind">The runner falls behind<a class="headerlink" href="#the-runner-falls-behind" title="Permanent link">&para;</a></h2>
-<p><strong><code>OVERLOADED</code> or <code>STALL</code>.</strong> The solver cannot keep up, so the runner drops whole batches or a batch waits too long. Learning is the usual
-cause: estimated tags make every update far more expensive. Keep the tags <code>FIXED</code> with a learned map in matches; while learning, a longer
+<p><strong><code>OVERLOADED</code> or <code>STALLED</code>.</strong> The solver cannot keep up, so the runner drops whole batches or a batch waits too long. Learning is the usual
+cause: estimated tags make every update far more expensive. Keep the tags <code>FIXED</code> with a learned layout in matches; while learning, a longer
 <code>estimationUpdateIntervalSeconds</code> updates less often. <code>status.meanSolveTimeSeconds()</code> and <code>p99SolveTimeSeconds()</code> show the cost, and
 <a href="../../calibration/gtsamcalibrator/#benchmark"><code>gtsamcalibrator benchmark</code></a> measures it on a log.</p>
 <h2 id="inputs-are-dropped">Inputs are dropped<a class="headerlink" href="#inputs-are-dropped" title="Permanent link">&para;</a></h2>
@@ -1832,6 +1874,9 @@ cause: estimated tags make every update far more expensive. Keep the tags <code>
 and candidates that are not real poses, frames with invalid corners, tags not in the layout, odometry gaps it bridged, and clock jumps.
 A steady count points at the code that builds that input. A frame with a corner that is not a finite number, or one that repeats a
 tag, is dropped before the gate and has no frame report; <code>inputProblemCounts().tagFrames()</code> counts it.</p>
+<h2 id="something-else">Something else<a class="headerlink" href="#something-else" title="Permanent link">&para;</a></h2>
+<p>Ask, or report a bug, in the <a href="https://github.com/levyishai/GTSAMLocalizer/issues">repository's issues</a>. A batch file or a log in which it
+happens helps the most, with the library's version (<code>GTSAMLocalizerVersion.VERSION</code>).</p>
 
 
 
@@ -1867,7 +1912,7 @@ tag, is dropped before the gate and has no frame report; <code>inputProblemCount
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../configuration/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Configuration reference">
+          <a href="../configuration/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Configuration">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1877,7 +1922,7 @@ tag, is dropped before the gate and has no frame report; <code>inputProblemCount
                 Previous
               </span>
               <div class="md-ellipsis">
-                Configuration reference
+                Configuration
               </div>
             </div>
           </a>
@@ -1907,7 +1952,7 @@ tag, is dropped before the gate and has no frame report; <code>inputProblemCount
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   

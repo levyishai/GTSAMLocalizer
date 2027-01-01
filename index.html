@@ -1078,7 +1078,7 @@
   <span class="md-ellipsis">
     
   
-    Configuration reference
+    Configuration
   
 
     
@@ -1669,13 +1669,14 @@
 and the pose resets robot code already makes, and estimates where the robot is on the field, with its uncertainty. It can
 also learn where a field's tags really are, and calibrate the cameras and the wheels.</p>
 <p>Robot code uses it through a WPILib vendordep: a Java API over a native library, for the RoboRIO and for simulation and log replay on
-Windows, Linux and macOS.
-A separate program can do the <a href="using/coprocessor/">solving on an ARM64 coprocessor</a> instead of the robot controller.</p>
+Windows, Linux and macOS. A separate program can do the <a href="using/coprocessor/">solving on an ARM64 coprocessor</a> instead of the robot
+controller.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><strong>Status: alpha, not yet verified on a robot.</strong> Everything on this site is tested in simulation: a C++ simulator with injected
-errors, PhotonVision's simulation, and the RoboRIO build under emulation. Nothing has been measured on a real robot yet; the
-<a href="results/real-robot/">real-robot validation</a> page will report it.</p>
+errors, PhotonVision's simulation, and the RoboRIO build under emulation. The localizer has not run on a real robot yet; the
+<a href="results/real-robot/">real-robot validation</a> page will report it. Only parts of the odometry were also
+<a href="using/odometry/#checked-on-recorded-matches">compared on real matches' logs</a>.</p>
 <p><strong>Disclaimer:</strong> This code has huge chunks of code which are AI assisted/generated. While it has been somewhat reviewed, and heavily
 tested in simulations - <em>USE AT YOUR OWN RISK</em>. Unfortunately I lack the time and perhaps the skills to do this solely myself. This is
 simply a library I developed for myself and neighboring teams, and saw fit to publish :)</p>
@@ -1708,7 +1709,7 @@ off, or a field whose tags are a few centimeters off its layout, biases every po
 </tr>
 <tr>
 <td><strong>Recovers when lost</strong></td>
-<td>Pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags within 5 m.</td>
+<td>The cameras' pose solves that agree with each other restart the estimate, then the last seconds are replayed. A robot placed anywhere on the field finds itself once a camera sees two or more tags within 5 m.</td>
 </tr>
 <tr>
 <td><strong>Learns the field and the robot</strong></td>
@@ -1747,14 +1748,14 @@ as it drives; WPILib's <code>SwerveDrivePoseEstimator</code>, fed with PhotonVis
 </tbody>
 </table>
 <figure>
-<video autoplay loop muted playsinline src="media/comparison-reference-tag.mp4"></video>
+<video controls autoplay loop muted playsinline src="media/comparison-reference-tag.mp4"></video>
 <figcaption>The first run, at three times real speed: the true pose in blue, GTSAMLocalizer's in green, WPILib's estimator's in red.</figcaption>
 </figure>
 
 <p>Far from the tags, on a field built exactly to its layout, with every camera calibrated and the wheels slipping hard, the robot's two
 cameras see only two tags, 6 to 7 m away. With the library's defaults, over two 90-second runs, GTSAMLocalizer's position error was
-<strong>2.1 and 1.9 cm</strong> RMS, and that of WPILib's estimator, fed the far pose solves, 18.2 and 17.8 cm. In earlier runs nearer the tags,
-the two were within about a centimeter of each other (<a href="results/simulation/#far-from-the-tags">every run, with its videos</a>).</p>
+<strong>2.1 and 1.9 cm</strong> RMS, and that of WPILib's estimator, fed the far pose solves, 18.2 and 17.8 cm. Nearer the tags, the two were within
+about a centimeter of each other (<a href="results/simulation/#far-from-the-tags">every run, with its videos</a>).</p>
 <p>Offline, from a 90-second drive and a minute of spinning, 31 tags of a 32-tag field (all but the measured one) are placed to 2.7 mm
 RMS, and camera mounts are calibrated to under 1 mm and 0.03°. Each number, with the run it comes from and what simulation does not
 model, is on the <a href="results/simulation/">simulation results</a> page.</p>
@@ -1764,6 +1765,7 @@ model, is on the <a href="results/simulation/">simulation results</a> page.</p>
 <li>Follow the <a href="getting-started/quick-start/">quick start</a>, or open one of the <a href="getting-started/examples/">examples</a>.</li>
 <li><a href="calibration/calibrating-a-robot/">Calibrate</a> your robot's cameras and wheels with <code>gtsamcalibrator</code>, from a log.</li>
 </ol>
+<p>Questions and bug reports go to the <a href="https://github.com/levyishai/GTSAMLocalizer/issues">repository's issues</a>.</p>
 
 
 
@@ -1823,7 +1825,7 @@ model, is on the <a href="results/simulation/">simulation results</a> page.</p>
       <div class="md-copyright">
   
     <div class="md-copyright__highlight">
-      GTSAMLocalizer is under the BSD 3-Clause License.
+      GTSAMLocalizer is under the Mozilla Public License 2.0.
     </div>
   
   
