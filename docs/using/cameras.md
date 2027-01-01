@@ -31,8 +31,8 @@ Two settings say how far the corners a camera reports may be from where they sho
 
 | Setting | The error it describes | Typical causes |
 | --- | --- | --- |
-| `pixelStandardDeviation` (1 px) | Each corner on its own | Blur, a noisy picture, a poor calibration |
-| `tagShiftStandardDeviationPixels` (0, off) | All four corners of a tag together, in the same direction | A tag a few centimeters off its place on the field, a camera pointed a little off, a robot that leans |
+| `pixelStandardDeviation` (1.5 px) | Each corner on its own | Blur, a noisy picture, a poor calibration |
+| `tagShiftStandardDeviationPixels` (15 px) | All four corners of a tag together, in the same direction | A tag a few centimeters off its place on the field, a camera pointed a little off, a robot that leans |
 
 They weigh the cameras against the odometry: lower values trust the cameras more.
 
@@ -42,8 +42,9 @@ so the pose steps a few centimeters whenever another tag comes into view, and th
 second one set, a tag's size and shape in the picture still count in full, and its place in the picture counts less
 ([the math](../understanding/math.md#whole-tag-shifts)).
 
-Leave it at zero while [calibrating](../calibration/calibrating-a-robot.md) or [learning the field](learning.md), where those errors are
-what is being measured.
+The defaults are for cameras that run at about 1280×800. At another resolution, scale both with the picture's width: half the width, half
+the values. Set the second to zero in a simulation whose tags are exactly where the layout says. The calibrating commands of
+[`gtsamcalibrator`](../calibration/gtsamcalibrator.md) leave it out by themselves, since those errors are what they measure.
 
 ## Limelight
 
@@ -99,14 +100,14 @@ time sync with the robot runs, which it does by default. Two settings correct a 
 | Setting | For | How to find it |
 | --- | --- | --- |
 | `timeOffsetSeconds` | Frames that are late or early by the same amount every time. The pose lags in turns while that camera sees tags. | [`gtsamcalibrator`](../calibration/calibrating-a-robot.md) measures it. |
-| `captureTimeStandardDeviationSeconds` | Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags. | In a replay that [solves again](logging-and-replay.md#two-ways-to-replay), try a few values, such as 0.004, 0.008 and 0.012, and keep the smallest past which the `REJECTED_CHI_SQUARE` frames and the pose's jumps on fast turns hardly fall any more. [This run](../results/simulation.md#when-timestamps-scatter) compares such values against the true pose. |
+| `captureTimeStandardDeviationSeconds` (0.01) | Timestamps that scatter from frame to frame. Frames are rejected, or the pose steps sideways, on fast turns far from the tags. | In a replay that [solves again](logging-and-replay.md#two-ways-to-replay), try a few values, such as 0.004, 0.008 and 0.012, and keep the smallest past which the `REJECTED_CHI_SQUARE` frames and the pose's jumps on fast turns hardly fall any more. [This run](../results/simulation.md#when-timestamps-scatter) compares such values against the true pose. |
 
 A timing error moves every corner of a frame by the corner's image velocity times the error. Turning at 2 rad/s, 5 ms is 0.01 rad,
 which is 6 cm at 6 m; since the gyro holds the heading, the localizer reads it as that sideways step. With
 `captureTimeStandardDeviationSeconds` set, a frame counts less only along the direction a timing error moves its corners, and the
 frame gate allows for it ([the math](../understanding/math.md#capture-time-noise)).
 
-Leave it at zero when the timestamps are exact: a timing noise that is not there costs the frames information on every fast turn.
+Set it to zero when the timestamps are exact: a timing noise that is not there costs the frames information on every fast turn.
 PhotonVision's simulation is not such a case as it ships: it stamps a frame up to 20 ms after the pose it rendered (see [its
 timestamps](../results/simulation.md#photonvisions-simulated-timestamps)). In the C++ simulator, modeling an 8 ms scatter cut the error
 far from the tags from 1.3 to 0.5 cm and kept the 27% of the frames the gate otherwise rejected
@@ -184,6 +185,6 @@ What the localizer asks of them, with the [defaults](configuration.md#recovery):
   A single tag has two possible solutions, and before the first pose there is no heading to tell the flipped one by.
 - A single tag's candidate is trusted only when its ambiguity is under 0.2 and its heading is within 10° of the gyro's. The localizer then
   turns it to the gyro's heading around the tag.
-- Three candidates within one second must agree to 10 cm and 2°, or two from different cameras.
-- Each one's camera must be within 5 m of the tags it saw, on average, and the frame's corners must fit the candidate. Pass a candidate in
+- Three candidates within one second must agree to 15 cm and 2°, or two from different cameras.
+- Each one's camera must be within 8 m of the tags it saw, on average, and the frame's corners must fit the candidate. Pass a candidate in
   the same batch as its frame, so this can be checked.

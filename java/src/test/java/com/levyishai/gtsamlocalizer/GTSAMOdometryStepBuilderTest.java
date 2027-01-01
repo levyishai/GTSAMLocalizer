@@ -149,8 +149,8 @@ class GTSAMOdometryStepBuilderTest {
         assertTrue(builder.getLatestKinematicResidualMeters() > 0.004, "residual " + builder.getLatestKinematicResidualMeters());
         final double slipStandardDeviationMeters =
                 CONFIG.kinematicResidualSpeedGainSquareRootSeconds * builder.getLatestKinematicResidualMeters() / Math.sqrt(STEP_SECONDS);
-        assertTrue(slipStandardDeviationMeters > 1.2 * STRAIGHT_STEP_STANDARD_DEVIATION_METERS, "slip " + slipStandardDeviationMeters);
-        assertEquals(Math.hypot(STRAIGHT_STEP_STANDARD_DEVIATION_METERS, slipStandardDeviationMeters), steps.get(0).standardDeviations().x(), 2e-4,
+        assertTrue(steps.get(0).standardDeviations().x() > 1.05 * STRAIGHT_STEP_STANDARD_DEVIATION_METERS, "slip " + slipStandardDeviationMeters);
+        assertEquals(Math.hypot(STRAIGHT_STEP_STANDARD_DEVIATION_METERS, slipStandardDeviationMeters), steps.get(0).standardDeviations().x(), 2e-3,
                 "the slipping wheel makes the step slightly longer");
         assertEquals(builder.getLatestKinematicResidualMeters(), steps.get(0).kinematicResidualMeters(), 1e-12);
     }

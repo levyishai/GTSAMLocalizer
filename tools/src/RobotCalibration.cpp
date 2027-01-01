@@ -141,7 +141,8 @@ namespace gtsamlocalizer::tools {
             result.noiseFit = std::move(noiseFit);
             if (!result.noiseFit->isConfirmed)
                 break;
-            noiseSettings.odometryNoise = result.noiseFit->model;
+            // The logs' own noise, not the recommended values, which leave room for the slips of a match.
+            noiseSettings.odometryNoise = result.noiseFit->fittedModel;
             log << "The cameras again, with the fitted odometry noise\n";
             std::string camerasErrorMessage;
             std::optional<CamerasCalibrationResult> nextCameras = calibrateCameras(segments, startConfigs, options, noiseSettings, log,

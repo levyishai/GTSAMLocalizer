@@ -37,6 +37,12 @@ class GTSAMOdometryStepBuilderOptionsTest {
         return config;
     }
 
+    private static OdometryStepConfig createFitOfAllModulesConfig() {
+        final OdometryStepConfig config = new OdometryStepConfig();
+        config.moduleSlipRejectionSpeedMetersPerSecond = 0;
+        return config;
+    }
+
     private static OdometryStepConfig createSlipRejectionConfig() {
         final OdometryStepConfig config = new OdometryStepConfig();
         config.moduleSlipRejectionSpeedMetersPerSecond = SLIP_REJECTION_SPEED_METERS_PER_SECOND;
@@ -254,7 +260,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 1);
 
         final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, 0, SLIP_STEP_SECONDS);
-        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(createFitOfAllModulesConfig(), start, end, 0, SLIP_STEP_SECONDS);
 
         assertEquals(ROBOT_METERS + SLIP_METERS / 4, fittedStep.motion().getX(), 1e-12);
         assertEquals(ROBOT_METERS, rejectingStep.motion().getX(), 1e-4);
@@ -272,7 +278,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final SwerveModulePosition[] end = createSlippingPositions(ROBOT_METERS, SLIP_METERS, 3);
 
         final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, 0, SLIP_STEP_SECONDS);
-        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(createFitOfAllModulesConfig(), start, end, 0, SLIP_STEP_SECONDS);
 
         assertEquals(ROBOT_METERS + 3 * SLIP_METERS / 4, fittedStep.motion().getX(), 1e-12);
         assertEquals(ROBOT_METERS + SLIP_METERS, rejectingStep.motion().getX(), 1e-4);
@@ -312,7 +318,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final OdometryStepConfig config = createSlipRejectionConfig();
 
         final OdometryStep rejectingStep = createStep(config, start, end, 0, SLIP_STEP_SECONDS);
-        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(createFitOfAllModulesConfig(), start, end, 0, SLIP_STEP_SECONDS);
 
         assertEquals(fittedStep.kinematicResidualMeters(), rejectingStep.kinematicResidualMeters(), 0);
         assertEquals(fittedStep.wheelYawChangeRadians(), rejectingStep.wheelYawChangeRadians(), 0);
@@ -377,7 +383,7 @@ class GTSAMOdometryStepBuilderOptionsTest {
         final SwerveModulePosition[] end = createEqualPositions(ROBOT_METERS, 0.3);
 
         final OdometryStep rejectingStep = createStep(createSlipRejectionConfig(), start, end, 0, SLIP_STEP_SECONDS);
-        final OdometryStep fittedStep = createStep(new OdometryStepConfig(), start, end, 0, SLIP_STEP_SECONDS);
+        final OdometryStep fittedStep = createStep(createFitOfAllModulesConfig(), start, end, 0, SLIP_STEP_SECONDS);
 
         assertEquals(fittedStep.motion().getX(), rejectingStep.motion().getX(), 1e-15);
         assertEquals(fittedStep.motion().getY(), rejectingStep.motion().getY(), 1e-15);

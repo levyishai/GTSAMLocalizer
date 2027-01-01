@@ -129,7 +129,7 @@ a first pose to a localizer started without a reset. Each recovery is in the res
 code submits a reset.
 
 A push or a wrong reset can leave a pose that is wrong and still confident: every frame then contradicts it, and is rejected. The localizer
-does not wait until it is LOST there. After half a second of it (`contradictionSeconds`) and at least five such frames, it recovers as soon
+does not wait until it is LOST there. After 0.2 s of it (`contradictionSeconds`) and at least five such frames, it recovers as soon
 as candidates captured since then agree. That is usually within a second, also after a reset to the other alliance's side of the field; a
 heading far off can take about two, since the candidates have to disagree with the gyro for a while first. Robot code sees the pose jump
 back, and the event in `reinitEvents`.

@@ -1,10 +1,10 @@
 package com.levyishai.gtsamlocalizer.config;
 
 /**
- * For a field with ramps or bumps: the cameras tilt with the robot, by the roll and pitch the gyro read, which every odometry step carries
+ * For a robot that leans, on ramps and bumps, when it is pushed and when it brakes hard: the cameras tilt with the robot, by the roll and pitch the gyro read, which every odometry step carries
  * ({@link com.levyishai.gtsamlocalizer.OdometryStep#gyroRollRadians} and
  * {@link com.levyishai.gtsamlocalizer.OdometryStep#gyroPitchRadians}). Without it, a tilted robot's cameras are taken to be level, and what
- * they see moves the pose by meters. It is off by default: on a flat field it adds nothing but the gyro's own errors.
+ * they see moves the pose by meters. It is on by default: a robot whose steps carry no tilt counts as level.
  * <p>
  * The robot's pose stays the one on the flat floor: its height, roll and pitch stay near zero, and the gyro's tilt is not part of it. It is
  * held there by this class's standard deviations instead of the config's {@link GTSAMLocalizerConfig#planarHeightStandardDeviationMeters}
@@ -16,9 +16,9 @@ package com.levyishai.gtsamlocalizer.config;
  */
 public class GyroTiltConfig {
     /** Whether the gyro's roll and pitch tilt the cameras. */
-    public boolean isEnabled = false;
+    public boolean isEnabled = true;
     /** How much the robot's height may vary, as a standard deviation in meters. Two or three times this still fits. */
-    public double heightStandardDeviationMeters = 0.05;
+    public double heightStandardDeviationMeters = 0.1;
     /** How far the gyro's roll and pitch may be from the robot's real ones, as a standard deviation in radians. */
-    public double tiltStandardDeviationRadians = Math.toRadians(1);
+    public double tiltStandardDeviationRadians = Math.toRadians(2);
 }

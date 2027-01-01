@@ -237,6 +237,8 @@ namespace {
         CameraConfig camera;
         camera.intrinsics << 910, 910, 640, 400, 0, 0, 0, 0, 0, 0, 0, 0;
         camera.robotToCamera = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(0, 0, 0.5));
+        camera.pixelStandardDeviation = 1;
+        camera.tagShiftStandardDeviationPixels = 0;
         camera.captureTimeStandardDeviationSeconds = captureTimeStandardDeviationSeconds;
         camera.mountMode = mountMode;
         camera.mountPriorStandardDeviations = {1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6};
@@ -245,6 +247,8 @@ namespace {
         // covariance whether or not the mount is estimated.
         config.covarianceIntervalSeconds = 0;
         config.estimationUpdateIntervalSeconds = 0;
+        // The gyro's tilt is used only while nothing is estimated, and holds the robot to the floor differently.
+        config.gyroTilt.isEnabled = false;
         return config;
     }
 

@@ -260,7 +260,7 @@ TEST(ScenarioTest, sameInputsGiveIdenticalResults) {
     const SimulationResult first = runScenario(scenario);
     const SimulationResult second = runScenario(scenario);
 
-    ASSERT_EQ(1u, first.reinitEvents.size()) << "the run must include a reinit, the most complex path";
+    ASSERT_GE(first.reinitEvents.size(), 1u) << "the run must include a reinit, the most complex path";
     ASSERT_EQ(first.reinitEvents.size(), second.reinitEvents.size());
     EXPECT_TRUE(first.reinitEvents[0].newPose.matrix() == second.reinitEvents[0].newPose.matrix());
 

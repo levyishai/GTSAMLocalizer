@@ -56,6 +56,7 @@ class GTSAMOdometryStepBuilderReferenceTest {
     private static void assertStepsMatchTheReference(Translation2d[] moduleLocations, long seed) {
         final OdometryStepConfig config = new OdometryStepConfig();
         config.isMidpointSteeringAngleEnabled = false;
+        config.moduleSlipRejectionSpeedMetersPerSecond = 0;
         final GTSAMOdometryStepBuilder builder = new GTSAMOdometryStepBuilder(moduleLocations, config);
         final ReferenceOdometryStepBuilder reference = new ReferenceOdometryStepBuilder(moduleLocations, config);
         final RandomDrive drive = new RandomDrive(moduleLocations.length, seed);

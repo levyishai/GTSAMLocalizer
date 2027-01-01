@@ -212,19 +212,15 @@ namespace gtsamlocalizer::tools {
         };
     }
 
-    bool holdToCalibrationConditions(LocalizerConfig &config) {
+    void holdToCalibrationConditions(LocalizerConfig &config) {
         const LocalizerConfig defaults;
-        const bool isLoose = config.gyroTilt.isEnabled || config.planarHeightStandardDeviationMeters > defaults.planarHeightStandardDeviationMeters ||
-                             config.planarTiltStandardDeviationRadians > defaults.planarTiltStandardDeviationRadians;
-        bool hasTagShift = false;
         for (auto &[cameraID, camera] : config.cameras) {
-            hasTagShift = hasTagShift || camera.tagShiftStandardDeviationPixels > 0;
             camera.tagShiftStandardDeviationPixels = 0;
+            camera.captureTimeStandardDeviationSeconds = 0;
         }
         config.gyroTilt.isEnabled = false;
         config.planarHeightStandardDeviationMeters = std::min(config.planarHeightStandardDeviationMeters, defaults.planarHeightStandardDeviationMeters);
         config.planarTiltStandardDeviationRadians = std::min(config.planarTiltStandardDeviationRadians, defaults.planarTiltStandardDeviationRadians);
-        return isLoose || hasTagShift;
     }
 
     LocalizerConfig getStartConfig(const LogSegment &segment, std::string *mapErrorMessage) {
