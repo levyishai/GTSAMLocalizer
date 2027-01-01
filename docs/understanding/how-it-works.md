@@ -68,8 +68,7 @@ disagree, the robust loss limits the rest, and the position error stays under a 
 
 An accepted frame's corners become one factor (one per tag while tags are learned, unless the camera has
 [timing noise](math.md#capture-time-noise) set), which says of each corner: "this point of this
-tag, projected through this camera's lens from this pose, lands at this pixel, give or take the camera's pixel noise" (1 px by
-default). The projection uses the camera's full calibration, so lens distortion is modeled, not ignored. A robust loss (Huber) limits
+tag, projected through this camera's lens from this pose, lands at this pixel, give or take the camera's [pixel noise](../using/cameras.md#pixel-noise)". The projection uses the camera's full calibration, so lens distortion is modeled, not ignored. A robust loss (Huber) limits
 how hard any one corner can pull, so a corner that slips past the gate still cannot drag the pose.
 
 ## 6. The smoother update
@@ -93,12 +92,12 @@ Pose candidates are camera pose solves robot code passes along, such as PhotonVi
 They are used only to recover, when the localizer is LOST, when the frames keep contradicting its pose, or when robot code asks for it:
 
 - A candidate must be believable on its own: a multi-tag solve, or a single tag's with a low ambiguity whose heading agrees with the
-  gyro; its tags must be close enough (5 m), and its own frame's corners must fit it.
+  gyro; its tags must be close enough (8 m), and its own frame's corners must fit it.
 - A single tag's candidate is turned around its tag to the gyro's heading. A camera measures the direction and distance of a tag well, and
   the way the tag faces poorly, and the pose solve takes the robot's place from both.
-- Three candidates within one second, or two from different cameras, must agree with each other, to 10 cm and 2°, once the odometry has
+- Three candidates within one second, or two from different cameras, must agree with each other, to 15 cm and 2°, once the odometry has
   moved them to the same time.
-- Before the localizer is LOST, the frames must have contradicted the pose for half a second: none accepted, and at least five rejected by
+- Before the localizer is LOST, the frames must have contradicted the pose for 0.2 s: none accepted, and at least five rejected by
   the gate or out of view from the pose. Only candidates newer than the last accepted frame count then, since the older ones fit the pose
   that has gone wrong. What usually made it wrong is wheels that turned without moving the robot, so the candidates may also differ by the
   distance the wheels report between them, and the newest count most.
@@ -106,7 +105,7 @@ They are used only to recover, when the localizer is LOST, when the frames keep 
   it, so nothing since is lost.
 
 The gyro's heading is kept through a recovery unless the candidates consistently disagree with it by more than 15° for half a second, as
-after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once its cameras have seen two tags within 5 m,
+after a wrong heading reset. A robot placed anywhere on the field finds itself this way, once its cameras have seen two tags within 8 m,
 in one frame or one after the other. One tag's solves cannot start it, since there is no heading yet to reject a flipped one.
 
 <figure>

@@ -237,6 +237,8 @@ namespace {
         CameraConfig camera;
         camera.intrinsics << 910, 910, 640, 400, 0, 0, 0, 0, 0, 0, 0, 0;
         camera.robotToCamera = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(0, 0, 0.5));
+        camera.pixelStandardDeviation = 1;
+        camera.tagShiftStandardDeviationPixels = 0;
         camera.captureTimeStandardDeviationSeconds = captureTimeStandardDeviationSeconds;
         camera.mountMode = mountMode;
         camera.mountPriorStandardDeviations = {1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6};

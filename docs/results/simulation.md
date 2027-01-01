@@ -27,13 +27,14 @@ hide in both. Unless a test says otherwise:
 | Part | Setting |
 | --- | --- |
 | Robot path | A sweeping figure across the field at up to about 3 m/s, turning and spinning all the while. |
-| Cameras | Four, one near each corner of the robot, facing outward and tilted 20° up; 1280×800, 30 frames a second, 35 ms latency with 10 ms of jitter, 0.5 px corner noise, tags up to 6 m. The localizer is told 1 px. |
+| Cameras | Four, one near each corner of the robot, facing outward and tilted 20° up; 1280×800, 30 frames a second, 35 ms latency with 10 ms of jitter, 0.5 px corner noise, tags up to 6 m. The localizer is told 1 px. The tags are exactly where the layout says and the robot stands level unless a test says otherwise, so the settings for that on a real field (the tag shift and the timing noise) are off. |
 | Odometry | 250 Hz; every step has its own random error of 0.2 mm and 2% of its length. Random errors mostly cancel, so over 10 m or more this is a drift of only 0.1 to 0.3% of the distance, much less than a real swerve's. The tests about drift add a wheel radius error, a slip or a collision. Reported to the localizer as 1.5 times the real noise. |
 | Pose candidates | One per frame, with 3 cm and 0.6° of noise. |
 
 **PhotonVision's simulation** runs a WPILib robot project with GTSAMLocalizer beside WPILib's `SwerveDrivePoseEstimator`, which gets
 each camera's PhotonVision pose solve in the usual way: standard deviations that grow with the distance to the tags and shrink with
-their number, and solves with an ambiguity over 0.4, tags beyond 7 m, or an implausible jump from the current estimate rejected.
+their number, and solves with an ambiguity over 0.4, tags beyond 7 m, or an implausible jump from the current estimate rejected. Its
+runs on this page were made with the same settings off, and 1 px.
 
 ## Against WPILib's estimator
 

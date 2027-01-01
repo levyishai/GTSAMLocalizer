@@ -328,7 +328,11 @@ namespace gtsamlocalizer::simulator {
             CameraConfig camera;
             camera.robotToCamera = simulatedCamera.robotToCamera;
             camera.intrinsics = simulatedCamera.intrinsics;
+            // The simulated field and cameras are exact but for the errors a scenario asks for, so none of the defaults that allow for a real
+            // field's apply.
             camera.pixelStandardDeviation = 1.0;
+            camera.tagShiftStandardDeviationPixels = 0;
+            camera.captureTimeStandardDeviationSeconds = 0;
             config.cameras[simulatedCamera.cameraID] = camera;
         }
         return config;

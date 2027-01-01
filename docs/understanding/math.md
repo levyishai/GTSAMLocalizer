@@ -305,5 +305,5 @@ the frame's timing as known several times over and loses that the tags of one fr
 uncertain, the gate evaluates $d^2$ by the Woodbury identity on the 6×6 $P$ instead of on $S$, and $\dot{\bar{z}}$ is then a seventh
 column beside $H$'s six, with variance $\sigma_t^2$.
 
-**In practice:** set `captureTimeStandardDeviationSeconds` to the timestamps' scatter, and leave it at zero when they are exact (see
+**In practice:** set `captureTimeStandardDeviationSeconds` to the timestamps' scatter, and to zero when they are exact (see
 [cameras](../using/cameras.md#time)). Far tags on a fast turn show the difference first.

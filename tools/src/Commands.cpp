@@ -17,6 +17,7 @@
 #include "gtsamlocalizer/MapFile.h"
 #include "gtsamlocalizer/Version.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -172,10 +173,16 @@ namespace gtsamlocalizer::tools {
                 if (!mapError.empty())
                     std::cerr << "warning: " << segment.name << ": its saved map cannot be read (" << mapError
                               << "), so it starts from its config's values, as the robot did\n";
-                if (!isBenchmark && holdToCalibrationConditions(config))
-                    std::cerr << "note: " << segment.name << ": its config lets the robot tilt or rise (gyroTilt, or the planar standard deviations), "
-                              << "or the tags shift in the picture (tagShiftStandardDeviationPixels). A calibration holds the robot to the flat floor as "
-                              << "the defaults do, and allows no shift. A --priors file can change that\n";
+                if (!isBenchmark) {
+                    const bool hasOwnTimingNoise = std::any_of(config.cameras.begin(), config.cameras.end(), [](const auto &camera) {
+                        return camera.second.captureTimeStandardDeviationSeconds != 0 &&
+                               camera.second.captureTimeStandardDeviationSeconds != CameraConfig().captureTimeStandardDeviationSeconds;
+                    });
+                    if (hasOwnTimingNoise)
+                        std::cerr << "note: " << segment.name << ": a calibration leaves out the cameras' timing noise "
+                                  << "(captureTimeStandardDeviationSeconds). To calibrate with it, set it in a --priors file\n";
+                    holdToCalibrationConditions(config);
+                }
                 for (size_t i = 0; i < results.size(); i++) {
                     std::vector<std::string> notes;
                     if (!applyResult(results[i], config, inputs.odometryNoise, notes, errorMessage)) {

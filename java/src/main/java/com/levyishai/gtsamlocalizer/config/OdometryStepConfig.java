@@ -32,7 +32,7 @@ public class OdometryStepConfig {
      * The translation standard deviation after moving one meter. It grows with the square root of the distance: twice as much after 4 m. The
      * default is larger than the random errors of a good drive, since a slip pushes many steps the same way.
      */
-    public double translationStandardDeviationMetersPerSquareRootMeter = 0.02;
+    public double translationStandardDeviationMetersPerSquareRootMeter = 0.12;
     /**
      * How much a slip adds to the translation standard deviation, by the kinematic residual (meters the wheels measured that no rigid
      * motion explains): the standard deviation, in meters, after one second in which the residual grows by one meter per second. It is
@@ -90,10 +90,10 @@ public class OdometryStepConfig {
      * modules, keep the fit of all modules.
      * <p>
      * The step's standard deviations, kinematic residual and wheel yaw change stay those of the fit of all modules, so the noise formula
-     * keeps describing a step from its logged signals, and a step with a module that disagreed stays less trusted. Zero, the default,
-     * turns it off.
+     * keeps describing a step from its logged signals, and a step with a module that disagreed stays less trusted. Zero turns it
+     * off.
      */
-    public double moduleSlipRejectionSpeedMetersPerSecond = 0;
+    public double moduleSlipRejectionSpeedMetersPerSecond = 0.5;
     /**
      * Whether every step carries what each module read over it, for the offline tools that calibrate the modules. The localizer does not
      * use the readings, so this never changes a step's motion or its uncertainty. Turning it off makes the batch messages and the batch

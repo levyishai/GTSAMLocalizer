@@ -106,22 +106,22 @@ namespace gtsamlocalizer {
         /** The calibration, as CameraModel::Intrinsics describes it; CameraModel::createIntrinsics converts PhotonVision's form. */
         CameraModel::Intrinsics intrinsics = CameraModel::Intrinsics::Zero();
         /** The noise of the detected corners, in pixels. */
-        double pixelStandardDeviation = 1.0;
+        double pixelStandardDeviation = 1.5;
         /** How much later than its reported capture time the camera really captures a frame. */
         double timeOffsetSeconds = 0;
         /**
          * How far a frame's real capture time may be from the one it reports, frame to frame (after the time offset): timestamp jitter,
          * the exposure, a rolling shutter's readout. A timing error moves every corner of the frame by its image velocity times the error,
-         * which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's corners. Zero, the
-         * default, trusts the timestamps exactly; a timing noise set where there is none costs the frames information on every fast turn.
+         * which grows with the camera's speed and turn rate, so the localizer counts it as noise shared by the frame's corners. Zero
+         * trusts the timestamps exactly; a timing noise set where there is none costs the frames information on every fast turn.
          */
-        double captureTimeStandardDeviationSeconds = 0;
+        double captureTimeStandardDeviationSeconds = 0.01;
         /**
          * How far a whole tag may be shifted in this camera's picture, all four corners alike, as a standard deviation in pixels along each
          * axis: a tag a little off its place, a camera pointed a little off, a robot that leans. Unlike the corners' own noise it does not
          * average out over the corners. Zero for none.
          */
-        double tagShiftStandardDeviationPixels = 0;
+        double tagShiftStandardDeviationPixels = 15;
 
         EstimationMode mountMode = EstimationMode::FIXED;
         EstimationMode intrinsicsMode = EstimationMode::FIXED;
@@ -198,14 +198,14 @@ namespace gtsamlocalizer {
         double planarTiltStandardDeviationRadians = 0.001;
 
         /**
-         * For a field with ramps or bumps: the cameras tilt with the robot, by the roll and pitch the gyro read (OdometryStep::gyroRollRadians
+         * For a robot that leans, as on ramps and bumps: the cameras tilt with the robot, by the roll and pitch the gyro read (OdometryStep::gyroRollRadians
          * and gyroPitchRadians). The robot's pose stays the one on the flat floor. It is held there less tightly than without, by these
          * standard deviations instead of the two above: the tags show how high the robot stands, and what the gyro's tilt is wrong by.
          */
         struct GyroTilt {
             bool isEnabled = false;
-            double heightStandardDeviationMeters = 0.05;
-            double tiltStandardDeviationRadians = 3.14159265358979323846 / 180;
+            double heightStandardDeviationMeters = 0.1;
+            double tiltStandardDeviationRadians = 2 * 3.14159265358979323846 / 180;
         };
         GyroTilt gyroTilt;
 
@@ -271,7 +271,7 @@ namespace gtsamlocalizer {
             /** Candidates older than this are forgotten. */
             double candidateWindowSeconds = 1.0;
             /** Candidates agree when they are within these distances of each other, after moving them to the same time with odometry. */
-            double agreementDistanceMeters = 0.10;
+            double agreementDistanceMeters = 0.15;
             double agreementAngleRadians = 2 * 3.14159265358979323846 / 180;
             /** A reinit needs this many agreeing candidates, or agreeing candidates from at least two cameras. */
             int minimumAgreeingCandidates = 3;
@@ -286,7 +286,7 @@ namespace gtsamlocalizer {
              * When a candidate's own frame is in the same batch (the same camera and capture time), the candidate is only trusted if its
              * camera was at most this far from the frame's tags, on average: far tags give poor poses.
              */
-            double maximumCandidateTagDistanceMeters = 5.0;
+            double maximumCandidateTagDistanceMeters = 8.0;
             /**
              * ...and if the frame's corners, projected from the candidate's pose on the floor, land at most this far from where the camera
              * saw them (RMS, in pixels). It only catches gross errors: a candidate a few centimeters off, seen from a meter away, is already
@@ -301,14 +301,14 @@ namespace gtsamlocalizer {
             double headingCorrectionMinimumAngleRadians = 15 * 3.14159265358979323846 / 180;
             double headingCorrectionMinimumSpanSeconds = 0.5;
             /** The minimum time between two reinitializations. */
-            double cooldownSeconds = 2.0;
+            double cooldownSeconds = 0.2;
             /**
              * A localizer that has a pose may also reinitialize before it is LOST, once no frame was accepted for this long while the
              * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see, or wheels that turned
              * without moving the robot. One tag is enough, since that is often all a camera sees, so a tag that was moved by more than the
              * gate allows takes the pose with it while it is the only one in sight. A value of lostAfterSeconds or more turns it off.
              */
-            double contradictionSeconds = 0.5;
+            double contradictionSeconds = 0.2;
             /** The standard deviations of the prior that a reinit puts on the candidate pose: x, y, z, roll, pitch, yaw. */
             double positionStandardDeviationMeters = 0.05;
             double headingStandardDeviationRadians = 0.05;
