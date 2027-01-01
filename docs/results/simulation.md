@@ -253,8 +253,8 @@ over the same time.
 | --- | --- | --- |
 | `kidnappedStartInitializesFromCandidates` | No reset at all. | A pose from the first agreeing candidates; 0.97 cm max from 3 s. |
 | `recoversQuicklyFromAPushTheOdometryDidNotSee` | The robot moved by 25 cm, 50 cm and 1 m, which odometry cannot see. | Recovered within 1.5 s; 0.59, 0.69 and 0.86 cm max after that. With the quick recovery off, 28 cm, 50 cm and 1.02 m over the same time. |
-| `recoversQuicklyFromAResetToTheOtherAlliancesSide` | A confident reset to the same place on the other alliance's side, half a turn off. | Recovered after 0.52 s. |
-| `recoversWhileAndAfterTheWheelsTurnInPlace` | The robot held in place for a second while its wheels drive on, with a recovery allowed every 0.2 s. | 0.8 cm max from 0.75 s after it ends. With the quick recovery off, 2.0 m. |
+| `recoversQuicklyFromAResetToTheOtherAlliancesSide` | A confident reset to the same place on the other alliance's side, half a turn off. | Recovered after 0.55 s. |
+| `recoversWhileAndAfterTheWheelsTurnInPlace` | The robot held in place for a second while its wheels drive on, with a recovery allowed every 0.2 s. | 1.1 cm max from 0.75 s after it ends. With the quick recovery off, 2.0 m. |
 | `oneTagThatKeepsContradictingThePoseMovesIt` | A robot at rest in front of one tag, moved 40 cm from its layout pose. | The pose moves with the tag, once, within a second: one tag cannot tell this from a push. |
 | `recoversWhileTheRobotStandsOnARamp` | A reset 2.2 m off, with the robot on a ramp of up to 15°, up to 13 cm above the floor, and the gyro's tilt on. | Recovered; 1.7 cm max from 3 s. With the setting off, no recovery on the ramp. |
 | `recoversAfterACollisionMovesTheRobot` | A 58 cm shift odometry cannot see. | Recovered; 0.80 cm max from 8 s after the collision. |
