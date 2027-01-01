@@ -171,7 +171,7 @@ namespace gtsamlocalizer {
         /** How far back in time the smoother keeps robot poses. Older frames are rejected. */
         double smootherLagSeconds = 2.0;
         /** The smoother relinearizes after this many updates. */
-        int relinearizeSkip = 10;
+        int relinearizeSkip = 1;
         /** The pose covariance is recalculated at most this often, in robot time, because it costs solver time. */
         double covarianceIntervalSeconds = 0.1;
         /**

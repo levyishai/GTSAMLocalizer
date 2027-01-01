@@ -34,15 +34,17 @@ import java.util.List;
  * the localizer as motion. A jump is recognized by a large wheel versus gyro mismatch, or a smaller one shortly after
  * {@link #expectGyroJump}.
  * <p>
- * Two options change how a step's motion is made: a module's displacement along its steering angle halfway through the step
- * ({@link OdometryStepConfig#isMidpointSteeringAngleEnabled}, on by default), and less weight for a module that disagrees with the others
- * ({@link OdometryStepConfig#moduleSlipRejectionSpeedMetersPerSecond}, off by default).
+ * Three options change how a step's motion is made, all on by default: a module's displacement along its steering angle halfway through the
+ * step ({@link OdometryStepConfig#isMidpointSteeringAngleEnabled}), less weight for a module that disagrees with the others
+ * ({@link OdometryStepConfig#moduleSlipRejectionSpeedMetersPerSecond}), and the lag and the limit of the tires' grip between the wheels'
+ * motion and the robot's ({@link OdometryStepConfig#wheelGripLagSeconds}).
  * <p>
  * It is not thread-safe: call it from one thread (the odometry thread, say), or synchronize the calls.
  */
 public class GTSAMOdometryStepBuilder {
     private final OdometryStepConfig config;
     private final SwerveStepKinematics kinematics;
+    private final WheelGripModel wheelGripModel = new WheelGripModel();
     private SwerveModulePosition[] previousWheelPositions = null;
     private Rotation2d previousGyroRotation = null;
     private double previousTimestampSeconds = 0;
@@ -185,10 +187,12 @@ public class GTSAMOdometryStepBuilder {
 
         final double durationSeconds = timestampSeconds - previousTimestampSeconds;
         final double yawChangeRadians = isGyroJump ? wheelTwist.dtheta : gyroYawChangeRadians;
-        final Translation2d translation = shouldRejectSlip(isGyroJump) ?
+        final Translation2d wheelTranslation = shouldRejectSlip(isGyroJump) ?
                 kinematics.calculateSlipRejectingTranslation(moduleDisplacements, gyroYawChangeRadians,
                         config.moduleSlipRejectionSpeedMetersPerSecond * durationSeconds) :
                 new Translation2d(wheelTwist.dx, wheelTwist.dy);
+        final Translation2d translation = wheelGripModel.calculateRobotTranslation(wheelTranslation, yawChangeRadians, durationSeconds,
+                config.wheelGripLagSeconds, config.wheelGripMaximumAccelerationMetersPerSecondSquared);
         final Pose2d endPose = Pose2d.kZero.exp(new Twist2d(translation.getX(), translation.getY(), yawChangeRadians));
         final boolean isCollision = timestampSeconds <= collisionEndTimestampSeconds;
         wasCollisionDetected |= isCollision;

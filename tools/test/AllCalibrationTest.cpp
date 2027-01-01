@@ -1,3 +1,4 @@
+#include "SegmentRun.h"
 #include "AllCalibration.h"
 #include "ToolScenarios.h"
 
@@ -48,6 +49,8 @@ TEST(AllCalibrationTest, everythingIsCalibratedFromFieldLogs) {
         for (auto &[cameraID, camera] : config.cameras)
             camera.robotToCamera = camera.robotToCamera * gtsam::Pose3(gtsam::Rot3::Ypr((cameraID % 2 == 0 ? 1.5 : -1.5) * DEGREES, -DEGREES, 0),
                                                                        gtsam::Point3(0.015, -0.01, 0.01));
+        // As the command does before it calibrates.
+        holdToCalibrationConditions(config);
         segments.push_back(createSegment(simulator::Simulation::run(*scenario, config), config, segments.empty() ? "spin" : "drive"));
         configs.push_back(config);
     }

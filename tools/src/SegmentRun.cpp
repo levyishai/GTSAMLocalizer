@@ -212,8 +212,14 @@ namespace gtsamlocalizer::tools {
         };
     }
 
+    namespace {
+        /** Smoother updates between relinearizations in a calibration. */
+        constexpr int CALIBRATION_RELINEARIZE_SKIP = 10;
+    }
+
     void holdToCalibrationConditions(LocalizerConfig &config) {
         const LocalizerConfig defaults;
+        config.relinearizeSkip = std::max(config.relinearizeSkip, CALIBRATION_RELINEARIZE_SKIP);
         for (auto &[cameraID, camera] : config.cameras) {
             camera.tagShiftStandardDeviationPixels = 0;
             camera.captureTimeStandardDeviationSeconds = 0;

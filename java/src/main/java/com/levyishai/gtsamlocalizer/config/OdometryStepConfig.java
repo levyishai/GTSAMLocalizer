@@ -32,13 +32,13 @@ public class OdometryStepConfig {
      * The translation standard deviation after moving one meter. It grows with the square root of the distance: twice as much after 4 m. The
      * default is larger than the random errors of a good drive, since a slip pushes many steps the same way.
      */
-    public double translationStandardDeviationMetersPerSquareRootMeter = 0.12;
+    public double translationStandardDeviationMetersPerSquareRootMeter = 0.1;
     /**
      * How much a slip adds to the translation standard deviation, by the kinematic residual (meters the wheels measured that no rigid
      * motion explains): the standard deviation, in meters, after one second in which the residual grows by one meter per second. It is
      * proportional to that speed, and to the square root of how long it lasts.
      */
-    public double kinematicResidualSpeedGainSquareRootSeconds = 0.12;
+    public double kinematicResidualSpeedGainSquareRootSeconds = 0.1;
     /**
      * How much a slip adds to the translation standard deviation, by the wheel versus gyro yaw mismatch: the standard deviation, in
      * meters, after one second in which the mismatch grows by one radian per second.
@@ -67,8 +67,11 @@ public class OdometryStepConfig {
     public double collisionTiltThresholdDegrees = 5;
     /** How long after a collision its steps keep the collision factor, in seconds. */
     public double collisionHoldSeconds = 0.25;
-    /** What the standard deviations are multiplied by during a collision. */
-    public double collisionStandardDeviationFactor = 10;
+    /**
+     * What the standard deviations are multiplied by during a collision. A robot that leans for half a second on a ramp is usually off by
+     * centimeters, and a large factor makes the localizer expect a meter, which lets one far tag move the pose by as much as its own error.
+     */
+    public double collisionStandardDeviationFactor = 3;
 
     /**
      * Whether a module's displacement over a step is taken along its steering angle halfway through the step, and shortened to the chord of
@@ -94,6 +97,21 @@ public class OdometryStepConfig {
      * off.
      */
     public double moduleSlipRejectionSpeedMetersPerSecond = 0.5;
+    /**
+     * How long the robot's velocity takes to follow its wheels' velocity while they grip, in seconds. A tire only pushes while it slips a
+     * little, so under acceleration the wheels are ahead of the robot by about this time's worth of it, and while braking behind it. A
+     * step's translation is the robot's, not the wheels'. At a steady velocity the two are the same.
+     * <p>
+     * It grows as the tread wears, and its exact value matters little. Zero turns the grip model off, and the robot then moves exactly as
+     * its wheels.
+     */
+    public double wheelGripLagSeconds = 0.03;
+    /**
+     * The acceleration the tires' grip allows, in meters per second squared, about the friction coefficient times gravity. Wheels that
+     * change their velocity faster slide, and the robot follows at this rate. It is above zero, and has no effect with a
+     * {@link #wheelGripLagSeconds} of zero.
+     */
+    public double wheelGripMaximumAccelerationMetersPerSecondSquared = 10;
     /**
      * Whether every step carries what each module read over it, for the offline tools that calibrate the modules. The localizer does not
      * use the readings, so this never changes a step's motion or its uncertainty. Turning it off makes the batch messages and the batch
@@ -136,7 +154,7 @@ public class OdometryStepConfig {
 
     /**
      * Checks that every value can be used: the floors, the collision factor and the thresholds above zero, and the other noise values, the
-     * times and the slip rejection speed zero or more.
+     * times and the slip rejection speed zero or more, and the grip's acceleration above zero.
      *
      * @throws IllegalArgumentException naming the first value that cannot
      */
@@ -156,6 +174,8 @@ public class OdometryStepConfig {
         requirePositive("collisionTiltThresholdDegrees", collisionTiltThresholdDegrees);
         requireNotNegative("collisionHoldSeconds", collisionHoldSeconds);
         requireNotNegative("moduleSlipRejectionSpeedMetersPerSecond", moduleSlipRejectionSpeedMetersPerSecond);
+        requireNotNegative("wheelGripLagSeconds", wheelGripLagSeconds);
+        requirePositive("wheelGripMaximumAccelerationMetersPerSecondSquared", wheelGripMaximumAccelerationMetersPerSecondSquared);
     }
 
     private static void requirePositive(String name, double value) {
