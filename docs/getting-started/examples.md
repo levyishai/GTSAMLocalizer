@@ -38,7 +38,9 @@ Everything in the basic example, and:
 - **Simulation:** Phoenix's drivetrain simulation and PhotonLib's camera simulation, so the whole program runs on a computer. The
   simulated robot really drives 2% farther than its wheels report, so its odometry drifts and the cameras have something to correct.
   The true pose and the localizer's are published to NetworkTables for AdvantageScope.
-- **Quality signals:** the Pigeon's pitch, roll and acceleration go to the step builder, so collisions and tipping are flagged.
+- **One constants file:** `LocalizationConstants` has what a team sets, in the groups of the [configuration](../using/configuration.md)
+  page: the cameras, the measured wheel scale, and three options. Everything else keeps the library's defaults.
+- **The gyro:** the Pigeon's pitch and roll tilt the cameras with the robot, and its acceleration flags collisions.
 - **The pose now:** `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
 - **Faults:** the localizer's health and any fault are on the dashboard, a localizer that faulted is started again at the pose the robot
   had, and its warnings about its config are reported to the Driver Station.

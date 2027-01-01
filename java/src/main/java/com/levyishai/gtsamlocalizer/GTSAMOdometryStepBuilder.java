@@ -55,6 +55,15 @@ public class GTSAMOdometryStepBuilder {
     private int droppedSampleCount = 0, gyroJumpCount = 0;
 
     /**
+     * A builder that uses {@link OdometryStepConfig}'s defaults, its noise formula included, which suit most swerve drives.
+     *
+     * @param moduleLocations the swerve modules' locations relative to the robot's center, in the order of the wheel positions
+     */
+    public GTSAMOdometryStepBuilder(Translation2d[] moduleLocations) {
+        this(moduleLocations, new OdometryStepConfig());
+    }
+
+    /**
      * @param moduleLocations the swerve modules' locations relative to the robot's center, in the order of the wheel positions
      * @param config          the noise formula and the thresholds, read on every step, so a change to it takes effect on the next step
      * @throws IllegalArgumentException if a value of the config cannot be used (see {@link OdometryStepConfig#validate})

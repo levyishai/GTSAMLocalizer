@@ -17,8 +17,8 @@ frontCamera.robotToCamera = ROBOT_TO_FRONT_CAMERA;    // the camera's pose on th
 config.cameras.put(FRONT_CAMERA_ID, frontCamera);
 ```
 
-The config holds the field's tags, each camera, and the solver's settings; the defaults suit a typical robot (see the
-[configuration reference](../using/configuration.md)). Each camera also needs its lens calibration, which PhotonVision reports once it is
+The config holds the field's tags, each camera, and the solver's settings; the defaults suit a typical robot, and
+[configuration](../using/configuration.md) lists the few things to set. Each camera also needs its lens calibration, which PhotonVision reports once it is
 connected:
 
 ```java

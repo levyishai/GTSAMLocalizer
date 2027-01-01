@@ -46,7 +46,7 @@ public class ReinitConfig {
      * A localizer that has a pose also reinitializes before it is LOST, once it accepted no frame for this long, in seconds, while the
      * cameras kept seeing tags where the pose does not expect them, as after a push the odometry did not see, or wheels that turned without
      * moving the robot. One tag is enough, since that is often all a camera sees, so a tag that was moved by more than the gate allows takes
-     * the pose with it while it is the only one in sight. A value of {@link GTSAMLocalizerConfig#lostAfterSeconds} or more turns it off.
+     * the pose with it while it is the only one in sight. A value of {@link AdvancedConfig#lostAfterSeconds} or more turns it off.
      */
     public double contradictionSeconds = 0.2;
     /** The standard deviation, in meters, of the prior a reinitialization puts on the new pose's position. */

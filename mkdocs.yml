@@ -103,7 +103,7 @@ nav:
       - Learning the field and the cameras: using/learning.md
       - Logging and replay: using/logging-and-replay.md
       - Solving on a coprocessor: using/coprocessor.md
-      - Configuration reference: using/configuration.md
+      - Configuration: using/configuration.md
       - Troubleshooting: using/troubleshooting.md
   - Calibration:
       - Calibrating a robot: calibration/calibrating-a-robot.md

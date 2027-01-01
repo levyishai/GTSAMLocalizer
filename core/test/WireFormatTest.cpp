@@ -572,6 +572,7 @@ TEST(WireFormatTest, fieldsAnOlderWriterDidNotWriteGetTheirDefaults) {
     expected.swerveModuleLocations.clear();
     expected.reinit.contradictionSeconds = std::numeric_limits<double>::infinity();
     expected.gyroTilt = LocalizerConfig::GyroTilt();
+    expected.gyroTilt.isEnabled = false;
     EXPECT_EQ(WireFormat::encodeConfig(expected), WireFormat::encodeConfig(decoded.value()));
 }
 

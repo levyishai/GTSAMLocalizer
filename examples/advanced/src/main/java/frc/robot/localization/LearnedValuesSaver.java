@@ -2,6 +2,7 @@ package frc.robot.localization;
 
 import com.levyishai.gtsamlocalizer.runner.GTSAMLocalizerRunner;
 import edu.wpi.first.wpilibj.DriverStation;
+import edu.wpi.first.wpilibj.Filesystem;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Commands;
 
@@ -14,6 +15,12 @@ import java.util.concurrent.CompletableFuture;
  * Two dashboard buttons that save what the localizer learned while driving, to files in the robot's operating directory.
  */
 class LearnedValuesSaver {
+    private static final Path SAVE_DIRECTORY = Filesystem.getOperatingDirectory().toPath().resolve("gtsam");
+    /** The learned tags. */
+    private static final Path SAVED_LAYOUT_PATH = SAVE_DIRECTORY.resolve("learned-layout.json");
+    /** Every estimated quantity, as JSON. */
+    private static final Path SAVED_CALIBRATION_PATH = SAVE_DIRECTORY.resolve("calibration.json");
+
     private final GTSAMLocalizerRunner runner;
 
     LearnedValuesSaver(GTSAMLocalizerRunner runner) {
@@ -23,11 +30,11 @@ class LearnedValuesSaver {
     }
 
     /**
-     * Saves the learned tags as a WPILib field layout. Copy the file to {@link LocalizationConstants#LEARNED_LAYOUT_PATH}'s place in the
-     * project, src/main/deploy/gtsam/layout.json, and give it to PhotonVision too, so everything uses the same tags.
+     * Saves the learned tags as a WPILib field layout. Copy the file to src/main/deploy/gtsam/layout.json in the project, where
+     * {@link FieldLayoutLoader} finds it, and give it to PhotonVision too, so everything uses the same tags.
      */
     private void saveLayout() {
-        save(runner.exportLayoutJson(), LocalizationConstants.SAVED_LAYOUT_PATH);
+        save(runner.exportLayoutJson(), SAVED_LAYOUT_PATH);
     }
 
     /**
@@ -35,7 +42,7 @@ class LearnedValuesSaver {
      * copying the values into the constants.
      */
     private void saveCalibration() {
-        save(runner.exportCalibrationJson(), LocalizationConstants.SAVED_CALIBRATION_PATH);
+        save(runner.exportCalibrationJson(), SAVED_CALIBRATION_PATH);
     }
 
     /**

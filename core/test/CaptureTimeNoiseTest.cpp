@@ -247,6 +247,8 @@ namespace {
         // covariance whether or not the mount is estimated.
         config.covarianceIntervalSeconds = 0;
         config.estimationUpdateIntervalSeconds = 0;
+        // The same strict floor whether or not the mount is estimated, too, which turns the gyro's tilt off by itself.
+        config.gyroTilt.isEnabled = false;
         return config;
     }
 

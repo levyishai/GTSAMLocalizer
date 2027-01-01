@@ -3,7 +3,8 @@
 Odometry is what holds the pose between camera frames, and what carries a correction from a frame's capture time to now. The localizer
 takes it as `OdometryStep`s: how the robot moved, in its own frame, between two times.
 
-For a swerve drive, the usual setup is the [step builder](#the-step-builder) with its defaults. The rest of this page is for tuning it:
+For a swerve drive, the usual setup is the [step builder](#the-step-builder) with its defaults, and one [check of the gyro's
+signs](#ramps-and-bumps). The rest of this page explains the defaults, which most teams never change:
 how much each step is trusted (the [noise formula](#the-noise-formula)), the [wheel scale](#the-wheel-scale), and the builder's
 [options](#the-builders-options). Every value is in [the settings](#the-settings) at the end.
 
@@ -38,8 +39,7 @@ a module's wheel radius, its steering encoder's offset and the gyro's own trim a
 also correct how the robot drives.
 
 ```java
-OdometryStepConfig odometryStepConfig = new OdometryStepConfig();      // the defaults, or values fitted by gtsamcalibrator
-GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS, odometryStepConfig);
+GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(MODULE_LOCATIONS);
 
 // For each batch of odometry samples (from an odometry thread, or once a loop):
 List<OdometryStep> steps = stepBuilder.addSamples(
@@ -84,23 +84,25 @@ heading as an offset instead, does not need it.
 ## Ramps and bumps
 
 On a ramp the robot's cameras tilt with it, by 15° on a steep one, and a robot that is pushed or brakes hard leans by a few degrees on a
-flat floor too. The localizer takes the robot as level unless it is told otherwise, so what the cameras see then does not fit its pose: the
-frames are rejected, or move the pose, while the wheels slip the most. Turn on the gyro's tilt, on any field:
+flat floor too. Taken as level, what the cameras see then does not fit the robot's pose: the
+frames are rejected, or move the pose, while the wheels slip the most. So the cameras tilt with the robot, by the roll and pitch the gyro
+read at each frame's capture time. This is on by default, and needs one check: with a sign wrong or the two swapped, it is worse than
+without.
 
-```java
-config.gyroTilt.isEnabled = true;
-```
+**Check the signs once.** Watch the gyro's pitch and roll, in Phoenix Tuner X for a Pigeon 2, with the robot on a flat floor:
 
-The cameras then tilt with the robot, by the roll and pitch the gyro read at each frame's capture time. It is off by default because it
-needs the right signs, which nothing else the library does with the pitch and roll needs: check them first, as below. With a sign wrong or
-the two swapped, it is worse than without.
+1. At rest, both read within about half a degree of zero, facing in any direction.
+2. Lift the robot's nose: the pitch must go **negative**.
+3. Lift its left side: the roll must go **positive**.
 
 - **What it needs:** the gyro's pitch and roll in every call of the step builder, as in the example above. A step made without the
   builder takes them as its last two values, in radians. A step without them counts as level.
-- **The signs:** WPILib's. With the robot's nose lifted, the pitch must be negative; with its left side lifted, the roll must be
-  positive. A Pigeon 2 reports them this way once its mount pose is set; for a gyro that does not, turn the values around first.
-- **The gyro's level:** on a flat floor, the gyro should read within about half a degree of zero, facing in any direction. A gyro that
-  reads more is mounted at an angle its settings do not know: run the mount calibration in Phoenix Tuner X for a Pigeon 2.
+- **If the signs are wrong:** they are WPILib's, and a Pigeon 2 reports them this way once its mount pose is set. For a gyro that does
+  not, turn the values around before passing them.
+- **If it does not read zero at rest:** it is mounted at an angle its settings do not know. Run the mount calibration in Phoenix Tuner X for
+  a Pigeon 2.
+- **Turning it off:** `config.advanced.gyroTilt.isEnabled = false`, for a gyro that gives no usable pitch and roll. Passing none has nearly the same
+  effect.
 - **The pose stays on the floor:** `fieldToRobot` is still where the robot is on the flat field. Its height, roll and pitch are what is
   left over, usually a few centimeters and a degree or less. They are not the robot's tilt or its height on a ramp: without a new frame
   the height returns to zero within about a tenth of a second.
@@ -109,14 +111,14 @@ the two swapped, it is worse than without.
 - **What else changes:** the pose is held to the floor less tightly, on flat floor too, so that the robot's height on a ramp, or a gyro
   that is a little off, does not push the position. `heightStandardDeviationMeters` and `tiltStandardDeviationRadians` in the
   [configuration reference](configuration.md#the-gyros-tilt) say how much.
-- **Learning the field or a camera:** the floor is what keeps estimated tags and mounts level, so while any is estimated the setting does
-  nothing, and the robot is held to the flat floor. Learn on the flat part of the field. The commands of `gtsamcalibrator` that calibrate
-  do the same.
+- **Calibrating and learning leave it out:** a camera tilted by a degree looks the same as a robot that leans by a degree, so while a camera's
+  mount or a tag is estimated, the robot is taken as standing level on a flat floor, whatever the setting. The commands of `gtsamcalibrator`
+  that calibrate do the same. Calibrate and learn on flat floor, and not over bumps.
 - **Do not tilt the cameras twice:** a camera whose pose robot code sends with every frame must send it relative to the robot, without
   the robot's own tilt.
 
 Every step carries the gyro's roll and pitch, also with the setting off, so a batch file can be solved again with and without it: give
-`gtsamcalibrator benchmark` a `--priors` file with `{"gyroTilt": {"isEnabled": true}}`.
+`gtsamcalibrator benchmark` a `--priors` file with `{"advanced": {"gyroTilt": {"isEnabled": false}}}`.
 
 A steep ramp also passes the step builder's `collisionTiltThresholdDegrees`, so the wheels are trusted less while the robot is on it.
 
@@ -150,9 +152,9 @@ as 1 ms in the two speeds, so two samples with almost the same time are not take
 
 ### The default values
 
-The defaults are starting values for a typical swerve drive. `gtsamcalibrator odometry --fit-noise` fits the formula to a robot from
-its logs and prints the values as Java lines to paste; see
-[calibrating a robot](../calibration/calibrating-a-robot.md#the-odometry-noise).
+Most teams never change them: a swerve drive on carpet does not need values of its own. They go in an `OdometryStepConfig`, the step
+builder's optional second argument. `gtsamcalibrator odometry --fit-noise` fits the formula to a robot from its logs, for someone who
+wants to look closer; see [calibrating a robot](../calibration/calibrating-a-robot.md#the-odometry-noise).
 
 The noise per meter is far larger than the random errors of a good drive. The formula takes the steps' errors as independent, and a slip's
 are not: it lasts many steps and pushes all of them the same way, and part of it raises no signal at all, as when all wheels slip
@@ -280,7 +282,7 @@ from the same array, so the two cannot differ:
 
 ```java
 config.swerveModuleLocations = MODULE_LOCATIONS;
-GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(config.swerveModuleLocations, odometryStepConfig);
+GTSAMOdometryStepBuilder stepBuilder = new GTSAMOdometryStepBuilder(config.swerveModuleLocations);
 ```
 
 ### Checked on recorded matches

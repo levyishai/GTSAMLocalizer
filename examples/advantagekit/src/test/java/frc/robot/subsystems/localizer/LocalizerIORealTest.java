@@ -25,7 +25,7 @@ class LocalizerIORealTest {
   void settingsThatTradeOffAreWarnedAbout(@TempDir Path directory) throws InterruptedException {
     final GTSAMLocalizerConfig config =
         GTSAMLocalizerConfig.createFromLayout(VisionConstants.aprilTagLayout);
-    config.reinit.rewindBufferSeconds = config.reinit.candidateWindowSeconds / 2;
+    config.advanced.reinit.rewindBufferSeconds = config.advanced.reinit.candidateWindowSeconds / 2;
     try (LocalizerIOReal io =
         new LocalizerIOReal(
             directory.resolve("learned-layout.json"), directory.resolve("calibration.json"))) {

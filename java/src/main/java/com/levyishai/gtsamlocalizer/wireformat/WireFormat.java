@@ -100,16 +100,16 @@ public final class WireFormat {
             writer.writeCount(config.cameras.size());
             for (Map.Entry<Integer, CameraConfig> camera : config.cameras.entrySet())
                 writeCamera(writer, camera.getKey(), camera.getValue());
-            writer.writeInt32(config.relinearizeSkip);
-            writer.writeDoubles(new double[]{config.fieldLengthMeters, config.fieldWidthMeters, config.poseKeyRateHertz, config.smootherLagSeconds,
-                    config.covarianceIntervalSeconds, config.estimationReportIntervalSeconds, config.estimationUpdateIntervalSeconds,
-                    config.huberThreshold, config.frameGateProbability, config.maximumFrameWaitSeconds, config.planarHeightStandardDeviationMeters,
-                    config.planarTiltStandardDeviationRadians, config.degradedAfterSeconds, config.lostAfterSeconds,
-                    config.maximumOdometryStepSeconds, config.maximumOdometryStepMeters, config.maximumOdometryStepRadians,
-                    config.maximumAbsolutePixel, config.maximumAbsoluteFieldCoordinateMeters, config.minimumStandardDeviation,
-                    config.maximumStandardDeviation, config.maximumOdometryGapSeconds, config.maximumSpeedMetersPerSecond,
+            writer.writeInt32(config.advanced.relinearizeSkip);
+            writer.writeDoubles(new double[]{config.fieldLengthMeters, config.fieldWidthMeters, config.advanced.poseKeyRateHertz, config.advanced.smootherLagSeconds,
+                    config.advanced.covarianceIntervalSeconds, config.advanced.estimationReportIntervalSeconds, config.advanced.estimationUpdateIntervalSeconds,
+                    config.advanced.huberThreshold, config.advanced.frameGateProbability, config.advanced.maximumFrameWaitSeconds, config.advanced.planarHeightStandardDeviationMeters,
+                    config.advanced.planarTiltStandardDeviationRadians, config.advanced.degradedAfterSeconds, config.advanced.lostAfterSeconds,
+                    config.advanced.maximumOdometryStepSeconds, config.advanced.maximumOdometryStepMeters, config.advanced.maximumOdometryStepRadians,
+                    config.advanced.maximumAbsolutePixel, config.advanced.maximumAbsoluteFieldCoordinateMeters, config.advanced.minimumStandardDeviation,
+                    config.advanced.maximumStandardDeviation, config.advanced.maximumOdometryGapSeconds, config.maximumSpeedMetersPerSecond,
                     config.maximumAngularSpeedRadiansPerSecond});
-            writeReinit(writer, config.reinit);
+            writeReinit(writer, config.advanced.reinit);
             final Translation2d[] moduleLocations = Objects.requireNonNull(config.swerveModuleLocations,
                     "GTSAMLocalizerConfig.swerveModuleLocations must not be null: leave it empty when the module locations are unknown");
             writer.writeCount(moduleLocations.length);
@@ -118,9 +118,9 @@ public final class WireFormat {
                 writer.writeDouble(moduleLocation.getY());
             }
             writer.writeRecord(() -> {
-                writer.writeBool(config.gyroTilt.isEnabled);
-                writer.writeDouble(config.gyroTilt.heightStandardDeviationMeters);
-                writer.writeDouble(config.gyroTilt.tiltStandardDeviationRadians);
+                writer.writeBool(config.advanced.gyroTilt.isEnabled);
+                writer.writeDouble(config.advanced.gyroTilt.heightStandardDeviationMeters);
+                writer.writeDouble(config.advanced.gyroTilt.tiltStandardDeviationRadians);
             });
         });
         return writer.toByteArray();
@@ -236,7 +236,7 @@ public final class WireFormat {
             writer.writeInt32(cameraID);
             writeTransform(writer, camera.robotToCamera);
             writer.writeDoubles(camera.intrinsics);
-            writer.writeDouble(camera.pixelStandardDeviation);
+            writer.writeDouble(camera.noiseValues.pixelStandardDeviation);
             writer.writeDouble(camera.timeOffsetSeconds);
             writer.writeUint8(camera.mountMode.code);
             writer.writeUint8(camera.intrinsicsMode.code);
@@ -244,8 +244,8 @@ public final class WireFormat {
             writeStandardDeviations(writer, camera.mountPriorStandardDeviations);
             writer.writeDoubles(camera.intrinsicsPriorStandardDeviations);
             writer.writeDouble(camera.timeOffsetPriorStandardDeviationSeconds);
-            writer.writeDouble(camera.captureTimeStandardDeviationSeconds);
-            writer.writeDouble(camera.tagShiftStandardDeviationPixels);
+            writer.writeDouble(camera.noiseValues.captureTimeStandardDeviationSeconds);
+            writer.writeDouble(camera.noiseValues.tagShiftStandardDeviationPixels);
         });
     }
 

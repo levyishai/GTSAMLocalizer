@@ -1,5 +1,14 @@
 # Advanced example
 
+To make it your robot's:
+
+1. Replace `generated/TunerConstants.java` with the one Tuner X generated for your robot.
+2. Set the cameras' names and poses in `LocalizationConstants.CAMERAS`.
+3. Check the gyro's signs, as below.
+4. Drive, and measure the camera poses, time offsets and the wheel scale with `gtsamcalibrator`.
+
+Every other setting keeps the library's default.
+
 Everything in the [basic example](../basic/), and what a competition robot needs around it. In `localization/`:
 
 | Class | What it does |
@@ -10,7 +19,8 @@ Everything in the [basic example](../basic/), and what a competition robot needs
 | `LocalizerConfigFactory` | Makes the localizer's config from the constants and the cameras' calibrations. |
 | `LearnedValuesSaver` | The dashboard buttons that save what was learned. |
 | `LocalizationDashboard` | Publishes the pose, the health and the learned tags. |
-| `LocalizationConstants` | What to set to your robot's: the cameras' names, mounts and time offsets, the wheel scale, and the switches below. |
+| `LocalizationConstants` | What a team sets: the cameras, the measured wheel scale, and three options. Start here to make it your robot's. |
+| `FieldLayoutLoader` | Loads the learned field layout, or the official one. |
 
 - **Simulation** (`simulation/VisionSimulation.java`): Phoenix's drivetrain simulation and PhotonLib's camera simulation. The simulated
   robot really drives 2% farther than its wheels report, so its odometry drifts and the cameras have something to correct. Run it with
@@ -21,7 +31,8 @@ Everything in the [basic example](../basic/), and what a competition robot needs
   [fallback section](https://levyishai.github.io/GTSAMLocalizer/using/health-and-fallback/#fallback) shows how to keep one.
 - **Faults**: a localizer that faulted is started again, normally at most twice, at the pose the robot had. `Localization/Health` and
   the reason of a fault, `Localization/Fault`, are on the dashboard, and the localizer's warnings about its config go to the Driver Station.
-- **Quality signals**: the Pigeon's pitch, roll and acceleration go to the step builder, so collisions and tipping are flagged.
+- **The gyro**: the Pigeon's pitch and roll tilt the cameras with the robot, and its acceleration flags collisions. Check the signs once in
+  Phoenix Tuner X: with the robot's nose lifted the pitch must be negative, and with its left side lifted the roll must be positive.
 - **The pose now**: `GTSAMSmartPoseProvider` brings the newest result forward to the newest odometry.
 - **Learning the field**: with `LocalizationConstants.SHOULD_LEARN_FIELD` set, the localizer learns where the field's tags really are, and
   the dashboard's `Localization/Save Layout` button saves them as a WPILib field layout, `gtsam/learned-layout.json` in the robot's

@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Turns the drivetrain's odometry into steps for the localizer, at the full rate of the drivetrain's odometry thread, and hands them to the
- * main loop. The gyro's pitch, roll and acceleration go with them, which let the step builder flag collisions and tipping.
+ * main loop. The gyro's pitch and roll go with them, which tilt the cameras with the robot, and its acceleration, which flags collisions.
  */
 class OdometryReader {
     private final GTSAMOdometryStepBuilder stepBuilder;
@@ -39,7 +39,7 @@ class OdometryReader {
      * @param drivetrain the drivetrain, whose telemetry callback this takes over
      */
     OdometryReader(Drivetrain drivetrain) {
-        stepBuilder = new GTSAMOdometryStepBuilder(drivetrain.getModuleLocations(), LocalizationConstants.ODOMETRY_STEP_CONFIG);
+        stepBuilder = new GTSAMOdometryStepBuilder(drivetrain.getModuleLocations());
         // Copies of the Pigeon's signals, since they are refreshed on the odometry thread, and sent at the odometry rate, so a short
         // collision is not missed between updates.
         final Pigeon2 gyro = drivetrain.getPigeon2();

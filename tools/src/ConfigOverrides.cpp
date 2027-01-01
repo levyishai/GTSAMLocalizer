@@ -17,6 +17,13 @@ namespace gtsamlocalizer::tools {
             return value.get<double>();
         }
 
+        /**
+         * The Java config keeps the settings most teams leave alone in a field of their own, and each camera's noise in another. This config
+         * has them all in one list, so they are read with and without the field.
+         */
+        const std::string ADVANCED_FIELD = "advanced";
+        const std::string CAMERA_NOISE_FIELD = "noiseValues";
+
         /** A standard deviation, a rate or a threshold. */
         double readPositiveNumber(const nlohmann::json &value, const std::string &path) {
             const double number = readNumber(value, path);
@@ -83,7 +90,9 @@ namespace gtsamlocalizer::tools {
             requireObject(json, path);
             for (const auto &[name, value] : json.items()) {
                 const std::string fieldPath = path + "." + name;
-                if (name == "pixelStandardDeviation") {
+                if (name == CAMERA_NOISE_FIELD) {
+                    applyCamera(value, fieldPath, camera);
+                } else if (name == "pixelStandardDeviation") {
                     camera.pixelStandardDeviation = readPositiveNumber(value, fieldPath);
                 } else if (name == "captureTimeStandardDeviationSeconds") {
                     camera.captureTimeStandardDeviationSeconds = readNonNegativeNumber(value, fieldPath);
@@ -197,7 +206,9 @@ namespace gtsamlocalizer::tools {
             for (const auto &[name, value] : overrides.items()) {
                 const auto positiveNumber = positiveNumbers.find(name);
                 const auto nonNegativeNumber = nonNegativeNumbers.find(name);
-                if (scope == OverrideScope::CALIBRATION && name == "smootherLagSeconds") {
+                if (name == ADVANCED_FIELD) {
+                    applyOverrides(value, config, scope);
+                } else if (scope == OverrideScope::CALIBRATION && name == "smootherLagSeconds") {
                     throwFlagField(name, "--lag");
                 } else if (positiveNumber != positiveNumbers.end()) {
                     *positiveNumber->second = readPositiveNumber(value, name);
