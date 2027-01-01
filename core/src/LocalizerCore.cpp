@@ -430,7 +430,7 @@ namespace gtsamlocalizer {
     }
 
     gtsam::Rot3 LocalizerCore::getTilt(double timeSeconds) const {
-        if (!config.gyroTilt.isEnabled || !odometryChain.covers(timeSeconds))
+        if (!config.usesGyroTilt() || !odometryChain.covers(timeSeconds))
             return gtsam::Rot3();
         return odometryChain.getTilt(timeSeconds);
     }
@@ -537,7 +537,7 @@ namespace gtsamlocalizer {
         }
         // The camera is mounted on the tilted robot, so the motion to the capture ends at it. The velocity is then the tilted robot's too,
         // Exp(v dt) T = T Exp(Ad(T^-1) v dt), and gains the tilt's own change.
-        if (config.gyroTilt.isEnabled) {
+        if (config.usesGyroTilt()) {
             const gtsam::Pose3 tilt(getTilt(captureTimeSeconds), gtsam::Point3(0, 0, 0));
             measurementTemplate.keyToCapture = measurementTemplate.keyToCapture * tilt;
             measurementTemplate.captureVelocity = tilt.inverse().AdjointMap() * measurementTemplate.captureVelocity;

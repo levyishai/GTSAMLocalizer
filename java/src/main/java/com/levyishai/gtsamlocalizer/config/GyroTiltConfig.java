@@ -10,6 +10,9 @@ package com.levyishai.gtsamlocalizer.config;
  * held there by this class's standard deviations instead of the config's {@link GTSAMLocalizerConfig#planarHeightStandardDeviationMeters}
  * and {@link GTSAMLocalizerConfig#planarTiltStandardDeviationRadians}: the tags show how high the robot stands on a ramp, and what the
  * gyro's tilt is wrong by.
+ * <p>
+ * It is not used while tags or camera mounts are estimated, whatever the setting: the floor is what keeps those level, so the robot is then
+ * held to it strictly.
  */
 public class GyroTiltConfig {
     /** Whether the gyro's roll and pitch tilt the cameras. */

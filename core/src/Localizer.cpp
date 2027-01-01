@@ -391,9 +391,6 @@ namespace gtsamlocalizer {
                                "pixels. Calibrate the mounts first, then learn the tags.");
         if (areTagsEstimated && isAnyIntrinsicsEstimated)
             warnings.push_back("Tags and intrinsics are both estimated, and they trade off. Calibrate the intrinsics first, then learn the tags.");
-        if ((areTagsEstimated || isAnyMountEstimated) && config.gyroTilt.isEnabled)
-            warnings.push_back("Tags or camera mounts are estimated while the gyro's tilt is on, which holds the robot to the floor less tightly, "
-                               "and the floor is what keeps them level. Estimate them on the flat part of the field with gyroTilt off.");
         if (config.reinit.isEnabled && config.reinit.rewindBufferSeconds < config.reinit.candidateWindowSeconds)
             warnings.push_back("reinit.rewindBufferSeconds is below reinit.candidateWindowSeconds, so a recovery can start from a pose older than "
                                "the odometry kept for it, and miss the robot's motion in between.");
@@ -500,7 +497,7 @@ namespace gtsamlocalizer {
                 droppedOverlapSeconds = 0;
             }
             // The wheels do not measure a climb, so while the height is free, a step says that it may have changed.
-            if (config.gyroTilt.isEnabled) {
+            if (config.usesGyroTilt()) {
                 limitedStep.standardDeviations.z = std::hypot(step.standardDeviations.z, config.gyroTilt.heightStandardDeviationMeters *
                         std::sqrt((step.endTimeSeconds - step.startTimeSeconds) / HEIGHT_CHANGE_SECONDS));
             }

@@ -108,8 +108,9 @@ on a flat field it adds nothing but the gyro's own errors.
 - **What else changes:** the pose is held to the floor less tightly, on flat floor too, so that the robot's height on a ramp, or a gyro
   that is a little off, does not push the position. `heightStandardDeviationMeters` and `tiltStandardDeviationRadians` in the
   [configuration reference](configuration.md#the-gyros-tilt) say how much.
-- **Calibrating:** the floor is what keeps estimated tags and mounts level, so learn the field on its flat part with the setting off; with
-  it on, the localizer warns. The commands of `gtsamcalibrator` that calibrate turn it off by themselves.
+- **Learning the field or a camera:** the floor is what keeps estimated tags and mounts level, so while any is estimated the setting does
+  nothing, and the robot is held to the flat floor. Learn on the flat part of the field. The commands of `gtsamcalibrator` that calibrate
+  do the same.
 - **Do not tilt the cameras twice:** a camera whose pose robot code sends with every frame must send it relative to the robot, without
   the robot's own tilt.
 

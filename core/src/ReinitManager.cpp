@@ -254,7 +254,7 @@ namespace gtsamlocalizer {
             if (!meanTagDistanceMeters.has_value() || meanTagDistanceMeters.value() > config.reinit.maximumCandidateTagDistanceMeters)
                 return false;
             // On a ramp the robot stands above the floor, as high as its candidate says within what the height may vary by.
-            const double maximumHeightMeters = config.gyroTilt.isEnabled ? MAXIMUM_HEIGHT_STANDARD_DEVIATIONS * config.gyroTilt.heightStandardDeviationMeters : 0;
+            const double maximumHeightMeters = config.usesGyroTilt() ? MAXIMUM_HEIGHT_STANDARD_DEVIATIONS * config.gyroTilt.heightStandardDeviationMeters : 0;
             const double heightMeters = std::clamp(candidate.fieldToRobot.z(), -maximumHeightMeters, maximumHeightMeters);
             const gtsam::Pose3 poseOnTheFloor(gtsam::Rot3::Yaw(candidate.fieldToRobot.rotation().yaw()),
                                               gtsam::Point3(candidate.fieldToRobot.x(), candidate.fieldToRobot.y(), heightMeters));

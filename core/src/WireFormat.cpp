@@ -456,7 +456,8 @@ namespace gtsamlocalizer {
             camera.intrinsicsPriorStandardDeviations = readIntrinsics(reader, camera.intrinsicsPriorStandardDeviations);
             camera.timeOffsetPriorStandardDeviationSeconds = reader.readDouble(camera.timeOffsetPriorStandardDeviationSeconds);
             camera.captureTimeStandardDeviationSeconds = reader.readDouble(camera.captureTimeStandardDeviationSeconds);
-            camera.tagShiftStandardDeviationPixels = reader.readDouble(camera.tagShiftStandardDeviationPixels);
+            // A config from before the setting ran without it, whatever the default is now.
+            camera.tagShiftStandardDeviationPixels = reader.readDouble(0);
             return {cameraID, camera};
         }
 
@@ -504,7 +505,8 @@ namespace gtsamlocalizer {
         LocalizerConfig::GyroTilt readGyroTilt(Reader &parent) {
             Reader reader = parent.readRecord(false);
             LocalizerConfig::GyroTilt gyroTilt;
-            gyroTilt.isEnabled = reader.readBool(gyroTilt.isEnabled);
+            // A config from before the setting ran without it, whatever the default is now.
+            gyroTilt.isEnabled = reader.readBool(false);
             gyroTilt.heightStandardDeviationMeters = reader.readDouble(gyroTilt.heightStandardDeviationMeters);
             gyroTilt.tiltStandardDeviationRadians = reader.readDouble(gyroTilt.tiltStandardDeviationRadians);
             return gyroTilt;

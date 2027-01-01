@@ -5,6 +5,7 @@
 
 #include <gtsam/geometry/Pose3.h>
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -208,14 +209,25 @@ namespace gtsamlocalizer {
         };
         GyroTilt gyroTilt;
 
+        /**
+         * @return whether the cameras tilt with the gyro. While tags or camera mounts are estimated they do not: the floor is what keeps those
+         * level, so the robot is then held to it strictly
+         */
+        bool usesGyroTilt() const {
+            return gyroTilt.isEnabled && tagEstimation.mode != EstimationMode::ESTIMATED &&
+                   std::none_of(cameras.begin(), cameras.end(), [](const auto &camera) {
+                       return camera.second.mountMode == EstimationMode::ESTIMATED;
+                   });
+        }
+
         /** @return how much a pose's height may vary, with the gyro's tilt used or not */
         double getFloorHeightStandardDeviationMeters() const {
-            return gyroTilt.isEnabled ? gyroTilt.heightStandardDeviationMeters : planarHeightStandardDeviationMeters;
+            return usesGyroTilt() ? gyroTilt.heightStandardDeviationMeters : planarHeightStandardDeviationMeters;
         }
 
         /** @return how much a pose's roll and pitch may vary, with the gyro's tilt used or not */
         double getFloorTiltStandardDeviationRadians() const {
-            return gyroTilt.isEnabled ? gyroTilt.tiltStandardDeviationRadians : planarTiltStandardDeviationRadians;
+            return usesGyroTilt() ? gyroTilt.tiltStandardDeviationRadians : planarTiltStandardDeviationRadians;
         }
 
         /** Health becomes DEGRADED after this long without an accepted tag frame, and LOST after the second limit. */

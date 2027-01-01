@@ -113,19 +113,29 @@ TEST(LocalizerTest, theGyrosTiltIsKeptAcrossAnOdometryGap) {
     }
 }
 
-TEST(LocalizerTest, estimatingTagsOrMountsWithTheGyrosTiltIsWarnedAbout) {
+/**
+ * The floor is what keeps estimated tags and mounts level, so while any is estimated the cameras do not tilt, and the robot is held to the
+ * floor as it is without the setting.
+ */
+TEST(LocalizerTest, theGyrosTiltIsNotUsedWhileTagsOrMountsAreEstimated) {
     LocalizerConfig config = createConfig();
     config.gyroTilt.isEnabled = true;
-    EXPECT_TRUE(Localizer(config).getConfigWarnings().empty());
-
+    EXPECT_TRUE(config.usesGyroTilt());
     LocalizerConfig tagsConfig = config;
     tagsConfig.tagEstimation.mode = EstimationMode::ESTIMATED;
     LocalizerConfig mountConfig = config;
     mountConfig.cameras[0].mountMode = EstimationMode::ESTIMATED;
     for (const LocalizerConfig &estimatingConfig : {tagsConfig, mountConfig}) {
-        const std::vector<std::string> warnings = Localizer(estimatingConfig).getConfigWarnings();
-        ASSERT_EQ(1u, warnings.size());
-        EXPECT_NE(std::string::npos, warnings.front().find("gyroTilt"));
+        EXPECT_FALSE(estimatingConfig.usesGyroTilt());
+        EXPECT_DOUBLE_EQ(config.planarHeightStandardDeviationMeters, estimatingConfig.getFloorHeightStandardDeviationMeters());
+        EXPECT_DOUBLE_EQ(config.planarTiltStandardDeviationRadians, estimatingConfig.getFloorTiltStandardDeviationRadians());
+        Localizer localizer(estimatingConfig);
+        CycleBatch batch = createDrivingBatch(1, 1);
+        for (OdometryStep &step : batch.odometry)
+            step.gyroPitchRadians = -0.2;
+        localizer.process(batch);
+        EXPECT_TRUE(gtsam::assert_equal(gtsam::Rot3(), localizer.getTiltAt(0.01), 1e-9));
+        EXPECT_TRUE(localizer.getConfigWarnings().empty());
     }
 }
 
